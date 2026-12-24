@@ -535,3 +535,38 @@ func TestGalleryOfDialogs(t *testing.T) {
 		}
 	}
 }
+
+// A dialog has the size and the colours of the window as it is now, not as it was when
+// the dialog was opened.
+func TestADialogFollowsTheWindow(t *testing.T) {
+	u, _ := templated(t, true, dialogTab)
+	r := u.client
+	t.Cleanup(func() { gui.SetTheme(look.ThemeDark) })
+	u.click("button", "Annotate")
+	u.isAt("textbox", "Text")
+	var find func(l *gui.Layout) *gui.Shape
+	find = func(l *gui.Layout) *gui.Shape {
+		if l.Shape.ID == popupID {
+			return l.Shape
+		}
+		for i := range l.Children {
+			if s := find(&l.Children[i]); s != nil {
+				return s
+			}
+		}
+		return nil
+	}
+	frame := func() *gui.Shape { return find(r.w.TestRender(nil)) }
+	wide := frame().Width
+	testza.AssertEqual(t, look.Dark.Bg, frame().Color)
+	r.shot("native-dialog-before", 1)
+	r.resize(420, 700)
+	testza.AssertTrue(t, frame().Width < wide && frame().X >= 0 && frame().X+frame().Width <= 420, "%v of 420, was %v", frame().Width, wide)
+	r.w.SetTheme(look.ThemeLight)
+	r.settle()
+	testza.AssertEqual(t, look.Light.Bg, frame().Color)
+	r.shot("native-dialog-after", 1)
+	r.resize(1280, 900)
+	testza.AssertEqual(t, wide, frame().Width)
+	u.isAt("textbox", "Text")
+}

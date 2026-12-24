@@ -1,32 +1,26 @@
 package helm
 
 import (
+	"cmp"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
+	release "helm.sh/helm/v4/pkg/release/v1"
+	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/yaml"
 )
 
-// SecretKeyPattern is the case-insensitive regex used to identify values map
-// keys that should be masked before display or diffing. The same pattern is
-// re-implemented client-side in Phase 6.
-const SecretKeyPattern = `(?i)(password|token|secret|key|cert|credential|apikey|passphrase)`
-
-// secretKeyRE is the compiled form of SecretKeyPattern.
-var secretKeyRE = regexp.MustCompile(SecretKeyPattern)
-
 // MaskValue is the placeholder substituted for secret-like values.
 const MaskValue = "••••••••"
-
-// MaskValues walks a values map and replaces any value whose key matches
-// SecretKeyPattern with MaskValue. Nested maps and slices of maps are walked
-// recursively. The input is mutated in place and returned for chaining.
-func MaskValues(v any) any { return maskValues(v, maskedValue) }
 
 func maskedValue(any) string { return MaskValue }
 
@@ -40,27 +34,6 @@ func tagged() func(any) string {
 		mac := hmac.New(sha256.New, key)
 		mac.Write(raw)
 		return MaskValue + " " + hex.EncodeToString(mac.Sum(nil))[:6]
-	}
-}
-
-func maskValues(v any, mask func(any) string) any {
-	switch t := v.(type) {
-	case map[string]any:
-		for k, child := range t {
-			if secretKeyRE.MatchString(k) {
-				t[k] = mask(child)
-				continue
-			}
-			t[k] = maskValues(child, mask)
-		}
-		return t
-	case []any:
-		for i, child := range t {
-			t[i] = maskValues(child, mask)
-		}
-		return t
-	default:
-		return v
 	}
 }
 
@@ -90,74 +63,135 @@ func maskAll(v any, mask func(any) string) any {
 	}
 }
 
-var secretKindRE = regexp.MustCompile(`\bkind["']?\s*:\s*["']?Secret\b`)
-
-// maskSecrets masks the data of the Secrets of a manifest. Their documents are
+// maskSecrets masks what the Secrets of a manifest hold. Their documents are
 // written anew, the others stay as they are.
 func maskSecrets(manifest string, mask func(any) string) string {
-	if !strings.Contains(manifest, "Secret") {
-		return manifest
+	var out strings.Builder
+	for _, d := range splitManifest(manifest) {
+		out.WriteString(d.separator)
+		masked, found := maskDocument(d.text, mask)
+		if found && d.separator != "" {
+			out.WriteString("\n")
+		}
+		out.WriteString(masked)
 	}
-	var out, doc strings.Builder
-	flush := func() {
-		text := doc.String()
-		doc.Reset()
-		var obj map[string]any
-		err := yaml.Unmarshal([]byte(text), &obj)
-		if err != nil && secretKindRE.MatchString(text) {
-			out.WriteString("# A Secret that is no valid YAML is not shown.\n")
-			return
-		}
-		if err != nil || !maskSecret(obj, mask) {
-			out.WriteString(text)
-			return
-		}
-		for line := range strings.Lines(text) {
-			if !strings.HasPrefix(line, "#") { // "# Source:" and the like
-				break
-			}
-			out.WriteString(line)
-		}
-		masked, _ := yaml.Marshal(obj)
-		out.Write(masked)
-	}
-	for line := range strings.Lines(manifest) {
-		if rest, ok := strings.CutPrefix(line, "---"); ok && strings.TrimLeft(rest, " \t\r\n") != rest {
-			flush()
-			if rest = strings.TrimLeft(rest, " \t\r\n"); rest == "" {
-				out.WriteString(line)
-				continue
-			}
-			// A comment, or the document itself, behind the separator.
-			out.WriteString("---\n")
-			line = rest
-		} else if line == "---" {
-			flush()
-			out.WriteString(line)
-			continue
-		}
-		doc.WriteString(line)
-	}
-	flush()
 	return out.String()
 }
 
-// maskSecret says whether obj is or holds a Secret, whose data it masks.
-func maskSecret(obj map[string]any, mask func(any) string) bool {
+// maskDocument says whether text is or holds a Secret, or may do so.
+func maskDocument(text string, mask func(any) string) (string, bool) {
+	secret := strings.Contains(text, "Secret")
+	if !secret && !strings.Contains(text, `\`) { // "\x53ecret" is one, too
+		return text, false
+	}
+	var obj map[string]any
+	if err := yaml.Unmarshal([]byte(text), &obj); err != nil {
+		if secret {
+			return "# This names a Secret, and is not shown as it is no valid YAML.\n", true
+		}
+		return text, false
+	}
+	if !maskSecret(obj, "", mask) {
+		return text, false
+	}
+	var out strings.Builder
+	for line := range strings.Lines(text) {
+		if strings.HasPrefix(line, "# Source: ") { // which Helm wrote
+			out.WriteString(line)
+			break
+		}
+	}
+	masked, _ := yaml.Marshal(obj)
+	out.Write(masked)
+	return out.String(), true
+}
+
+// maskSecret says whether obj is or holds a Secret, of any group, of which it masks
+// all but what says which one it is. kind is what it is if it does not say so.
+func maskSecret(obj map[string]any, kind string, mask func(any) string) bool {
+	if k, _ := obj["kind"].(string); k != "" {
+		kind = k
+	}
 	found := false
 	items, _ := obj["items"].([]any)
 	for _, item := range items {
-		item, _ := item.(map[string]any)
-		found = maskSecret(item, mask) || found
+		if item, ok := item.(map[string]any); ok {
+			found = maskSecret(item, strings.TrimSuffix(kind, "List"), mask) || found
+		}
 	}
-	if obj["kind"] != "Secret" {
+	if kind != "Secret" {
 		return found
 	}
-	for _, field := range []string{"data", "stringData"} {
-		data, _ := obj[field].(map[string]any)
-		for k, v := range data {
-			data[k] = mask(v)
+	for field, v := range obj {
+		switch field {
+		case "apiVersion", "kind", "type", "immutable":
+		case "metadata":
+			meta, _ := v.(map[string]any)
+			annotations, _ := meta["annotations"].(map[string]any)
+			if applied, ok := annotations[corev1.LastAppliedConfigAnnotation]; ok {
+				annotations[corev1.LastAppliedConfigAnnotation] = mask(applied)
+			}
+		default:
+			obj[field] = maskAll(v, mask)
 		}
 	}
 	return true
+}
+
+// maskShortest is the shortest value that Redactor looks for: a shorter one is
+// somewhere in every text.
+const maskShortest = 4
+
+// shownValue is a value in an error of a server-side apply.
+var shownValue = regexp.MustCompile(`Value:[^{}]+\}`)
+
+// Redactor returns a function that takes what the Secrets of the releases hold out of
+// a text: the API server quotes values in its errors, which Helm keeps and logs.
+func Redactor(rels ...*release.Release) func(string) string {
+	known := map[string]bool{}
+	add := func(s string) {
+		for _, s := range []string{s, strings.Trim(strconv.Quote(s), `"`), strings.TrimSpace(s)} {
+			if len(s) >= maskShortest {
+				known[s] = true
+			}
+		}
+	}
+	learn := func(v any) string {
+		s, text := v.(string)
+		if !text {
+			raw, _ := json.Marshal(v)
+			s = string(raw)
+		}
+		add(s)
+		add(base64.StdEncoding.EncodeToString([]byte(s)))
+		if raw, err := base64.StdEncoding.DecodeString(s); err == nil {
+			add(string(raw))
+		}
+		return ""
+	}
+	for _, rel := range rels {
+		texts := []string{rel.Manifest}
+		for _, h := range rel.Hooks {
+			if h != nil {
+				texts = append(texts, h.Manifest)
+			}
+		}
+		for _, text := range texts {
+			for _, d := range splitManifest(text) {
+				maskDocument(d.text, learn)
+			}
+		}
+	}
+	for _, rel := range rels {
+		delete(known, rel.Name)
+		delete(known, rel.Namespace)
+	}
+	var pairs []string
+	for _, s := range slices.SortedFunc(maps.Keys(known), func(a, b string) int { return cmp.Or(len(b)-len(a), strings.Compare(a, b)) }) {
+		pairs = append(pairs, s, MaskValue)
+	}
+	replace := strings.NewReplacer(pairs...)
+	return func(text string) string {
+		return shownValue.ReplaceAllString(replace.Replace(text), "Value:"+MaskValue+"}")
+	}
 }

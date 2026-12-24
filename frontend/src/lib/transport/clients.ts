@@ -12,7 +12,6 @@ import { ConfigService } from "../../gen/klados/v1/config_pb";
 import { DrainService } from "../../gen/klados/v1/drain_pb";
 import { EventService } from "../../gen/klados/v1/event_pb";
 import { ExecService } from "../../gen/klados/v1/exec_pb";
-import { HelmService } from "../../gen/klados/v1/helm_pb";
 import { LogService } from "../../gen/klados/v1/log_pb";
 import { MetricsService } from "../../gen/klados/v1/metrics_pb";
 import { PluginService } from "../../gen/klados/v1/plugin_pb";
@@ -36,7 +35,6 @@ export const configSvc: Client<typeof ConfigService> = createClient(ConfigServic
 export const drain: Client<typeof DrainService> = createClient(DrainService, transport);
 export const events: Client<typeof EventService> = createClient(EventService, transport);
 export const exec: Client<typeof ExecService> = createClient(ExecService, transport);
-export const helm: Client<typeof HelmService> = createClient(HelmService, transport);
 export const log: Client<typeof LogService> = createClient(LogService, transport);
 export const metrics: Client<typeof MetricsService> = createClient(MetricsService, transport);
 export const plugin: Client<typeof PluginService> = createClient(PluginService, transport);

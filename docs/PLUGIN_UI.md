@@ -4606,7 +4606,21 @@ happens to which object, and are the question: of klados' own commands RunAction
 only what the template does. Each says which revision its dialog was about, and is
 refused (`changed`) when the release has another one by then. Helm cannot stop them
 halfway, so their operations are `whole`: they have no Cancel. Cancelling the tests
-deletes their pods.
+deletes their pods. klados that ends in the middle leaves the release `pending-rollback`
+or `uninstalling`, as the `helm` command would, and the page says so at the next start.
+
+- What happens to an object goes by the manifests and by what the cluster has: one that
+  somebody deleted is created, one that is there already is changed, and on a rollback
+  the policy to keep it is read from the object, as Helm does.
+- klados changes objects as the field manager `helm`, so that it and the `helm` command
+  can go on where the other was. What others own (an edit by hand) stops a rollback with
+  a conflict, unless the user chooses to overwrite it.
+- A rollback keeps 10 revisions as the `helm` command does, or as many as there are if
+  that is more, and all if none was ever deleted: the limit that a release was installed
+  with is recorded nowhere. Who may not delete Secrets keeps all.
+- Nothing that a Secret in a manifest or a hook holds is in an answer, a description of a
+  revision or the log (`helm.Redactor`): the API server quotes values in its errors. The
+  notes of a chart are shown as the chart wrote them.
 
 - **What is lost is said first.** The tab lists the pods whose `emptyDir` data an
   eviction deletes, and offers to leave them on the node. The question names them

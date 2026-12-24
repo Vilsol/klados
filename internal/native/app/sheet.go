@@ -20,11 +20,46 @@ const sheetID, sheetWidth = "sheet:", 520
 
 func (a *App) openSheet(w *gui.Window, s *sheet, focus string) {
 	a.sheet = s
-	c := look.Current()
-	width, _ := w.WindowSize()
+	popup{name: s.title, focus: focus, pad: 18, width: func(w *gui.Window) float32 { return within(w, look.Room(sheetWidth)) }, view: a.sheetView}.show(w)
+}
+
+const popupID = "popup:frame"
+
+// popup is what the window shows over the rest of it. go-gui keeps the frame that a
+// dialog was opened with, whatever becomes of the window and of the theme: this one's
+// is a part of what is drawn anew.
+type popup struct {
+	name, focus string
+	width       func(*gui.Window) float32
+	pad         float32
+	// plain has the colour of a page, not of a box.
+	plain bool
+	view  func(*gui.Window) gui.View
+}
+
+// within is width, or as much of it as the window has room for.
+func within(w *gui.Window, width float32) float32 {
+	has, _ := w.WindowSize()
+	return min(width, float32(has)-24)
+}
+
+func (p popup) show(w *gui.Window) {
 	w.Dialog(gui.DialogCfg{
-		DialogType: gui.DialogCustom, A11YCfg: gui.A11YCfg{A11YLabel: s.title}, FocusID: focus, CustomView: a.sheetView, EscapeDisabled: true,
-		Width: min(look.Room(sheetWidth), float32(width)-24), Padding: gui.PadAll(18), Color: c.Surface, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(8),
+		DialogType: gui.DialogCustom, A11YCfg: gui.A11YCfg{A11YLabel: p.name}, FocusID: p.focus, EscapeDisabled: true, CustomView: p.framed,
+		MinWidth: gui.SomeF(0), MaxWidth: gui.SomeF(0), Padding: gui.PaddingNone, Color: gui.ColorTransparent, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(8),
+	})
+	w.InvalidateLayout()
+}
+
+func (p popup) framed(w *gui.Window) gui.View {
+	c := look.Current()
+	fill := c.Surface
+	if p.plain {
+		fill = c.Bg
+	}
+	return gui.Column(gui.ContainerCfg{
+		ID: popupID, Sizing: gui.FixedFit, Width: p.width(w), Padding: gui.PadAll(p.pad), Color: fill, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(8),
+		Content: []gui.View{p.view(w)},
 	})
 }
 

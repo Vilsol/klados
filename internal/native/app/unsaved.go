@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 
 	"github.com/go-gui-org/go-gui/gui"
 
@@ -10,7 +11,9 @@ import (
 	text "github.com/Vilsol/klados/internal/native/widgets/editor"
 	"github.com/Vilsol/klados/internal/native/widgets/yamlview"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/detail"
+	"github.com/Vilsol/klados/internal/ui/panelview"
 )
 
 const questionID = "question:"
@@ -219,17 +222,11 @@ func (q *question) open(w *gui.Window, view func(*gui.Window) gui.View) {
 			w.InvalidateLayout()
 		})
 	}
-	c := look.Current()
-	width, _ := w.WindowSize()
 	most := float32(440)
 	if q.wide {
 		most = 560
 	}
-	w.Dialog(gui.DialogCfg{
-		DialogType: gui.DialogCustom, A11YCfg: gui.A11YCfg{A11YLabel: q.title}, FocusID: questionID + "keep", CustomView: view, EscapeDisabled: true,
-		Width: min(most, float32(width)-24), Padding: gui.PadAll(18), Color: c.Surface, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(8),
-	})
-	w.InvalidateLayout()
+	popup{name: q.title, focus: questionID + "keep", pad: 18, width: func(w *gui.Window) float32 { return within(w, most) }, view: view}.show(w)
 }
 
 // settleQuestion asks the one that waits, and answers one that has no object
@@ -300,6 +297,17 @@ func (a *App) quit(w *gui.Window) {
 	if len(a.doing) > 0 {
 		a.asks(w, &question{
 			title: "Quit now?", text: a.doing[0].Doing() + " goes on. What is not begun yet will not be done.", keep: "Stay", lose: "Quit",
+			done: func(lose bool) {
+				if lose {
+					w.Close()
+				}
+			},
+		})
+		return
+	}
+	if i := slices.IndexFunc(a.plugins.Now.Operations, func(op services.Operation) bool { return op.Whole && op.Status == services.ActionRunning }); i >= 0 {
+		a.asks(w, &question{
+			title: "Quit now?", text: panelview.Plain(a.plugins.Now.Operations[i].Label) + " is not done. The window closes, and klados gives it 10 seconds to finish. Then it is stopped, which can leave it half done.", keep: "Stay", lose: "Quit",
 			done: func(lose bool) {
 				if lose {
 					w.Close()

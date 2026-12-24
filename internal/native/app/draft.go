@@ -149,13 +149,7 @@ func (f *draft) size(w *gui.Window) (width, height float32) {
 }
 
 func (f *draft) show(w *gui.Window, focus string) {
-	c := look.Current()
-	width, _ := f.size(w)
-	w.Dialog(gui.DialogCfg{
-		DialogType: gui.DialogCustom, A11YCfg: gui.A11YCfg{A11YLabel: f.title()}, FocusID: focus, CustomView: f.view, EscapeDisabled: true,
-		Width: width, Padding: gui.PaddingNone, Color: c.Surface, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(8),
-	})
-	w.InvalidateLayout()
+	popup{name: f.title(), focus: focus, width: func(w *gui.Window) float32 { width, _ := f.size(w); return width }, view: f.view}.show(w)
 }
 
 // close ends it, with all that was written. What is on its way is the last that

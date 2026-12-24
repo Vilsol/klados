@@ -55,12 +55,7 @@ func (a *App) openChange(w *gui.Window, c *shell.Change) {
 	case c.Op == services.BulkLabel, c.Op == services.BulkAnnotate:
 		focus = changeID + "key-0"
 	}
-	colors := look.Current()
-	width, _ := w.WindowSize()
-	w.Dialog(gui.DialogCfg{
-		DialogType: gui.DialogCustom, A11YCfg: gui.A11YCfg{A11YLabel: c.Title()}, FocusID: focus, CustomView: a.changeView, EscapeDisabled: true,
-		Width: min(changeWidth, float32(width)-24), Padding: gui.PadAll(18), Color: colors.Surface, ColorBorder: colors.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(8),
-	})
+	popup{name: c.Title(), focus: focus, pad: 18, width: func(w *gui.Window) float32 { return within(w, changeWidth) }, view: a.changeView}.show(w)
 }
 
 // leaveChange is Escape and the button for it: it closes the question, or the

@@ -16,6 +16,7 @@ import (
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/go-gui-org/go-gui/gui"
+	"github.com/go-gui-org/go-gui/gui/backend/soft"
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/testenv"
@@ -481,4 +482,25 @@ func TestContrast(t *testing.T) {
 			check(fmt.Sprintf("code %d added", i), ink, look.Over(band(c, panelview.Added), c.Bg))
 		}
 	}
+}
+
+// A button that is enabled looks like one that always was, its label too.
+func TestAButtonThatIsEnabled(t *testing.T) {
+	button := func(more string) string {
+		return page(`{"t":"actions","k":"0","actions":[{"t":"action","k":"0:a","id":"a","label":"Sync","kind":"patch","mutates":true` + more + `}]}`)
+	}
+	drawn := func(r *rig) string {
+		r.frames(3)
+		name := filepath.Join(t.TempDir(), "drawn.png")
+		testza.AssertNoError(t, soft.RenderToPNG(r.w, 1, name))
+		picture, err := os.ReadFile(name)
+		testza.AssertNoError(t, err)
+		return string(picture)
+	}
+	always := drawn(newRig(t, 300, 100, button("")))
+	r := newRig(t, 300, 100, button(`,"disabled":true,"disabledReason":"Not now"`))
+	testza.AssertFalse(t, always == drawn(r))
+	r.set(button(""))
+	r.w.InvalidateLayout()
+	testza.AssertTrue(t, always == drawn(r))
 }

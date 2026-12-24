@@ -3,7 +3,9 @@ package helm
 import (
 	"crypto/sha1"
 	"encoding/hex"
+	"errors"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -33,11 +35,43 @@ type revisionMeta struct {
 	rev        int
 	deployedAt time.Time
 	rvSecret   string // resourceVersion of the underlying Secret
+	damaged    bool   // the Secret holds no release: rel is what its labels say
+}
+
+// Unreadable is the status of a release none of whose Secrets can be read.
+const Unreadable = "unreadable"
+
+// metaOf is the revision in a release Secret, with what the labels say of one that
+// does not decode, and why. It is nil for a Secret that names no release.
+func metaOf(s *corev1.Secret) (*revisionMeta, error) {
+	rel, err := DecodeRelease(s)
+	if err != nil {
+		if errors.Is(err, ErrWrongType) || s.Labels["name"] == "" {
+			return nil, err
+		}
+		n, _ := strconv.Atoi(s.Labels["version"])
+		rel = &release.Release{Name: s.Labels["name"], Namespace: s.Namespace, Version: n, Info: &release.Info{Status: Unreadable, LastDeployed: s.CreationTimestamp.Time}}
+	}
+	m := &revisionMeta{rel: rel, rev: rel.Version, rvSecret: s.ResourceVersion, damaged: err != nil}
+	if rel.Info != nil {
+		m.deployedAt = rel.Info.LastDeployed
+	}
+	return m, err
+}
+
+// latestOf is the latest revision of those that can be read, if there is one.
+func latestOf(revs map[int]revisionMeta) *revisionMeta {
+	var best *revisionMeta
+	for _, m := range revs {
+		if best == nil || best.damaged && !m.damaged || best.damaged == m.damaged && m.rev > best.rev {
+			best = &m
+		}
+	}
+	return best
 }
 
 // Aggregator collapses per-revision Helm release Secrets into one virtual
-// unstructured row per release (latest revision wins, with deployed-at as
-// tiebreak).
+// unstructured row per release (latest revision wins).
 //
 // Aggregator is safe for concurrent use.
 type Aggregator struct {
@@ -62,56 +96,22 @@ func (a *Aggregator) CollapseSnapshot(secrets []corev1.Secret) ([]map[string]any
 	a.releases = map[string]map[string]map[int]revisionMeta{}
 	for i := range secrets {
 		s := &secrets[i]
-		rel, err := DecodeRelease(s)
-		if err != nil {
-			// Skip malformed individual secrets — they shouldn't poison the
-			// whole snapshot. Caller logs the slice separately if it cares.
-			continue
+		if m, _ := metaOf(s); m != nil {
+			a.insertLocked(*m)
 		}
-		a.insertLocked(rel, s.ResourceVersion)
 	}
 	return a.snapshotLocked(), nil
 }
 
-func (a *Aggregator) insertLocked(rel *release.Release, rv string) {
+func (a *Aggregator) insertLocked(m revisionMeta) {
+	rel := m.rel
 	if a.releases[rel.Namespace] == nil {
 		a.releases[rel.Namespace] = map[string]map[int]revisionMeta{}
 	}
 	if a.releases[rel.Namespace][rel.Name] == nil {
 		a.releases[rel.Namespace][rel.Name] = map[int]revisionMeta{}
 	}
-	var deployedAt time.Time
-	if rel.Info != nil {
-		deployedAt = rel.Info.LastDeployed
-	}
-	a.releases[rel.Namespace][rel.Name][rel.Version] = revisionMeta{
-		rel:        rel,
-		rev:        rel.Version,
-		deployedAt: deployedAt,
-		rvSecret:   rv,
-	}
-}
-
-// latestLocked returns the latest-revision metadata for (ns, name), or nil if
-// no revisions exist. Latest = max revision number, with deployedAt as tiebreak.
-func (a *Aggregator) latestLocked(ns, name string) (*revisionMeta, bool) {
-	revs, ok := a.releases[ns][name]
-	if !ok || len(revs) == 0 {
-		return nil, false
-	}
-	var best revisionMeta
-	first := true
-	for _, m := range revs {
-		if first {
-			best = m
-			first = false
-			continue
-		}
-		if m.rev > best.rev || (m.rev == best.rev && m.deployedAt.After(best.deployedAt)) {
-			best = m
-		}
-	}
-	return &best, true
+	a.releases[rel.Namespace][rel.Name][m.rev] = m
 }
 
 func (a *Aggregator) snapshotLocked() []map[string]any {
@@ -129,9 +129,7 @@ func (a *Aggregator) snapshotLocked() []map[string]any {
 		}
 		sort.Strings(names)
 		for _, n := range names {
-			if m, ok := a.latestLocked(ns, n); ok {
-				out = append(out, buildVirtualObject(m))
-			}
+			out = append(out, buildVirtualObject(latestOf(a.releases[ns][n])))
 		}
 	}
 	return out

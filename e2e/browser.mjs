@@ -4474,7 +4474,7 @@ async function releaseChecks(browser) {
         const t = await dialog.innerText();
         return t.includes("What happens to its objects (4)") && t.includes("tier: back") && t;
       });
-      for (const name of ["Change", "Create", "Delete", "Keep", "shop-old", "shop-data"]) {
+      for (const name of ["Change", "Create", "Missing", "Keep", "shop-old", "shop-data"]) {
         assert(text.includes(name), `no ${name} in: ${text}`);
       }
       assert(!text.includes("hunter2"), "a Secret is shown");

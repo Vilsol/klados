@@ -14,7 +14,10 @@ import (
 	"github.com/Vilsol/slox"
 	"helm.sh/helm/v4/pkg/action"
 	"helm.sh/helm/v4/pkg/kube"
+	ri "helm.sh/helm/v4/pkg/release"
+	"helm.sh/helm/v4/pkg/release/common"
 	release "helm.sh/helm/v4/pkg/release/v1"
+	"helm.sh/helm/v4/pkg/storage/driver"
 	"k8s.io/cli-runtime/pkg/genericclioptions"
 )
 
@@ -27,17 +30,30 @@ const defaultTimeout = 5 * time.Minute
 
 // RollbackOpts captures the subset of Helm rollback options surfaced by klados.
 type RollbackOpts struct {
+	// From is the revision that must be the latest, 0 for any.
+	From         int
 	Wait         bool
 	Timeout      time.Duration
 	DisableHooks bool
+	// Force takes over the fields that others changed since: without it, one that
+	// the revision has another value for ends the rollback with a conflict.
+	Force bool
+	// Prune deletes the oldest revisions, as many as historyLimit says.
+	Prune bool
+	// Stop ends the wait for hooks and workloads, nil for never.
+	Stop context.Context
 }
 
 // UninstallOpts captures the subset of Helm uninstall options surfaced by klados.
 type UninstallOpts struct {
+	// From is the revision that must be the latest, 0 for any.
+	From         int
 	Wait         bool
 	Timeout      time.Duration
 	DisableHooks bool
 	KeepHistory  bool
+	// Stop ends the wait for hooks, nil for never.
+	Stop context.Context
 }
 
 // TestOpts captures the subset of Helm test options surfaced by klados.
@@ -54,12 +70,6 @@ type TestResult struct {
 	Logs  string
 }
 
-// secretDeleter abstracts the per-secret delete needed by
-// ForceDeleteReleaseSecret. Task 3 wires a dynamic-client backed implementation.
-type secretDeleter interface {
-	DeleteSecret(ctx context.Context, contextName, namespace, name string) error
-}
-
 // actionRunner abstracts the bottom of the Helm action stack so tests can
 // avoid building a real *action.Configuration. Production wires through the
 // realRunner implementation below.
@@ -72,9 +82,7 @@ type actionRunner interface {
 // Actions wraps the Helm verbs with klados conventions: per-release mutexes
 // (TryLock), context-aware logging, and an injection seam for tests.
 type Actions struct {
-	cache   *ClientCache
-	runner  actionRunner
-	deleter secretDeleter
+	runner actionRunner
 
 	mu    sync.Mutex
 	locks map[lockKey]*sync.Mutex
@@ -86,26 +94,13 @@ type lockKey struct {
 	release string
 }
 
-// NewActions wires real Helm action implementations. Pass nil for cache to
-// disable the per-(ctx,ns) Configuration cache (tests).
-func NewActions(cache *ClientCache, getterFn func(ctx context.Context, contextName, namespace string) (genericclioptions.RESTClientGetter, error), logHandler slog.Handler, deleter secretDeleter) *Actions {
-	a := &Actions{
-		cache:   cache,
-		deleter: deleter,
-		locks:   map[lockKey]*sync.Mutex{},
-	}
-	a.runner = &realRunner{getterFn: getterFn, logHandler: logHandler}
-	return a
+// NewActions wires real Helm action implementations.
+func NewActions(getterFn func(ctx context.Context, contextName, namespace string) (genericclioptions.RESTClientGetter, error), logHandler slog.Handler) *Actions {
+	return newActionsWithRunner(&realRunner{getterFn: getterFn, logHandler: logHandler})
 }
 
-// newActionsWithRunner constructs an Actions wired to a custom runner — used
-// by tests.
-func newActionsWithRunner(runner actionRunner, deleter secretDeleter) *Actions {
-	return &Actions{
-		runner:  runner,
-		deleter: deleter,
-		locks:   map[lockKey]*sync.Mutex{},
-	}
+func newActionsWithRunner(runner actionRunner) *Actions {
+	return &Actions{runner: runner, locks: map[lockKey]*sync.Mutex{}}
 }
 
 // lockFor returns the mutex guarding a given (ctx, ns, release). Lazy-init.
@@ -160,21 +155,6 @@ func (a *Actions) Test(ctx context.Context, contextName, ns, releaseName string,
 	return a.runner.Test(ctx, contextName, ns, releaseName, opts)
 }
 
-// ForceDeleteReleaseSecret deletes the underlying Secret for a specific
-// revision. Useful for unsticking pending-upgrade releases.
-func (a *Actions) ForceDeleteReleaseSecret(ctx context.Context, contextName, ns, releaseName string, rev int) error {
-	if a.deleter == nil {
-		return errors.New("helm: no secret deleter configured")
-	}
-	release, err := a.tryAcquire(lockKey{contextName, ns, releaseName})
-	if err != nil {
-		return err
-	}
-	defer release()
-	secretName := fmt.Sprintf("sh.helm.release.v1.%s.v%d", releaseName, rev)
-	return a.deleter.DeleteSecret(ctx, contextName, ns, secretName)
-}
-
 // realRunner is the production actionRunner: builds *action.Configuration
 // and dispatches to helm.sh/helm/v4/pkg/action.
 type realRunner struct {
@@ -182,9 +162,19 @@ type realRunner struct {
 	logHandler slog.Handler
 }
 
-// cfg builds the configuration of one operation. It is not cached: it
-// carries ctx's marks, which are the operation's (cluster.ThroughOutages).
-func (r *realRunner) cfg(ctx context.Context, contextName, ns string) (*action.Configuration, error) {
+// operation is one action of Helm on a release.
+type operation struct {
+	*action.Configuration
+	log *discreet
+	// revisions are those that Helm can read, the oldest first.
+	revisions []*release.Release
+	pinned    *pinned
+}
+
+// begin makes the configuration of one operation. It is not cached: it carries ctx's
+// marks, which are the operation's (cluster.ThroughOutages). from must be the latest
+// revision, 0 for any, and to is the one to go back to, if there is one.
+func (r *realRunner) begin(ctx context.Context, contextName, ns, name string, from, to int) (*operation, error) {
 	if r.getterFn == nil {
 		return nil, errors.New("helm: action runner not fully configured")
 	}
@@ -192,51 +182,162 @@ func (r *realRunner) cfg(ctx context.Context, contextName, ns string) (*action.C
 	if err != nil {
 		return nil, err
 	}
-	return newConfiguration(getter, ns, r.logHandler)
+	op := &operation{log: &discreet{r.logHandler, &discreetState{}}}
+	if op.Configuration, err = newConfiguration(getter, ns, op.log); err != nil {
+		return nil, err
+	}
+	history, err := op.Releases.History(name)
+	if err != nil {
+		return nil, err
+	}
+	for _, rel := range history {
+		if rel := releaseToV1(ctx, rel); rel != nil {
+			op.revisions = append(op.revisions, rel)
+		}
+	}
+	if len(op.revisions) == 0 {
+		return nil, ErrReleaseNotFound
+	}
+	slices.SortFunc(op.revisions, func(a, b *release.Release) int { return a.Version - b.Version })
+	latest := op.revisions[len(op.revisions)-1]
+	if from != 0 && latest.Version != from {
+		return nil, ChangedError(latest.Version)
+	}
+	op.pinned = &pinned{Driver: op.Releases.Driver, latest: latest.Version}
+	op.Releases.Driver = op.pinned
+	concerned := slices.DeleteFunc(slices.Clone(op.revisions), func(rel *release.Release) bool { return rel != latest && rel.Version != to })
+	op.log.redact.Store(new(Redactor(concerned...)))
+	return op, nil
+}
+
+// failed is err without what the Secrets of the release hold.
+func (op *operation) failed(err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, driver.ErrReleaseExists) {
+		return &redactedError{"another Helm made a revision at the same moment. Nothing was done; look at the release again", err}
+	}
+	return &redactedError{(*op.log.redact.Load())(err.Error()), err}
+}
+
+// pinned are the revisions of a release for an action that was meant for its latest:
+// Helm looks by itself which one that is, and may find another one.
+type pinned struct {
+	driver.Driver
+	latest int
+	// made is the revision that the action wrote.
+	made *release.Release
+}
+
+func (p *pinned) Create(key string, rel ri.Releaser) error {
+	made, _ := rel.(*release.Release)
+	if made != nil && made.Version != p.latest+1 {
+		return ChangedError(made.Version - 1)
+	}
+	if err := p.Driver.Create(key, rel); err != nil {
+		return err
+	}
+	p.made = made
+	return nil
+}
+
+// ChangedError says at which revision a release is, which is not the one that an
+// action was meant for.
+type ChangedError int
+
+func (e ChangedError) Error() string {
+	return fmt.Sprintf("the release is at revision %d by now. Nothing was done; look at it again", int(e))
+}
+
+// defaultHistory is what the helm command keeps of a release.
+const defaultHistory = 10
+
+// historyLimit is how many revisions are kept, 0 for all of them. No release says with
+// which limit it was installed: one that has more than the helm command keeps, and
+// has lost none, has a larger one or none.
+func historyLimit(revisions []*release.Release) int {
+	n := len(revisions)
+	if n > defaultHistory && revisions[n-1].Version == n {
+		return 0
+	}
+	return max(n, defaultHistory)
 }
 
 func (r *realRunner) Rollback(ctx context.Context, contextName, ns, releaseName string, version int, opts RollbackOpts) error {
-	cfg, err := r.cfg(ctx, contextName, ns)
+	op, err := r.begin(ctx, contextName, ns, releaseName, opts.From, version)
 	if err != nil {
 		return err
 	}
-	rb := action.NewRollback(cfg)
+	rb := action.NewRollback(op.Configuration)
 	rb.Version = version
 	rb.Timeout = cmp.Or(opts.Timeout, defaultTimeout)
 	rb.DisableHooks = opts.DisableHooks
 	rb.WaitStrategy = pickWaitStrategy(opts.Wait)
-	return rb.Run(releaseName)
+	rb.ForceConflicts = opts.Force
+	if opts.Prune {
+		rb.MaxHistory = historyLimit(op.revisions)
+	}
+	rb.WaitOptions = waitUntil(opts.Stop)
+	err = op.failed(stopped(rb.Run(releaseName), opts.Stop))
+	// After a failed hook Helm leaves its revision as if it still worked on it, and
+	// refuses every upgrade from then on.
+	if made := op.pinned.made; err != nil && made != nil && made.Info.Status == common.StatusPendingRollback {
+		made.SetStatus(common.StatusFailed, fmt.Sprintf("Rollback %q failed: %s", releaseName, err))
+		if err := op.Releases.Update(made); err != nil {
+			slox.Warn(ctx, "helm: a failed rollback could not be marked as failed", "release", releaseName, "namespace", ns, "error", op.failed(err))
+		}
+	}
+	return err
+}
+
+// waitUntil has Helm wait no longer than ctx, nil for as long as it does.
+func waitUntil(ctx context.Context) []kube.WaitOption {
+	if ctx == nil {
+		return nil
+	}
+	return []kube.WaitOption{kube.WithWaitContext(ctx)}
+}
+
+// stopped is err, which says so if it is because stop ended the wait.
+func stopped(err error, stop context.Context) error {
+	if err != nil && stop != nil && stop.Err() != nil {
+		return fmt.Errorf("%w: %w", context.Cause(stop), err)
+	}
+	return err
 }
 
 func (r *realRunner) Uninstall(ctx context.Context, contextName, ns, releaseName string, opts UninstallOpts) error {
-	cfg, err := r.cfg(ctx, contextName, ns)
+	op, err := r.begin(ctx, contextName, ns, releaseName, opts.From, 0)
 	if err != nil {
 		return err
 	}
-	un := action.NewUninstall(cfg)
+	un := action.NewUninstall(op.Configuration)
 	un.Timeout = cmp.Or(opts.Timeout, defaultTimeout)
 	un.DisableHooks = opts.DisableHooks
 	un.KeepHistory = opts.KeepHistory
 	un.WaitStrategy = pickWaitStrategy(opts.Wait)
-	_, err = un.Run(releaseName)
-	return err
+	un.WaitOptions = waitUntil(opts.Stop)
+	if _, err = un.Run(releaseName); err != nil && op.log.why != nil {
+		err = fmt.Errorf("%w: %w", err, op.log.why)
+	}
+	return op.failed(stopped(err, opts.Stop))
 }
 
 func (r *realRunner) Test(ctx context.Context, contextName, ns, releaseName string, opts TestOpts) (TestResult, error) {
-	cfg, err := r.cfg(ctx, contextName, ns)
+	op, err := r.begin(ctx, contextName, ns, releaseName, 0, 0)
 	if err != nil {
 		return TestResult{}, err
 	}
-	tst := action.NewReleaseTesting(cfg)
+	tst := action.NewReleaseTesting(op.Configuration)
 	tst.Namespace = ns
 	tst.Timeout = cmp.Or(opts.Timeout, defaultTimeout)
 	if len(opts.Filters) > 0 {
 		tst.Filters = map[string][]string{action.IncludeNameFilter: opts.Filters}
 	}
-	if opts.Stop != nil {
-		tst.WaitOptions = []kube.WaitOption{kube.WithWaitContext(opts.Stop)}
-	}
+	tst.WaitOptions = waitUntil(opts.Stop)
 	reli, shutdown, err := tst.Run(releaseName)
+	err = op.failed(err)
 	if shutdown != nil {
 		defer func() { _ = shutdown() }()
 	}

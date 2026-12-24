@@ -12,8 +12,9 @@ let:
   status: "self.?spec.?status.orValue('')"
   action: "data.helm.?action.orValue(null)"
   latest: "data.helm.revisions[?0].?description.orValue('')"
-  word: "{'deployed': 'Deployed', 'failed': 'Failed', 'superseded': 'Superseded', 'uninstalled': 'Uninstalled', 'uninstalling': 'Uninstalling', 'pending-install': 'Pending Install', 'pending-upgrade': 'Pending Upgrade', 'pending-rollback': 'Pending Rollback'}[?let.status].orValue(let.status)"
+  word: "{'deployed': 'Deployed', 'failed': 'Failed', 'superseded': 'Superseded', 'uninstalled': 'Uninstalled', 'uninstalling': 'Uninstalling', 'pending-install': 'Pending Install', 'pending-upgrade': 'Pending Upgrade', 'pending-rollback': 'Pending Rollback', 'unreadable': 'Unreadable'}[?let.status].orValue(let.status)"
   gone: "let.status == 'uninstalled'"
+  lost: "let.status == 'unreadable'"
 blocks:
   - when: "sources.helm.state != 'pending' && sources.helm.failed"
     callout: {tone: error, title: The Secrets of this release cannot be read, body: "${sources.helm.problem}"}
@@ -24,14 +25,21 @@ blocks:
           callout:
             tone: "{'running': 'info', 'ok': 'ok', 'cancelled': 'info'}[?let.action.status].orValue('error')"
             title: "${let.action.label}${{'running': '…', 'ok': ': done', 'cancelled': ': cancelled'}[?let.action.status].orValue(': failed')}"
-            body: "${let.action.status == 'running' ? 'Helm is at work. This can take minutes, and goes on when you leave this page.' : let.action.result}"
+            body: "${let.action.status == 'running' ? 'Helm is at work. This can take minutes, and goes on when you leave this page. When you quit klados, it gives Helm 10 seconds to finish, and then stops it: a rollback is marked as failed.' : let.action.result}"
             live: true
         - when: "let.action != null && let.action.log != ''"
           code: let.action.log
           title: Logs of the tests
           language: log
           maxLines: 15
-        - when: "data.helm.damaged[?0].?revision.orValue(0) > spec.revision"
+        - when: let.lost
+          callout:
+            tone: error
+            title: This release cannot be read
+            body: "Neither klados nor Helm can read a Secret of it, so Helm cannot upgrade, roll back or uninstall it. What it made stays in the cluster. The newest, ${data.helm.damaged[?0].?secret.orValue('')}: ${data.helm.damaged[?0].?why.orValue('')}"
+            actions:
+              - {id: secrets, label: Show its Secrets, navigate: {to: tab, tab: helm-history}}
+        - when: "!let.lost && data.helm.damaged[?0].?revision.orValue(0) > spec.revision"
           callout:
             tone: error
             title: "Revision ${data.helm.damaged[0].revision} cannot be read"
@@ -67,7 +75,7 @@ blocks:
         - {label: Home, when: "!sources.helm.failed && data.helm.home != ''", value: {link: data.helm.home}}
   - when: "!sources.helm.failed && data.helm.deprecated"
     callout: {tone: warn, title: The chart is deprecated}
-  - when: let.known
+  - when: let.known && !let.lost
     actions:
       - id: rollback
         label: Roll back…
@@ -108,7 +116,7 @@ dialogs:
                 rows: data.plan.changes
                 paged: true
                 columns:
-                  - {label: What happens, value: {badge: row.what, tone: "row.what == 'Delete' ? 'error' : 'ok'"}}
+                  - {label: What happens, value: {badge: row.what, tone: "{'Delete': 'error', 'Keep': 'ok'}[?row.what].orValue('neutral')"}}
                   - {label: Namespace, value: row.namespace}
                   - {label: Object, value: {text: "row.kind + '/' + row.name", maxLines: 0}}
             - when: data.plan.kept > 0
@@ -127,3 +135,5 @@ dialogs:
       args: {from: data.plan.from}
       mutates: true
       intent: danger
+      disabledWhen: "sources.plan.state == 'pending' || sources.plan.failed"
+      disabledReason: "${sources.plan.failed ? sources.plan.problem : 'klados still looks at the release'}"

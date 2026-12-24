@@ -19,7 +19,9 @@ import (
 
 	"github.com/Vilsol/klados/internal/helm"
 	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
+	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/shell"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
@@ -165,4 +167,17 @@ func atAHelmRelease(t *testing.T, width int, theme string) {
 		says(u, "Uninstall shop")
 		shots("uninstalled")
 	})
+}
+
+// What klados would stop halfway is said before it is closed.
+func TestAUserQuitsWhileHelmIsAtWork(t *testing.T) {
+	r := open(t, uitest.New(t, two()), 1000, 700)
+	u := sit(t, r.w)
+	u.client = r
+	r.plugins.Now.Operations = []services.Operation{{ID: "1", Plugin: ui.App, Label: "Roll back shop to revision 1", Whole: true, Status: services.ActionRunning}}
+	u.press("Ctrl+Q")
+	u.sees("dialog", "Quit now?")
+	u.sees("text", "Roll back shop to revision 1 is not done. The window closes, and klados gives it 10 seconds to finish. Then it is stopped, which can leave it half done.")
+	u.click("button", "Stay")
+	u.misses("dialog", "Quit now?")
 }

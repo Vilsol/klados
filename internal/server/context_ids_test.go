@@ -253,14 +253,6 @@ func TestContextRefs_StreamsAndHelmByIDNotName(t *testing.T) {
 	_, err = p.c.exec.OpenExecSession(ctx, &kladosv1.OpenExecSessionRequest{Context: "prod", Namespace: ns, PodName: pod})
 	assertNotFound(t, err, "prod")
 
-	_, err = p.c.helm.GetHistory(ctx, &kladosv1.HelmReleaseRequest{Context: p.second, Namespace: ns, ReleaseName: "r"})
-	testza.AssertTrue(t, err == nil || !strings.Contains(err.Error(), "not connected"), "by id it reaches the connected cluster: %v", err)
-	_, err = p.c.helm.GetHistory(ctx, &kladosv1.HelmReleaseRequest{Context: p.first, Namespace: ns, ReleaseName: "r"})
-	testza.AssertNotNil(t, err)
-	testza.AssertContains(t, err.Error(), `not connected to "prod · a.yaml"`)
-	_, err = p.c.helm.GetHistory(ctx, &kladosv1.HelmReleaseRequest{Context: "prod", Namespace: ns, ReleaseName: "r"})
-	assertNotFound(t, err, "prod")
-
 	testza.AssertNoError(t, p.srv.Start(p.srv.ctx))
 	t.Cleanup(func() { _ = p.srv.Stop() })
 	auth := http.Header{"Cookie": {tokenCookie(p.srv)}}

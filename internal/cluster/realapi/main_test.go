@@ -192,4 +192,4 @@ func must(t testing.TB, err error) {
 
 var deleteNow = metav1.DeleteOptions{GracePeriodSeconds: new(int64)}
 
-var getOptions, updateOptions, logOptions = metav1.GetOptions{}, metav1.UpdateOptions{}, &corev1.PodLogOptions{}
+var getOptions, listOptions, updateOptions, logOptions = metav1.GetOptions{}, metav1.ListOptions{}, metav1.UpdateOptions{}, &corev1.PodLogOptions{}

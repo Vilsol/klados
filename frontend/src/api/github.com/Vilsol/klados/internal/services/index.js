@@ -7,7 +7,6 @@ import * as ClusterService from "./clusterservice.js";
 import * as ConfigService from "./configservice.js";
 import * as DrainService from "./drainservice.js";
 import * as ExecService from "./execservice.js";
-import * as HelmService from "./helmservice.js";
 import * as LogService from "./logservice.js";
 import * as MetricsService from "./metricsservice.js";
 import * as PluginService from "./pluginservice.js";
@@ -22,7 +21,6 @@ export {
     ConfigService,
     DrainService,
     ExecService,
-    HelmService,
     LogService,
     MetricsService,
     PluginService,
@@ -36,10 +34,6 @@ export {
 export {
     CapabilityState,
     ClusterInfo,
-    HelmPermissions,
-    HelmRollbackOpts,
-    HelmTestOpts,
-    HelmUninstallOpts,
     ListResult,
     ManagedPodDTO,
     OrphanPodDTO,

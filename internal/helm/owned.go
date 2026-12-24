@@ -1,6 +1,7 @@
 package helm
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"sort"
@@ -8,14 +9,14 @@ import (
 	"sync"
 
 	"github.com/Vilsol/slox"
+	release "helm.sh/helm/v4/pkg/release/v1"
 	"sigs.k8s.io/yaml"
 )
 
-// resourceGetter abstracts the cluster lookups that owned-resource discovery
-// needs. Task 3 wires the real implementation.
-type resourceGetter interface {
-	// Exists checks whether (gvr, ns, name) currently exists in the cluster.
-	Exists(ctx context.Context, contextName, gvr, namespace, name string) (bool, error)
+// Getter reads the objects of a release.
+type Getter interface {
+	// Get is an object, nil for none.
+	Get(ctx context.Context, contextName, gvr, namespace, name string) (map[string]any, error)
 
 	// ListByLabel lists objects of the given GVR in the given namespace
 	// matching the label selector and returns each as an unstructured map.
@@ -53,13 +54,13 @@ type OwnedRef struct {
 	Namespace      string
 	Name           string
 	ResourcePolicy string
-	Exists         bool
-	// Unknown: the cluster did not say whether it exists.
-	Unknown bool
+	// Live is the object as the cluster has it, nil for none, and Err why it could
+	// not be read.
+	Live map[string]any
+	Err  error
 }
 
 // defaultLabelScanGVRs is the bounded set walked by the label-fallback pass.
-// Keep this list short — broader scans require scanAll=true.
 var defaultLabelScanGVRs = []string{
 	"apps.v1.deployments",
 	"apps.v1.statefulsets",
@@ -93,58 +94,34 @@ func OwnedBy(obj map[string]any, releaseNamespace, releaseName string) bool {
 	return name == releaseName && (!hasNS || ns == releaseNamespace)
 }
 
-// GetOwnedResources returns the union of (a) the resources declared in the
-// release's manifest and (b) anything in the cluster bearing the standard
-// Helm management labels for this release. Existence is filled in via the
-// injected resourceGetter.
-//
-// If scanAll is true, the label-fallback pass walks every namespaced GVR
-// the cluster serves instead of the bounded default set.
-func (b *Backend) GetOwnedResources(
-	ctx context.Context,
-	contextName, namespace, releaseName string,
-	scanAll bool,
-	getter resourceGetter,
-) ([]OwnedRef, error) {
-	rel, err := b.releaseAtRevision(ctx, contextName, namespace, releaseName, 0)
-	if err != nil {
-		return nil, err
-	}
-	refs := parseManifest(rel.Manifest, namespace)
-
-	kinds := getter.Kinds(contextName)
-	served := make(map[string]Kind, len(kinds))
-	for _, k := range kinds {
+// lookUp reads the objects, with the GVR and, for one of the whole cluster, the
+// namespace that the cluster knows them by.
+func lookUp(ctx context.Context, contextName string, refs []OwnedRef, g Getter) {
+	served := map[string]Kind{}
+	for _, k := range g.Kinds(contextName) {
 		served[k.GVR[:max(strings.LastIndex(k.GVR, "."), 0)]+"|"+k.Kind] = k
 	}
-	for i := range refs {
-		gvr := refs[i].GVR
-		if k, ok := served[gvr[:strings.LastIndex(gvr, ".")]+"|"+refs[i].Kind]; ok {
-			refs[i].GVR = k.GVR
+	eachOf(refs, func(ref *OwnedRef) {
+		if k, ok := served[ref.GVR[:strings.LastIndex(ref.GVR, ".")]+"|"+ref.Kind]; ok {
+			ref.GVR = k.GVR
 			if !k.Namespaced {
-				refs[i].Namespace = ""
+				ref.Namespace = ""
 			}
 		}
-	}
-
-	eachOf(refs, func(ref *OwnedRef) {
-		ok, err := getter.Exists(ctx, contextName, ref.GVR, ref.Namespace, ref.Name)
-		if err != nil {
-			slox.Warn(ctx, "helm owned: existence check failed", "gvr", ref.GVR, "name", ref.Name, "err", err)
+		if ref.Live, ref.Err = g.Get(ctx, contextName, ref.GVR, ref.Namespace, ref.Name); ref.Err != nil {
+			slox.Debug(ctx, "helm owned: object could not be read", "gvr", ref.GVR, "name", ref.Name, "error", ref.Err)
 		}
-		ref.Exists, ref.Unknown = ok, err != nil
 	})
+}
+
+// Owned are the objects in the manifest of a release, and what else is marked as its
+// own in the cluster.
+func Owned(ctx context.Context, contextName string, rel *release.Release, getter Getter) []OwnedRef {
+	namespace := rel.Namespace
+	refs := refsOf(documents(rel.Manifest, namespace))
+	lookUp(ctx, contextName, refs, getter)
 
 	// Label-fallback pass.
-	scanGVRs := defaultLabelScanGVRs
-	if scanAll {
-		scanGVRs = nil
-		for _, k := range kinds {
-			if k.Namespaced {
-				scanGVRs = append(scanGVRs, k.GVR)
-			}
-		}
-	}
 	seen := map[string]bool{}
 	for _, r := range refs {
 		seen[r.GVR+"|"+r.Namespace+"|"+r.Name] = true
@@ -153,8 +130,8 @@ func (b *Backend) GetOwnedResources(
 		gvr   string
 		items []map[string]any
 	}
-	scans := make([]scan, len(scanGVRs))
-	for i, gvr := range scanGVRs {
+	scans := make([]scan, len(defaultLabelScanGVRs))
+	for i, gvr := range defaultLabelScanGVRs {
 		scans[i].gvr = gvr
 	}
 	eachOf(scans, func(s *scan) {
@@ -166,7 +143,7 @@ func (b *Backend) GetOwnedResources(
 	for _, s := range scans {
 		gvr := s.gvr
 		for _, obj := range s.items {
-			if !OwnedBy(obj, namespace, releaseName) {
+			if !OwnedBy(obj, namespace, rel.Name) {
 				continue
 			}
 			meta, _ := obj["metadata"].(map[string]any)
@@ -188,7 +165,7 @@ func (b *Backend) GetOwnedResources(
 				GVR:        gvr,
 				Namespace:  ns,
 				Name:       name,
-				Exists:     true,
+				Live:       obj,
 			})
 		}
 	}
@@ -202,102 +179,125 @@ func (b *Backend) GetOwnedResources(
 		}
 		return refs[i].Name < refs[j].Name
 	})
-	return refs, nil
+	return refs
 }
 
-// parseManifest splits a multi-document YAML manifest and returns OwnedRef
-// entries for each meaningful document. defaultNS is used when a document
-// omits metadata.namespace.
-func parseManifest(manifest, defaultNS string) []OwnedRef {
-	if strings.TrimSpace(manifest) == "" {
-		return nil
+// document is one object of a manifest.
+type document struct {
+	OwnedRef
+	object map[string]any
+	// keep: its document has the policy to keep it. That of an object in a list is
+	// the list's.
+	keep bool
+}
+
+// key is what makes it the same object to Helm.
+func (d document) key() string {
+	group, _, _ := strings.Cut(d.APIVersion, "/")
+	if group == d.APIVersion {
+		group = ""
 	}
-	docs := splitYAMLDocs(manifest)
+	return group + "|" + d.Kind + "|" + d.Namespace + "|" + d.Name
+}
+
+func refsOf(docs []document) []OwnedRef {
+	refs := make([]OwnedRef, len(docs))
+	for i, d := range docs {
+		refs[i] = d.OwnedRef
+	}
+	return refs
+}
+
+// documents are the objects of a manifest, also those in lists, each once.
+// defaultNS is the namespace of one that names none.
+func documents(manifest, defaultNS string) []document {
 	seen := map[string]bool{}
-	out := make([]OwnedRef, 0, len(docs))
-	for _, doc := range docs {
-		if strings.TrimSpace(doc) == "" {
-			continue
-		}
+	var out []document
+	for _, part := range splitManifest(manifest) {
 		var m map[string]any
-		if err := yaml.Unmarshal([]byte(doc), &m); err != nil || m == nil {
+		if err := yaml.Unmarshal([]byte(part.text), &m); err != nil {
 			continue
 		}
-		apiVersion, _ := m["apiVersion"].(string)
-		kind, _ := m["kind"].(string)
-		meta, _ := m["metadata"].(map[string]any)
-		if meta == nil {
-			continue
-		}
-		name, _ := meta["name"].(string)
-		ns, _ := meta["namespace"].(string)
-		if ns == "" {
-			ns = defaultNS
-		}
-		if name == "" || apiVersion == "" || kind == "" {
-			continue
-		}
-		policy := ""
-		if anns, ok := meta["annotations"].(map[string]any); ok {
-			if p, ok := anns["helm.sh/resource-policy"].(string); ok {
-				policy = p
+		keep := strings.EqualFold(strings.TrimSpace(policyOf(m)), "keep")
+		for _, obj := range flat(m) {
+			apiVersion, _ := obj["apiVersion"].(string)
+			kind, _ := obj["kind"].(string)
+			meta, _ := obj["metadata"].(map[string]any)
+			name, _ := meta["name"].(string)
+			ns, _ := meta["namespace"].(string)
+			if name == "" || apiVersion == "" || kind == "" {
+				continue
+			}
+			d := document{object: obj, keep: keep, OwnedRef: OwnedRef{
+				APIVersion: apiVersion, Kind: kind, GVR: apiVersionKindToGVR(apiVersion, kind),
+				Namespace: cmp.Or(ns, defaultNS), Name: name, ResourcePolicy: policyOf(obj),
+			}}
+			if !seen[d.key()] {
+				seen[d.key()] = true
+				out = append(out, d)
 			}
 		}
-		gvr := apiVersionKindToGVR(apiVersion, kind)
-		key := gvr + "|" + ns + "|" + name
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		out = append(out, OwnedRef{
-			APIVersion:     apiVersion,
-			Kind:           kind,
-			GVR:            gvr,
-			Namespace:      ns,
-			Name:           name,
-			ResourcePolicy: policy,
-		})
 	}
 	return out
 }
 
-// splitYAMLDocs splits a manifest at its "---". One that is indented is in a text
-// of a document. It strips empty and comment-only documents.
-func splitYAMLDocs(manifest string) []string {
-	lines := strings.Split(manifest, "\n")
-	var docs []string
-	var cur []string
-	flush := func() {
-		text := strings.Join(cur, "\n")
-		cur = cur[:0]
-		// Strip pure-comment / empty docs.
-		hasContent := false
-		for _, l := range strings.Split(text, "\n") {
-			t := strings.TrimSpace(l)
-			if t == "" || strings.HasPrefix(t, "#") {
-				continue
-			}
-			hasContent = true
-			break
-		}
-		if hasContent {
-			docs = append(docs, text)
-		}
+func policyOf(obj map[string]any) string {
+	meta, _ := obj["metadata"].(map[string]any)
+	annotations, _ := meta["annotations"].(map[string]any)
+	policy, _ := annotations["helm.sh/resource-policy"].(string)
+	return policy
+}
+
+// flat is obj, or the objects in it if it is a list. As for the API machinery, those
+// of a ConfigMapList need not say that they are ConfigMaps.
+func flat(obj map[string]any) []map[string]any {
+	items, list := obj["items"].([]any)
+	if !list {
+		return []map[string]any{obj}
 	}
-	for _, l := range lines {
-		if rest, ok := strings.CutPrefix(l, "---"); ok && (rest == "" || strings.ContainsRune(" \t\r", rune(rest[0]))) {
-			flush()
-			l = rest // a comment, or the document itself
+	kind, _ := obj["kind"].(string)
+	kind = strings.TrimSuffix(kind, "List")
+	var out []map[string]any
+	for _, item := range items {
+		item, ok := item.(map[string]any)
+		if !ok {
+			continue
 		}
-		cur = append(cur, l)
+		if own, _ := item["kind"].(string); own == "" && kind != "" {
+			item["kind"], item["apiVersion"] = kind, obj["apiVersion"]
+		}
+		out = append(out, flat(item)...)
 	}
-	flush()
-	return docs
+	return out
+}
+
+// part is a document of a manifest behind what separates it from the one before: ""
+// for the first, "---", or "..." which ends one.
+type part struct{ separator, text string }
+
+// splitManifest cuts a manifest where YAML does. A "---" that is indented is in a text
+// of a document. What it returns is all of the manifest.
+func splitManifest(manifest string) []part {
+	out := []part{{}}
+	start := 0
+	for at := 0; at < len(manifest); {
+		line := manifest[at:]
+		if i := strings.IndexByte(line, '\n'); i >= 0 {
+			line = line[:i+1]
+		}
+		if (strings.HasPrefix(line, "---") || strings.HasPrefix(line, "...")) && (len(line) == 3 || strings.ContainsRune(" \t\r\n", rune(line[3]))) {
+			out[len(out)-1].text = manifest[start:at]
+			out = append(out, part{separator: line[:3]})
+			start = at + 3 // a comment, or the document itself, may follow
+		}
+		at += len(line)
+	}
+	out[len(out)-1].text = manifest[start:]
+	return out
 }
 
 // apiVersionKindToGVR maps (apiVersion, kind) into the klados dot-separated
-// GVR, guessing the plural: GetOwnedResources corrects it for what the cluster
-// serves.
+// GVR, guessing the plural: lookUp corrects it for what the cluster serves.
 func apiVersionKindToGVR(apiVersion, kind string) string {
 	group := ""
 	version := apiVersion
