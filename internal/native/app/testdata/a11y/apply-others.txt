@@ -4,6 +4,8 @@ text "1 changed"
 group "Applying this to prod would change 2 fields of 1 object that others manage, such as an autoscaler or another tool." live
 group "Objects" (1 changed)
 item "ConfigMap ns-000/web" (would be changed, with 2 fields taken over) selected
+scrollbar "Horizontal scrollbar"
+scrollbar "Vertical scrollbar"
 button "ConfigMap ns-000/web: Leave the object out" (Nothing of the object is sent.)
 button "ConfigMap ns-000/web: Leave those fields out" (Left out, these fields stay as they are and the rest is applied.)
 button "ConfigMap ns-000/web: Take them over" (Taken over, they are klados' own, and who managed them may still change them back.) selected focused
@@ -25,9 +27,13 @@ text "data.size"
 text "hpa"
 text "\"5\""
 text "\"3\""
+scrollbar "Horizontal scrollbar"
+scrollbar "Vertical scrollbar"
 textarea "Changes of ConfigMap ns-000/web" (3 added, 2 removed) read-only
 scrollbar "Scroll up and down"
 scrollbar "Scroll sideways"
+scrollbar "Horizontal scrollbar"
+scrollbar "Vertical scrollbar"
 button "Cancel"
 button "Back to the text"
 button "Apply 1 object" selected

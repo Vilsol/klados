@@ -28,6 +28,12 @@ const (
 // is asked about them.
 func (i *Item) Fields() []services.FieldConflict { return i.whole.Conflicts }
 
+// Unnamed reports whether one of the Fields cannot be left out, as only another
+// version of the kind has it.
+func (i *Item) Unnamed() bool {
+	return slices.ContainsFunc(i.Fields(), func(c services.FieldConflict) bool { return c.Unnamed })
+}
+
 // Count is how many Fields there are: one may have several managers.
 func (i *Item) Count() int { return len(fieldNames(i.Fields())) }
 

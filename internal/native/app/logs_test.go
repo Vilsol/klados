@@ -154,6 +154,26 @@ func TestLogsStayFromPodToPod(t *testing.T) {
 	u.isAt("textarea", "Logs of deployment "+prod.API.Name(synthetic.GVRDeployments, 0))
 }
 
+// The log of each pod is painted when the user goes to it, not only read out, and also
+// if nothing more is written to any of them.
+func TestLogsOfEachPodArePainted(t *testing.T) {
+	u, prod, _ := logReader(t)
+	for i := range 3 {
+		namespace, name := prod.Pod(i)
+		prod.Logs.Container(namespace, name, "app").Write("I am " + name)
+	}
+	for i := range 9 {
+		_, name := prod.Pod(i % 3)
+		u.click("item", name)
+		if i == 0 {
+			u.click("tab", "Logs")
+		}
+		u.reads("textarea", "Log of pod "+name, "1 line, following. I am "+name)
+		u.until("the page of "+name, func() bool { return u.client.held.page == nil })
+		testza.AssertTrue(t, u.client.logs.view.Draws() > 0, "%d: the log of %s is not on screen", i, name)
+	}
+}
+
 func TestLogsHaveTheFontOfTerminals(t *testing.T) {
 	u, prod, app := logReader(t)
 	_, name := prod.Pod(0)

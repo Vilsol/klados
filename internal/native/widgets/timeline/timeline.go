@@ -50,13 +50,14 @@ type View struct {
 	over    int     // the step under the pointer, -1 for none
 	x, w    float32 // of the bars in the window
 
+	is      look.Drawing
 	version uint64
 	drawn   any // what version is of
 	// Draws counts how often the canvas was drawn, for tests.
 	Draws int
 }
 
-func New(opt Options) *View { return &View{opt: opt, held: -1, over: -1} }
+func New(opt Options) *View { return &View{opt: opt, held: -1, over: -1, is: look.NewDrawing()} }
 
 // Set is what to show: when the events were, the range that is chosen, and how
 // far back they go, in words.
@@ -119,7 +120,7 @@ func (v *View) View(w *gui.Window) gui.View {
 			}),
 			gui.Column(gui.ContainerCfg{
 				Sizing: gui.FillFill, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, AmendLayout: v.place, Content: []gui.View{gui.DrawCanvas(gui.DrawCanvasCfg{
-					ID: v.opt.ID + ":bars", Sizing: gui.FillFill, Version: v.version, Clip: true, OnDraw: func(dc *gui.DrawContext) { v.draw(dc, c, focused) },
+					ID: v.opt.ID + ":bars", Sizing: gui.FillFill, Version: v.is.Version(v.version), Clip: true, OnDraw: func(dc *gui.DrawContext) { v.draw(dc, c, focused) },
 					OnClick: v.onPress, OnMouseMove: v.onMove, OnMouseLeave: v.onLeave,
 				})},
 			}),

@@ -73,8 +73,12 @@ func TestDisconnectWithTheListOpenFreesItsOutput(t *testing.T) {
 
 	r.e.RememberContext(podsKey.Context)
 	_, release = r.acquire(t, podsKey, 0, n, "3")
-	waitFor(t, 30*time.Second, "outputs again", func() bool { _, total := stats(t, r.e); return total.Live == n })
-	testza.AssertEqual(t, plugin.OutputFresh.String(), r.e.Output(outRef(podsKey, 0, "guest-echo")).State.String())
+	// Calls counts a call before it is made: its output may come only now, for the
+	// version from before, and is computed anew.
+	waitFor(t, 30*time.Second, "outputs again", func() bool {
+		_, total := stats(t, r.e)
+		return total.Live == n && r.e.Output(outRef(podsKey, 0, "guest-echo")).State == plugin.OutputFresh
+	})
 	release()
 	_, total = stats(t, r.e)
 	testza.AssertEqual(t, n, total.Retained, "a connected cluster's outputs are retained")

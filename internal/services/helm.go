@@ -98,7 +98,10 @@ const (
 	helmStops = 5 * time.Second
 )
 
-var errClosed = errors.New("klados was closed before Helm was done")
+var (
+	errClosed = errors.New("klados was closed before Helm was done")
+	errCutOff = errors.New("the connection to the cluster was closed before Helm was done")
+)
 
 // Shutdown lets Helm finish what it is in the middle of, and has it give up what it
 // still waits for then, so that the release says that it failed.
@@ -129,6 +132,17 @@ func (s *HelmService) Shutdown() error {
 		slox.Warn(s.ctx, "klados ends in the middle of an action of Helm: its release stays as it is, pending or uninstalling")
 	}
 	return nil
+}
+
+// waitsFor ends with what Helm needs to see the end of an action on a context: klados,
+// and the connection, on which Helm would go on asking in vain.
+func (s *HelmService) waitsFor(id string) (stop context.Context, done func()) {
+	stop, cancel := context.WithCancelCause(s.stop)
+	forget := func() bool { return true }
+	if conn, err := s.cluster.GetConnection(id); err == nil {
+		forget = context.AfterFunc(conn.Context(), func() { cancel(errCutOff) })
+	}
+	return stop, func() { forget(); cancel(nil) }
 }
 
 // toItsEnd runs an action that klados does not end in the middle of.
@@ -291,7 +305,9 @@ func (s *HelmService) Rollback(ctx context.Context, contextName, namespace, rele
 		}
 		// Helm refuses the whole rollback when it may not delete old revisions.
 		opts.Prune, _ = s.cluster.CheckAccess(ctx, id, namespace, "delete", "", "secrets")
-		opts.Stop = s.stop
+		var done func()
+		opts.Stop, done = s.waitsFor(id)
+		defer done()
 		return s.toItsEnd(func() error {
 			return s.actions.Rollback(wholeAction(ctx), id, namespace, releaseName, revision, opts)
 		})
@@ -312,7 +328,9 @@ func (s *HelmService) Uninstall(ctx context.Context, contextName, namespace, rel
 		if err := s.requireAccess(ctx, id, namespace, uninstallVerb(opts.KeepHistory), "", "secrets"); err != nil {
 			return err
 		}
-		opts.Stop = s.stop
+		var done func()
+		opts.Stop, done = s.waitsFor(id)
+		defer done()
 		return s.toItsEnd(func() error { return s.actions.Uninstall(wholeAction(ctx), id, namespace, releaseName, opts) })
 	})
 }

@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -60,6 +61,7 @@ func templatedAt(t *testing.T, writes bool, template string, width, height int) 
 	u.client = r
 	u.click("item", "prod")
 	u.click("button", "Name")
+	u.until("the pods by name", func() bool { return slices.IsSorted(u.items()) && slices.Contains(u.items(), pod(0)) })
 	u.click("item", pod(0))
 	u.click("tab", "Mark")
 	u.isAt("group", "Mark of Pod "+pod(0))

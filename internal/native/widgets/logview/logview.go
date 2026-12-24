@@ -56,6 +56,7 @@ type Log struct {
 	w       *gui.Window // that it was drawn in
 	p       term.Painter
 	focused bool
+	is      look.Drawing
 	drawn   core.Drawn
 	version uint64
 	// Where the text is in the window, and its size, from the last layout.
@@ -89,7 +90,7 @@ type drag struct {
 
 // New is the widget for a view.
 func New(v *core.View, opt Options) *Log {
-	l := &Log{V: v, Size: term.FontSize, opt: opt}
+	l := &Log{V: v, Size: term.FontSize, opt: opt, is: look.NewDrawing()}
 	l.spoken.l = l
 	l.vbar = look.Bar{
 		ID: l.id("vbar"),
@@ -149,7 +150,7 @@ func (l *Log) rows() uint64 {
 		l.drawn = now
 		l.version++
 	}
-	return l.version
+	return l.is.Version(l.version)
 }
 
 // View is the widget, as large as there is room.

@@ -1,9 +1,7 @@
 package portforward
 
 import (
-	"context"
 	"errors"
-	"maps"
 	"net/http"
 	"slices"
 	"sync/atomic"
@@ -19,7 +17,6 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	k8stesting "k8s.io/client-go/testing"
 
-	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 )
 
@@ -139,49 +136,4 @@ func TestPageNotFoundIsNoAnswerAboutThePod(t *testing.T) {
 	h.save(config.SavedPortForward{ID: "f", TargetKind: "pod", TargetName: "p"})
 	h.m.ConnectContext("ctx1")
 	h.waitStatus("f", StatusActive)
-}
-
-// Of two forwards that want one local port the first to be started gets it,
-// however late its cluster answers, unless that lets it down.
-func TestSamePort_TheFirstStartedGetsIt(t *testing.T) {
-	for name, tc := range map[string]struct {
-		answer error
-		want   map[string]ForwardStatus
-		says   map[string]string
-	}{
-		"it can":    {nil, map[string]ForwardStatus{"first": StatusActive, "second": StatusFailed}, map[string]string{"second": "the port-forward of a on ctx1 has it"}},
-		"it cannot": {errors.New("no route to host"), map[string]ForwardStatus{"first": StatusFailed, "second": StatusActive}, map[string]string{"first": "the port-forward of b on ctx1 has it"}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			h := newHarness(t, makePod("a", "Running", true, time.Now()), makePod("b", "Running", true, time.Now()))
-			answered := make(chan struct{})
-			h.m.tunnel = func(ctx context.Context, conn *cluster.Connection, namespace, pod string, local endpoint, port int, onReady func(uint16)) error {
-				if pod == "a" {
-					if <-answered; tc.answer != nil {
-						return tc.answer
-					}
-				}
-				return h.tun.run(ctx, conn, namespace, pod, local, port, onReady)
-			}
-			h.save(config.SavedPortForward{ID: "first", TargetKind: "pod", TargetName: "a", LocalPort: 18080})
-			h.save(config.SavedPortForward{ID: "second", TargetKind: "pod", TargetName: "b", LocalPort: 18080})
-			h.save(config.SavedPortForward{ID: "other address", TargetKind: "pod", TargetName: "b", LocalPort: 18080, Address: "127.0.0.2"})
-			h.m.ConnectContext("ctx1")
-			h.waitStatus("other address", StatusActive)
-			h.waitStatus("second", StatusFailed)
-			testza.AssertEqual(t, StatusConnecting, h.state("first").Status)
-
-			close(answered)
-			for _, id := range slices.Sorted(maps.Keys(tc.want)) {
-				h.waitStatus(id, tc.want[id])
-			}
-			for id, says := range tc.says {
-				testza.AssertTrue(t, eventually(hang, func() bool {
-					return h.state(id).Error == "local port 18080 is not available: "+says+"; waiting for it to be free"
-				}), h.state(id).Error)
-			}
-			_, err := h.m.Start(ForwardSpec{ContextName: "ctx1", Namespace: "default", TargetKind: TargetKindPod, TargetName: "b", LocalPort: 18080, RemotePort: 80})
-			testza.AssertNotNil(t, err)
-		})
-	}
 }

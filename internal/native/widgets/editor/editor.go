@@ -98,6 +98,7 @@ type Editor struct {
 	fontH    float32
 	advances map[string]float32
 
+	is      look.Drawing
 	version uint64 // of all that is drawn, but for the session's own
 	focused bool
 	// told is what tellHere said last, and toldIn whether the text had the
@@ -148,7 +149,7 @@ type seen struct {
 
 // New is the widget for a session.
 func New(s *core.Session, opt Options) *Editor {
-	e := &Editor{S: s, opt: opt, guides: !opt.Plain}
+	e := &Editor{S: s, opt: opt, guides: !opt.Plain, is: look.NewDrawing()}
 	e.vbar = look.Bar{
 		ID:     e.id("vbar"),
 		Range:  func() (size, content, pos float64) { return float64(s.View.Height), e.contentHeight(), s.View.ScrollY },
@@ -219,7 +220,7 @@ func (e *Editor) again(w *gui.Window) {
 }
 
 // drawn is the version of what the canvases show.
-func (e *Editor) drawn() uint64 { return e.version<<24 ^ e.S.Doc.Version() }
+func (e *Editor) drawn() uint64 { return e.is.Version(e.version, e.S.Doc.Version()) }
 
 func (e *Editor) setStyles(w *gui.Window) {
 	theme := gui.CurrentTheme()

@@ -149,7 +149,7 @@ func TestAnswers_AreTheWebApps(t *testing.T) {
 	}
 	for _, words := range []string{
 		answers[manifest.LeaveFields].label, answers[manifest.LeaveFields].then, answers[manifest.TakeFields].label, answers[manifest.TakeFields].then,
-		takeOver, `["Field", "Managed by", "Now", "Would become"]`, notSet, differ, "that others manage, such as an autoscaler or another tool.",
+		takeOver, `["Field", "Managed by", "Now", "Would become"]`, notSet, strings.TrimSpace(differ), unshown, unnamed, "that others manage, such as an autoscaler or another tool.",
 	} {
 		testza.AssertContains(t, web.String(), words)
 	}

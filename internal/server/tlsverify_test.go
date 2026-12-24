@@ -151,9 +151,9 @@ func TestSkipTLSVerify_AtOnceAndForOneCluster(t *testing.T) {
 	// What ran over the connection without the check has ended when this returns.
 	old, err := c.App.ClusterManager().GetConnection(c.id("home"))
 	testza.AssertNoError(t, err)
-	asked := len(c.m.Clusters["home"].Asked())
 	c.skip("home", false)
 	testza.AssertNotNil(t, old.Context().Err())
+	asked := len(c.m.Clusters["home"].Asked())
 	_, err = sh.Write([]byte("x"))
 	_, rest := io.ReadAll(sh)
 	ended, ok := errors.AsType[*exec.EndedError](rest)
@@ -162,7 +162,7 @@ func TestSkipTLSVerify_AtOnceAndForOneCluster(t *testing.T) {
 	refused("home", homeForward)
 	home(5, "its certificate is not trusted: x509: certificate signed by unknown authority")
 	realtimetest.Eventually(t, "the shell is gone", func() bool { return c.m.Clusters["home"].Shells.Running() == 0 })
-	testza.AssertEqual(t, asked, len(c.m.Clusters["home"].Asked()), "nothing was sent")
+	testza.AssertEqual(t, []string{}, c.m.Clusters["home"].Asked()[asked:], "nothing was sent")
 	testza.AssertEqual(t, 0, len(c.m.Clusters["prod"].Asked()), "and nothing to the other")
 }
 
