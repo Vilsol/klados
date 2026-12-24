@@ -65,7 +65,9 @@ func TestManifest(t *testing.T) {
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "klados", Labels: deployment.Spec.Template.Labels}, Spec: deployment.Spec.Template.Spec}
 	_, err = a.kube.CoreV1().Pods("klados").Create(a.ctx, pod, metav1.CreateOptions{})
 	must(t, err)
-	testza.AssertNotNil(t, pod.Spec.SecurityContext.FSGroup, "the volume would belong to root")
+	if sc := pod.Spec.SecurityContext; sc == nil || sc.FSGroup == nil {
+		t.Error("without an fsGroup the volume belongs to root")
+	}
 
 	// Nor one that fills the role `view` with this one's rules.
 	view, err := a.kube.RbacV1().ClusterRoles().Get(a.ctx, "view", metav1.GetOptions{})
