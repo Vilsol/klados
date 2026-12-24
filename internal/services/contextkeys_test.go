@@ -116,6 +116,8 @@ func TestMigrateContextState_OldFiles(t *testing.T) {
 		testza.AssertEqual(t, "", c.StartupCluster)
 		testza.AssertLen(t, c.KnownContexts, 7, "the id memory is saved")
 	})
+	testza.AssertEqual(t, "Prod (EKS)", mgr.DisplayName(id(eksName)), "names that the settings had by name hold at once")
+	testza.AssertEqual(t, "shared · other.yaml", mgr.DisplayName(sharedOther))
 	testza.AssertEqual(t, []string{"gone-context", "in-cluster"}, cfg.LegacyNames())
 	testza.AssertEqual(t, []string{"gone-context", "in-cluster"}, sess.LegacyNames())
 	sess.Read(func(s *session.Session) {

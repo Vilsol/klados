@@ -385,10 +385,20 @@ through `Manager.OnLoad(func())`, which runs after every `LoadKubeconfigs`
 |---|---|
 | `id` | the `ContextID` |
 | `name` | the kubeconfig context name |
-| `displayName` | `name`, or `name · sourceLabel` when another loaded context has the same name (decision 3) |
+| `displayName` | what the settings call it (`clusters.<id>.displayName`), else `name`, or `name · sourceLabel` when another loaded context has the same name (decision 3); see "Names of the settings" |
 | `sourceLabel` | only on collision: the shortest trailing part of `sourcePath` that differs from the other files defining the name (`work.yaml`, `x/config`) |
 | `sourcePath` | the context's file, as listed (not canonical) |
 | `isDefault`, `cluster`, `user`, `namespace`, `status`, `serverVersion`, `provider`, `clusterSourcePath`, `userSourcePath` | as before |
+
+**Names of the settings** (2026-12-24; `Manager.nameContextsLocked`). A name that the
+user gives a cluster is used wherever a `displayName` is: both frontends, errors,
+templates and plugins. It never tells one context from another by itself: where it could
+mean two (another context has it as its name, or was given it too), it is followed by the
+context's own name (`Production · arn:aws:eks:…`), and a context whose own name was given
+to another one by its file (`prod · work.yaml`). It is no reference and is not looked
+up; `name` and `Manager.NameOf` stay the kubeconfig's, which lists and the palette show
+beside it and find it by. `Manager.RefreshNames` follows every save of `config.json`
+and emits `kubeconfigs:updated` when a name changed.
 
 - **`ListContexts` RPC** (and the lists `AddKubeconfigPath`,
   `RemoveKubeconfigPath`, `ImportKubeconfigContent` return): every context,
@@ -978,8 +988,9 @@ they call take ids. Changed for ids:
   `OrphanPodDTO.contextName`, drain sessions. The frontend uses none of them
   to find a context (it keys by the id it sent).
 - Messages a user reads name the context by its display name
-  (`Manager.DisplayName`, the `KubeContext.displayName`: the name, plus the
-  file label while another listed context has the name), never its id:
+  (`Manager.DisplayName`, the `KubeContext.displayName`: what the settings
+  call it, or the name, plus the file label while another listed context has
+  the name), never its id:
   `not connected to "prod · work.yaml"` (Manager `GetConnection`,
   `Activate`, `ListNamespaces`), the dial errors and "kept changing while
   connecting", `GetClusterHealth`, the metrics "not available" errors,

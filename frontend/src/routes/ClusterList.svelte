@@ -4,6 +4,7 @@
   import {paths} from "$lib/paths";
   import {Columns3, Unplug, Settings} from "lucide-svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
+  import {kubeconfigName} from "$lib/stores/context-refs";
   import {connectionLabel} from "$lib/utils/connection";
   import type {KubeContext} from "$lib/stores/cluster.svelte";
   import DataTable, {type DataTableColumn} from "$lib/components/DataTable.svelte";
@@ -246,6 +247,7 @@
       </span>
     {:else if column.name === "Name"}
       <span title={ctx.sourcePath} data-context-id={ctx.id} data-context-status={clusterStore.connectionStatus[ctx.id] ?? "disconnected"}>{value}</span>
+      {#if kubeconfigName(ctx)}<span class="ml-2 text-xs text-muted">{kubeconfigName(ctx)}</span>{/if}
     {:else}
       <span>{value}</span>
     {/if}

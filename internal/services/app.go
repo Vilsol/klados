@@ -132,6 +132,9 @@ func (a *AppService) Startup(ctx context.Context) error {
 	}
 	a.volumeBrowserManager = volumebrowser.NewManager(a.ctx, a.clusterMgr, uuid.NewString(), filepath.Join(xdg.StateHome, "klados", "volume-browsers"))
 
+	// The config's lock is held while the event is emitted.
+	a.On("config:updated", func([]byte) { go a.clusterMgr.RefreshNames() })
+
 	extraPaths := func() []string {
 		var p []string
 		a.config.Read(func(c *config.Config) { p = append(p, c.KubeconfigPaths...) })

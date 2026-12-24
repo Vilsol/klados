@@ -126,13 +126,13 @@ const (
 	ByColumn = "column"
 )
 
-// Clusters are the contexts that have the words of filter in their name,
+// Clusters are the contexts that have the words of filter in one of their names,
 // cluster, user or file, in an order, "" for by name, but the favourites first.
 func Clusters(list []cluster.KubeContext, filter, order string, favorites []string) []cluster.KubeContext {
 	words := strings.Fields(strings.ToLower(filter))
 	var out []cluster.KubeContext
 	for _, kc := range list {
-		in := strings.ToLower(strings.Join([]string{kc.DisplayName, kc.Cluster, kc.User, kc.SourcePath}, "\n"))
+		in := strings.ToLower(strings.Join([]string{kc.DisplayName, kc.Name, kc.Cluster, kc.User, kc.SourcePath}, "\n"))
 		if !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(in, w) }) {
 			out = append(out, kc)
 		}

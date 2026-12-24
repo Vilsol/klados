@@ -58,7 +58,7 @@ func (m *Model) named(t *testing.T, title string) Line {
 // that, and what is there is shown as it was typed.
 func TestAll_FitsTheConfig(t *testing.T) {
 	typed := map[string][2]string{ // what is right, and what is not
-		"fontSize": {"18", "9"}, "accentColor": {"#EC4899", "pink"}, "favoriteNamespaces": {"a, b", "A b"},
+		"fontSize": {"18", "9"}, "accentColor": {"#EC4899", "pink"}, "favoriteNamespaces": {"a, b", "A b"}, "displayName": {"Production EU", ""},
 		"metrics/prometheusUrl": {"http://prom:9090", "prom:9090"}, "volumeBrowser/image": {"busybox:1", "busy box"}, "volumeBrowser/mountPath": {"/data", "data"},
 		"volumeBrowser/activeDeadlineSeconds": {"60", "soon"}, "volumeBrowser/resources": {"cpu=10m/100m, memory=32Mi", "cpu=much"}, "volumeBrowser/nodeSelector": {"a=b, c/d=e", "a"},
 		"volumeBrowser/tolerations": {`[{"key":"a"}]`, "[a"}, "startupCluster": {"k0123456789", ""},

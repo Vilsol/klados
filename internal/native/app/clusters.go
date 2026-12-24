@@ -11,6 +11,7 @@ import (
 	"github.com/Vilsol/klados/internal/native/look"
 	core "github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/shell"
+	"github.com/Vilsol/klados/internal/visible"
 )
 
 const (
@@ -210,9 +211,13 @@ func (a *App) clusterRow(w *gui.Window, c *look.Colors, kc cluster.KubeContext, 
 	id := string(kc.ID)
 	about := "cluster " + kc.Cluster + " · user " + kc.User
 	var under []string
+	if kc.Renamed() {
+		about = "context " + visible.Name(kc.Name) + " · " + about
+		under = append(under, visible.Name(kc.Name))
+	}
 	if kc.SourceLabel != "" { // another one has its name
 		under = append(under, home(kc.SourcePath))
-		about = under[0] + " · " + about
+		about = home(kc.SourcePath) + " · " + about
 	}
 	for _, column := range without {
 		if text := shell.ClusterCell(kc, column); text != "" && (column == "Cluster" || column == "User") {
