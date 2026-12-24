@@ -1,0 +1,17 @@
+[
+  {"role":"dialog","name":"Roll back web to revision 3?","children":[
+    {"role":"heading","name":"Roll back web to revision 3?","level":2},
+    {"role":"note","name":"Revision 3 failed when it was deployed","children":[
+      {"role":"img","name":"Warning"},
+      "Revision 3 failed when it was deployed"
+    ]},
+    "Makes revision 5 of what revision 3 was.",
+    "Nothing in its manifest differs from the latest revision",
+    {"role":"group","name":"Wait until its workloads are ready, at most 5 minutes","children":[
+      {"role":"checkbox","name":"Wait until its workloads are ready, at most 5 minutes","checked":false},
+      "Wait until its workloads are ready, at most 5 minutes"
+    ]},
+    {"role":"button","name":"Cancel"},
+    {"role":"button","name":"Roll back to revision 3"}
+  ]}
+]

@@ -44,6 +44,8 @@ type UninstallOpts struct {
 type TestOpts struct {
 	Timeout time.Duration
 	Filters []string
+	// Stop ends the wait for the tests, nil for never.
+	Stop context.Context
 }
 
 // TestResult is returned from a synchronous helm-test run.
@@ -230,6 +232,9 @@ func (r *realRunner) Test(ctx context.Context, contextName, ns, releaseName stri
 	tst.Timeout = cmp.Or(opts.Timeout, defaultTimeout)
 	if len(opts.Filters) > 0 {
 		tst.Filters = map[string][]string{action.IncludeNameFilter: opts.Filters}
+	}
+	if opts.Stop != nil {
+		tst.WaitOptions = []kube.WaitOption{kube.WithWaitContext(opts.Stop)}
 	}
 	reli, shutdown, err := tst.Run(releaseName)
 	if shutdown != nil {

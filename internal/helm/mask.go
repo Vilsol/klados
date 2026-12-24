@@ -64,6 +64,32 @@ func maskValues(v any, mask func(any) string) any {
 	}
 }
 
+// maskAll is v with a mask for every text and number: no name says of
+// "dsn: postgres://user:pw@db", or of the value beside "name: PIN", that it is secret.
+func maskAll(v any, mask func(any) string) any {
+	switch t := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(t))
+		for k, child := range t {
+			out[k] = maskAll(child, mask)
+		}
+		return out
+	case []any:
+		out := make([]any, len(t))
+		for i, child := range t {
+			out[i] = maskAll(child, mask)
+		}
+		return out
+	case nil, bool:
+		return t
+	default:
+		if t == "" {
+			return t
+		}
+		return mask(t)
+	}
+}
+
 var secretKindRE = regexp.MustCompile(`\bkind["']?\s*:\s*["']?Secret\b`)
 
 // maskSecrets masks the data of the Secrets of a manifest. Their documents are

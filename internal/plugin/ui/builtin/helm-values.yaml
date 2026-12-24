@@ -1,0 +1,54 @@
+schema: ui/1.1
+slot: detailTab
+id: helm-values
+gvr: helm.v1.releases
+label: Values
+data:
+  # Of klados itself (internal/services/pluginaction_helm.go).
+  helm: {fn: helmRelease}
+  hidden: {fn: helmTexts, args: {of: "['values', 'computed']"}}
+  shown: {fn: helmTexts, when: "params.?of.orValue('') != ''", args: {of: "[params.of]", revision: params.revision, show: "true"}}
+blocks:
+  - form:
+      id: of
+      live: true
+      layout: grid
+      inputs:
+        - id: revision
+          type: select
+          required: true
+          label: Revision
+          default: string(spec.revision)
+          options: "data.helm.revisions.map(r, {'value': string(r.revision), 'label': string(r.revision) + ' · ' + r.status + ' · ' + r.chart + ' ' + r.version})"
+        - {id: computed, type: toggle, label: "With the chart's defaults"}
+  - let:
+      revision: "input.?revision.orValue('') != '' ? input.revision : string(spec.revision)"
+      of: "input.?computed.orValue(false) ? 'computed' : 'values'"
+      text: "data.hidden.texts[let.of][?let.revision].orValue('')"
+    group:
+      blocks:
+        - when: let.revision in data.hidden.left
+          text: This revision is too large to be here. Show its values to read them
+        - when: "let.text == '' && !(let.revision in data.hidden.left)"
+          text: "${let.of == 'computed' ? 'The chart has no values' : 'This revision was given no values: it has the defaults of its chart'}"
+        - when: "let.text != '' || let.revision in data.hidden.left"
+          group:
+            blocks:
+              - text: Values may hold passwords, so they are hidden until you ask for them
+                tone: neutral
+              - actions:
+                  - {id: show, label: Show values, icon: eye, dialog: shown, params: {of: let.of, revision: let.revision}}
+        - when: let.text != ''
+          code: let.text
+          title: values.yaml
+          language: yaml
+          maxLines: 200
+dialogs:
+  shown:
+    title: "Values of ${metadata.name}, revision ${params.revision}"
+    size: l
+    blocks:
+      - code: "data.shown.texts[params.of][?params.revision].orValue('')"
+        title: values.yaml
+        language: yaml
+        maxLines: 200

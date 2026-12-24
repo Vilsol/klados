@@ -1,0 +1,141 @@
+schema: ui/1.1
+slot: detailTab
+id: helm-history
+gvr: helm.v1.releases
+label: History
+data:
+  helm: {fn: helmRelease}
+  plan: {fn: helmPlan, args: {revision: "params.?revision.orValue('')"}, when: "params.?revision.orValue('') != ''"}
+  hidden: {fn: helmTexts, args: {of: "['manifest', 'values', 'computed']", apart: "true"}, when: "size(params) > 0"}
+  left: {fn: helmTexts, args: {of: "[params.of]", revision: params.than, show: "true"}, when: "params.?show.orValue(false)"}
+  right: {fn: helmTexts, args: {of: "[params.of]", revision: params.newer, show: "true"}, when: "params.?show.orValue(false)"}
+blocks:
+  - when: size(data.helm.damaged) > 0
+    table:
+      title: Revisions that cannot be read
+      rows: data.helm.damaged
+      columns:
+        - {label: Revision, align: start, value: {number: row.revision}}
+        - {label: Secret, value: {ref: "ref('core.v1.secrets', metadata.namespace, row.secret)"}}
+        - {label: Why, value: {text: row.why, maxLines: 0}}
+  - table:
+      rows: data.helm.revisions
+      paged: true
+      rowKey: string(row.revision)
+      empty: No revisions
+      columns:
+        - {label: Revision, align: start, value: {number: row.revision}}
+        - {label: Status, value: {badge: row.status, tone: toneOf(row.status)}}
+        - {label: Chart, value: "row.chart + ' ' + row.version"}
+        - {label: App version, value: row.appVersion}
+        - {label: Updated, align: start, value: {time: "row.?updated.orValue('')"}}
+        - {label: Description, value: {text: row.description, maxLines: 0}}
+      rowActions:
+        - id: compare
+          label: "Compare ${row.revision} with…"
+          when: size(data.helm.revisions) > 1
+          dialog: compare
+          params: {newer: string(row.revision), than: string(row.than)}
+        - id: rollback
+          label: "Roll back to ${row.revision}…"
+          when: "!row.latest || row.status == 'Uninstalled'"
+          dialog: rollback
+          params: {revision: string(row.revision), status: row.status}
+          disabledWhen: "!data.helm.canRollback"
+          disabledReason: The cluster does not let you patch Secrets here
+dialogs:
+  compare:
+    title: "Revision ${params.newer} of ${metadata.name}, compared"
+    size: l
+    blocks:
+      - form:
+          id: with
+          live: true
+          layout: grid
+          inputs:
+            - id: than
+              type: select
+              required: true
+              label: With revision
+              default: params.than
+              options: "data.helm.revisions.filter(r, string(r.revision) != params.newer).map(r, {'value': string(r.revision), 'label': string(r.revision) + ' · ' + r.status + ' · ' + r.chart + ' ' + r.version})"
+            - id: of
+              type: select
+              required: true
+              label: What
+              default: "'manifest'"
+              options: [{value: manifest, label: Manifest}, {value: values, label: Values}, {value: computed, label: "Values with the chart's defaults"}]
+      - let:
+          left: "data.hidden.texts[input.of][?input.than].orValue('')"
+          right: "data.hidden.texts[input.of][?params.newer].orValue('')"
+        group:
+          blocks:
+            - when: "input.than in data.hidden.left || params.newer in data.hidden.left"
+              text: A revision is too large to be compared here with its values hidden. Show them to compare it
+            - when: let.left == let.right
+              text: There is no difference
+            - when: let.left != let.right
+              diff: {left: let.left, right: let.right}
+              leftLabel: "Revision ${input.than}"
+              rightLabel: "Revision ${params.newer}"
+            - text: "Values and what Secrets hold are hidden. The mark behind the dots differs where the value does."
+              tone: neutral
+            - actions:
+                - {id: show, label: Show them, icon: eye, dialog: shown, params: {newer: params.newer, than: input.than, of: input.of, show: "true"}}
+  shown:
+    title: "Revision ${params.newer} of ${metadata.name}, compared with ${params.than}"
+    size: l
+    blocks:
+      - let:
+          left: "data.left.texts[params.of][?params.than].orValue('')"
+          right: "data.right.texts[params.of][?params.newer].orValue('')"
+        group:
+          blocks:
+            - when: let.left == let.right
+              text: There is no difference
+            - when: let.left != let.right
+              diff: {left: let.left, right: let.right}
+              leftLabel: "Revision ${params.than}"
+              rightLabel: "Revision ${params.newer}"
+  rollback:
+    title: "Roll back ${metadata.name} to revision ${params.revision}?"
+    size: l
+    blocks:
+      - when: params.status == 'Failed'
+        callout: {tone: warn, title: "Revision ${params.revision} failed when it was deployed"}
+      - text: "Makes revision ${data.plan.from + 1} of what revision ${params.revision} was. ${data.plan.same > 0 ? plural(data.plan.same, 'object') + ' of the chart stay as they are.' : ''}"
+      - when: size(data.plan.changes) == 0
+        text: Nothing in its manifest differs from the latest revision
+      - when: size(data.plan.changes) > 0
+        table:
+          title: "What happens to its objects (${total})"
+          rows: data.plan.changes
+          paged: true
+          columns:
+            - {label: What happens, value: {badge: row.what, tone: "{'Create': 'ok', 'Change': 'info', 'Delete': 'error'}[?row.what].orValue('neutral')"}}
+            - {label: Namespace, value: row.namespace}
+            - {label: Object, value: {text: "row.kind + '/' + row.name", maxLines: 0}}
+      - when: size(data.plan.changes) > 0
+        let:
+          now: "data.hidden.texts.manifest[?string(data.plan.from)].orValue('')"
+          then: "data.hidden.texts.manifest[?params.revision].orValue('')"
+        section:
+          title: The changes
+          collapsible: true
+          blocks:
+            - diff: {left: let.now, right: let.then}
+              leftLabel: "Now: revision ${data.plan.from}"
+              rightLabel: "Revision ${params.revision}"
+      - when: size(data.plan.hooks) > 0
+        text: "Runs its hooks: ${data.plan.hooks.join(', ')}."
+    form:
+      inputs:
+        - {id: wait, type: toggle, style: checkbox, label: "Wait until its workloads are ready, at most 5 minutes"}
+        - {id: noHooks, type: toggle, style: checkbox, when: size(data.plan.hooks) > 0, label: Do not run its hooks}
+    submit:
+      id: rollback
+      label: "Roll back to revision ${params.revision}"
+      command: helmRollback
+      args: {revision: params.revision, from: data.plan.from}
+      mutates: true
+      intent: danger

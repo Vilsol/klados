@@ -1,0 +1,24 @@
+schema: ui/1.0
+slot: detailTab
+id: helm-hooks
+gvr: helm.v1.releases
+label: Hooks
+data:
+  hooks: {fn: helmHooks}
+blocks:
+  - table:
+      rows: data.hooks.hooks
+      paged: true
+      rowKey: "row.kind + '/' + row.name"
+      empty: This release has no hooks
+      columns:
+        - {label: Hook, value: {ref: "refOf({'apiVersion': row.apiVersion, 'kind': row.kind, 'name': row.name}, row.namespace)"}}
+        - {label: Runs on, value: {chips: row.events}}
+        - {label: Weight, value: {number: row.weight}}
+        - label: Last run
+          value: {badge: "row.phase == '' ? 'Never' : row.phase", tone: toneOf(row.phase)}
+        - {label: Ended, align: start, value: {time: "row.?completed.orValue('')", empty: ""}}
+        - {label: Deleted, value: {chips: row.policies}}
+      expand:
+        blocks:
+          - {code: row.manifest, language: yaml, title: "${row.name}.yaml"}

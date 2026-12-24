@@ -93,6 +93,8 @@ type PluginService struct {
 	operations operations
 	// drain is what the Drain tab shows and starts (SetDrain).
 	drain *DrainService
+	// helm is what the tabs of a Helm release show and start (SetHelm).
+	helm *HelmService
 }
 
 func NewPluginService(appSvc *AppService, resourceSvc *ResourceService) *PluginService {

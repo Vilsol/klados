@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -16,9 +17,11 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation/field"
+	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 
 	"github.com/Vilsol/klados/internal/realtime"
@@ -56,7 +59,7 @@ func (c *Cluster) Handler() http.Handler {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"kind": "APIGroupList", "apiVersion": "v1", "groups": groups})
 	})
-	// The index of the schemas alone: a test that wants one serves the document.
+	// The index of the schemas; a test that wants one serves the document.
 	mux.HandleFunc("GET /openapi/v3", func(w http.ResponseWriter, _ *http.Request) {
 		paths := map[string]any{}
 		for i, k := range kinds {
@@ -76,6 +79,7 @@ func (c *Cluster) Handler() http.Handler {
 		})
 		mux.HandleFunc("/apis/"+k.apiVersion()+"/", c.serveResource)
 	}
+	mux.HandleFunc("GET /openapi/v3/", c.openAPI)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/pods/{name}/eviction", c.evict)
 	mux.HandleFunc("GET /api/v1", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, c.resourceList("v1", "")) })
 	mux.HandleFunc("GET /apis/apps/v1", func(w http.ResponseWriter, _ *http.Request) {
@@ -138,6 +142,30 @@ func (c *Cluster) resourceList(groupVersion, group string) map[string]any {
 		resources = append(resources, map[string]any{"name": "pods/eviction", "singularName": "", "kind": "Eviction", "group": "policy", "version": "v1", "namespaced": true, "verbs": []string{"create"}})
 	}
 	return map[string]any{"kind": "APIResourceList", "apiVersion": "v1", "groupVersion": groupVersion, "resources": resources}
+}
+
+// openAPI is the document of a group and version. It has no schemas, and says of each
+// kind that the server checks the fields of what it is sent: else Helm wants the
+// schemas, to do it by itself.
+func (c *Cluster) openAPI(w http.ResponseWriter, r *http.Request) {
+	paths := map[string]any{}
+	for i, k := range kinds {
+		at := "/api/" + k.version
+		if k.group != "" {
+			at = "/apis/" + k.apiVersion()
+		}
+		if c.serves(i) && r.URL.Path == "/openapi/v3"+at {
+			paths[at+"/"+k.resource+"/{name}"] = map[string]any{"patch": map[string]any{
+				"parameters":                      []any{map[string]string{"name": "fieldValidation", "in": "query"}},
+				"x-kubernetes-group-version-kind": map[string]string{"group": k.group, "version": k.version, "kind": k.kind},
+			}}
+		}
+	}
+	if len(paths) == 0 {
+		writeStatus(w, apierrors.NewNotFound(schemaGR(r.URL.Path), ""))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"openapi": "3.0.0", "paths": paths})
 }
 
 // refusedBody says why obj cannot be one of k in namespace, nil if it can.
@@ -349,8 +377,8 @@ func (c *Cluster) serveResource(w http.ResponseWriter, r *http.Request) {
 			writeStatus(w, apierrors.NewNotFound(schemaGR(k.resource), name))
 			return
 		}
-		var body map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		body, err := objectOf(r)
+		if err != nil {
 			writeStatus(w, apierrors.NewBadRequest(err.Error()))
 			return
 		}
@@ -374,8 +402,8 @@ func (c *Cluster) serveResource(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(stored)
 	case r.Method == http.MethodPost && name == "":
-		var body map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		body, err := objectOf(r)
+		if err != nil {
 			writeStatus(w, apierrors.NewBadRequest(err.Error()))
 			return
 		}
@@ -490,6 +518,26 @@ func (c *Cluster) serveResource(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeStatus(w, apierrors.NewMethodNotSupported(schemaGR(k.resource), r.Method))
 	}
+}
+
+// objectOf is the object that a POST or a PUT brings: as protobuf from Helm.
+func objectOf(r *http.Request) (map[string]any, error) {
+	b, err := io.ReadAll(r.Body)
+	if err != nil {
+		return nil, err
+	}
+	if r.Header.Get("Content-Type") == runtime.ContentTypeProtobuf {
+		obj, _, err := scheme.Codecs.UniversalDeserializer().Decode(b, nil, nil)
+		if err != nil {
+			return nil, err
+		}
+		if b, err = json.Marshal(obj); err != nil {
+			return nil, err
+		}
+	}
+	var body map[string]any
+	err = json.Unmarshal(b, &body)
+	return body, err
 }
 
 // mergePatch changes obj as a JSON merge patch says.

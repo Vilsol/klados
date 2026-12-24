@@ -1,0 +1,67 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "helm-hooks",
+  "label": "Hooks",
+  "blocks": [
+    {
+      "t": "table",
+      "k": "0",
+      "source": "paged",
+      "total": 0,
+      "columns": [
+        {
+          "id": "hook",
+          "label": "Hook",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "runs-on",
+          "label": "Runs on",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "weight",
+          "label": "Weight",
+          "align": "end",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "last-run",
+          "label": "Last run",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "ended",
+          "label": "Ended",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "deleted",
+          "label": "Deleted",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        }
+      ],
+      "rows": [],
+      "window": {
+        "offset": 0,
+        "count": 0,
+        "found": 0
+      },
+      "search": false,
+      "select": "none",
+      "empty": "This release has no hooks"
+    }
+  ]
+}

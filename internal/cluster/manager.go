@@ -1653,6 +1653,9 @@ func groupVersionKey(group, version string) string {
 	return group + "." + version
 }
 
+// KnownResources are those of the last discovery of a cluster, nil before it.
+func (m *Manager) KnownResources(contextRef string) []APIResource { return m.resources(contextRef) }
+
 // HasScaleSubresource returns true when the given GVR declared a scale
 // subresource during the most recent discovery pass for this context. Returns
 // false when discovery hasn't run, the context is unknown, or the resource

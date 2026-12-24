@@ -1,0 +1,65 @@
+[
+  {"role":"dialog","name":"Uninstall web?","children":[
+    {"role":"heading","name":"Uninstall web?","level":2},
+    "Deletes 2 objects of the cluster, and what they own. What an object has stored outside of the chart, such as the claims of a StatefulSet, stays.",
+    "What happens to its objects (3)",
+    {"role":"grid","name":"What happens to its objects (3)","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"What happens"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Namespace"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Object"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "Delete"
+        ]},
+        {"role":"gridcell","children":[
+          "shop"
+        ]},
+        {"role":"gridcell","children":[
+          "Deployment/web"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "Delete"
+        ]},
+        {"role":"gridcell","children":[
+          "—"
+        ]},
+        {"role":"gridcell","children":[
+          "ClusterRole/web"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "Keep"
+        ]},
+        {"role":"gridcell","children":[
+          "shop"
+        ]},
+        {"role":"gridcell","children":[
+          "PersistentVolumeClaim/web-data"
+        ]}
+      ]}
+    ]},
+    "Helm keeps 1 object, as the chart says.",
+    "Runs its hooks: Job web-cleanup.",
+    {"role":"group","name":"Keep its history, to roll back to later","children":[
+      {"role":"checkbox","name":"Keep its history, to roll back to later","checked":false},
+      "Keep its history, to roll back to later"
+    ]},
+    {"role":"group","name":"Do not run its hooks","children":[
+      {"role":"checkbox","name":"Do not run its hooks","checked":false},
+      "Do not run its hooks"
+    ]},
+    {"role":"button","name":"Cancel"},
+    {"role":"button","name":"Uninstall"}
+  ]}
+]

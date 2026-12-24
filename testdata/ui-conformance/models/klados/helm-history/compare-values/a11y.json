@@ -1,0 +1,30 @@
+[
+  {"role":"dialog","name":"Revision 4 of web, compared","children":[
+    {"role":"heading","name":"Revision 4 of web, compared","level":2},
+    {"role":"group","name":"With revision","children":[
+      "With revision",
+      {"role":"combobox","name":"With revision","expanded":false,"required":true,"children":[
+        "3 · Failed · web 1.3.0"
+      ]}
+    ]},
+    {"role":"group","name":"What","children":[
+      "What",
+      {"role":"combobox","name":"What","expanded":false,"required":true,"children":[
+        "Values"
+      ]}
+    ]},
+    "Revision 3 Revision 4",
+    {"role":"group","name":"Revision 3 Revision 4","children":[
+      {"role":"code","children":[
+        "db:",
+        {"role":"deletion","name":"  dsn: •••••••• c2b790"},
+        {"role":"insertion","name":"  dsn: •••••••• 0e51aa"},
+        {"role":"insertion","name":"  tls: true"},
+        "replicas: •••••••• 4fd210"
+      ]}
+    ]},
+    "Values and what Secrets hold are hidden. The mark behind the dots differs where the value does.",
+    {"role":"button","name":"Show them"},
+    {"role":"button","name":"Close"}
+  ]}
+]

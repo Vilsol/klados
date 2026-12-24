@@ -1,0 +1,11 @@
+object: klados/helmrelease.json
+data:
+  helm: {"state": "pending"}
+  plan:
+    value: null
+  hidden:
+    value: null
+  left:
+    value: null
+  right:
+    value: null

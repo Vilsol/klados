@@ -1,0 +1,17 @@
+[
+  {"role":"dialog","name":"Roll back web to revision 2?","children":[
+    {"role":"heading","name":"Roll back web to revision 2?","level":2},
+    {"role":"img","name":"Loading","busy":true},
+    {"role":"img","name":"Loading","busy":true},
+    {"role":"group","name":"Wait until its workloads are ready, at most 5 minutes","children":[
+      {"role":"checkbox","name":"Wait until its workloads are ready, at most 5 minutes","checked":false},
+      "Wait until its workloads are ready, at most 5 minutes"
+    ]},
+    {"role":"group","name":"Do not run its hooks","children":[
+      "Do not run its hooks",
+      {"role":"img","name":"Loading","busy":true}
+    ]},
+    {"role":"button","name":"Cancel"},
+    {"role":"button","name":"Roll back to revision 2"}
+  ]}
+]

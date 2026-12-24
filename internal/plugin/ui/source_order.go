@@ -26,6 +26,9 @@ func (w *tw) sourceOrder() {
 		if !ok {
 			continue
 		}
+		if w.slot != "page" && slices.Contains(e.Reads, nParams) {
+			w.needs("params of a dialog in a data source", "ui/1.1")
+		}
 		name, _, _ := strings.Cut(rest, "/")
 		for _, r := range slices.Concat(e.Data, e.Sources) {
 			if r == "" {

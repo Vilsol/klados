@@ -1,0 +1,7 @@
+[
+  {"role":"group","name":"Revision","children":[
+    "Revision",
+    {"role":"img","name":"Loading","busy":true}
+  ]},
+  {"role":"img","name":"Loading","busy":true}
+]

@@ -1,4 +1,5 @@
 [
+  {"role":"img","name":"Loading","busy":true},
   {"role":"region","name":"Needs attention","children":[
     {"role":"heading","name":"Needs attention","level":3},
     {"role":"group","children":[

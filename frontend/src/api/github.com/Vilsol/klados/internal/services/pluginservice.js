@@ -109,7 +109,7 @@ export function newInvocation() {
  *   target?: {gvr: string, kind?: string, namespace?: string, name: string},
  *   status: "running" | "ok" | "sent" | "error" | "refused" | "uncertain" | "cancelled", refusal?: string,
  *   started: string, ended?: string, steps: number, fraction?: number, message?: string, waits?: string,
- *   cancelling?: boolean, did?: string, result?: string,
+ *   whole?: boolean, cancelling?: boolean, did?: string, result?: string,
  * }} Operation
  */
 

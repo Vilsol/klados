@@ -51,6 +51,7 @@ func Bootstrap(ctx context.Context, hub *Hub, cfg *config.Config, sess *session.
 	appSvc.SetPluginService(pluginSvc)
 	metricsSvc.SetPluginService(pluginSvc)
 	pluginSvc.SetDrain(drainSvc)
+	pluginSvc.SetHelm(helmSvc)
 
 	deps := Deps{
 		App:           appSvc,

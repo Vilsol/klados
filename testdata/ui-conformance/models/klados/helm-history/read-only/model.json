@@ -1,0 +1,334 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "helm-history",
+  "label": "History",
+  "readOnly": {
+    "cluster": "prod",
+    "reason": "Read-only mode is on for prod"
+  },
+  "blocks": [
+    {
+      "t": "table",
+      "k": "1",
+      "source": "paged",
+      "total": 4,
+      "columns": [
+        {
+          "id": "revision",
+          "label": "Revision",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "status",
+          "label": "Status",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "chart",
+          "label": "Chart",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "app-version",
+          "label": "App version",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "updated",
+          "label": "Updated",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "description",
+          "label": "Description",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        }
+      ],
+      "rows": [
+        {
+          "k": "4",
+          "cells": [
+            {
+              "t": "number",
+              "text": "4",
+              "value": 4,
+              "sort": 4
+            },
+            {
+              "t": "badge",
+              "text": "Deployed",
+              "tone": "ok",
+              "sort": "Deployed"
+            },
+            {
+              "t": "text",
+              "text": "web 1.4.0",
+              "sort": "web 1.4.0"
+            },
+            {
+              "t": "text",
+              "text": "2.1",
+              "sort": "2.1"
+            },
+            {
+              "t": "time",
+              "at": "2026-01-02T03:00:00Z",
+              "format": "relative",
+              "sort": "2026-01-02T03:00:00Z"
+            },
+            {
+              "t": "text",
+              "text": "Upgrade complete",
+              "maxLines": 0,
+              "sort": "Upgrade complete"
+            }
+          ],
+          "actions": [
+            {
+              "t": "action",
+              "k": "1[4]:compare",
+              "id": "compare",
+              "label": "Compare 4 with…",
+              "kind": "dialog",
+              "intent": "default",
+              "mutates": false,
+              "dialog": "compare",
+              "params": {
+                "newer": "4",
+                "than": "3"
+              }
+            }
+          ]
+        },
+        {
+          "k": "3",
+          "cells": [
+            {
+              "t": "number",
+              "text": "3",
+              "value": 3,
+              "sort": 3
+            },
+            {
+              "t": "badge",
+              "text": "Failed",
+              "tone": "error",
+              "sort": "Failed"
+            },
+            {
+              "t": "text",
+              "text": "web 1.3.0",
+              "sort": "web 1.3.0"
+            },
+            {
+              "t": "text",
+              "text": "2.1",
+              "sort": "2.1"
+            },
+            {
+              "t": "time",
+              "at": "2026-01-01T03:00:00Z",
+              "format": "relative",
+              "sort": "2026-01-01T03:00:00Z"
+            },
+            {
+              "t": "text",
+              "text": "Upgrade \"web\" failed: timed out waiting for the condition",
+              "maxLines": 0,
+              "sort": "Upgrade \"web\" failed: timed out waiting for the condition"
+            }
+          ],
+          "actions": [
+            {
+              "t": "action",
+              "k": "1[3]:compare",
+              "id": "compare",
+              "label": "Compare 3 with…",
+              "kind": "dialog",
+              "intent": "default",
+              "mutates": false,
+              "dialog": "compare",
+              "params": {
+                "newer": "3",
+                "than": "2"
+              }
+            },
+            {
+              "t": "action",
+              "k": "1[3]:rollback",
+              "id": "rollback",
+              "label": "Roll back to 3…",
+              "kind": "dialog",
+              "intent": "default",
+              "mutates": false,
+              "dialog": "rollback",
+              "params": {
+                "revision": "3",
+                "status": "Failed"
+              }
+            }
+          ]
+        },
+        {
+          "k": "2",
+          "cells": [
+            {
+              "t": "number",
+              "text": "2",
+              "value": 2,
+              "sort": 2
+            },
+            {
+              "t": "badge",
+              "text": "Superseded",
+              "tone": "neutral",
+              "sort": "Superseded"
+            },
+            {
+              "t": "text",
+              "text": "web 1.2.0",
+              "sort": "web 1.2.0"
+            },
+            {
+              "t": "text",
+              "text": "2.1",
+              "sort": "2.1"
+            },
+            {
+              "t": "time",
+              "at": "2026-01-01T03:00:00Z",
+              "format": "relative",
+              "sort": "2026-01-01T03:00:00Z"
+            },
+            {
+              "t": "text",
+              "text": "Upgrade complete",
+              "maxLines": 0,
+              "sort": "Upgrade complete"
+            }
+          ],
+          "actions": [
+            {
+              "t": "action",
+              "k": "1[2]:compare",
+              "id": "compare",
+              "label": "Compare 2 with…",
+              "kind": "dialog",
+              "intent": "default",
+              "mutates": false,
+              "dialog": "compare",
+              "params": {
+                "newer": "2",
+                "than": "1"
+              }
+            },
+            {
+              "t": "action",
+              "k": "1[2]:rollback",
+              "id": "rollback",
+              "label": "Roll back to 2…",
+              "kind": "dialog",
+              "intent": "default",
+              "mutates": false,
+              "dialog": "rollback",
+              "params": {
+                "revision": "2",
+                "status": "Superseded"
+              }
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "cells": [
+            {
+              "t": "number",
+              "text": "1",
+              "value": 1,
+              "sort": 1
+            },
+            {
+              "t": "badge",
+              "text": "Superseded",
+              "tone": "neutral",
+              "sort": "Superseded"
+            },
+            {
+              "t": "text",
+              "text": "web 1.0.0",
+              "sort": "web 1.0.0"
+            },
+            {
+              "t": "text",
+              "text": "2.1",
+              "sort": "2.1"
+            },
+            {
+              "t": "time",
+              "at": "2026-01-01T03:00:00Z",
+              "format": "relative",
+              "sort": "2026-01-01T03:00:00Z"
+            },
+            {
+              "t": "text",
+              "text": "Install complete",
+              "maxLines": 0,
+              "sort": "Install complete"
+            }
+          ],
+          "actions": [
+            {
+              "t": "action",
+              "k": "1[1]:compare",
+              "id": "compare",
+              "label": "Compare 1 with…",
+              "kind": "dialog",
+              "intent": "default",
+              "mutates": false,
+              "dialog": "compare",
+              "params": {
+                "newer": "1",
+                "than": "4"
+              }
+            },
+            {
+              "t": "action",
+              "k": "1[1]:rollback",
+              "id": "rollback",
+              "label": "Roll back to 1…",
+              "kind": "dialog",
+              "intent": "default",
+              "mutates": false,
+              "dialog": "rollback",
+              "params": {
+                "revision": "1",
+                "status": "Superseded"
+              }
+            }
+          ]
+        }
+      ],
+      "window": {
+        "offset": 0,
+        "count": 4,
+        "found": 4
+      },
+      "search": false,
+      "select": "none",
+      "empty": "No revisions"
+    }
+  ]
+}

@@ -32,12 +32,12 @@ func TestTemplates(t *testing.T) {
 func TestTemplatesDoWhatTheyMay(t *testing.T) {
 	verbs := map[string]string{"patch": "patch", "delete": "delete", "apply": "create", "saveSettings": ""}
 	opens, commands := 0, 0
-	var walk func(tm *ui.Template, v any)
-	walk = func(tm *ui.Template, v any) {
+	var walk func(tm *ui.Template, v any, dialog bool)
+	walk = func(tm *ui.Template, v any, dialog bool) {
 		switch v := v.(type) {
 		case []any:
 			for _, x := range v {
-				walk(tm, x)
+				walk(tm, x, dialog)
 			}
 		case map[string]any:
 			for key, x := range v {
@@ -51,6 +51,7 @@ func TestTemplatesDoWhatTheyMay(t *testing.T) {
 				if name, ok := v["command"].(string); ok && key == "command" {
 					mutates, known := Commands[name]
 					testza.AssertTrue(t, known && mutates == v["mutates"], tm.File+": "+name)
+					testza.AssertTrue(t, !mutates || dialog || v["confirm"] != nil, tm.File+": "+name+" asks nobody")
 					commands++
 				}
 				if name, ok := v["fn"].(string); ok && key == "fn" {
@@ -60,12 +61,12 @@ func TestTemplatesDoWhatTheyMay(t *testing.T) {
 					opens++
 					testza.AssertTrue(t, Opens(panel), tm.File+": "+panel)
 				}
-				walk(tm, x)
+				walk(tm, x, dialog || key == "dialogs")
 			}
 		}
 	}
 	for _, tm := range Set().Templates {
-		walk(tm, tm.Raw)
+		walk(tm, tm.Raw, false)
 	}
 	testza.AssertGreater(t, opens, 0, "the port-forward button of a Service")
 	testza.AssertGreater(t, commands, 0, "the drain of a node")

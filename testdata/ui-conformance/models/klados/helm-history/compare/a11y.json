@@ -1,0 +1,40 @@
+[
+  {"role":"dialog","name":"Revision 4 of web, compared","children":[
+    {"role":"heading","name":"Revision 4 of web, compared","level":2},
+    {"role":"group","name":"With revision","children":[
+      "With revision",
+      {"role":"combobox","name":"With revision","expanded":false,"required":true,"children":[
+        "2 · Superseded · web 1.2.0"
+      ]}
+    ]},
+    {"role":"group","name":"What","children":[
+      "What",
+      {"role":"combobox","name":"What","expanded":false,"required":true,"children":[
+        "Manifest"
+      ]}
+    ]},
+    "Revision 2 Revision 4",
+    {"role":"group","name":"Revision 2 Revision 4","children":[
+      {"role":"code","children":[
+        "# Source: web/templates/secret.yaml",
+        "apiVersion: v1",
+        "data:",
+        {"role":"deletion","name":"  password: •••••••• 77ac3e"},
+        {"role":"insertion","name":"  password: •••••••• 9b1f04"},
+        "kind: Secret",
+        "metadata:",
+        "name: web",
+        "4 unchanged lines",
+        "metadata:",
+        "name: web",
+        "data:",
+        {"role":"deletion","name":"  tier: back"},
+        {"role":"insertion","name":"  tier: front"}
+      ]}
+    ]},
+    {"role":"button","name":"Show unchanged lines"},
+    "Values and what Secrets hold are hidden. The mark behind the dots differs where the value does.",
+    {"role":"button","name":"Show them"},
+    {"role":"button","name":"Close"}
+  ]}
+]

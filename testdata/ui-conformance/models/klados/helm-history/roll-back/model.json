@@ -1,0 +1,206 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "helm-history#rollback",
+  "label": "History",
+  "dialog": {
+    "t": "dialog",
+    "k": "dialog:rollback",
+    "title": "Roll back web to revision 2?",
+    "size": "l",
+    "blocks": [
+      {
+        "t": "text",
+        "k": "dialog:rollback.1",
+        "text": "Makes revision 5 of what revision 2 was. 7 objects of the chart stay as they are."
+      },
+      {
+        "t": "table",
+        "k": "dialog:rollback.3",
+        "source": "paged",
+        "title": "What happens to its objects (4)",
+        "total": 4,
+        "columns": [
+          {
+            "id": "what-happens",
+            "label": "What happens",
+            "align": "start",
+            "width": "auto",
+            "sortable": true
+          },
+          {
+            "id": "namespace",
+            "label": "Namespace",
+            "align": "start",
+            "width": "auto",
+            "sortable": true
+          },
+          {
+            "id": "object",
+            "label": "Object",
+            "align": "start",
+            "width": "auto",
+            "sortable": true
+          }
+        ],
+        "rows": [
+          {
+            "k": "0",
+            "cells": [
+              {
+                "t": "badge",
+                "text": "Change",
+                "tone": "info",
+                "sort": "Change"
+              },
+              {
+                "t": "text",
+                "text": "shop",
+                "sort": "shop"
+              },
+              {
+                "t": "text",
+                "text": "Deployment/web",
+                "maxLines": 0,
+                "sort": "Deployment/web"
+              }
+            ]
+          },
+          {
+            "k": "1",
+            "cells": [
+              {
+                "t": "badge",
+                "text": "Create",
+                "tone": "ok",
+                "sort": "Create"
+              },
+              {
+                "t": "text",
+                "text": "shop",
+                "sort": "shop"
+              },
+              {
+                "t": "text",
+                "text": "Service/web-old",
+                "maxLines": 0,
+                "sort": "Service/web-old"
+              }
+            ]
+          },
+          {
+            "k": "2",
+            "cells": [
+              {
+                "t": "badge",
+                "text": "Delete",
+                "tone": "error",
+                "sort": "Delete"
+              },
+              {
+                "t": "text",
+                "text": "shop",
+                "sort": "shop"
+              },
+              {
+                "t": "text",
+                "text": "Ingress/web",
+                "maxLines": 0,
+                "sort": "Ingress/web"
+              }
+            ]
+          },
+          {
+            "k": "3",
+            "cells": [
+              {
+                "t": "badge",
+                "text": "Keep",
+                "tone": "neutral",
+                "sort": "Keep"
+              },
+              {
+                "t": "text",
+                "text": "shop",
+                "sort": "shop"
+              },
+              {
+                "t": "text",
+                "text": "PersistentVolumeClaim/web-data",
+                "maxLines": 0,
+                "sort": "PersistentVolumeClaim/web-data"
+              }
+            ]
+          }
+        ],
+        "window": {
+          "offset": 0,
+          "count": 4,
+          "found": 4
+        },
+        "search": false,
+        "select": "none",
+        "empty": "Nothing to show"
+      },
+      {
+        "t": "section",
+        "k": "dialog:rollback.4",
+        "title": "The changes",
+        "collapsible": true,
+        "blocks": [
+          {
+            "t": "diff",
+            "k": "dialog:rollback.4.0",
+            "language": "yaml",
+            "left": "# Source: web/templates/secret.yaml\napiVersion: v1\ndata:\n  password: •••••••• 9b1f04\nkind: Secret\nmetadata:\n  name: web\n---\n# Source: web/templates/config.yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: web\ndata:\n  tier: front",
+            "right": "# Source: web/templates/secret.yaml\napiVersion: v1\ndata:\n  password: •••••••• 77ac3e\nkind: Secret\nmetadata:\n  name: web\n---\n# Source: web/templates/config.yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: web\ndata:\n  tier: back",
+            "leftLabel": "Now: revision 4",
+            "rightLabel": "Revision 2",
+            "mode": "split"
+          }
+        ]
+      },
+      {
+        "t": "text",
+        "k": "dialog:rollback.5",
+        "text": "Runs its hooks: Job web-migrate."
+      }
+    ],
+    "inputs": [
+      {
+        "t": "input",
+        "k": "dialog:rollback:wait",
+        "id": "wait",
+        "type": "toggle",
+        "label": "Wait until its workloads are ready, at most 5 minutes",
+        "style": "checkbox"
+      },
+      {
+        "t": "input",
+        "k": "dialog:rollback:noHooks",
+        "id": "noHooks",
+        "type": "toggle",
+        "label": "Do not run its hooks",
+        "style": "checkbox"
+      }
+    ],
+    "submit": {
+      "t": "action",
+      "k": "dialog:rollback:submit:rollback",
+      "id": "rollback",
+      "label": "Roll back to revision 2",
+      "kind": "command",
+      "intent": "danger",
+      "mutates": true,
+      "target": {
+        "gvr": "helm.v1.releases",
+        "kind": "HelmRelease",
+        "namespace": "shop",
+        "name": "web"
+      }
+    },
+    "submitLabel": "Roll back to revision 2",
+    "cancelLabel": "Cancel",
+    "inputRev": 0
+  }
+}

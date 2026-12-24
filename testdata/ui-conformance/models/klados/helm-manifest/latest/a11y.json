@@ -1,0 +1,14 @@
+[
+  {"role":"group","name":"Revision","children":[
+    "Revision",
+    {"role":"combobox","name":"Revision","expanded":false,"required":true,"children":[
+      "4 · Deployed · web 1.4.0"
+    ]}
+  ]},
+  {"role":"button","name":"Show what its Secrets hold"},
+  "manifest.yaml yaml",
+  {"role":"button","name":"Copy manifest.yaml"},
+  {"role":"group","name":"manifest.yaml","children":[
+    {"role":"code","name":"# Source: web/templates/secret.yaml\napiVersion: v1\ndata:\n  password: ••••••••\nkind: Secret\nmetadata:\n  name: web\n---\n# Source: web/templates/config.yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: web\ndata:\n  tier: front"}
+  ]}
+]

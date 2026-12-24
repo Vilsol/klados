@@ -1,0 +1,78 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "helm-overview",
+  "label": "Overview",
+  "blocks": [
+    {
+      "t": "callout",
+      "k": "0",
+      "title": "The Secrets of this release cannot be read",
+      "body": "data source helm failed: the cluster does not let you read the Secrets of the release",
+      "tone": "error"
+    },
+    {
+      "t": "fields",
+      "k": "3",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Status",
+          "value": {
+            "t": "badge",
+            "text": "Deployed",
+            "tone": "ok",
+            "copy": "Deployed"
+          }
+        },
+        {
+          "label": "Revision",
+          "value": {
+            "t": "number",
+            "text": "4",
+            "value": 4,
+            "copy": "4"
+          }
+        },
+        {
+          "label": "Chart",
+          "value": {
+            "t": "text",
+            "text": "web 1.4.0",
+            "copy": "web 1.4.0"
+          }
+        },
+        {
+          "label": "App version",
+          "value": {
+            "t": "text",
+            "text": "2.1",
+            "copy": "2.1"
+          }
+        },
+        {
+          "label": "Updated",
+          "value": {
+            "t": "time",
+            "at": "2026-01-02T03:00:00Z",
+            "format": "relative",
+            "copy": "2026-01-02T03:00:00Z"
+          }
+        },
+        {
+          "label": "Namespace",
+          "value": {
+            "t": "ref",
+            "text": "shop",
+            "ref": {
+              "gvr": "core.v1.namespaces",
+              "name": "shop",
+              "text": "shop"
+            },
+            "copy": "shop"
+          }
+        }
+      ]
+    }
+  ]
+}

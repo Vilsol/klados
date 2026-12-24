@@ -1,0 +1,11 @@
+[
+  {"role":"group","name":"Revision","children":[
+    "Revision",
+    {"role":"img","name":"Loading","busy":true}
+  ]},
+  {"role":"group","name":"With the chart's defaults","children":[
+    {"role":"switch","name":"With the chart's defaults","checked":false},
+    "With the chart's defaults"
+  ]},
+  {"role":"img","name":"Loading","busy":true}
+]

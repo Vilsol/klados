@@ -1,0 +1,129 @@
+schema: ui/1.1
+slot: detailTab
+id: helm-overview
+gvr: helm.v1.releases
+label: Overview
+data:
+  # Of klados itself (internal/services/pluginaction_helm.go).
+  helm: {fn: helmRelease}
+  plan: {fn: helmPlan, when: "params.?uninstall.orValue(false)"}
+let:
+  known: "sources.helm.state != 'pending' && !sources.helm.failed"
+  status: "self.?spec.?status.orValue('')"
+  action: "data.helm.?action.orValue(null)"
+  latest: "data.helm.revisions[?0].?description.orValue('')"
+  word: "{'deployed': 'Deployed', 'failed': 'Failed', 'superseded': 'Superseded', 'uninstalled': 'Uninstalled', 'uninstalling': 'Uninstalling', 'pending-install': 'Pending Install', 'pending-upgrade': 'Pending Upgrade', 'pending-rollback': 'Pending Rollback'}[?let.status].orValue(let.status)"
+  gone: "let.status == 'uninstalled'"
+blocks:
+  - when: "sources.helm.state != 'pending' && sources.helm.failed"
+    callout: {tone: error, title: The Secrets of this release cannot be read, body: "${sources.helm.problem}"}
+  - when: let.known
+    group:
+      blocks:
+        - when: let.action != null
+          callout:
+            tone: "{'running': 'info', 'ok': 'ok', 'cancelled': 'info'}[?let.action.status].orValue('error')"
+            title: "${let.action.label}${{'running': '…', 'ok': ': done', 'cancelled': ': cancelled'}[?let.action.status].orValue(': failed')}"
+            body: "${let.action.status == 'running' ? 'Helm is at work. This can take minutes, and goes on when you leave this page.' : let.action.result}"
+            live: true
+        - when: "let.action != null && let.action.log != ''"
+          code: let.action.log
+          title: Logs of the tests
+          language: log
+          maxLines: 15
+        - when: "data.helm.damaged[?0].?revision.orValue(0) > spec.revision"
+          callout:
+            tone: error
+            title: "Revision ${data.helm.damaged[0].revision} cannot be read"
+            body: "What this page shows is revision ${spec.revision}. Secret ${data.helm.damaged[0].secret} holds no release: ${data.helm.damaged[0].why}"
+        - when: let.status == 'failed'
+          callout:
+            tone: error
+            title: "Revision ${spec.revision} failed"
+            body: "${data.helm.worked > 0 ? 'Revision ' + string(data.helm.worked) + ' is the last that was deployed. ' : ''}Helm says: ${let.latest}"
+            actions:
+              - {id: history, label: Show the history, navigate: {to: tab, tab: helm-history}}
+        - when: "(let.status.startsWith('pending-') || let.status == 'uninstalling') && (let.action == null || let.action.status != 'running')"
+          callout:
+            tone: warn
+            title: "Helm is in the middle of an action: ${let.word}"
+            body: "It began ${time(spec.deployedAt)}. If nothing runs any more, Helm was interrupted, and refuses an upgrade until the release is rolled back to a revision that was deployed${data.helm.worked > 0 ? ', such as ' + string(data.helm.worked) : ''}."
+  - when: let.gone
+    callout:
+      tone: info
+      title: Uninstalled
+      body: Only its history is left. A rollback to one of its revisions installs it again.
+  - fields:
+      items:
+        - {label: Status, value: {badge: let.word, tone: toneOf(let.word)}}
+        - {label: Revision, value: {number: spec.revision}}
+        - {label: Chart, value: "spec.chart + ' ' + spec.chartVersion"}
+        - {label: App version, value: spec.appVersion}
+        - {label: Updated, value: {time: spec.deployedAt}}
+        - {label: First installed, when: let.known, value: {time: "data.helm.?first.orValue('')"}}
+        - {label: Namespace, value: {ref: "ref('core.v1.namespaces', '', metadata.namespace)"}}
+        - {label: Last action, when: let.known && let.status != 'failed', value: {text: let.latest, maxLines: 0}}
+        - {label: About the chart, when: "!sources.helm.failed && data.helm.chartDescription != ''", value: {text: data.helm.chartDescription, maxLines: 0}}
+        - {label: Home, when: "!sources.helm.failed && data.helm.home != ''", value: {link: data.helm.home}}
+  - when: "!sources.helm.failed && data.helm.deprecated"
+    callout: {tone: warn, title: The chart is deprecated}
+  - when: let.known
+    actions:
+      - id: rollback
+        label: Roll back…
+        when: "size(data.helm.revisions) > 1 || let.gone"
+        navigate: {to: tab, tab: helm-history}
+      - id: test
+        label: Run its tests
+        command: helmTest
+        mutates: true
+        when: "!let.gone"
+        disabledWhen: "size(data.helm.tests) == 0 || !data.helm.canTest"
+        disabledReason: "${size(data.helm.tests) == 0 ? 'The chart has no tests' : 'The cluster does not let you create pods here'}"
+        confirm:
+          title: "Run the tests of ${metadata.name}?"
+          body: "Creates ${data.helm.tests.join(', ')}, and waits at most 5 minutes."
+          confirmLabel: Run its tests
+      - id: uninstall
+        label: "${let.gone ? 'Delete its history…' : 'Uninstall…'}"
+        intent: danger
+        dialog: uninstall
+        params: {uninstall: "true"}
+        disabledWhen: "!data.helm.canUninstall"
+        disabledReason: The cluster does not let you delete Secrets here
+dialogs:
+  uninstall:
+    title: "${let.gone ? 'Delete the history of' : 'Uninstall'} ${metadata.name}?"
+    size: m
+    blocks:
+      - when: let.gone
+        text: "Deletes the ${plural(size(data.helm.revisions), 'revision')} that Helm kept. It cannot be rolled back then."
+      - when: "!let.gone"
+        group:
+          blocks:
+            - text: "Deletes ${plural(data.plan.deleted, 'object')} of the cluster, and what they own. What an object has stored outside of the chart, such as the claims of a StatefulSet, stays."
+            - when: size(data.plan.changes) > 0
+              table:
+                title: "What happens to its objects (${total})"
+                rows: data.plan.changes
+                paged: true
+                columns:
+                  - {label: What happens, value: {badge: row.what, tone: "row.what == 'Delete' ? 'error' : 'ok'"}}
+                  - {label: Namespace, value: row.namespace}
+                  - {label: Object, value: {text: "row.kind + '/' + row.name", maxLines: 0}}
+            - when: data.plan.kept > 0
+              text: "Helm keeps ${plural(data.plan.kept, 'object')}, as the chart says."
+              tone: neutral
+            - when: size(data.plan.hooks) > 0
+              text: "Runs its hooks: ${data.plan.hooks.join(', ')}."
+    form:
+      inputs:
+        - {id: keepHistory, type: toggle, style: checkbox, when: "!let.gone", label: "Keep its history, to roll back to later"}
+        - {id: noHooks, type: toggle, style: checkbox, when: "!let.gone && size(data.plan.hooks) > 0", label: Do not run its hooks}
+    submit:
+      id: uninstall
+      label: "${let.gone ? 'Delete the history' : 'Uninstall'}"
+      command: helmUninstall
+      args: {from: data.plan.from}
+      mutates: true
+      intent: danger

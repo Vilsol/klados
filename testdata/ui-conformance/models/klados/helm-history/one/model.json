@@ -1,0 +1,107 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "helm-history",
+  "label": "History",
+  "blocks": [
+    {
+      "t": "table",
+      "k": "1",
+      "source": "paged",
+      "total": 1,
+      "columns": [
+        {
+          "id": "revision",
+          "label": "Revision",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "status",
+          "label": "Status",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "chart",
+          "label": "Chart",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "app-version",
+          "label": "App version",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "updated",
+          "label": "Updated",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "description",
+          "label": "Description",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        }
+      ],
+      "rows": [
+        {
+          "k": "1",
+          "cells": [
+            {
+              "t": "number",
+              "text": "1",
+              "value": 1,
+              "sort": 1
+            },
+            {
+              "t": "badge",
+              "text": "Deployed",
+              "tone": "ok",
+              "sort": "Deployed"
+            },
+            {
+              "t": "text",
+              "text": "web 1.0.0",
+              "sort": "web 1.0.0"
+            },
+            {
+              "t": "text",
+              "text": "2.1",
+              "sort": "2.1"
+            },
+            {
+              "t": "time",
+              "at": "2026-01-01T03:00:00Z",
+              "format": "relative",
+              "sort": "2026-01-01T03:00:00Z"
+            },
+            {
+              "t": "text",
+              "text": "Install complete",
+              "maxLines": 0,
+              "sort": "Install complete"
+            }
+          ]
+        }
+      ],
+      "window": {
+        "offset": 0,
+        "count": 1,
+        "found": 1
+      },
+      "search": false,
+      "select": "none",
+      "empty": "No revisions"
+    }
+  ]
+}

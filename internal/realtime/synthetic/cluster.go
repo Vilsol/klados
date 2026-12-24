@@ -397,6 +397,8 @@ type Cluster struct {
 	// named what those are called, by kind and index.
 	made  map[string]int
 	named sync.Map // [2]int to [2]string: namespace, name
+	// secretTypes are those of the Secrets among them, by index.
+	secretTypes sync.Map
 	// Whether named holds anything.
 	naming atomic.Bool
 	// Whether replaced holds anything, without mu.
@@ -544,7 +546,8 @@ func (c *Cluster) Update(gvr string, i int) error {
 // replace stores body as object o, as a PUT does: GET by name returns it with
 // a new resourceVersion until the object next changes, and watches see a
 // change (of the generated object; lists and watches never serve the body).
-// A stale resourceVersion is a conflict, as on an API server.
+// A stale resourceVersion is a conflict, as on an API server, and none is no
+// condition.
 func (c *Cluster) replace(o object, name string, body map[string]any) ([]byte, error) {
 	gr := schemaGR(kinds[o.kind].resource)
 	meta, _ := body["metadata"].(map[string]any)
@@ -554,10 +557,11 @@ func (c *Cluster) replace(o object, name string, body map[string]any) ([]byte, e
 	var stored []byte
 	stale := false
 	err := c.mutate(kinds[o.kind].gvr, o.index, func(_ int, e *entry) watch.EventType {
-		if !e.alive || meta["resourceVersion"] != strconv.FormatUint(e.rv, 10) {
+		if rv, given := meta["resourceVersion"].(string); !e.alive || given && rv != strconv.FormatUint(e.rv, 10) {
 			stale = true
 			return ""
 		}
+		meta["uid"] = uid(o.kind, o.index, int(e.inc))
 		e.gen++
 		meta["resourceVersion"] = strconv.FormatUint(c.rv, 10)
 		stored, _ = json.Marshal(body)
@@ -625,6 +629,9 @@ func (c *Cluster) create(kind int, namespace string, body map[string]any, dryRun
 	c.entries[kind] = append(c.entries[kind], entry{})
 	c.made[madeKey(kind, namespace, name)] = i
 	c.named.Store([2]int{kind, i}, [2]string{namespace, name})
+	if typ, ok := body["type"].(string); ok && kind == kindSecrets {
+		c.secretTypes.Store(i, typ)
+	}
 	c.naming.Store(true)
 	c.mu.Unlock()
 	err := c.mutate(kinds[kind].gvr, i, func(_ int, e *entry) watch.EventType {
@@ -1039,8 +1046,15 @@ func (c *Cluster) render(b []byte, o object, meta bool, ct *counter) []byte {
 	if ct != nil {
 		ct.objects.Add(1)
 	}
-	if !meta && c.replacing.Load() {
+	if c.replacing.Load() {
 		if body, ok := c.replacement(o); ok {
+			if meta {
+				var obj struct {
+					Metadata json.RawMessage `json:"metadata"`
+				}
+				_ = json.Unmarshal(body, &obj)
+				body = fmt.Appendf(nil, `{"kind":"PartialObjectMetadata","apiVersion":"meta.k8s.io/v1","metadata":%s}`, obj.Metadata)
+			}
 			return append(b, body...)
 		}
 	}

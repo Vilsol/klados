@@ -1,14 +1,18 @@
 package services
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/Vilsol/slox"
+	"helm.sh/helm/v4/pkg/release/common"
 	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -125,6 +129,67 @@ func (s *HelmService) OnClusterConnected(ctx context.Context, contextName string
 	}
 }
 
+// helmName is a release.
+type helmName struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+}
+
+// failed are the releases whose latest revision failed. It reads the
+// labels of their Secrets, and none of the releases.
+func (s *HelmService) failed(ctx context.Context, contextName string) ([]helmName, error) {
+	conn, err := s.cluster.GetConnection(contextName)
+	if err != nil {
+		return nil, err
+	}
+	client, err := metadata.NewForConfig(conn.Config)
+	if err != nil {
+		return nil, err
+	}
+	latest := map[helmName]metav1.PartialObjectMetadata{}
+	version := func(o metav1.PartialObjectMetadata) int {
+		n, _ := strconv.Atoi(o.Labels["version"])
+		return n
+	}
+	look := func(selector string, wanted bool) error {
+		list, err := client.Resource(corev1.SchemeGroupVersion.WithResource("secrets")).List(ctx, metav1.ListOptions{LabelSelector: "owner=helm," + selector, ResourceVersion: "0"})
+		if err != nil {
+			return err
+		}
+		for _, o := range list.Items {
+			key := helmName{o.Namespace, o.Labels["name"]}
+			if was, known := latest[key]; !known && wanted || known && version(o) > version(was) {
+				latest[key] = o
+			}
+		}
+		return nil
+	}
+	if err := look("status="+common.StatusFailed.String(), true); err != nil {
+		return nil, err
+	}
+	// Whether a newer revision did better.
+	names := []string{}
+	for key := range latest {
+		names = append(names, key.Name)
+	}
+	slices.Sort(names)
+	for some := range slices.Chunk(slices.Compact(names), 50) {
+		if err := look("name in ("+strings.Join(some, ",")+")", false); err != nil {
+			return nil, err
+		}
+	}
+	out := []helmName{}
+	for key, o := range latest {
+		if o.Labels["status"] == common.StatusFailed.String() {
+			out = append(out, key)
+		}
+	}
+	slices.SortFunc(out, func(a, b helmName) int {
+		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.Namespace, b.Namespace))
+	})
+	return out, nil
+}
+
 // HasReleases returns the cached probe result for a context. Returns false if
 // the context has not been probed.
 //
@@ -153,6 +218,8 @@ type HelmUninstallOpts struct {
 type HelmTestOpts struct {
 	Timeout int      `json:"timeout"`
 	Filters []string `json:"filters,omitempty"`
+	// Stop ends the wait for the tests, nil for never.
+	Stop context.Context `json:"-"`
 }
 
 type HelmPermissions struct {
@@ -216,6 +283,7 @@ func (s *HelmService) Test(ctx context.Context, contextName, namespace, releaseN
 		return s.actions.Test(wholeAction(ctx), id, namespace, releaseName, helm.TestOpts{
 			Timeout: time.Duration(opts.Timeout) * time.Second,
 			Filters: opts.Filters,
+			Stop:    opts.Stop,
 		})
 	})
 }
@@ -477,6 +545,10 @@ func (g *engineResourceGetter) Kinds(contextName string) []helm.Kind {
 	if err != nil {
 		slox.Warn(g.ctx, "using partial discovery results", "context", contextName, "error", err)
 	}
+	return kindsOf(resources)
+}
+
+func kindsOf(resources []cluster.APIResource) []helm.Kind {
 	out := make([]helm.Kind, len(resources))
 	for i, r := range resources {
 		out[i] = helm.Kind{GVR: r.GVR, Kind: r.Kind, Namespaced: r.Namespaced}

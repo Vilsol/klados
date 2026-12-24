@@ -261,9 +261,8 @@ func parseManifest(manifest, defaultNS string) []OwnedRef {
 	return out
 }
 
-// splitYAMLDocs splits a manifest on lines that consist solely of "---"
-// (optionally with leading/trailing whitespace). It strips empty and
-// comment-only documents.
+// splitYAMLDocs splits a manifest at its "---". One that is indented is in a text
+// of a document. It strips empty and comment-only documents.
 func splitYAMLDocs(manifest string) []string {
 	lines := strings.Split(manifest, "\n")
 	var docs []string
@@ -286,9 +285,9 @@ func splitYAMLDocs(manifest string) []string {
 		}
 	}
 	for _, l := range lines {
-		if strings.TrimSpace(l) == "---" {
+		if rest, ok := strings.CutPrefix(l, "---"); ok && (rest == "" || strings.ContainsRune(" \t\r", rune(rest[0]))) {
 			flush()
-			continue
+			l = rest // a comment, or the document itself
 		}
 		cur = append(cur, l)
 	}

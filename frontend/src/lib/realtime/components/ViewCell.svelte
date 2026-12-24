@@ -6,7 +6,7 @@
   // what replaces it.
   function badgeTone(value: string): Tone | undefined {
     const v = value.toLowerCase();
-    if (["running", "active", "bound", "available", "true"].includes(v)) {
+    if (["running", "active", "bound", "available", "true", "deployed"].includes(v)) {
       return "info";
     }
     if (["error", "crashloopbackoff", "failed", "oomkilled"].includes(v)) {

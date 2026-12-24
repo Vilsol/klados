@@ -1,0 +1,355 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "helm-resources",
+  "label": "Resources",
+  "blocks": [
+    {
+      "t": "callout",
+      "k": "0",
+      "title": "1 object of 8 is missing in the cluster",
+      "body": "Somebody deleted what Helm made, or Helm did not get to make it. An upgrade or a rollback makes it again.",
+      "tone": "error"
+    },
+    {
+      "t": "callout",
+      "k": "1",
+      "title": "2 objects could not be read",
+      "tone": "warn"
+    },
+    {
+      "t": "table",
+      "k": "2",
+      "source": "paged",
+      "title": "Objects of the release (8)",
+      "total": 8,
+      "columns": [
+        {
+          "id": "state",
+          "label": "State",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "object",
+          "label": "Object",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "namespace",
+          "label": "Namespace",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "note",
+          "label": "Note",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        }
+      ],
+      "rows": [
+        {
+          "k": "ConfigMap/shop/web",
+          "cells": [
+            {
+              "t": "badge",
+              "text": "Missing",
+              "tone": "error",
+              "sort": 0
+            },
+            {
+              "t": "ref",
+              "text": "ConfigMap/web",
+              "ref": {
+                "gvr": "core.v1.configmaps",
+                "kind": "ConfigMap",
+                "namespace": "shop",
+                "name": "web",
+                "text": "ConfigMap/web",
+                "served": true
+              },
+              "sort": "ConfigMap/web"
+            },
+            {
+              "t": "text",
+              "text": "shop",
+              "sort": "shop"
+            },
+            {
+              "t": "text",
+              "state": "empty",
+              "maxLines": 0,
+              "empty": "—"
+            }
+          ]
+        },
+        {
+          "k": "Secret/shop/web",
+          "cells": [
+            {
+              "t": "badge",
+              "text": "Unknown",
+              "tone": "warn",
+              "tooltip": "the cluster does not let you read it",
+              "sort": 1
+            },
+            {
+              "t": "ref",
+              "text": "Secret/web",
+              "ref": {
+                "gvr": "core.v1.secrets",
+                "kind": "Secret",
+                "namespace": "shop",
+                "name": "web",
+                "text": "Secret/web",
+                "served": true
+              },
+              "sort": "Secret/web"
+            },
+            {
+              "t": "text",
+              "text": "shop",
+              "sort": "shop"
+            },
+            {
+              "t": "text",
+              "text": "the cluster does not let you read it",
+              "maxLines": 0,
+              "sort": "the cluster does not let you read it"
+            }
+          ]
+        },
+        {
+          "k": "Widget/shop/web",
+          "cells": [
+            {
+              "t": "badge",
+              "text": "Unknown",
+              "tone": "warn",
+              "tooltip": "the cluster does not serve this kind",
+              "sort": 1
+            },
+            {
+              "t": "ref",
+              "text": "Widget/web",
+              "ref": {
+                "group": "example.com",
+                "kind": "Widget",
+                "namespace": "shop",
+                "name": "web",
+                "text": "Widget/web",
+                "served": false
+              },
+              "tooltip": "Kind Widget is not served by this cluster",
+              "sort": "Widget/web"
+            },
+            {
+              "t": "text",
+              "text": "shop",
+              "sort": "shop"
+            },
+            {
+              "t": "text",
+              "text": "the cluster does not serve this kind",
+              "maxLines": 0,
+              "sort": "the cluster does not serve this kind"
+            }
+          ]
+        },
+        {
+          "k": "Deployment/shop/web",
+          "cells": [
+            {
+              "t": "badge",
+              "text": "3/3",
+              "tone": "ok",
+              "sort": 2
+            },
+            {
+              "t": "ref",
+              "text": "Deployment/web",
+              "ref": {
+                "gvr": "apps.v1.deployments",
+                "group": "apps",
+                "kind": "Deployment",
+                "namespace": "shop",
+                "name": "web",
+                "text": "Deployment/web",
+                "served": true
+              },
+              "sort": "Deployment/web"
+            },
+            {
+              "t": "text",
+              "text": "shop",
+              "sort": "shop"
+            },
+            {
+              "t": "text",
+              "state": "empty",
+              "maxLines": 0,
+              "empty": "—"
+            }
+          ]
+        },
+        {
+          "k": "Pod/shop/debug",
+          "cells": [
+            {
+              "t": "badge",
+              "text": "CrashLoopBackOff",
+              "tone": "error",
+              "sort": 2
+            },
+            {
+              "t": "ref",
+              "text": "Pod/debug",
+              "ref": {
+                "gvr": "core.v1.pods",
+                "kind": "Pod",
+                "namespace": "shop",
+                "name": "debug",
+                "text": "Pod/debug",
+                "served": true
+              },
+              "sort": "Pod/debug"
+            },
+            {
+              "t": "text",
+              "text": "shop",
+              "sort": "shop"
+            },
+            {
+              "t": "text",
+              "state": "empty",
+              "maxLines": 0,
+              "empty": "—"
+            }
+          ]
+        },
+        {
+          "k": "Service/shop/web",
+          "cells": [
+            {
+              "t": "badge",
+              "text": "Exists",
+              "tone": "neutral",
+              "sort": 2
+            },
+            {
+              "t": "ref",
+              "text": "Service/web",
+              "ref": {
+                "gvr": "core.v1.services",
+                "kind": "Service",
+                "namespace": "shop",
+                "name": "web",
+                "text": "Service/web",
+                "served": true
+              },
+              "sort": "Service/web"
+            },
+            {
+              "t": "text",
+              "text": "shop",
+              "sort": "shop"
+            },
+            {
+              "t": "text",
+              "state": "empty",
+              "maxLines": 0,
+              "empty": "—"
+            }
+          ]
+        },
+        {
+          "k": "PersistentVolumeClaim/shop/web-data",
+          "cells": [
+            {
+              "t": "badge",
+              "text": "Exists",
+              "tone": "neutral",
+              "sort": 2
+            },
+            {
+              "t": "ref",
+              "text": "PersistentVolumeClaim/web-data",
+              "ref": {
+                "gvr": "core.v1.persistentvolumeclaims",
+                "kind": "PersistentVolumeClaim",
+                "namespace": "shop",
+                "name": "web-data",
+                "text": "PersistentVolumeClaim/web-data",
+                "served": true
+              },
+              "sort": "PersistentVolumeClaim/web-data"
+            },
+            {
+              "t": "text",
+              "text": "shop",
+              "sort": "shop"
+            },
+            {
+              "t": "text",
+              "text": "Helm keeps it when it uninstalls the release",
+              "maxLines": 0,
+              "sort": "Helm keeps it when it uninstalls the release"
+            }
+          ]
+        },
+        {
+          "k": "ClusterRole//web",
+          "cells": [
+            {
+              "t": "badge",
+              "text": "Exists",
+              "tone": "neutral",
+              "sort": 2
+            },
+            {
+              "t": "ref",
+              "text": "ClusterRole/web",
+              "ref": {
+                "gvr": "rbac.authorization.k8s.io.v1.clusterroles",
+                "group": "rbac.authorization.k8s.io",
+                "kind": "ClusterRole",
+                "name": "web",
+                "text": "ClusterRole/web",
+                "served": true
+              },
+              "sort": "ClusterRole/web"
+            },
+            {
+              "t": "text",
+              "state": "empty",
+              "empty": "—"
+            },
+            {
+              "t": "text",
+              "state": "empty",
+              "maxLines": 0,
+              "empty": "—"
+            }
+          ]
+        }
+      ],
+      "window": {
+        "offset": 0,
+        "count": 8,
+        "found": 8
+      },
+      "defaultSort": {
+        "column": "state"
+      },
+      "search": false,
+      "select": "none",
+      "empty": "The release has no objects"
+    }
+  ]
+}

@@ -402,6 +402,9 @@ Rules:
 - **`when` on a source.** A source may have a `when` (CEL over the object
   and `host`). When it is false the source is not fetched, and `data.<name>`
   is `null`.
+- **`params` of a dialog (1.1).** A template with `dialogs` may read `params` in its
+  sources and views. An open dialog has them; for the panel itself they are empty,
+  so such a source needs a `when`: `"params.?revision.orValue('') != ''"`.
 
 #### 3.4.1 `filter`, and whether all were read
 
@@ -3958,9 +3961,9 @@ Its code is `internal/tone`, which the native client's list and panels use too:
 
 | Tone | Words |
 |---|---|
-| ok | running, ready, true, bound, active, available, succeeded, completed, healthy, synced, normal, established |
-| info | pending, progressing, reconciling, issuing, containercreating, podinitializing, updating, scaling, inprogress |
-| warn | warning, degraded, suspended, paused, terminating, unknown, partiallyfailed, outofsync |
+| ok | running, ready, true, bound, active, available, succeeded, completed, healthy, synced, normal, established, deployed |
+| info | pending, progressing, reconciling, issuing, containercreating, podinitializing, updating, scaling, inprogress, and pending with more after it ("Pending Upgrade") |
+| warn | warning, degraded, suspended, paused, terminating, uninstalling, unknown, partiallyfailed, outofsync |
 | error | false, failed, error, crashloopbackoff, oomkilled, imagepullbackoff, errimagepull, stalled, evicted, missing, notready |
 | neutral | anything else |
 
@@ -4530,7 +4533,8 @@ all steps together, as for a command: "Changed 3 nodes: a, b, c. …".
   written. "Recent actions" has only the end.
 
 **For a frontend.** `PluginService.Operations()` lists those of all plugins, the
-newest first (`services.Operation`), and `CancelOperation(id)`; over the wire
+newest first (`services.Operation`), and `CancelOperation(id)`, which one that is
+`whole` refuses (no Cancel is shown for it); over the wire
 `ListOperations` and `CancelOperation`. The event `plugin:operations`, without a
 payload, says that something changed: read the list again. `label` and `message` are the
 plugin's words and must look it; `title`, `cluster`, `target`, `did`, `waits` and
@@ -4595,6 +4599,14 @@ window sees it where operations are, and it is cancelled there or on the tab. Al
 that is sent goes the way that it did before, so read-only in the middle, an
 outage, a second drain of the node and an eviction that got no answer are what
 they were (`internal/services/drain.go`).
+
+The tabs of a Helm release (`helm-*.yaml`, `internal/services/pluginaction_helm.go`) have
+`helmRollback`, `helmUninstall` and `helmTest`. The dialogs of the first two say what
+happens to which object, and are the question: of klados' own commands RunAction asks
+only what the template does. Each says which revision its dialog was about, and is
+refused (`changed`) when the release has another one by then. Helm cannot stop them
+halfway, so their operations are `whole`: they have no Cancel. Cancelling the tests
+deletes their pods.
 
 - **What is lost is said first.** The tab lists the pods whose `emptyDir` data an
   eviction deletes, and offers to leave them on the node. The question names them
