@@ -412,9 +412,13 @@ const (
 // gauge is a bar and the text beside it, which says the same.
 func (at Place) gauge(info gui.ContainerCfg, fraction float64, color gui.Color, marks []float64, label string) gui.View {
 	// The bar gives way to its text, down to what can still be read; those above
-	// each other are as long as each other.
+	// each other are as long as each other. Without room for both the text is under it.
 	text := max(at.width(label, at.style(Ink{})), at.width("100%", at.style(Ink{}))) + 1
-	width := max(min(gaugeWidth, at.Width-8-text), min(leastGauge, at.Width/2))
+	width := min(gaugeWidth, at.Width-8-text)
+	under := width < leastGauge
+	if under {
+		width = min(gaugeWidth, at.Width)
+	}
 	part := float32(panelview.Percent(fraction)) / 100
 	c := at.Colors
 	info.Sizing, info.Width, info.Height, info.A11YRole = gui.FixedFixed, width, gaugeHeight+4, gui.AccessRoleProgressBar
@@ -426,6 +430,9 @@ func (at Place) gauge(info gui.ContainerCfg, fraction float64, color gui.Color, 
 		content = append(content, at.put(float32(panelview.Percent(m))/100*(width-2), 0, at.bar(2, gaugeHeight+4, c.Fg)))
 	}
 	info.Content = content
+	if under {
+		return at.column(2, gui.Canvas(bare(info)), at.Silent(label, Ink{Size: small, Color: c.Muted}, true))
+	}
 	return at.fit(8, gui.Canvas(bare(info)), at.In(at.Width-width-8).Silent(label, Ink{Size: small, Color: c.Muted}, false))
 }
 
@@ -511,7 +518,12 @@ func (at Place) ref(id string, d *model.ValueRef, more string, k Ink) gui.View {
 // linked is a text that leads somewhere.
 func (at Place) linked(id, text, more string, k Ink, do func(*gui.Window), after ...gui.View) gui.View {
 	k.Color = at.Colors.Link
-	line := at.In(at.Width-16*float32(len(after))).Silent(text, k, false)
+	in, long := at.In(at.Width-16*float32(len(after))), at.width(text, at.style(k))+1
+	// The name of an object is whole, an address has its end in the tip.
+	line := in.Silent(text, k, false)
+	if long > in.Width && len(after) == 0 {
+		line = in.sized(in.Width, in.Silent(text, k, true))
+	}
 	return Press{ID: id + ":open", Role: gui.AccessRoleLink, Says: panelview.Clean(text), More: more, Do: do}.View(at, append([]gui.View{line}, after...)...)
 }
 
@@ -613,15 +625,17 @@ func (at Place) labels(id string, d *model.ValueLabels, says string) gui.View {
 	equals.Color = c.Muted
 	build := func(part string, item model.ValueLabelsItemsElem) gui.View {
 		text := item.Key + "=" + item.Value
-		// Cut from the end of the value; a key is hardly ever wider.
 		room := at.In(at.Width - copyWidth - 20)
 		measure := func(s string) float32 { return at.width(s, value) }
-		name := list.Cut(panelview.Head(panelview.Plain(item.Key), maxLine), room.Width-20, measure)
-		rest := list.Cut(panelview.Head(panelview.Plain(item.Value), maxLine), max(room.Width-measure(name+"="), 10), measure)
-		line := gui.RTF(gui.RTFCfg{
-			RichText: gui.RichText{Runs: []gui.RichTextRun{gui.RichRun(name, key), gui.RichRun("=", equals), gui.RichRun(rest, value)}},
-			A11YCfg:  gui.A11YCfg{A11YLabel: panelview.Clean(text)},
-		})
+		name, rest := panelview.Head(panelview.Plain(item.Key), maxLine), panelview.Head(panelview.Plain(item.Value), maxLine)
+		cfg := gui.RTFCfg{A11YCfg: gui.A11YCfg{A11YLabel: panelview.Clean(text)}}
+		cfg.RichText.Runs = []gui.RichTextRun{gui.RichRun(name, key), gui.RichRun("=", equals), gui.RichRun(rest, value)}
+		line := gui.RTF(cfg)
+		if measure(name+"="+rest) > room.Width { // the value under its key
+			cfg.Mode, cfg.RichText.Runs = gui.TextModeWrap, []gui.RichTextRun{gui.RichRun(room.breakable(name+"=", key), key)}
+			under := gui.RTFCfg{Mode: gui.TextModeWrap, RichText: gui.RichText{Runs: []gui.RichTextRun{gui.RichRun(room.breakable(rest, value), value)}}}
+			line = room.sized(room.Width, gui.RTF(cfg), gui.RTF(under))
+		}
 		label := gui.Row(bare(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.NewPadding(2, 8, 2, 8), Content: []gui.View{line}}))
 		if filters {
 			label = Press{

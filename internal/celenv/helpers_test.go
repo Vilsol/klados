@@ -93,7 +93,7 @@ func TestTimeHelpers(t *testing.T) {
 		{"t('2026-01-02T03:04:05.5Z').getMilliseconds()", int64(500), ""},
 		{"t('2026-01-02T05:04:05+02:00').getHours()", int64(3), ""},
 		{"t('2026-01-02T05:04:05+02:00').getHours('Europe/Berlin')", int64(4), ""},
-		{"t('junk')", nil, `t: cannot read "junk" as a timestamp`},
+		{"t(dyn('junk'))", nil, `t: cannot read "junk" as a timestamp`},
 		{"t('')", nil, "t: no time (null or empty)"},
 		{"t(null)", nil, "t: no time"},
 		{"t(253402300800)", nil, "t: cannot read"},

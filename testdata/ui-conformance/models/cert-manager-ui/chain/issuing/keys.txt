@@ -1,0 +1,6 @@
+Tab* treeitem "Certificate shop-tls"
+ArrowDown treeitem "CertificateRequest shop-tls-4"
+ArrowDown treeitem "Order shop-tls-4-1234567890"
+ArrowLeft
+ArrowLeft treeitem "CertificateRequest shop-tls-4"
+Tab* link "shop-tls-4"

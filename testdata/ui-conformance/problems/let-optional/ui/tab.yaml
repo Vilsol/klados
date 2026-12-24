@@ -1,0 +1,9 @@
+schema: ui/1.0
+slot: detailTab
+id: tab
+gvr: core.v1.pods
+let:
+  first: "spec.containers.filter(c, has(c.ports))[?0]"
+blocks:
+  - text: "${let.first.hasValue() ? let.first.value().name : 'none'}"
+  - text: "${let.first.?name.orValue('none')}"

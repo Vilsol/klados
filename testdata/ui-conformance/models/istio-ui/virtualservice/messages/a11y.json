@@ -1,0 +1,44 @@
+[
+  {"role":"note","name":"IST0101 ReferencedResourceNotFound","children":[
+    {"role":"img","name":"Error"},
+    "IST0101 ReferencedResourceNotFound",
+    {"role":"button","name":"What this means"}
+  ]},
+  {"role":"field","name":"Hosts","children":[
+    {"role":"list","children":[
+      {"role":"listitem","children":[
+        "reviews.shop.svc.cluster.local"
+      ]},
+      {"role":"listitem","children":[
+        "reviews.example.com"
+      ]}
+    ]}
+  ]},
+  {"role":"field","name":"Gateways","children":[
+    {"role":"list","children":[
+      {"role":"listitem","children":[
+        "every sidecar (mesh)"
+      ]},
+      {"role":"listitem","children":[
+        {"role":"link","name":"istio-ingress/public"}
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"HTTP","children":[
+    {"role":"heading","name":"HTTP","level":3},
+    {"role":"article","name":"Route 1","children":[
+      {"role":"heading","name":"Route 1","level":4},
+      {"role":"field","name":"Matches","children":[
+        {"role":"list","children":[
+          {"role":"listitem","children":[
+            "/old"
+          ]}
+        ]}
+      ]},
+      {"role":"field","name":"Redirects to","children":[
+        "www.example.com/",
+        {"role":"button","name":"Copy www.example.com/"}
+      ]}
+    ]}
+  ]}
+]

@@ -14,7 +14,7 @@ Expressions are [CEL](https://cel.dev). They have its standard library, optional
 | `fraction(start, end, at timestamp) -> double` | `fraction(t(status.notBefore), t(status.notAfter), host.now)` | `0.21666666666666667` | 0 to 1, clamped; 0 when end ≤ start |
 | `seconds(dyn) -> double` | `seconds(spec.interval)` | `600` | a duration, a number of seconds, or text like `90m`: what a duration sorts by |
 | `formatDuration(duration, int precision = 2) -> string` | `formatDuration(duration('9000s'))` | `"2h30m"` |  |
-| `t(dyn) -> timestamp` | `t(status.notAfter)` | `"2027-03-01T00:00:00Z"` | like `timestamp()`, but also accepts Kubernetes' `2026-01-02T03:04:05Z` with or without fractions |
+| `t(dyn) -> timestamp` | `t(status.notAfter)` | `"2027-03-01T00:00:00Z"` | like `timestamp()`, but also accepts Kubernetes' `2026-01-02T03:04:05Z` with or without fractions. With a constant text that is no time, or a second argument, it is a message |
 
 ## Quantities
 
@@ -24,7 +24,7 @@ Expressions are [CEL](https://cel.dev). They have its standard library, optional
 | `byteCount(dyn) -> int` | `byteCount('1Gi')` | `1073741824` |  |
 | `ratio(a, b) -> double` | `ratio(status.used.cpu, status.hard.cpu)` | `0.25` | quantities or numbers; 0 when b is 0 |
 | `percent(a, b) -> int` | `percent(3, 4)` | `75` |  |
-| `formatQuantity(dyn, string unit = 'auto') -> string` | `formatQuantity('1536Mi')` | `"1.5 GiB"` |  |
+| `formatQuantity(dyn, string unit = 'auto') -> string` | `formatQuantity('1536Mi')` | `"1.5 GiB"` | the unit is `auto`, `binary`, `decimal` or `cores` |
 
 ## Conditions
 
@@ -45,6 +45,7 @@ Expressions are [CEL](https://cel.dev). They have its standard library, optional
 | `plural(int n, string one, string many = one + 's') -> string` | `plural(3, 'node')` | `"3 nodes"` |  |
 | `truncate(string, int) -> string` | `truncate(msg, 80)` | `"a message"` | ends in "…" |
 | `humanize(number) -> string` | `humanize(12345)` | `"12.3k"` |  |
+| `t(string key, dyn args) -> string` **(1.1)** | `t('pods.ready', {'n': 3})` | `"3 pods are ready"` | a message of `strings/` in the user's language (11.3) |
 
 | Tone | Words |
 | --- | --- |

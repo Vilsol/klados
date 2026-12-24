@@ -298,14 +298,8 @@ func (s *Shell) OpenKind(gvr string) {
 func (s *Shell) OpenFiltered(gvr, filter string) {
 	s.OpenKind(gvr)
 	if l := s.List(); l != nil && l.GVR == gvr {
-		if l.Events != nil {
-			l.FilterEvents(events.Filter{Text: filter})
-		} else if l.Table == nil {
-			l.filter = filter
-		} else {
-			l.Table.SetFilter(filter)
-			s.opt.Changed()
-		}
+		l.SetFilter(filter)
+		s.opt.Changed()
 	}
 }
 

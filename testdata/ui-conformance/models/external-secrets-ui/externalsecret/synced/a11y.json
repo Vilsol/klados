@@ -1,0 +1,103 @@
+[
+  {"role":"field","name":"State","children":[
+    "SecretSynced",
+    {"role":"button","name":"Copy SecretSynced"}
+  ]},
+  {"role":"field","name":"Last sync","children":[
+    {"role":"time","at":"2026-12-20T11:20:00Z"},
+    {"role":"button","name":"Copy 2026-12-20T11:20:00Z"}
+  ]},
+  {"role":"field","name":"Next sync","children":[
+    {"role":"time","at":"2026-12-20T12:20:00Z"},
+    {"role":"button","name":"Copy 2026-12-20T12:20:00Z"}
+  ]},
+  {"role":"field","name":"Every","children":[
+    "1h",
+    {"role":"button","name":"Copy 1h"}
+  ]},
+  {"role":"field","name":"Secret","children":[
+    {"role":"link","name":"database-credentials"},
+    {"role":"button","name":"Copy database-credentials"}
+  ]},
+  {"role":"field","name":"Store","children":[
+    {"role":"link","name":"ClusterSecretStore vault"},
+    {"role":"button","name":"Copy vault"}
+  ]},
+  {"role":"field","name":"When this is deleted","children":[
+    "The Secret goes, too",
+    {"role":"button","name":"Copy The Secret goes, too"}
+  ]},
+  "Keys",
+  {"role":"grid","name":"Keys","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Key"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"From"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Version"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "username"
+      ]},
+      {"role":"gridcell","children":[
+        "shop/database · username"
+      ]},
+      {"role":"gridcell","children":[
+        "latest"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "password"
+      ]},
+      {"role":"gridcell","children":[
+        "shop/database · password"
+      ]},
+      {"role":"gridcell","children":[
+        "3"
+      ]}
+    ]}
+  ]},
+  {"role":"grid","name":"Conditions","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Type"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Status"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Reason"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Message"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Last transition"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Ready"
+      ]},
+      {"role":"gridcell","children":[
+        "True"
+      ]},
+      {"role":"gridcell","children":[
+        "SecretSynced"
+      ]},
+      {"role":"gridcell","children":[
+        "secret synced"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"time","at":"2026-11-01T00:00:10Z"}
+      ]}
+    ]}
+  ]},
+  {"role":"button","name":"Sync now","description":"Changes externalsecrets database at once"}
+]

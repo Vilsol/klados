@@ -521,7 +521,7 @@ func TestConformance(t *testing.T) {
 				want = fillable(want)
 			}
 			width := 1800 // the file has every table with room for its columns
-			if strings.Contains(string(data), `"t": "diff"`) {
+			if strings.Contains(string(data), `"mode": "split"`) {
 				width = 320 // but both sides of a diff in one
 			}
 			r := newRigIn(t, width, 800, string(data), dir)

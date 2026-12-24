@@ -1,0 +1,36 @@
+# Row 33 of docs/PLUGIN_UI.md, section 12: a Velero Schedule and its backups.
+schema: ui/1.0
+slot: detailTab
+id: schedule
+label: Schedule
+gvr: velero.io.v1.schedules
+views:
+  backups:
+    gvr: velero.io.v1.backups
+    namespaces: "[metadata.namespace]"
+    labelSelector: "{'velero.io/schedule-name': metadata.name}"
+let:
+  paused: "spec.?paused.orValue(false)"
+blocks:
+  - when: size(status.?validationErrors.orValue([])) > 0
+    callout: {tone: error, title: Velero refuses this schedule, body: "${status.validationErrors.join(' ')}"}
+  - fields:
+      layout: inline
+      items:
+        - {label: State, value: {badge: "let.paused ? 'Paused' : status.?phase.orValue('New')", tone: "let.paused ? 'warn' : status.?phase.orValue('') == 'Enabled' ? 'ok' : 'neutral'"}}
+        - {label: Schedule, value: {text: spec.schedule, mono: true}}
+        - {label: Last backup, value: {time: "status.?lastBackup.orValue('')", empty: none yet}}
+        - {label: Kept for, value: {duration: "spec.template.?ttl.orValue('720h')"}}
+  - actions:
+      - {id: pause, label: Pause, icon: pause, when: "!let.paused", patch: {body: "{'spec': {'paused': true}}", undo: {body: "{'spec': {'paused': false}}"}}}
+      - {id: resume, label: Resume, icon: play, intent: primary, when: let.paused, patch: {body: "{'spec': {'paused': false}}"}}
+  - table:
+      title: "Backups (${total})"
+      view: backups
+      defaultSort: {column: started, desc: true}
+      empty: It made no backup yet
+      columns:
+        - {label: Name, value: metadata.name}
+        - {label: Phase, value: {badge: "self.?status.?phase.orValue('New')"}}
+        - {label: Started, value: {time: "self.?status.?startTimestamp.orValue('')"}}
+        - {label: Errors, value: {number: "self.?status.?errors.orValue(0)"}}

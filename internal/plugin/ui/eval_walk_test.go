@@ -55,12 +55,12 @@ func (o *objects) List(ctx context.Context, q ListQuery) (out []map[string]any, 
 	var sift *Sift
 	if q.Filter != nil {
 		sift = q.Filter.Sift(ctx)
-	} else if q.OwnerUID == "" {
+	} else if q.OwnerUID == "" && q.Namespace == "" {
 		o.t.Errorf("a list of all %s", q.GVR)
 	}
 	for _, obj := range o.byGVR[q.GVR] {
 		owners, _ := metaOf(obj)["ownerReferences"].([]any)
-		if (q.Namespace == "" || metaOf(obj)["namespace"] == q.Namespace) && (sift != nil && sift.Wants(obj) || slices.ContainsFunc(owners, func(x any) bool { return x.(map[string]any)["uid"] == q.OwnerUID })) {
+		if (q.Namespace == "" || metaOf(obj)["namespace"] == q.Namespace) && (q.Filter == nil && q.OwnerUID == "" || sift != nil && sift.Wants(obj) || slices.ContainsFunc(owners, func(x any) bool { return x.(map[string]any)["uid"] == q.OwnerUID })) {
 			out = append(out, obj)
 		}
 	}

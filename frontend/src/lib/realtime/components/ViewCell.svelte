@@ -135,7 +135,7 @@
     onclick={(e) => { e.stopPropagation(); onnamespace?.(text) }}
   >{text}</button>
 {:else if column.renderType === "badge" && text}
-  <span class="px-1.5 py-0.5 text-xs rounded border {TONE_BADGE[badgeTone(text) ?? '']}" title={text}>{text}</span>
+  <span class="inline-block max-w-full px-1.5 py-0.5 text-xs rounded border {TONE_BADGE[badgeTone(text) ?? '']}" title={text}>{text}</span>
 {:else if column.renderType === "age" && cellTimeMs(cell) !== undefined}
   {@const at = new Date(cellTimeMs(cell) ?? 0).toISOString()}
   <time class="text-muted" datetime={at} title={absoluteTime(at)} aria-label={relativeWords(at, now)}>{relativeTime(at, now, true)}</time>

@@ -1,0 +1,69 @@
+{
+  "place": {
+    "context": "core-ui-node-pressure",
+    "access": "app",
+    "object": {
+      "gvr": "core.v1.nodes",
+      "name": "worker-1"
+    }
+  },
+  "objects": {
+    "core.v1.nodes": [
+      {
+        "apiVersion": "v1",
+        "kind": "Node",
+        "metadata": {
+          "name": "worker-1",
+          "uid": "6b1f0c52-0000-4000-8000-000000000011",
+          "resourceVersion": "1"
+        }
+      }
+    ],
+    "core.v1.events": [
+      {
+        "apiVersion": "v1",
+        "kind": "Event",
+        "metadata": {
+          "name": "worker-1.0",
+          "namespace": "default",
+          "uid": "e-0",
+          "resourceVersion": "1"
+        },
+        "involvedObject": {
+          "apiVersion": "v1",
+          "kind": "Node",
+          "name": "worker-1",
+          "uid": "6b1f0c52-0000-4000-8000-000000000011"
+        },
+        "type": "Warning",
+        "reason": "EvictionThresholdMet",
+        "message": "Attempting to reclaim memory",
+        "count": 3,
+        "lastTimestamp": "2026-12-20T11:59:00Z",
+        "firstTimestamp": "2026-12-20T11:00:00Z"
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Event",
+        "metadata": {
+          "name": "worker-1.1",
+          "namespace": "default",
+          "uid": "e-1",
+          "resourceVersion": "1"
+        },
+        "involvedObject": {
+          "apiVersion": "v1",
+          "kind": "Node",
+          "name": "worker-1",
+          "uid": "6b1f0c52-0000-4000-8000-000000000011"
+        },
+        "type": "Normal",
+        "reason": "NodeHasInsufficientMemory",
+        "message": "Node worker-1 status is now: NodeHasInsufficientMemory",
+        "count": 1,
+        "lastTimestamp": "2026-12-20T11:58:00Z",
+        "firstTimestamp": "2026-12-20T11:00:00Z"
+      }
+    ]
+  }
+}

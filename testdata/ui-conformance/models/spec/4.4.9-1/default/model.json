@@ -1,0 +1,308 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "example",
+  "blocks": [
+    {
+      "t": "picture",
+      "k": "0",
+      "picture": {
+        "svg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"380\" height=\"96\" viewBox=\"0 0 380 96\" font-family=\"sans-serif\"\u003e\u003cpath d=\"M53 0L99 0C100.66 0 102 1.34 102 3L102 34C102 35.66 100.66 37 99 37L53 37C51.34 37 50 35.66 50 34L50 3C50 1.34 51.34 0 53 0Z\" fill=\"#4d7c0f\"/\u003e\u003cpath d=\"M108 0L154 0C155.66 0 157 1.34 157 3L157 34C157 35.66 155.66 37 154 37L108 37C106.34 37 105 35.66 105 34L105 3C105 1.34 106.34 0 108 0Z\" fill=\"#a16207\"/\u003e\u003cpath d=\"M163 0L209 0C210.66 0 212 1.34 212 3L212 34C212 35.66 210.66 37 209 37L163 37C161.34 37 160 35.66 160 34L160 3C160 1.34 161.34 0 163 0Z\" fill=\"#b91c1c\"/\u003e\u003cpath d=\"M218 0L264 0C265.66 0 267 1.34 267 3L267 34C267 35.66 265.66 37 264 37L218 37C216.34 37 215 35.66 215 34L215 3C215 1.34 216.34 0 218 0Z\" fill=\"#4d7c0f\"/\u003e\u003cpath d=\"M273 0L319 0C320.66 0 322 1.34 322 3L322 34C322 35.66 320.66 37 319 37L273 37C271.34 37 270 35.66 270 34L270 3C270 1.34 271.34 0 273 0Z\" fill=\"#a16207\"/\u003e\u003cpath d=\"M328 0L374 0C375.66 0 377 1.34 377 3L377 34C377 35.66 375.66 37 374 37L328 37C326.34 37 325 35.66 325 34L325 3C325 1.34 326.34 0 328 0Z\" fill=\"#166534\"/\u003e\u003cpath d=\"M53 40L99 40C100.66 40 102 41.34 102 43L102 74C102 75.66 100.66 77 99 77L53 77C51.34 77 50 75.66 50 74L50 43C50 41.34 51.34 40 53 40Z\" fill=\"#c2410c\"/\u003e\u003cpath d=\"M108 40L154 40C155.66 40 157 41.34 157 43L157 74C157 75.66 155.66 77 154 77L108 77C106.34 77 105 75.66 105 74L105 43C105 41.34 106.34 40 108 40Z\" fill=\"#4d7c0f\"/\u003e\u003cpath d=\"M163 40L209 40C210.66 40 212 41.34 212 43L212 74C212 75.66 210.66 77 209 77L163 77C161.34 77 160 75.66 160 74L160 43C160 41.34 161.34 40 163 40Z\" fill=\"#4d7c0f\"/\u003e\u003cpath d=\"M218 40L264 40C265.66 40 267 41.34 267 43L267 74C267 75.66 265.66 77 264 77L218 77C216.34 77 215 75.66 215 74L215 43C215 41.34 216.34 40 218 40Z\" fill=\"#c2410c\"/\u003e\u003cpath d=\"M273 40L319 40C320.66 40 322 41.34 322 43L322 74C322 75.66 320.66 77 319 77L273 77C271.34 77 270 75.66 270 74L270 43C270 41.34 271.34 40 273 40Z\" fill=\"#b91c1c\"/\u003e\u003cpath d=\"M328 40L374 40C375.66 40 377 41.34 377 43L377 74C377 75.66 375.66 77 374 77L328 77C326.34 77 325 75.66 325 74L325 43C325 41.34 326.34 40 328 40Z\" fill=\"#4d7c0f\"/\u003e\u003ctext x=\"0\" y=\"24\" font-size=\"12\" fill=\"currentColor\"\u003eweb\u003c/text\u003e\u003ctext x=\"0\" y=\"64\" font-size=\"12\" fill=\"currentColor\"\u003ebatch\u003c/text\u003e\u003ctext x=\"76\" y=\"22.7\" font-size=\"12\" text-anchor=\"middle\" fill=\"#ffffff\"\u003e20%\u003c/text\u003e\u003ctext x=\"131\" y=\"22.7\" font-size=\"12\" text-anchor=\"middle\" fill=\"#ffffff\"\u003e50%\u003c/text\u003e\u003ctext x=\"186\" y=\"22.7\" font-size=\"12\" text-anchor=\"middle\" fill=\"#ffffff\"\u003e90%\u003c/text\u003e\u003ctext x=\"241\" y=\"22.7\" font-size=\"12\" text-anchor=\"middle\" fill=\"#ffffff\"\u003e30%\u003c/text\u003e\u003ctext x=\"296\" y=\"22.7\" font-size=\"12\" text-anchor=\"middle\" fill=\"#ffffff\"\u003e40%\u003c/text\u003e\u003ctext x=\"351\" y=\"22.7\" font-size=\"12\" text-anchor=\"middle\" fill=\"#ffffff\"\u003e10%\u003c/text\u003e\u003ctext x=\"76\" y=\"62.7\" font-size=\"12\" text-anchor=\"middle\" fill=\"#ffffff\"\u003e70%\u003c/text\u003e\u003ctext x=\"131\" y=\"62.7\" font-size=\"12\" text-anchor=\"middle\" fill=\"#ffffff\"\u003e20%\u003c/text\u003e\u003ctext x=\"186\" y=\"62.7\" font-size=\"12\" text-anchor=\"middle\" fill=\"#ffffff\"\u003e30%\u003c/text\u003e\u003ctext x=\"241\" y=\"62.7\" font-size=\"12\" text-anchor=\"middle\" fill=\"#ffffff\"\u003e60%\u003c/text\u003e\u003ctext x=\"296\" y=\"62.7\" font-size=\"12\" text-anchor=\"middle\" fill=\"#ffffff\"\u003e95%\u003c/text\u003e\u003ctext x=\"351\" y=\"62.7\" font-size=\"12\" text-anchor=\"middle\" fill=\"#ffffff\"\u003e20%\u003c/text\u003e\u003c/svg\u003e",
+        "width": 380,
+        "height": 96,
+        "alt": "The load of twelve pods. web-2 and batch-4 are at over 90%.",
+        "size": "full",
+        "regions": [
+          {
+            "k": "web-0",
+            "label": "web-0",
+            "x": 50,
+            "y": 0,
+            "w": 52,
+            "h": 37,
+            "action": {
+              "t": "action",
+              "k": "0[web-0]:pod",
+              "id": "pod",
+              "label": "Open web-0",
+              "kind": "open",
+              "intent": "default",
+              "mutates": false,
+              "ref": {
+                "gvr": "core.v1.pods",
+                "namespace": "shop",
+                "name": "web-0",
+                "text": "web-0"
+              },
+              "in": "drawer"
+            }
+          },
+          {
+            "k": "web-1",
+            "label": "web-1",
+            "x": 105,
+            "y": 0,
+            "w": 52,
+            "h": 37,
+            "action": {
+              "t": "action",
+              "k": "0[web-1]:pod",
+              "id": "pod",
+              "label": "Open web-1",
+              "kind": "open",
+              "intent": "default",
+              "mutates": false,
+              "ref": {
+                "gvr": "core.v1.pods",
+                "namespace": "shop",
+                "name": "web-1",
+                "text": "web-1"
+              },
+              "in": "drawer"
+            }
+          },
+          {
+            "k": "web-2",
+            "label": "web-2",
+            "x": 160,
+            "y": 0,
+            "w": 52,
+            "h": 37,
+            "action": {
+              "t": "action",
+              "k": "0[web-2]:pod",
+              "id": "pod",
+              "label": "Open web-2",
+              "kind": "open",
+              "intent": "default",
+              "mutates": false,
+              "ref": {
+                "gvr": "core.v1.pods",
+                "namespace": "shop",
+                "name": "web-2",
+                "text": "web-2"
+              },
+              "in": "drawer"
+            }
+          },
+          {
+            "k": "web-3",
+            "label": "web-3",
+            "x": 215,
+            "y": 0,
+            "w": 52,
+            "h": 37,
+            "action": {
+              "t": "action",
+              "k": "0[web-3]:pod",
+              "id": "pod",
+              "label": "Open web-3",
+              "kind": "open",
+              "intent": "default",
+              "mutates": false,
+              "ref": {
+                "gvr": "core.v1.pods",
+                "namespace": "shop",
+                "name": "web-3",
+                "text": "web-3"
+              },
+              "in": "drawer"
+            }
+          },
+          {
+            "k": "web-4",
+            "label": "web-4",
+            "x": 270,
+            "y": 0,
+            "w": 52,
+            "h": 37,
+            "action": {
+              "t": "action",
+              "k": "0[web-4]:pod",
+              "id": "pod",
+              "label": "Open web-4",
+              "kind": "open",
+              "intent": "default",
+              "mutates": false,
+              "ref": {
+                "gvr": "core.v1.pods",
+                "namespace": "shop",
+                "name": "web-4",
+                "text": "web-4"
+              },
+              "in": "drawer"
+            }
+          },
+          {
+            "k": "web-5",
+            "label": "web-5",
+            "x": 325,
+            "y": 0,
+            "w": 52,
+            "h": 37,
+            "action": {
+              "t": "action",
+              "k": "0[web-5]:pod",
+              "id": "pod",
+              "label": "Open web-5",
+              "kind": "open",
+              "intent": "default",
+              "mutates": false,
+              "ref": {
+                "gvr": "core.v1.pods",
+                "namespace": "shop",
+                "name": "web-5",
+                "text": "web-5"
+              },
+              "in": "drawer"
+            }
+          },
+          {
+            "k": "batch-0",
+            "label": "batch-0",
+            "x": 50,
+            "y": 40,
+            "w": 52,
+            "h": 37,
+            "action": {
+              "t": "action",
+              "k": "0[batch-0]:pod",
+              "id": "pod",
+              "label": "Open batch-0",
+              "kind": "open",
+              "intent": "default",
+              "mutates": false,
+              "ref": {
+                "gvr": "core.v1.pods",
+                "namespace": "shop",
+                "name": "batch-0",
+                "text": "batch-0"
+              },
+              "in": "drawer"
+            }
+          },
+          {
+            "k": "batch-1",
+            "label": "batch-1",
+            "x": 105,
+            "y": 40,
+            "w": 52,
+            "h": 37,
+            "action": {
+              "t": "action",
+              "k": "0[batch-1]:pod",
+              "id": "pod",
+              "label": "Open batch-1",
+              "kind": "open",
+              "intent": "default",
+              "mutates": false,
+              "ref": {
+                "gvr": "core.v1.pods",
+                "namespace": "shop",
+                "name": "batch-1",
+                "text": "batch-1"
+              },
+              "in": "drawer"
+            }
+          },
+          {
+            "k": "batch-2",
+            "label": "batch-2",
+            "x": 160,
+            "y": 40,
+            "w": 52,
+            "h": 37,
+            "action": {
+              "t": "action",
+              "k": "0[batch-2]:pod",
+              "id": "pod",
+              "label": "Open batch-2",
+              "kind": "open",
+              "intent": "default",
+              "mutates": false,
+              "ref": {
+                "gvr": "core.v1.pods",
+                "namespace": "shop",
+                "name": "batch-2",
+                "text": "batch-2"
+              },
+              "in": "drawer"
+            }
+          },
+          {
+            "k": "batch-3",
+            "label": "batch-3",
+            "x": 215,
+            "y": 40,
+            "w": 52,
+            "h": 37,
+            "action": {
+              "t": "action",
+              "k": "0[batch-3]:pod",
+              "id": "pod",
+              "label": "Open batch-3",
+              "kind": "open",
+              "intent": "default",
+              "mutates": false,
+              "ref": {
+                "gvr": "core.v1.pods",
+                "namespace": "shop",
+                "name": "batch-3",
+                "text": "batch-3"
+              },
+              "in": "drawer"
+            }
+          },
+          {
+            "k": "batch-4",
+            "label": "batch-4",
+            "x": 270,
+            "y": 40,
+            "w": 52,
+            "h": 37,
+            "action": {
+              "t": "action",
+              "k": "0[batch-4]:pod",
+              "id": "pod",
+              "label": "Open batch-4",
+              "kind": "open",
+              "intent": "default",
+              "mutates": false,
+              "ref": {
+                "gvr": "core.v1.pods",
+                "namespace": "shop",
+                "name": "batch-4",
+                "text": "batch-4"
+              },
+              "in": "drawer"
+            }
+          },
+          {
+            "k": "batch-5",
+            "label": "batch-5",
+            "x": 325,
+            "y": 40,
+            "w": 52,
+            "h": 37,
+            "action": {
+              "t": "action",
+              "k": "0[batch-5]:pod",
+              "id": "pod",
+              "label": "Open batch-5",
+              "kind": "open",
+              "intent": "default",
+              "mutates": false,
+              "ref": {
+                "gvr": "core.v1.pods",
+                "namespace": "shop",
+                "name": "batch-5",
+                "text": "batch-5"
+              },
+              "in": "drawer"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

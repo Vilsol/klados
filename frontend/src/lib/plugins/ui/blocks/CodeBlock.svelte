@@ -105,7 +105,7 @@
 <div class="w-full flex flex-col items-start min-w-0 {block.title ? 'bg-surface border border-border rounded-lg overflow-hidden' : 'gap-1'}">
   {#if block.title}
     <div class="w-full flex items-center gap-2 ps-3 pe-1 py-0.5 border-b border-border bg-surface-hover">
-      <span dir="auto" class="min-w-0 flex-1 break-all text-xs font-medium font-mono">{block.title}</span>
+      <span dir="auto" class="min-w-0 flex-1 [overflow-wrap:anywhere] text-xs font-medium font-mono">{block.title}</span>
       {#if wanted !== undefined}<span class="shrink-0 text-xs text-muted">{size}</span>{/if}
       {#if language}<span class="shrink-0 text-xs text-muted">{language}</span>{/if}
       {@render copyButton()}

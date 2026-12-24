@@ -1,0 +1,162 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "rule",
+  "label": "Rules",
+  "blocks": [
+    {
+      "t": "callout",
+      "k": "0",
+      "title": "Whether an alert fires is not known",
+      "body": "data source alerts is unavailable: This cluster has no Prometheus that klados knows",
+      "tone": "info"
+    },
+    {
+      "t": "repeat",
+      "k": "2",
+      "total": 1,
+      "items": [
+        {
+          "k": "shop.rules",
+          "blocks": [
+            {
+              "t": "section",
+              "k": "2[shop.rules].0",
+              "title": "shop.rules",
+              "description": "Every 1m",
+              "collapsible": true,
+              "blocks": [
+                {
+                  "t": "table",
+                  "k": "2[shop.rules].0.0",
+                  "source": "rows",
+                  "total": 3,
+                  "columns": [
+                    {
+                      "id": "rule",
+                      "label": "Rule",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "state",
+                      "label": "State",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "severity",
+                      "label": "Severity",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "for",
+                      "label": "For",
+                      "align": "end",
+                      "width": "auto"
+                    }
+                  ],
+                  "rows": [
+                    {
+                      "k": "ShopErrorRateHigh0",
+                      "cells": [
+                        {
+                          "t": "text",
+                          "text": "ShopErrorRateHigh",
+                          "maxLines": 0,
+                          "sort": "ShopErrorRateHigh"
+                        },
+                        {
+                          "t": "badge",
+                          "text": "Unknown",
+                          "tone": "neutral",
+                          "sort": "Unknown"
+                        },
+                        {
+                          "t": "badge",
+                          "text": "critical",
+                          "tone": "error",
+                          "sort": "critical"
+                        },
+                        {
+                          "t": "duration",
+                          "text": "10m",
+                          "seconds": 600,
+                          "sort": 600
+                        }
+                      ],
+                      "expandable": true
+                    },
+                    {
+                      "k": "ShopQueueLong1",
+                      "cells": [
+                        {
+                          "t": "text",
+                          "text": "ShopQueueLong",
+                          "maxLines": 0,
+                          "sort": "ShopQueueLong"
+                        },
+                        {
+                          "t": "badge",
+                          "text": "Unknown",
+                          "tone": "neutral",
+                          "sort": "Unknown"
+                        },
+                        {
+                          "t": "badge",
+                          "text": "warning",
+                          "tone": "warn",
+                          "sort": "warning"
+                        },
+                        {
+                          "t": "duration",
+                          "text": "30m",
+                          "seconds": 1800,
+                          "sort": 1800
+                        }
+                      ],
+                      "expandable": true
+                    },
+                    {
+                      "k": "job:http_requests:rate5m2",
+                      "cells": [
+                        {
+                          "t": "text",
+                          "text": "job:http_requests:rate5m",
+                          "maxLines": 0,
+                          "sort": "job:http_requests:rate5m"
+                        },
+                        {
+                          "t": "badge",
+                          "state": "empty",
+                          "tone": "neutral",
+                          "empty": "—"
+                        },
+                        {
+                          "t": "badge",
+                          "state": "empty",
+                          "tone": "neutral",
+                          "empty": "—"
+                        },
+                        {
+                          "t": "duration",
+                          "state": "empty",
+                          "empty": "—"
+                        }
+                      ],
+                      "expandable": true
+                    }
+                  ],
+                  "search": false,
+                  "select": "none",
+                  "empty": "No rules"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

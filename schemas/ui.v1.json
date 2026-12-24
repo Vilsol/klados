@@ -51,7 +51,7 @@
     "entry": { "$ref": "#/$defs/SidebarEntry", "description": "The content of sidebarEntry." },
     "steps": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "$ref": "#/$defs/DialogStep" }, "description": "createForm: a multi-step flow instead of blocks with a form; needs submit." },
     "submit": { "$ref": "#/$defs/Action", "description": "createForm with steps: the action that runs at the end, an apply." },
-    "submitLabel": { "$ref": "#/$defs/Text", "description": "createForm with steps: the label of the final button.", "default": "Apply" },
+    "submitLabel": { "$ref": "#/$defs/Text", "description": "createForm with steps: the label of the final button, when it is to be another than that of submit.", "default": "Apply" },
     "sortBy": { "$ref": "#/$defs/Cel", "description": "listColumn: the sort key. Default: the value." },
     "width": { "$ref": "#/$defs/ColumnWidth", "description": "listColumn: the default width." },
     "align": { "$ref": "#/$defs/Align", "description": "listColumn: alignment. Default: end for number, quantity, duration and time; else start." },
@@ -630,7 +630,7 @@
     },
     "ValueImage": {
       "x-element": "image", "x-since": "1.0",
-      "description": "A PNG, WebP or SVG from the plugin's assets/ (no remote URLs; SVG is sanitised at load). Web: img. go-gui: Image, Svg.",
+      "description": "A PNG, WebP or SVG from the plugin's assets/ (no remote URLs). Web: img. go-gui: Image, Svg.",
       "$ref": "#/$defs/ValueShared", "required": ["image", "alt"], "unevaluatedProperties": false,
       "properties": {
         "image": { "type": "string", "pattern": "^assets/([A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+\\.(png|webp|svg)$", "description": "The path under assets/." },
@@ -735,6 +735,9 @@
         "chart": { "$ref": "#/$defs/ChartSpec", "description": "chart: a metrics chart." },
         "terminal": { "$ref": "#/$defs/TerminalSpec", "description": "terminal: a shell, on a click." },
         "graph": { "$ref": "#/$defs/GraphSpec", "description": "graph: things and the lines between them." },
+        "picture": { "$ref": "#/$defs/CelMap", "description": "picture: a drawing that the plugin computes." },
+        "size": { "type": "string", "description": "picture: m, l or full." },
+        "regions": { "$ref": "#/$defs/Actions", "description": "picture: what its regions do." },
         "related": { "$ref": "#/$defs/SelfOnly", "description": "related: the host's related panel." },
         "metadata": { "$ref": "#/$defs/SelfOnly", "description": "metadata: the host's metadata view." },
         "overview": { "$ref": "#/$defs/SelfOnly", "description": "overview: the host's overview of the object." },
@@ -752,7 +755,7 @@
         { "required": ["columns"], "not": { "required": ["conditions"] } },
         { "required": ["grid"] }, { "required": ["card"] }, { "required": ["repeat"] },
         { "required": ["table"] }, { "required": ["list"] }, { "required": ["tree"] }, { "required": ["conditions"] }, { "required": ["timeline"] }, { "required": ["steps"] },
-        { "required": ["events"] }, { "required": ["logs"] }, { "required": ["chart"] }, { "required": ["terminal"] }, { "required": ["graph"] }, { "required": ["related"] }, { "required": ["metadata"] }, { "required": ["overview"] }, { "required": ["yaml"] },
+        { "required": ["events"] }, { "required": ["logs"] }, { "required": ["chart"] }, { "required": ["terminal"] }, { "required": ["graph"] }, { "required": ["picture"] }, { "required": ["related"] }, { "required": ["metadata"] }, { "required": ["overview"] }, { "required": ["yaml"] },
         { "required": ["form"] }, { "required": ["actions"] }, { "required": ["include"] }
       ],
       "dependentSchemas": {
@@ -783,6 +786,7 @@
         "chart": { "$ref": "#/$defs/BlockChart" },
         "terminal": { "$ref": "#/$defs/BlockTerminal" },
         "graph": { "$ref": "#/$defs/BlockGraph" },
+        "picture": { "$ref": "#/$defs/BlockPicture" },
         "related": { "$ref": "#/$defs/BlockRelated" },
         "metadata": { "$ref": "#/$defs/BlockMetadata" },
         "overview": { "$ref": "#/$defs/BlockOverview" },
@@ -1330,6 +1334,17 @@
     "ChartMarker": {
       "type": "object", "description": "A horizontal line.", "required": ["value", "label"], "additionalProperties": false, "patternProperties": { "^x-": {} },
       "properties": { "value": { "$ref": "#/$defs/Cel", "description": "Where." }, "label": { "$ref": "#/$defs/Text", "description": "What." }, "tone": { "$ref": "#/$defs/Tone", "description": "Its tone." } }
+    },
+    "BlockPicture": {
+      "x-element": "picture", "x-since": "1.1",
+      "description": "A drawing that the plugin computes as SVG, for what no other block shows, with regions that can be clicked. klados reads shapes and texts out of the SVG and writes them anew; what it does not draw is said below the view. Accessibility: an image named by alt, and a group of the regions with one stop for Tab, the arrows going from region to region. Web: img. go-gui: Svg.",
+      "$ref": "#/$defs/BlockShared", "required": ["picture"], "unevaluatedProperties": false,
+      "properties": {
+        "picture": { "$ref": "#/$defs/CelMap", "description": "{svg, alt, regions?}, as a rule the result of a data function: data.<name>. svg is the source of an SVG of at most 256 KiB. alt says in words what it shows, and is required. regions is a list of {x, y, w, h, label, action}, rectangles in the coordinates of the SVG's viewBox: label is the name of one, action the id of what it does; at most 500." },
+        "size": { "enum": ["m", "l", "full"], "default": "l", "description": "How large it is drawn, never wider than its place: m and l in its own size and at most 240 and 480 pixels high, full as wide as its place and at most 2,000 pixels high." },
+        "regions": { "$ref": "#/$defs/Actions", "description": "What a click on a region does, or Enter: a region names one of these by its id, and is item in it. Only open, navigate, external, copy, dialog, openPanel and a command that does not mutate (checked by the loader)." }
+      },
+      "examples": [{"picture": "{'svg': '<svg width=\"120\" height=\"40\"><circle cx=\"20\" cy=\"20\" r=\"15\"/></svg>', 'alt': 'One node, web-0', 'regions': [{'label': 'web-0', 'action': 'pod', 'x': 5, 'y': 5, 'w': 30, 'h': 30}]}", "regions": [{"id": "pod", "label": "Open ${item.label}", "open": "ref('core.v1.pods', 'shop', item.label)"}]}]
     },
     "BlockGraph": {
       "x-element": "graph", "x-since": "1.1",
@@ -2069,7 +2084,7 @@
         "form": { "$ref": "#/$defs/DialogForm", "description": "The inputs; the dialog's submit runs them." },
         "steps": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "$ref": "#/$defs/DialogStep" }, "description": "A multi-step flow, at most 8." },
         "submit": { "$ref": "#/$defs/Action", "description": "Required with form or steps." },
-        "submitLabel": { "$ref": "#/$defs/Text", "default": "Apply", "description": "The submit button's text." },
+        "submitLabel": { "$ref": "#/$defs/Text", "default": "Apply", "description": "The submit button's text, when it is to be another than the label of submit." },
         "cancelLabel": { "$ref": "#/$defs/Text", "default": "Cancel", "description": "The cancel button's text; \"Close\" by default without a submit." }
       },
       "examples": [{ "title": "Scale ${metadata.name}", "form": { "inputs": [{ "id": "replicas", "label": "Replicas", "type": "number", "min": 0 }] }, "submit": { "label": "Scale", "patch": { "body": "{'spec': {'replicas': input.replicas}}", "subresource": "scale" } } }]

@@ -1,0 +1,15 @@
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata: {name: reviews, namespace: shop, uid: 15000000-0000-4000-8000-000000000001, creationTimestamp: "2026-11-01T00:00:00Z"}
+spec:
+  hosts: [reviews.shop.svc.cluster.local, reviews.example.com]
+  gateways: [mesh, istio-ingress/public]
+  http:
+    - name: canary
+      match: [{uri: {prefix: /reviews}}, {headers: {end-user: {exact: tester}}}]
+      route:
+        - {destination: {host: reviews, subset: v2, port: {number: 9080}}, weight: 20}
+        - {destination: {host: reviews.shop.svc.cluster.local, subset: v1, port: {number: 9080}}, weight: 80}
+      timeout: 2s
+      retries: {attempts: 3, perTryTimeout: 500ms}
+    - route: [{destination: {host: reviews, subset: v3}}]

@@ -3,6 +3,7 @@ package services
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/MarvinJWendt/testza"
+	"github.com/adrg/xdg"
 
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/session"
@@ -216,6 +218,72 @@ func TestDiscardParked(t *testing.T) {
 	writeFile(t, dir, "a.yaml", multiContextKubeconfig("https://a.invalid:6443", "other"))
 	app.clusterMgr.ReloadKubeconfigs([]string{filepath.Join(dir, "a.yaml"), b})
 	app.config.Read(func(c *config.Config) { testza.AssertNil(t, c.Clusters[bID], "nothing comes back") })
+}
+
+// A klados that does not write config.json does again at each start what the user
+// chose, for as long as the file keeps the same.
+func TestParkedChoices(t *testing.T) {
+	dir := heldState(t, "a.yaml", "b.yaml", "c.yaml")
+	b := prodFile(t, dir, "b.yaml", "https://b.invalid:6443")
+	c := prodFile(t, dir, "c.yaml", "https://c.invalid:6443")
+	path := filepath.Join(xdg.ConfigHome, "klados", "config.json")
+	file, err := os.ReadFile(path)
+	testza.AssertNoError(t, err)
+	var app *AppService
+	start := func() *ClusterService {
+		if app != nil {
+			testza.AssertNoError(t, app.session.Close())
+		}
+		cfg, err := config.LoadDetached()
+		testza.AssertNoError(t, err)
+		sess, err := session.LoadNative()
+		testza.AssertNoError(t, err)
+		var svc *ClusterService
+		app, svc = startOver(t, cfg, sess)
+		return svc
+	}
+	svc := start()
+	bID, cID := idFrom(t, app.clusterMgr, "prod", b), idFrom(t, app.clusterMgr, "prod", c)
+	testza.AssertTrue(t, app.ReadOnly(bID))
+	testza.AssertNoError(t, svc.ApplyParkedState("prod", cID))
+	applied := func() {
+		t.Helper()
+		testza.AssertLen(t, app.config.HeldNames(), 0)
+		testza.AssertTrue(t, app.ReadOnly(cID))
+		testza.AssertFalse(t, app.ReadOnly(bID))
+	}
+	applied()
+	start()
+	applied()
+	now, err := os.ReadFile(path)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, string(file), string(now))
+
+	// Without the context it still protects the others.
+	testza.AssertNoError(t, os.Rename(c, c+".away"))
+	start()
+	testza.AssertEqual(t, []string{"prod"}, app.config.HeldNames())
+	testza.AssertTrue(t, app.ReadOnly(bID))
+	testza.AssertNoError(t, os.Rename(c+".away", c))
+	app.clusterMgr.ReloadKubeconfigs([]string{filepath.Join(dir, "a.yaml"), b, c})
+	applied()
+
+	// The desktop app keeps something else now: that is for the user to say again.
+	testza.AssertNoError(t, os.WriteFile(path, []byte(strings.Replace(string(file), "A cluster", "Another", 1)), 0o600))
+	svc = start()
+	testza.AssertEqual(t, []string{"prod"}, app.config.HeldNames())
+	app.session.Read(func(s *session.Session) { testza.AssertLen(t, s.ParkedChoices, 0) })
+	testza.AssertNoError(t, svc.DiscardParkedState("prod"))
+	start()
+	testza.AssertLen(t, app.config.HeldNames(), 0)
+	testza.AssertFalse(t, app.ReadOnly(cID))
+}
+
+// Beside a config.json of a newer klados nothing is changed, and that is said.
+func TestParkedState_OfANewerConfig(t *testing.T) {
+	writeStateFiles(t, `{"schemaVersion":99,"legacyContexts":{"prod":{"cluster":{"readOnly":true}}}}`, `{}`)
+	_, svc := startApp(t)
+	testza.AssertContains(t, svc.DiscardParkedState("prod").Error(), "newer klados")
 }
 
 // Rule 3c is narrow: removing a path the id memory does not know to define

@@ -3,10 +3,13 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
@@ -17,6 +20,7 @@ import (
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/fakecluster/kubelet"
 	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/ui/shell"
 	"github.com/Vilsol/klados/internal/ui/uitest"
@@ -185,12 +189,72 @@ func TestAskBeforeAHelperPodIsMade(t *testing.T) {
 	must(t, u.client.svc.Settings.Update(func(c *config.Config) { c.VolumeBrowser.PromptBeforeSpawn = &yes }))
 	u.click("button", "Browse Volume")
 	u.sees("dialog", "Browse the volume of "+claim.Name+"?")
-	u.isAt("button", "Cancel")
-	u.press("Enter")
+	u.isAt("textbox", "Image")
+	u.press("Escape")
+	u.misses("dialog", "…")
 	u.misses("group", "Bottom panel")
 	u.click("button", "Browse Volume")
-	u.press("Tab", "Enter")
+	u.press("Ctrl+Enter")
 	u.sees("tab", "Volume browser of "+claim.Name+", prod")
+}
+
+func TestScreensOfVolumeOptions(t *testing.T) {
+	if os.Getenv("NATIVE_SCREENSHOTS") == "" {
+		t.Skip("NATIVE_SCREENSHOTS names no directory")
+	}
+	for _, theme := range []string{"dark", "light"} {
+		t.Run(theme, func(t *testing.T) {
+			u, claim := browsing(t, true)
+			u.client.setTheme(u.w, theme)
+			u.client.browseWith(u.w, realtime.ObjectRef{Context: string(u.client.sh.Place().Context), GVR: shell.Claims, Namespace: "ns-000", Name: claim.Name})
+			u.isAt("textbox", "Image")
+			u.client.shot("volume-options-"+theme, 1)
+		})
+	}
+}
+
+// What the helper pod is can be said for one, and the settings stay.
+func TestBrowseAVolumeWithOtherOptions(t *testing.T) {
+	u, claim := browsing(t, true)
+	var made sync.Map
+	u.client.m.Clusters["prod"].Wrap(func(api http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/pods") {
+				body, _ := io.ReadAll(r.Body)
+				made.Store("pod", body)
+				r.Body = io.NopCloser(bytes.NewReader(body))
+			}
+			api.ServeHTTP(w, r)
+		})
+	})
+	u.press("Ctrl+K")
+	u.types("volume of the claim with")
+	u.press("Enter")
+	u.isAt("textbox", "Image")
+	u.sees("text", "alpine:edge")
+	u.press("Ctrl+A")
+	u.types("busybox:1")
+	u.click("textbox", "Mounted at")
+	u.press("Ctrl+A")
+	u.types("data")
+	u.off("button", "Browse")
+	u.press("Home")
+	u.types("/")
+	u.click("button", "Mount read-only: On")
+	u.click("textbox", "Node selector")
+	u.types("disk=ssd")
+	u.click("button", "Browse")
+	u.sees("tab", "Volume browser of "+claim.Name+", prod")
+	u.until("the pod", func() bool { _, ok := made.Load("pod"); return ok })
+	body, _ := made.Load("pod")
+	var pod corev1.Pod
+	testza.AssertNoError(t, json.Unmarshal(body.([]byte), &pod))
+	testza.AssertEqual(t, "busybox:1", pod.Spec.Containers[0].Image)
+	testza.AssertEqual(t, "/data", pod.Spec.Containers[0].VolumeMounts[0].MountPath)
+	testza.AssertTrue(t, pod.Spec.Containers[0].VolumeMounts[0].ReadOnly || pod.Spec.Volumes[0].PersistentVolumeClaim.ReadOnly)
+	testza.AssertEqual(t, map[string]string{"disk": "ssd"}, pod.Spec.NodeSelector)
+	testza.AssertEqual(t, int64(3600), *pod.Spec.ActiveDeadlineSeconds)
+	testza.AssertEqual(t, "alpine:edge", u.client.b.Settings("").VolumeBrowser.Image)
 }
 
 // left makes a pod in a cluster as another klados of this user did.

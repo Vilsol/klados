@@ -1,0 +1,80 @@
+# Row 11 of docs/PLUGIN_UI.md, section 12: a Pod.
+schema: ui/1.0
+slot: detailTab
+id: pod
+label: Pod
+gvr: core.v1.pods
+let:
+  statuses: "status.?containerStatuses.orValue([])"
+  waiting: "let.statuses.filter(s, s.?state.?waiting.?reason.orValue('') in ['CrashLoopBackOff', 'ImagePullBackOff', 'ErrImagePull', 'CreateContainerConfigError'])"
+  running: "status.?phase.orValue('') == 'Running'"
+blocks:
+  - when: size(let.waiting) > 0
+    callout:
+      tone: error
+      title: "${plural(size(let.waiting), 'container')} cannot start"
+      body: "${let.waiting.map(c, c.name + ': ' + c.state.waiting.?message.orValue(c.state.waiting.reason)).join('. ')}"
+      actions:
+        - {label: Last logs, icon: scroll, openPanel: logs, container: "let.waiting[0].name"}
+  - when: size(let.waiting) > 0
+    events: {types: [Warning], compact: true}
+  - fields:
+      items:
+        - {label: Phase, value: {badge: "status.?phase.orValue('Unknown')"}}
+        - {label: Node, value: {ref: "has(spec.nodeName) ? ref('core.v1.nodes', '', spec.nodeName) : {}", empty: Not scheduled yet}}
+        - {label: Pod IP, value: {text: "status.?podIP.orValue('')", mono: true}}
+        - {label: Service account, value: {ref: "ref('core.v1.serviceaccounts', metadata.namespace, spec.?serviceAccountName.orValue('default'))"}}
+        - {label: Controlled by, value: {ref: controllerRef(metadata), showKind: true}, when: controllerRef(metadata) != null}
+        - {label: Quality of service, value: "status.?qosClass.orValue('')"}
+        - {label: Started, value: {time: "status.?startTime.orValue('')"}}
+  - section:
+      title: Containers
+      blocks:
+        - repeat: spec.containers
+          as: c
+          key: c.name
+          blocks:
+            - let: {state: "let.statuses.filter(s, s.name == c.name)[?0].orValue({})"}
+              card:
+                title: "${c.name}"
+                subtitle: "${c.image}"
+                icon: box
+                badge:
+                  badge: >-
+                    let.state.?state.?waiting.?reason.or(let.state.?state.?terminated.?reason)
+                    .orValue(let.state.?state.?running.hasValue() ? 'Running' : 'Pending')
+                blocks:
+                  - fields:
+                      items:
+                        - {label: Ready, value: {bool: "let.state.?ready.orValue(false)"}}
+                        - {label: Restarts, value: {number: "let.state.?restartCount.orValue(0)", tone: "let.state.?restartCount.orValue(0) > 5 ? 'warn' : 'neutral'"}}
+                        - {label: Tag, value: {text: parseImage(c.image).tag, mono: true}}
+                        - {label: CPU, value: {quantity: "c.?resources.?requests.?cpu.orValue('')", unit: cpu, of: "c.?resources.?limits.?cpu.orValue(null)"}}
+                        - {label: Memory, value: {quantity: "c.?resources.?requests.?memory.orValue('')", unit: bytes, of: "c.?resources.?limits.?memory.orValue(null)"}}
+                        - label: Last exit
+                          when: "let.state.?lastState.?terminated.hasValue()"
+                          value: {text: "let.state.lastState.terminated.?reason.orValue('') + ' (' + string(let.state.lastState.terminated.exitCode) + ')'", tone: error}
+                        - {label: Ports, value: {chips: "c.ports.map(p, string(p.containerPort) + '/' + p.?protocol.orValue('TCP'))"}, when: has(c.ports)}
+                actions:
+                  - {id: logs, label: Logs, icon: scroll, openPanel: logs, container: c.name}
+                  - {id: shell, label: Shell, icon: terminal, openPanel: terminal, container: c.name, disabledWhen: "!let.state.?state.?running.hasValue()", disabledReason: The container does not run}
+                  - {id: forward, label: Forward port, openPanel: portForward, port: "c.ports[0].containerPort", when: "has(c.ports) && 'portForward' in host.cluster.capabilities"}
+  - tabs:
+      - {id: conditions, label: Conditions, blocks: [{conditions: null}]}
+      - {id: logs, label: Logs, blocks: [{logs: {pod: self}}]}
+      - {id: terminal, label: Terminal, when: let.running, blocks: [{terminal: {pod: self}}]}
+      - {id: events, label: Events, blocks: [{events: {}}]}
+      - id: usage
+        label: Usage
+        blocks:
+          - chart:
+              kind: area
+              unit: cpu
+              series: [{label: CPU, usage: cpu}]
+              markers:
+                - {label: requested, value: "spec.containers.sumBy(c, cores(c.?resources.?requests.?cpu.orValue('0')))", tone: info}
+                - {label: limit, value: "spec.containers.sumBy(c, cores(c.?resources.?limits.?cpu.orValue('0')))", tone: warn}
+          - chart:
+              unit: bytes
+              series: [{label: Memory, usage: memory}]
+      - {id: yaml, label: YAML, blocks: [{yaml: {}}]}

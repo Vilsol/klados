@@ -1,0 +1,1 @@
+data: {status: {state: error, error: 'configmaps "cluster-autoscaler-status" is forbidden: User "dev" cannot get resource "configmaps" in API group "" in the namespace "kube-system"'}}

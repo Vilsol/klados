@@ -50,6 +50,9 @@ type Options struct {
 	Open func(w *gui.Window, url string)
 	// Say tells the user why the text was not formatted.
 	Say func(string)
+	// Redraw draws the windows that may show it, nil for the one it was opened in
+	// alone.
+	Redraw func()
 }
 
 // View is the widget. It belongs to the UI goroutine.
@@ -70,6 +73,9 @@ type View struct {
 // Open shows the object in w, until ctx ends. The backend's functions run on
 // w's goroutine, as those of a backend.Post over w.QueueCommand do.
 func Open(ctx context.Context, w *gui.Window, b backend.Backend, ref realtime.ObjectRef, opt Options) *View {
+	if opt.Redraw == nil {
+		opt.Redraw = w.InvalidateLayout
+	}
 	v := &View{opt: opt, copy: copied{ctx: ctx}}
 	v.Model = core.Open(ctx, b, ref, core.Options{Changed: func() { v.changed(w) }, Recheck: func() { v.text.Recheck(w) }, Kind: opt.Kind, Locked: opt.Locked, Window: opt.Window, Late: opt.Late})
 	return v
@@ -84,7 +90,7 @@ func (v *View) changed(w *gui.Window) {
 	case v.text != nil:
 		v.text.Changed(w)
 	case v.Model.Session != nil:
-		v.text = editor.New(v.Model.Session, editor.Options{ID: v.id("text"), Label: "YAML of " + v.name(), OnEdit: w.InvalidateLayout, Help: v.Model.Help(), Open: v.opt.Open, Say: v.opt.Say})
+		v.text = editor.New(v.Model.Session, editor.Options{ID: v.id("text"), Label: "YAML of " + v.name(), OnEdit: v.opt.Redraw, Help: v.Model.Help(), Open: v.opt.Open, Say: v.opt.Say})
 		if v.focus {
 			w.QueueCommand(v.text.Focus)
 		}
@@ -93,7 +99,7 @@ func (v *View) changed(w *gui.Window) {
 		v.text.SetEditable(w, on)
 	}
 	v.compare(w, v.changes.of)
-	w.InvalidateLayout()
+	v.opt.Redraw()
 }
 
 // HasText says whether there is something to give the keyboard to.

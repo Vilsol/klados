@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type {BlockStats} from "../model";
+  import {valueText} from "../collections/rows";
+  import type {BlockStats, Value} from "../model";
   import {TONE_TEXT} from "../values";
   import ActionLink from "./ActionLink.svelte";
   import BlockValue from "./BlockValue.svelte";
@@ -11,6 +12,8 @@
   const placement = getPlacement();
   const items = $derived(block.items ?? []);
   const keys = $derived(uniqueKeys(items, (s) => s.label));
+  // The narrowest tile has room for five large digits.
+  const sizeOf = (v: Value) => (valueText(v).length > 8 ? "text-base" : valueText(v).length > 5 ? "text-xl" : "text-2xl");
 </script>
 
 <div role="group" class="w-full grid grid-cols-[repeat(auto-fill,minmax(min(100%,7rem),1fr))] gap-3">
@@ -23,7 +26,7 @@
       data-copy-scope
     >
       <div class="max-w-full flex flex-wrap items-baseline justify-center gap-x-1.5 min-w-0">
-        <span id="{tile}-value" class="text-2xl font-semibold tabular-nums min-w-0 max-w-full break-words {TONE_TEXT[stat.tone ?? '']}"
+        <span id="{tile}-value" class="{sizeOf(stat.value)} font-semibold tabular-nums min-w-0 max-w-full break-words {TONE_TEXT[stat.tone ?? '']}"
           ><BlockValue value={stat.value} name={stat.label} /></span
         >
         {#if stat.sub}<span id="{tile}-sub" dir="auto" class="text-xs text-muted break-words min-w-0">{stat.sub}</span>{/if}

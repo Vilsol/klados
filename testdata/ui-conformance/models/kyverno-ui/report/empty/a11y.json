@@ -1,0 +1,26 @@
+[
+  {"role":"group","children":[
+    {"role":"group","name":"Fail 0","children":[
+      "0",
+      "Fail"
+    ]},
+    {"role":"group","name":"Warn 0","children":[
+      "0",
+      "Warn"
+    ]},
+    {"role":"group","name":"Error 0","children":[
+      "0",
+      "Error"
+    ]},
+    {"role":"group","name":"Pass 0","children":[
+      "0",
+      "Pass"
+    ]},
+    {"role":"group","name":"Skip 0","children":[
+      "0",
+      "Skip"
+    ]}
+  ]},
+  "Results (0)",
+  "No policy says anything about this"
+]

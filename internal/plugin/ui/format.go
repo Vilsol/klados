@@ -250,8 +250,10 @@ func quantityText(q resource.Quantity, unit, base string) string {
 			s := q.String()
 			if s != "" && strings.ContainsAny(s[len(s)-1:], "kMGTPE") {
 				unit, base = "bytes", orText(base, "decimal")
-			} else {
+			} else if strings.HasSuffix(s, "m") {
 				unit = "cpu"
+			} else {
+				unit = "count"
 			}
 		default:
 			unit = "count"

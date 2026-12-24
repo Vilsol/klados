@@ -10,6 +10,7 @@ import (
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/podlogs"
 	"github.com/Vilsol/klados/internal/native/widgets/podshell"
+	"github.com/Vilsol/klados/internal/native/widgets/yamlview"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/list"
 	model "github.com/Vilsol/klados/internal/ui/podshell"
@@ -36,13 +37,14 @@ type popped struct {
 // windowCommands are those for logs and windows.
 func (a *App) windowCommands() []command {
 	return []command{
-		{id: "pop-out", group: inPanel, title: "Open the logs or the terminal in a window of its own", keys: "Alt+W", when: a.canPopOut, do: a.popOut},
+		{id: "pop-out", group: inPanel, title: "Open the logs, the terminal or the YAML of the bottom panel in a window of its own", keys: "Alt+W", when: a.canPopOut, do: a.popOut},
 		{id: "windows-back", group: inPanel, title: "Put all windows back into the bottom panel", when: func() bool { return len(a.popped) > 0 }, do: func(*gui.Window) {
 			for _, p := range slices.Clone(a.popped) {
 				p.leave()
 			}
 		}},
-		{id: "download-log", group: inObject, title: "Download the whole log", when: func() bool { return a.logHere() != nil && a.logHere().HasText() }, do: func(w *gui.Window) { a.saveLogs(w, a.logHere()) }},
+		{id: "download-log", group: inObject, title: "Download the whole log", when: func() bool { return a.logHere() != nil && a.logHere().HasText() }, do: func(w *gui.Window) { a.saveLogs(w, a.logHere(), true) }},
+		{id: "download-shown-log", group: inObject, title: "Save the lines of the log that are shown", when: func() bool { return a.logHere() != nil && a.logHere().HasText() }, do: func(w *gui.Window) { a.saveLogs(w, a.logHere(), false) }},
 		{id: "stop-log-downloads", group: inObject, title: "Stop the downloads of logs", when: func() bool { return len(a.saves) > 0 }, do: a.stopSaves},
 	}
 }
@@ -114,7 +116,7 @@ func (a *App) canPopOut() bool { return a.popsBelow() || a.canGoToBottom() }
 // popsBelow says whether what the bottom panel shows can have a window of its own.
 func (a *App) popsBelow() bool {
 	switch a.belowTab().(type) {
-	case *podlogs.View, *podshell.Tab:
+	case *podlogs.View, *podshell.Tab, *yamlview.View:
 		return true
 	}
 	return false
@@ -152,6 +154,11 @@ func (p *popped) init(w *gui.Window) {
 	p.w = w
 	w.SetTheme(p.a.w.Theme())
 	p.a.register(w, func(w *gui.Window) bool { return p.question == nil && !p.grabs(w) }, map[string]func(){
+		"format-yaml": func() {
+			if v, ok := p.t.tab.(*yamlview.View); ok && v.Edited() != nil {
+				v.Edited().Format(w)
+			}
+		},
 		"to-bottom": p.leave, "close-bottom-tab": func() { p.close() }, "quit": func() { p.a.quit(p.a.w) },
 	})
 	w.SetView(p.view)
@@ -201,15 +208,19 @@ func (p *popped) close() {
 		p.t.end()
 		return
 	}
-	p.question = p.a.toClose(p.t, func(lose bool) {
+	p.asks(p.a.toClose(p.t, func(lose bool) {
 		if lose {
 			p.drop()
 			p.t.end()
 		} else {
 			p.entering = true
 		}
-	})
-	p.question.open(p.w, func(w *gui.Window) gui.View {
+	}))
+}
+
+func (p *popped) asks(q *question) {
+	p.question = q
+	q.open(p.w, func(w *gui.Window) gui.View {
 		if p.question == nil {
 			return box(gui.FitFit, look.Current().Surface)
 		}
@@ -245,6 +256,13 @@ func (p *popped) onEvent(e *gui.Event, w *gui.Window) {
 func (p *popped) view(w *gui.Window) gui.View {
 	a, c := p.a, look.Current()
 	a.term.shells.HideIn(w)
+	if q := p.question; q != nil && q.settled() {
+		w.QueueCommand(func(w *gui.Window) {
+			if p.question == q {
+				p.answer(w, true)
+			}
+		})
+	}
 	if t := p.t.tab; p.question == nil && (p.entering || w.FocusID() == "") && t.HasText() {
 		p.entering = false
 		w.QueueCommand(t.Focus)

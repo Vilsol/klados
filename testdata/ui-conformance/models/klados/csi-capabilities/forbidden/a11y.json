@@ -20,6 +20,6 @@
     {"role":"button","name":"Copy Persistent, Ephemeral"}
   ]},
   {"role":"field","name":"Snapshot Classes","children":[
-    {"role":"img","name":"Error","description":"csi-capabilities.yaml:27:20: data source classes failed: Not permitted: list on snapshot.storage.k8s.io.v1.volumesnapshotclasses"}
+    {"role":"img","name":"Error","description":"data source classes failed: Not permitted: list on snapshot.storage.k8s.io.v1.volumesnapshotclasses"}
   ]}
 ]

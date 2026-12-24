@@ -1,0 +1,2 @@
+object: nodepool.yaml
+views: {claims: {state: forbidden}}

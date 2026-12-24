@@ -1,0 +1,35 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "load",
+  "label": "Load",
+  "notices": [
+    "Not drawn in a picture: \u003ca\u003e, \u003canimate\u003e, \u003cforeignObject\u003e, \u003cimage\u003e, \u003cscript\u003e, \u003cstyle\u003e, url()."
+  ],
+  "blocks": [
+    {
+      "t": "picture",
+      "k": "0",
+      "picture": {
+        "svg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"300\" height=\"90\" viewBox=\"0 0 300 90\" font-family=\"sans-serif\"\u003e\u003cpath d=\"M0 0L90 0L90 60L0 60Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1\"/\u003e\u003cpath d=\"M255 30C255 43.81 243.81 55 230 55C216.19 55 205 43.81 205 30C205 16.19 216.19 5 230 5C243.81 5 255 16.19 255 30Z\" fill=\"#0e7490\"/\u003e\u003ctext x=\"10\" y=\"80\" font-size=\"16\" fill=\"currentColor\"\u003e\u0026lt;b\u0026gt;What is left\u0026lt;/b\u0026gt;\u003c/text\u003e\u003c/svg\u003e",
+        "width": 300,
+        "height": 90,
+        "alt": "What is left of a hostile drawing",
+        "size": "full"
+      }
+    },
+    {
+      "t": "section",
+      "k": "1",
+      "title": "Profile of the kubelet",
+      "blocks": [
+        {
+          "t": "picture",
+          "k": "1.0",
+          "state": "error",
+          "error": "ui/node.yaml:21:20: the picture cannot be drawn: its svg has a DOCTYPE with declarations"
+        }
+      ]
+    }
+  ]
+}

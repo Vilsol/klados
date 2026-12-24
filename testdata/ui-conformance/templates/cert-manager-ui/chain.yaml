@@ -1,0 +1,76 @@
+# Row 25 of docs/PLUGIN_UI.md, section 12: what issues a Certificate, as
+# "cmctl status certificate" tells it.
+schema: ui/1.1
+slot: detailTab
+id: chain
+label: Issuing
+gvr: cert-manager.io.v1.certificates
+data:
+  requests:
+    lookupAll: {gvr: cert-manager.io.v1.certificaterequests, namespace: metadata.namespace, ownerUid: metadata.uid}
+  # They belong to an Order, whose UID no source can be given: one source cannot read another.
+  challenges:
+    lookupAll: {gvr: acme.cert-manager.io.v1.challenges, namespace: metadata.namespace, filter: "item.spec.dnsName in args.names"}
+    args: {names: "spec.?dnsNames.orValue([]).map(n, n.startsWith('*.') ? n.substring(2) : n)"}
+  x509: {fn: x509, args: {namespace: metadata.namespace, secret: spec.secretName}}
+blocks:
+  - when: "conditionStatus(self, 'Ready') != 'True'"
+    callout:
+      tone: "isTrue(self, 'Issuing') ? 'info' : 'error'"
+      title: "${isTrue(self, 'Issuing') ? 'A certificate is being issued' : 'There is no valid certificate'}"
+      body: "${condition(self, 'Ready').?message.orValue('cert-manager has not looked at it yet')}"
+  - when: "data.challenges.exists(c, c.status.?reason.orValue('') != '')"
+    table:
+      title: What the challenges wait for
+      rows: "data.challenges.filter(c, c.status.?state.orValue('') != 'valid')"
+      columns:
+        - {label: Domain, value: {text: row.spec.dnsName, maxLines: 0}}
+        - {label: Type, value: {badge: row.spec.type, tone: neutral}}
+        - {label: State, value: {badge: "row.status.?state.orValue('pending')", tone: "row.status.?state.orValue('') in ['invalid', 'expired', 'errored'] ? 'error' : 'info'"}}
+        - {label: Reason, value: {text: "row.status.?reason.orValue('')", maxLines: 0}}
+      onRowClick: {label: Open the challenge, open: "ref('acme.cert-manager.io.v1.challenges', row.metadata.namespace, row.metadata.name)"}
+  - section:
+      title: Chain
+      blocks:
+        - tree:
+            source:
+              ownership:
+                root: self
+                kinds: [cert-manager.io.v1.certificaterequests, acme.cert-manager.io.v1.orders, acme.cert-manager.io.v1.challenges]
+            expandDepth: 4
+            node:
+              label: "${item.kind} ${item.metadata.name}"
+              value:
+                badge: >-
+                  item.kind in ['Order', 'Challenge'] ? item.?status.?state.orValue('pending')
+                  : isTrue(item, 'Issuing') ? 'Issuing' : isTrue(item, 'Ready') ? 'Ready' : condition(item, 'Ready').?reason.orValue('Pending')
+                tone: >-
+                  isTrue(item, 'Ready') || item.?status.?state.orValue('') in ['valid', 'ready'] ? 'ok'
+                  : item.?status.?state.orValue('') in ['invalid', 'errored', 'expired'] || condition(item, 'Ready').?reason.orValue('') in ['Failed', 'Denied'] ? 'error' : 'info'
+            empty: Nothing was requested yet
+  - repeat: data.requests
+    as: request
+    key: request.metadata.name
+    empty: No CertificateRequest belongs to this Certificate
+    blocks:
+      - card:
+          title: "${request.metadata.name}"
+          subtitle: "Revision ${request.metadata.?annotations['cert-manager.io/certificate-revision'].orValue('?')}"
+          collapsible: true
+          onClick: {label: Open, open: "ref('cert-manager.io.v1.certificaterequests', request.metadata.namespace, request.metadata.name)"}
+          blocks:
+            - conditions: "request.?status.?conditions.orValue([])"
+  - section:
+      title: What the Secret holds
+      blocks:
+        - when: "sources.x509.state == 'ready' && data.x509 == null"
+          text: "The Secret ${spec.secretName} has no certificate yet"
+        - when: data.x509 != null
+          fields:
+            items:
+              - {label: Secret, value: {ref: "ref('core.v1.secrets', metadata.namespace, spec.secretName)"}}
+              - {label: Subject, value: {text: data.x509.subject, maxLines: 0}}
+              - {label: Issued by, value: {text: data.x509.issuer, maxLines: 0}}
+              - {label: Serial number, value: {text: data.x509.serial, mono: true}}
+              - {label: Names, value: {chips: data.x509.dnsNames}}
+              - {label: Expires, value: {time: data.x509.notAfter, format: both}}

@@ -1,0 +1,2 @@
+object: schedule.yaml
+views: {backups: {count: 30}}

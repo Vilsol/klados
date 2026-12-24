@@ -433,8 +433,14 @@ type Block struct {
 	// include: the fragment's parameters.
 	Params *CelArgs `json:"params,omitempty"`
 
+	// picture: a drawing that the plugin computes.
+	Picture *CelMap `json:"picture,omitempty"`
+
 	// conditions: polarity by type.
 	Polarity Polarity `json:"polarity,omitempty"`
+
+	// picture: what its regions do.
+	Regions Actions `json:"regions,omitempty"`
 
 	// related: the host's related panel.
 	Related *SelfOnly `json:"related,omitempty"`
@@ -450,6 +456,9 @@ type Block struct {
 
 	// conditions: all or problems.
 	Show *string `json:"show,omitempty"`
+
+	// picture: m, l or full.
+	Size *string `json:"size,omitempty"`
 
 	// code: another object, live.
 	Source *CodeSource `json:"source,omitempty"`
@@ -1597,7 +1606,7 @@ type Dialog struct {
 	// Required with form or steps.
 	Submit *Action `json:"submit,omitempty"`
 
-	// The submit button's text.
+	// The submit button's text, when it is to be another than the label of submit.
 	SubmitLabel Text `json:"submitLabel,omitempty"`
 
 	// The dialog's title.
@@ -5175,7 +5184,8 @@ type UiV1Json struct {
 	// createForm with steps: the action that runs at the end, an apply.
 	Submit *Action `json:"submit,omitempty"`
 
-	// createForm with steps: the label of the final button.
+	// createForm with steps: the label of the final button, when it is to be another
+	// than that of submit.
 	SubmitLabel Text `json:"submitLabel,omitempty"`
 
 	// command: ask the user to pick an object of gvr first; the action targets it.

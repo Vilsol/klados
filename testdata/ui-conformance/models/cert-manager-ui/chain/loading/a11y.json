@@ -1,0 +1,20 @@
+[
+  {"role":"img","name":"Loading","busy":true},
+  {"role":"region","name":"Chain","children":[
+    {"role":"heading","name":"Chain","level":3},
+    {"role":"tree","name":"Tree","children":[
+      {"role":"treeitem","name":"Certificate shop-tls","description":"Ready","selected":false,"children":[
+        {"role":"link","name":"Certificate shop-tls"},
+        "Ready"
+      ]}
+    ]}
+  ]},
+  {"role":"img","name":"Loading","busy":true},
+  {"role":"region","name":"What the Secret holds","children":[
+    {"role":"heading","name":"What the Secret holds","level":3},
+    {"role":"img","name":"Loading","busy":true}
+  ]},
+  {"role":"note","children":[
+    "Not everything was read yet."
+  ]}
+]

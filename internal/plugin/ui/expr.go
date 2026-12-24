@@ -250,6 +250,9 @@ func parseIssue(err error, src string) *celIssue {
 	case strings.HasPrefix(msg, "token recognition error at: '"):
 		tok := strings.TrimSuffix(strings.TrimPrefix(msg, "token recognition error at: '"), "'")
 		msg = "unexpected character " + quoteWord(tok)
+		if tok == "" && strings.Contains(src, "\n") {
+			msg, fix = "a line break inside a string", `in double quotes YAML makes a line break of \n: write \\n`
+		}
 	}
 	if strings.Contains(src, "${") {
 		fix = "${…} belongs in text fields; an expression field is CEL as a whole"
@@ -309,7 +312,7 @@ func checkIssue(iss *cel.Issues, src string, p *celenv.Parsed) *celIssue {
 				offset = o
 			}
 		}
-		return &celIssue{msg: fmt.Sprintf("%s does not take %s", displayFn(fn), args), fix: signatures(fn), offset: offset}
+		return &celIssue{msg: fmt.Sprintf("%s does not take %s", displayFn(fn), args), fix: overloadFix(fn, args), offset: offset}
 	}
 	if m := undeclared.FindStringSubmatch(msg); m != nil {
 		name := m[1]
@@ -341,10 +344,19 @@ func displayFn(fn string) string {
 		return strings.Trim(fn, "_")
 	case "_[_]":
 		return "indexing"
+	case "_?_:_":
+		return "? :"
 	case "_&&_", "_||_":
 		return strings.Trim(fn, "_")
 	}
 	return fn
+}
+
+func overloadFix(fn, args string) string {
+	if fn == "_?_:_" {
+		return "both sides need one type: for nothing write {} beside a map, '' beside a text, [] beside a list, or dyn(null)"
+	}
+	return signatures(fn)
 }
 
 // signatures lists a function's overloads: "truncate takes (string, int)".
@@ -461,6 +473,19 @@ func typeFixFor(want string) string {
 	return ""
 }
 
+// pastLets are the let names of which an expression reads a field that may be missing: let.x.?field.
+func pastLets(a *cel.Ast) (names []string) {
+	ast.PreOrderVisit(ast.NavigateAST(a.NativeRep()), ast.NewExprVisitor(func(e ast.Expr) {
+		if e.Kind() != ast.CallKind || e.AsCall().FunctionName() != "_?._" && e.AsCall().FunctionName() != "_[?_]" {
+			return
+		}
+		if of := e.AsCall().Args()[0]; of.Kind() == ast.SelectKind && of.AsSelect().Operand().Kind() == ast.IdentKind && of.AsSelect().Operand().AsIdent() == LetVariable {
+			names = append(names, of.AsSelect().FieldName())
+		}
+	}))
+	return names
+}
+
 // walkSelects visits every field selection on an identifier chain: for
 // host.cluster.name it calls f with ["host", "cluster", "name"] and the
 // expression id. Index expressions with a constant string key count as
@@ -544,8 +569,11 @@ func singleIdent(src string) bool {
 func authorNames(free []string) []string {
 	out := make([]string, len(free))
 	for i, f := range free {
-		if f == LetVariable {
+		switch f {
+		case LetVariable:
 			f = nLet
+		case celenv.StringsVariable:
+			f = nStrings
 		}
 		out[i] = f
 	}

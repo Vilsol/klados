@@ -1,0 +1,3 @@
+{"schemaVersion": 1, "name": "node-annotator", "version": "0.1.0", "displayName": "Node Annotator", "minHostVersion": "0.1.0",
+  "permissions": {"metrics": true, "resources": [{"group": "", "version": "v1", "resource": "nodes", "verbs": ["get", "list", "watch"]}, {"group": "", "version": "v1", "resource": "configmaps", "verbs": ["create"]}], "storage": true},
+  "extensions": {"ui": ["ui/"], "enrichers": {"wasm": "plugin.wasm", "gvrs": ["core.v1.nodes"]}, "data": [{"name": "clusterHealth"}]}}

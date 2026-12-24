@@ -2200,6 +2200,48 @@ func (j *BlockOverview) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// A drawing of the plugin.
+type BlockPicture struct {
+	// Error corresponds to the JSON schema field "error".
+	Error *ErrorText `json:"error,omitempty"`
+
+	// K corresponds to the JSON schema field "k".
+	K Key `json:"k"`
+
+	// Picture corresponds to the JSON schema field "picture".
+	Picture *Picture `json:"picture,omitempty"`
+
+	// State corresponds to the JSON schema field "state".
+	State *State `json:"state,omitempty"`
+
+	// T corresponds to the JSON schema field "t".
+	T string `json:"t"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *BlockPicture) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["k"]; raw != nil && !ok {
+		return fmt.Errorf("field k in BlockPicture: required")
+	}
+	if _, ok := raw["t"]; raw != nil && !ok {
+		return fmt.Errorf("field t in BlockPicture: required")
+	}
+	type Plain BlockPicture
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.T != "picture" {
+		return fmt.Errorf("field %s: must be equal to %s", "t", "picture")
+	}
+	*j = BlockPicture(plain)
+	return nil
+}
+
 // The host's related panel.
 type BlockRelated struct {
 	// Error corresponds to the JSON schema field "error".
@@ -6024,6 +6066,151 @@ func (j *Input) UnmarshalJSON(value []byte) error {
 // A key that stays the same across updates; renderers keep focus, scroll and
 // expanded state by it.
 type Key string
+
+// A drawing as klados wrote it, never as the plugin did.
+type Picture struct {
+	// What it shows, in words.
+	Alt string `json:"alt"`
+
+	// Height corresponds to the JSON schema field "height".
+	Height float64 `json:"height"`
+
+	// In the order in which one reads them.
+	Regions []PictureRegion `json:"regions,omitempty"`
+
+	// Size corresponds to the JSON schema field "size".
+	Size PictureSize `json:"size"`
+
+	// One svg element with path and text elements in it. currentColor is the colour
+	// of the text around the picture, which the renderer puts in. To be drawn as an
+	// image, never as markup of the page.
+	Svg string `json:"svg"`
+
+	// Its own size in pixels.
+	Width float64 `json:"width"`
+}
+
+// A rectangle of a picture that does something, in pixels of its own size.
+type PictureRegion struct {
+	// Action corresponds to the JSON schema field "action".
+	Action Action `json:"action"`
+
+	// H corresponds to the JSON schema field "h".
+	H float64 `json:"h"`
+
+	// K corresponds to the JSON schema field "k".
+	K Key `json:"k"`
+
+	// Label corresponds to the JSON schema field "label".
+	Label string `json:"label"`
+
+	// W corresponds to the JSON schema field "w".
+	W float64 `json:"w"`
+
+	// X corresponds to the JSON schema field "x".
+	X float64 `json:"x"`
+
+	// Y corresponds to the JSON schema field "y".
+	Y float64 `json:"y"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *PictureRegion) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["action"]; raw != nil && !ok {
+		return fmt.Errorf("field action in PictureRegion: required")
+	}
+	if _, ok := raw["h"]; raw != nil && !ok {
+		return fmt.Errorf("field h in PictureRegion: required")
+	}
+	if _, ok := raw["k"]; raw != nil && !ok {
+		return fmt.Errorf("field k in PictureRegion: required")
+	}
+	if _, ok := raw["label"]; raw != nil && !ok {
+		return fmt.Errorf("field label in PictureRegion: required")
+	}
+	if _, ok := raw["w"]; raw != nil && !ok {
+		return fmt.Errorf("field w in PictureRegion: required")
+	}
+	if _, ok := raw["x"]; raw != nil && !ok {
+		return fmt.Errorf("field x in PictureRegion: required")
+	}
+	if _, ok := raw["y"]; raw != nil && !ok {
+		return fmt.Errorf("field y in PictureRegion: required")
+	}
+	type Plain PictureRegion
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = PictureRegion(plain)
+	return nil
+}
+
+type PictureSize string
+
+const PictureSizeFull PictureSize = "full"
+const PictureSizeL PictureSize = "l"
+const PictureSizeM PictureSize = "m"
+
+var enumValues_PictureSize = []interface{}{
+	"m",
+	"l",
+	"full",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *PictureSize) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_PictureSize {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_PictureSize, v)
+	}
+	*j = PictureSize(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Picture) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["alt"]; raw != nil && !ok {
+		return fmt.Errorf("field alt in Picture: required")
+	}
+	if _, ok := raw["height"]; raw != nil && !ok {
+		return fmt.Errorf("field height in Picture: required")
+	}
+	if _, ok := raw["size"]; raw != nil && !ok {
+		return fmt.Errorf("field size in Picture: required")
+	}
+	if _, ok := raw["svg"]; raw != nil && !ok {
+		return fmt.Errorf("field svg in Picture: required")
+	}
+	if _, ok := raw["width"]; raw != nil && !ok {
+		return fmt.Errorf("field width in Picture: required")
+	}
+	type Plain Picture
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = Picture(plain)
+	return nil
+}
 
 // The target cluster is in read-only mode: mutating actions are disabled and forms
 // that mutate show a callout and disable their inputs.

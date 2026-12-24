@@ -1,0 +1,3 @@
+{"schemaVersion": 1, "name": "hello-plugin", "version": "0.1.0", "displayName": "Hello", "minHostVersion": "0.1.0",
+  "permissions": {"resources": [{"group": "apps", "version": "v1", "resource": "deployments", "verbs": ["list", "watch"]}]},
+  "extensions": {"ui": ["ui/"]}}

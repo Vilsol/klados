@@ -1,0 +1,26 @@
+[
+  {"role":"region","name":"Changed since it was applied","children":[
+    {"role":"heading","name":"Changed since it was applied","level":3},
+    "Last applied Live",
+    {"role":"group","name":"Last applied Live","children":[
+      {"role":"code","children":[
+        {"role":"deletion","name":"size: 5"},
+        {"role":"insertion","name":"size: 3"}
+      ]}
+    ]}
+  ]},
+  {"role":"tablist","children":[
+    {"role":"tab","name":"Metadata","selected":true},
+    {"role":"tab","name":"Related","selected":false},
+    {"role":"tab","name":"Events","selected":false},
+    {"role":"tab","name":"YAML","selected":false}
+  ]},
+  {"role":"tabpanel","name":"Metadata","children":[
+    {"role":"region","name":"Metadata of gadget","children":[
+      {"role":"heading","name":"Labels","level":3},
+      "No labels.",
+      {"role":"heading","name":"Annotations","level":3},
+      "No annotations."
+    ]}
+  ]}
+]

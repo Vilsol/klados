@@ -65,7 +65,7 @@ func (w *PluginWatcher) Watch(pluginName, pluginDir string) error {
 	slox.Debug(w.ctx, "plugin watcher watching", "plugin", pluginName, "dir", pluginDir)
 	w.mu.Lock()
 	w.dirs[pluginDir] = pluginName
-	w.stores[pluginName] = filepath.Join(DataDir(pluginName), storageFile)
+	w.stores[pluginName] = storagePath(pluginName)
 	w.mu.Unlock()
 	return w.watchRecursive(pluginDir)
 }

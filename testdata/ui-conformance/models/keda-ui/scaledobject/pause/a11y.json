@@ -1,0 +1,20 @@
+[
+  {"role":"dialog","name":"Pause the scaling of orders","children":[
+    {"role":"heading","name":"Pause the scaling of orders","level":2},
+    {"role":"group","name":"Meanwhile","children":[
+      "Meanwhile",
+      {"role":"radiogroup","name":"Meanwhile","children":[
+        {"role":"radio","name":"Keep the replicas as they are","checked":false},
+        "Keep the replicas as they are",
+        {"role":"radio","name":"Meanwhile Set a number of replicas","checked":true},
+        "Set a number of replicas"
+      ]}
+    ]},
+    {"role":"group","name":"Replicas","children":[
+      "Replicas",
+      {"role":"spinbutton","name":"Replicas","required":true,"value":"2"}
+    ]},
+    {"role":"button","name":"Cancel"},
+    {"role":"button","name":"Pause"}
+  ]}
+]

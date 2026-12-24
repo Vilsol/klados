@@ -1,0 +1,37 @@
+[
+  {"role":"note","name":"Waits for a volume","children":[
+    {"role":"img","name":"Warning"},
+    "Waits for a volume",
+    "Nothing has bound this claim yet. Its events say what is missing."
+  ]},
+  {"role":"field","name":"Phase","children":[
+    "Pending",
+    {"role":"button","name":"Copy Pending"}
+  ]},
+  {"role":"field","name":"Size","children":[
+    "Not bound"
+  ]},
+  {"role":"field","name":"Requested","children":[
+    {"role":"text","name":"20 GiB","description":"20Gi"},
+    {"role":"button","name":"Copy 20 GiB"}
+  ]},
+  {"role":"field","name":"Storage class","children":[
+    {"role":"link","name":"slow"},
+    {"role":"button","name":"Copy slow"}
+  ]},
+  {"role":"field","name":"Access modes","children":[
+    {"role":"list","children":[
+      {"role":"listitem","children":[
+        "ReadWriteOnce"
+      ]}
+    ]}
+  ]},
+  {"role":"field","name":"Volume","children":[
+    "Not bound"
+  ]},
+  {"role":"field","name":"Volume mode","children":[
+    "Filesystem",
+    {"role":"button","name":"Copy Filesystem"}
+  ]},
+  {"role":"button","name":"Expand","description":"The claim has no volume yet","disabled":true}
+]

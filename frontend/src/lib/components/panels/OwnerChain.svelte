@@ -89,7 +89,7 @@
         <button
           type="button"
           disabled={n.served === false}
-          class="group flex items-center gap-1.5 px-1.5 py-0.5 rounded border border-border bg-bg hover:border-accent hover:bg-surface-hover transition-colors min-w-0 max-w-[180px]"
+          class="group flex items-center gap-1.5 min-h-6 px-1.5 py-0.5 rounded border border-border bg-bg hover:border-accent hover:bg-surface-hover transition-colors min-w-0 max-w-[180px]"
           onclick={() => navigate(n)}
           title="{n.kind}/{n.namespace ? `${n.namespace}/` : ''}{n.name}"
         >

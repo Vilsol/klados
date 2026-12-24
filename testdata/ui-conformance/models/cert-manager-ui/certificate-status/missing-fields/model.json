@@ -39,8 +39,9 @@
           "label": "Revision",
           "value": {
             "t": "number",
-            "state": "empty",
-            "empty": "—"
+            "text": "0",
+            "value": 0,
+            "copy": "0"
           }
         }
       ]

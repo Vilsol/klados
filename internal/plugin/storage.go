@@ -47,14 +47,14 @@ func NewPluginStorage(pluginName string) (*PluginStorage, error) {
 // it is kept, the folder is not made: when it is gone, another klados has
 // uninstalled the plugin, and nothing of it is to come back.
 func StorageOf(pluginName, installed string) (*PluginStorage, error) {
-	dir := filepath.Join(xdg.DataHome, "klados", "plugins", pluginName)
+	p := storagePath(pluginName)
+	dir := filepath.Dir(p)
 	if installed != dir {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, err
 		}
 	}
 
-	p := filepath.Join(dir, storageFile)
 	s := &PluginStorage{
 		data: make(map[string]string),
 		path: p,
@@ -66,9 +66,15 @@ func StorageOf(pluginName, installed string) (*PluginStorage, error) {
 	return s, nil
 }
 
+// storagePath is the file of what a plugin stored, in whichever folder the plugin
+// is installed.
+func storagePath(pluginName string) string {
+	return filepath.Join(xdg.DataHome, "klados", "plugins", pluginName, storageFile)
+}
+
 // NewSecondStorage is the storage of a plugin that another klados owns.
 func NewSecondStorage(pluginName string) *PluginStorage {
-	s := &PluginStorage{second: true, path: filepath.Join(xdg.DataHome, "klados", "plugins", pluginName, storageFile)}
+	s := &PluginStorage{second: true, path: storagePath(pluginName)}
 	s.data, s.size = s.read()
 	return s
 }

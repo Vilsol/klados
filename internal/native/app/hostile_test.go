@@ -40,7 +40,8 @@ func hostile(t *testing.T) (*user, *uitest.Cluster) {
 	m.AllowWrites = true
 	u := start(t, m)
 	u.click("item", "prod")
-	u.sees("group", "Notice") // which moves the list
+	u.sees("group", "Notice") // which moves the list, as the next one does
+	u.sees("group", "Kit notice")
 	u.click("button", "Name")
 	u.sees("item", pod(0))
 	return u, m.Clusters["prod"]

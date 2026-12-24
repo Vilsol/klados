@@ -1,0 +1,5 @@
+Tab* textbox "Name"
+Tab* combobox "Namespaces"
+Tab* textbox "Keep it for"
+Tab* switch "Take snapshots of the volumes"
+Tab* button "Create backup"

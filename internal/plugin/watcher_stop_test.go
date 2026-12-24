@@ -66,7 +66,7 @@ func TestPluginWatcher_FindsWhatItIsNotToldOf(t *testing.T) {
 func TestPluginWatcher_FindsWhatWasStored(t *testing.T) {
 	owner, err := NewPluginStorage("stored-unseen")
 	testza.AssertNoError(t, err)
-	t.Cleanup(func() { _ = os.RemoveAll(DataDir("stored-unseen")) })
+	t.Cleanup(func() { _ = os.RemoveAll(filepath.Dir(storagePath("stored-unseen"))) })
 	w, err := NewPluginWatcher(t.Context(), func(string) {})
 	testza.AssertNoError(t, err)
 	told := make(chan string, 10)
@@ -78,7 +78,9 @@ func TestPluginWatcher_FindsWhatWasStored(t *testing.T) {
 		testza.AssertNoError(t, owner.Flush())
 		w.lookAtStorages(last)
 		w.lookAtStorages(last)
-		testza.AssertLen(t, told, 1)
+		if len(told) != 1 {
+			t.Fatalf("told %d times of %s", len(told), v)
+		}
 		testza.AssertEqual(t, "stored-unseen", <-told)
 	}
 	testza.AssertNoError(t, w.watcher.Close())

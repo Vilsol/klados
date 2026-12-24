@@ -269,7 +269,7 @@ func (w *world) install(name string, templates map[string]string) {
 	dir := w.t.TempDir()
 	testza.AssertNoError(w.t, os.MkdirAll(filepath.Join(dir, "ui"), 0o750))
 	for id, body := range templates {
-		head := "schema: ui/1.0\nid: " + id + "\n"
+		head := "schema: ui/1.1\nid: " + id + "\n"
 		if !strings.Contains(body, "slot:") {
 			head += "slot: detailTab\ngvr: core.v1.pods\n"
 		}

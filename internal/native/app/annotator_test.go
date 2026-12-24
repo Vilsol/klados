@@ -65,8 +65,10 @@ func TestAUserWithTheNodeAnnotator(t *testing.T) {
 	from := "From the plugin node-annotator"
 	node := "node-0000000"
 	u.check("its column has what its program computes", func(u *user) {
-		u.click("button", "Name")
+		// First that it is there: its notice above the list moves the header.
 		u.reads("button", "Taints", "from the plugin node-annotator")
+		u.sees("group", "The plugin node-annotator chose the columns")
+		u.click("button", "Name")
 		u.reads("item", node, "Taints 0 taints")
 	})
 	u.check("it chose the columns, which can be klados' own again", func(u *user) {

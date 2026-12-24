@@ -1,0 +1,2 @@
+object: klados/pod.json
+host: {capabilities: [portForward]}

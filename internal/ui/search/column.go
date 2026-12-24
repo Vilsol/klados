@@ -26,7 +26,7 @@ func Columns(columns []resource.Column) []Column {
 	for _, c := range columns {
 		id := c.ColumnID()
 		switch c.RenderType {
-		case resource.RenderAge, resource.RenderContainers, resource.RenderControlledBy:
+		case resource.RenderAge, resource.RenderContainers, resource.RenderControlledBy, resource.RenderUsage:
 			continue
 		}
 		if id != nameColumn {

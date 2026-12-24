@@ -1,0 +1,45 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "pvc#expand",
+  "label": "Volume",
+  "dialog": {
+    "t": "dialog",
+    "k": "dialog:expand",
+    "title": "Expand data-postgres-0",
+    "size": "m",
+    "blocks": [],
+    "inputs": [
+      {
+        "t": "input",
+        "k": "dialog:expand:size",
+        "id": "size",
+        "type": "quantity",
+        "label": "New size",
+        "help": "A volume cannot be made smaller again.",
+        "value": "10Gi",
+        "required": true,
+        "error": "Give more than the 20Gi that it asks for now.",
+        "unit": "bytes"
+      }
+    ],
+    "submit": {
+      "t": "action",
+      "k": "dialog:expand:submit:expand",
+      "id": "expand",
+      "label": "Expand",
+      "kind": "patch",
+      "intent": "default",
+      "mutates": true,
+      "target": {
+        "gvr": "core.v1.persistentvolumeclaims",
+        "kind": "PersistentVolumeClaim",
+        "namespace": "shop",
+        "name": "data-postgres-0"
+      }
+    },
+    "submitLabel": "Expand",
+    "cancelLabel": "Cancel",
+    "inputRev": 2
+  }
+}

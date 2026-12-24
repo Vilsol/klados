@@ -1,0 +1,127 @@
+[
+  {"role":"note","name":"A certificate is being issued","children":[
+    {"role":"img","name":"Information"},
+    "A certificate is being issued",
+    "Issuing certificate as Secret does not exist"
+  ]},
+  "What the challenges wait for",
+  {"role":"grid","name":"What the challenges wait for","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Domain"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Type"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"State"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Reason"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "www.shop.example.com"
+      ]},
+      {"role":"gridcell","children":[
+        "HTTP-01"
+      ]},
+      {"role":"gridcell","children":[
+        "pending"
+      ]},
+      {"role":"gridcell","children":[
+        "Waiting for HTTP-01 challenge propagation: failed to perform self check GET request 'http://www.shop.example.com/.well-known/acme-challenge/x': dial tcp: lookup www.shop.example.com: no such host"
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"Chain","children":[
+    {"role":"heading","name":"Chain","level":3},
+    {"role":"tree","name":"Tree","children":[
+      {"role":"treeitem","name":"Certificate shop-tls","description":"Issuing","expanded":true,"selected":false,"children":[
+        {"role":"link","name":"Certificate shop-tls"},
+        "Issuing"
+      ]},
+      {"role":"treeitem","name":"CertificateRequest shop-tls-4","description":"Pending","expanded":true,"selected":false,"children":[
+        {"role":"link","name":"CertificateRequest shop-tls-4"},
+        "Pending"
+      ]},
+      {"role":"treeitem","name":"Order shop-tls-4-1234567890","description":"pending","expanded":true,"selected":false,"children":[
+        {"role":"link","name":"Order shop-tls-4-1234567890"},
+        "pending"
+      ]},
+      {"role":"treeitem","name":"Challenge shop-tls-4-1234567890-1","description":"valid","selected":false,"children":[
+        {"role":"link","name":"Challenge shop-tls-4-1234567890-1"},
+        "valid"
+      ]},
+      {"role":"treeitem","name":"Challenge shop-tls-4-1234567890-2","description":"pending","selected":false,"children":[
+        {"role":"link","name":"Challenge shop-tls-4-1234567890-2"},
+        "pending"
+      ]}
+    ]}
+  ]},
+  {"role":"article","name":"shop-tls-4","children":[
+    {"role":"button","name":"Details of shop-tls-4","expanded":true},
+    {"role":"heading","name":"shop-tls-4","level":3,"children":[
+      {"role":"link","name":"shop-tls-4","description":"Open"}
+    ]},
+    "Revision 4",
+    {"role":"grid","name":"Conditions","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Type"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Status"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Reason"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Message"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Last transition"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "Approved"
+        ]},
+        {"role":"gridcell","children":[
+          "True"
+        ]},
+        {"role":"gridcell","children":[
+          "cert-manager.io"
+        ]},
+        {"role":"gridcell","children":[
+          "Certificate request has been approved by cert-manager.io"
+        ]},
+        {"role":"gridcell","children":[
+          {"role":"time","at":"2026-12-20T11:40:00Z"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "Ready"
+        ]},
+        {"role":"gridcell","children":[
+          "False"
+        ]},
+        {"role":"gridcell","children":[
+          "Pending"
+        ]},
+        {"role":"gridcell","children":[
+          "Waiting on certificate issuance from order shop/shop-tls-4-1234567890: \"pending\""
+        ]},
+        {"role":"gridcell","children":[
+          {"role":"time","at":"2026-12-20T11:40:00Z"}
+        ]}
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"What the Secret holds","children":[
+    {"role":"heading","name":"What the Secret holds","level":3},
+    "The Secret shop-tls has no certificate yet"
+  ]}
+]

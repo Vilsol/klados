@@ -1,0 +1,4 @@
+object: externalsecret.yaml
+kinds:
+  core.v1.secrets: {kind: Secret, namespaced: true}
+  external-secrets.io.v1.clustersecretstores: {kind: ClusterSecretStore}

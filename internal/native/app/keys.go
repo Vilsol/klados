@@ -13,6 +13,7 @@ import (
 // IDs of what can have the keyboard.
 const (
 	listID     = "list:kind"
+	listFilter = listID + ":filter"
 	yamlID     = "object:yaml"
 	logsID     = "object:logs"
 	driftID    = "object:drift"
@@ -210,7 +211,7 @@ func (a *App) inText(w *gui.Window) bool {
 		return true
 	}
 	switch id := w.FocusID(); id {
-	case setSearch, sideFilter, clusterBox, inputID, listID + ":filter", yamlID + ":text:find", yamlID + ":text:line", driftID + ":text:find", driftID + ":text:line":
+	case setSearch, sideFilter, clusterBox, inputID, listFilter, yamlID + ":text:find", yamlID + ":text:line", driftID + ":text:find", driftID + ":text:line":
 		return true
 	}
 	if p := a.settingsPanel(); p != nil && p.p.AtForm(w) != nil {
@@ -232,6 +233,10 @@ func (a *App) focusFilter(w *gui.Window) {
 	case a.listShown():
 		a.bottom.Whole = false
 		a.list.FocusFilter(w)
+	case a.listComes():
+		// Also if the keyboard was still to go to what is on screen now.
+		a.bottom.Whole, a.home, a.sent = false, false, false
+		w.SetFocus(listFilter)
 	}
 }
 
@@ -337,9 +342,11 @@ func (a *App) keepFocus(w *gui.Window) {
 		// After what a menu that closes now has queued: to put it back.
 		a.sent = true
 		w.QueueCommand(func(w *gui.Window) {
-			a.sent = false
-			w.SetFocus(to)
-			w.InvalidateLayout()
+			if a.sent {
+				a.sent = false
+				w.SetFocus(to)
+				w.InvalidateLayout()
+			}
 		})
 	default:
 		// At once: queued, it would come after a click of the user meanwhile.

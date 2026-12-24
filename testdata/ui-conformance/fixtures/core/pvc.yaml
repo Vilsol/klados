@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: data-postgres-0, namespace: shop, uid: 9c000000-0000-4000-8000-000000000001, creationTimestamp: "2026-10-01T00:00:00Z"}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 20Gi}}
+  storageClassName: fast
+  volumeMode: Filesystem
+  volumeName: pvc-9c000000-0000-4000-8000-000000000001
+status:
+  phase: Bound
+  accessModes: [ReadWriteOnce]
+  capacity: {storage: 20Gi}

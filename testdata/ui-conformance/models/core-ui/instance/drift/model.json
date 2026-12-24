@@ -1,0 +1,73 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "instance",
+  "label": "Everything",
+  "blocks": [
+    {
+      "t": "overview",
+      "k": "0",
+      "for": {
+        "gvr": "example.com.v1.widgets",
+        "kind": "Widget",
+        "namespace": "shop",
+        "name": "gadget"
+      },
+      "items": []
+    },
+    {
+      "t": "section",
+      "k": "2",
+      "title": "Changed since it was applied",
+      "blocks": [
+        {
+          "t": "diff",
+          "k": "2.0",
+          "language": "yaml",
+          "left": "size: 5\n",
+          "right": "size: 3\n",
+          "leftLabel": "Last applied",
+          "rightLabel": "Live",
+          "mode": "split"
+        }
+      ]
+    },
+    {
+      "t": "tabs",
+      "k": "3",
+      "tabs": [
+        {
+          "id": "metadata",
+          "label": "Metadata",
+          "blocks": [
+            {
+              "t": "metadata",
+              "k": "3/metadata.0",
+              "for": {
+                "gvr": "example.com.v1.widgets",
+                "kind": "Widget",
+                "namespace": "shop",
+                "name": "gadget"
+              }
+            }
+          ]
+        },
+        {
+          "id": "related",
+          "label": "Related",
+          "state": "pending"
+        },
+        {
+          "id": "events",
+          "label": "Events",
+          "state": "pending"
+        },
+        {
+          "id": "yaml",
+          "label": "YAML",
+          "state": "pending"
+        }
+      ]
+    }
+  ]
+}

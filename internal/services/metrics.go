@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	metricsClientset "k8s.io/metrics/pkg/client/clientset/versioned"
 
 	"github.com/Vilsol/klados/internal/cluster"
@@ -327,6 +329,50 @@ func (s *MetricsService) GetListMetrics(clusterCtx, gvr, namespace string) (map[
 	return nil, fmt.Errorf("unsupported GVR for metrics-server sparklines: %s", gvr)
 }
 
+// GetRowMetrics is GetListMetrics for some of the rows of a list of pods or
+// nodes, by "namespace/name" or the name of a node. Prometheus is asked about
+// these pods alone; from metrics-server come all of their namespace, or of the
+// cluster if they are of several, so there may be too many of them.
+func (s *MetricsService) GetRowMetrics(ctx context.Context, clusterCtx, gvr string, rows []types.NamespacedName) (map[string][]metrics.MetricResult, error) {
+	pods := gvr == "core.v1.pods"
+	if len(rows) == 0 || (!pods && gvr != "core.v1.nodes") {
+		return nil, nil
+	}
+	cap := s.GetCapabilities(clusterCtx)
+	if !cap.HasPrometheus && !cap.HasMetricsServer {
+		return nil, s.noSource(clusterCtx)
+	}
+	if cap.HasPrometheus {
+		var result map[string][]metrics.MetricResult
+		var err error
+		if pods {
+			result, err = s.lastMinutes(ctx, clusterCtx, gvr, "", "rows:"+gvr, metrics.RowVars(rows))
+		} else {
+			result, err = notTooMany(s.lastMinutes(ctx, clusterCtx, gvr, "", "sparkline:"+gvr, nil))
+		}
+		if len(result) > 0 || errors.Is(err, metrics.ErrTooManyResources) || !cap.HasMetricsServer {
+			return result, err
+		}
+	}
+	provider, err := s.getMetricsServerProvider(clusterCtx)
+	if err != nil {
+		return nil, err
+	}
+	if !pods {
+		return provider.ListNodeMetrics(ctx)
+	}
+	namespace := rows[0].Namespace
+	if slices.ContainsFunc(rows, func(r types.NamespacedName) bool { return r.Namespace != namespace }) {
+		return provider.ListPodMetrics(ctx, "")
+	}
+	found, err := provider.ListPodMetrics(ctx, namespace)
+	result := make(map[string][]metrics.MetricResult, len(found))
+	for name, m := range found {
+		result[metrics.PodKey("", namespace, name)] = m
+	}
+	return result, err
+}
+
 func (s *MetricsService) listFromPrometheus(clusterCtx, gvr, namespace string) (map[string][]metrics.MetricResult, error) {
 	conn, err := s.appService.ClusterManager().GetConnection(clusterCtx)
 	if err != nil {
@@ -350,9 +396,21 @@ func (s *MetricsService) listFromPrometheus(clusterCtx, gvr, namespace string) (
 			return nil, metrics.ErrTooManyResources
 		}
 	}
+	return notTooMany(s.lastMinutes(ctx, clusterCtx, gvr, namespace, "sparkline:"+gvr, vars))
+}
 
+// lastMinutes is what a query about each pod or node says of the last five.
+func (s *MetricsService) lastMinutes(ctx context.Context, clusterCtx, gvr, namespace, query string, vars map[string]string) (map[string][]metrics.MetricResult, error) {
+	conn, err := s.appService.ClusterManager().GetConnection(clusterCtx)
+	if err != nil {
+		return nil, fmt.Errorf("getting connection: %w", err)
+	}
+	provider, err := s.getPrometheusProvider(clusterCtx)
+	if err != nil {
+		return nil, err
+	}
 	end := time.Now()
-	found, err := provider.QueryBuiltinRange(ctx, "sparkline:"+gvr, vars, end.Add(-5*time.Minute), end, 15*time.Second)
+	found, err := provider.QueryBuiltinRange(ctx, query, vars, end.Add(-5*time.Minute), end, 15*time.Second)
 	if err != nil {
 		return nil, err
 	}
@@ -383,10 +441,14 @@ func (s *MetricsService) listFromPrometheus(clusterCtx, gvr, namespace string) (
 			result[key] = append(result[key], metrics.MetricResult{Name: m.Name, Unit: m.Unit, Series: []metrics.TimeSeries{ts}})
 		}
 	}
+	return result, nil
+}
+
+func notTooMany(result map[string][]metrics.MetricResult, err error) (map[string][]metrics.MetricResult, error) {
 	if len(result) > maxListed {
 		return nil, metrics.ErrTooManyResources
 	}
-	return result, nil
+	return result, err
 }
 
 // nodesByHost maps the names and addresses of the cluster's nodes to their

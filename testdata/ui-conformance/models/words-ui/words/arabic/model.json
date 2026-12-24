@@ -1,0 +1,154 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "words",
+  "label": "كلمات",
+  "blocks": [
+    {
+      "t": "callout",
+      "k": "0",
+      "title": "هذا البود بلغتك",
+      "body": "يعمل web-7d9f8 على worker-a.",
+      "tone": "info"
+    },
+    {
+      "t": "fields",
+      "k": "1",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "المرحلة",
+          "value": {
+            "t": "badge",
+            "text": "قيد التشغيل",
+            "tone": "ok",
+            "copy": "قيد التشغيل"
+          }
+        },
+        {
+          "label": "الحاويات",
+          "value": {
+            "t": "text",
+            "text": "2 في shop",
+            "copy": "2 في shop"
+          }
+        },
+        {
+          "label": "الحد",
+          "value": {
+            "t": "quantity",
+            "state": "empty",
+            "empty": "لا شيء"
+          }
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "2",
+      "source": "rows",
+      "title": "الحاويات (٢)",
+      "total": 2,
+      "columns": [
+        {
+          "id": "t-name",
+          "label": "الاسم",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "t-image",
+          "label": "الصورة",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "text",
+              "text": "web",
+              "sort": "web"
+            },
+            {
+              "t": "text",
+              "text": "ghcr.io/example/web:1.4.2",
+              "sort": "ghcr.io/example/web:1.4.2"
+            }
+          ],
+          "actions": [
+            {
+              "t": "action",
+              "k": "2[0]:copy",
+              "id": "copy",
+              "label": "نسخ صورة web",
+              "kind": "copy",
+              "intent": "default",
+              "mutates": false,
+              "text": "ghcr.io/example/web:1.4.2"
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "cells": [
+            {
+              "t": "text",
+              "text": "sidecar",
+              "sort": "sidecar"
+            },
+            {
+              "t": "text",
+              "text": "ghcr.io/example/proxy@sha256:4f2c9e1a",
+              "sort": "ghcr.io/example/proxy@sha256:4f2c9e1a"
+            }
+          ],
+          "actions": [
+            {
+              "t": "action",
+              "k": "2[1]:copy",
+              "id": "copy",
+              "label": "نسخ صورة sidecar",
+              "kind": "copy",
+              "intent": "default",
+              "mutates": false,
+              "text": "ghcr.io/example/proxy@sha256:4f2c9e1a"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "لا شيء"
+    },
+    {
+      "t": "actions",
+      "k": "3",
+      "align": "start",
+      "actions": [
+        {
+          "t": "action",
+          "k": "3:restart",
+          "id": "restart",
+          "label": "إعادة التشغيل",
+          "kind": "delete",
+          "intent": "danger",
+          "mutates": true,
+          "confirm": {
+            "title": "إعادة تشغيل web-7d9f8؟",
+            "body": "سيبدأ المتحكم بودًا آخر.",
+            "confirmLabel": "إعادة التشغيل"
+          },
+          "target": {
+            "gvr": "core.v1.pods",
+            "kind": "Pod",
+            "namespace": "shop",
+            "name": "web-7d9f8"
+          }
+        }
+      ]
+    }
+  ]
+}

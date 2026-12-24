@@ -32,9 +32,11 @@ const (
 	// nArgs is bound in the filter of a lookupAll only, and a field anywhere
 	// else.
 	nArgs = "args"
+	// nStrings stands for the CEL variable that t() reads the messages from.
+	nStrings = "t()"
 )
 
-var reservedNames = []string{nSelf, nPlugins, nLet, nData, nSources, nViews, nHost, nInput, nParams, nRow, nItem, nIndex, nTotal, nResult}
+var reservedNames = []string{nSelf, nPlugins, nLet, nData, nSources, nViews, nHost, nInput, nParams, nRow, nItem, nIndex, nTotal, nResult, nStrings}
 
 // Slots by scope (section 4.11).
 var (
@@ -144,6 +146,12 @@ func (s scope) isItem(name string) bool { return slices.Contains(s.items, name) 
 func (s scope) binds(name string, own string) (ok bool, msg, fix string) {
 	if s.isItem(name) {
 		return true, "", ""
+	}
+	if name == nStrings {
+		if s.host {
+			return true, "", ""
+		}
+		return false, fmt.Sprintf("%s has no t(): it is computed once for all windows, whatever their language", s.where), "write plain text there; the text of a label, a block or an action can be a message"
 	}
 	if s.filter {
 		return false, fmt.Sprintf("%s is not bound in %s, which reads only the object, as item, and args", name, s.where), "write item." + name + " for a field of the object, and give what the panel knows in args: beside lookupAll"

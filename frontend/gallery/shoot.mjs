@@ -61,6 +61,11 @@ function inspect() {
         found.push(`${name}: contrast ${ratio.toFixed(2)} of "${n.textContent.trim().slice(0, 40)}"`);
       }
     }
+    for (const img of panel.querySelectorAll('img[src^="data:"]')) {
+      if (img.naturalWidth === 0) {
+        found.push(`${name}: the picture "${img.alt}" is not drawn`);
+      }
+    }
     for (const el of panel.querySelectorAll("*")) {
       const r = el.getBoundingClientRect();
       let scrolls = false;
@@ -70,7 +75,8 @@ function inspect() {
       if (!scrolls && r.width > 0 && !el.closest(".sr-only") && (r.right > box.right + 1 || r.left < box.left - 1)) {
         found.push(`${name}: <${el.tagName.toLowerCase()}> "${el.textContent.trim().slice(0, 30)}" leaves the panel by ${Math.round(Math.max(r.right - box.right, box.left - r.left))} px`);
       }
-      if (el.tagName === "BUTTON" && !["link"].includes(el.getAttribute("role")) && (r.width < 24 || r.height < 24)) {
+      // A region of a picture is as large as the picture draws it.
+      if (el.tagName === "BUTTON" && !["link"].includes(el.getAttribute("role")) && !("region" in el.dataset) && (r.width < 24 || r.height < 24)) {
         found.push(`${name}: button "${el.textContent.trim() || el.ariaLabel}" is ${Math.round(r.width)} by ${Math.round(r.height)} px`);
       }
     }
@@ -104,7 +110,7 @@ try {
       problems.push(...(await page.evaluate(inspect)).map((p) => `${at}: ${p}`));
       if (process.env.ALL_SHOTS || width === 1280) {
         const names = (await page.getAttribute("[data-gallery]", "data-gallery")).split(" ");
-        for (const name of names.filter((n) => n.startsWith("render/") || n.includes("-ui/") || n.startsWith("models/spec/4.7.5"))) {
+        for (const name of names.filter((n) => n.startsWith("render/") || n.includes("-ui/") || /^models\/spec\/4\.(4\.9|7\.5)/.test(n))) {
           await page.locator(`[data-case="${name}"]`).screenshot({path: join(out, `${name.replaceAll("/", ".")}-${at}.png`)});
         }
       }

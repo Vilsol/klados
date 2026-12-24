@@ -1,0 +1,6 @@
+Tab* button "Scale"
+Tab button "Restart"
+Tab button "Pause"
+Tab* tab "Conditions"
+ArrowRight tab "Logs"
+ArrowRight tab "Events"

@@ -31,7 +31,10 @@ func (b *Backend) WatchForwards(ctx context.Context, id cluster.ContextID, fn fu
 			for _, f := range b.forwards().ForwardStates(string(id)) {
 				out = append(out, backend.Forward{ForwardSpec: f, Own: true})
 			}
-			for _, f := range b.theirs[string(id)] {
+			b.theirsMu.Lock()
+			theirs := b.theirs[string(id)]
+			b.theirsMu.Unlock()
+			for _, f := range theirs {
 				out = append(out, backend.Forward{ForwardSpec: portforward.ForwardSpec{
 					ID: f.ID, ContextName: string(id), Namespace: f.Namespace, TargetKind: portforward.TargetKind(f.TargetKind), TargetName: f.TargetName, TargetGVR: f.TargetGVR,
 					LocalPort: f.LocalPort, Address: f.Address, RemotePort: f.RemotePort, Enabled: f.Enabled, Status: portforward.StatusStopped,

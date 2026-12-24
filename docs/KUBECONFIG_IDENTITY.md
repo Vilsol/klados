@@ -577,6 +577,11 @@ nothing about it.
      nothing about whose the state is. While a name is held the memory
      keeps every remembered context of it (`configMemory.StoredIDs`), a
      missing file's included, for this.
+- **The native client** never writes `config.json`: it does a merge or a
+  discard that the user chose there in memory, keeps the choice in
+  `session-native.json` (`parkedChoices`), and does it again at each start
+  while the file keeps the same (`AppService.repeatChoices`;
+  `NATIVE_PORT_PLAN.md` 7.10.2 has the decision).
 - **The conservative merge** (`config.Config.MergeParked`,
   `session.Session.MergeParked`), the same for every merge (the end of a
   hold, Apply, decision 4): the context's own values win field by field, at

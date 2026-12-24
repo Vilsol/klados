@@ -1,0 +1,29 @@
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: web-7d4b9c6f5d
+  namespace: shop
+  uid: 5e000000-0000-4000-8000-000000000003
+  creationTimestamp: "2026-12-20T11:40:00Z"
+  annotations: {deployment.kubernetes.io/revision: "7"}
+  ownerReferences: [{apiVersion: apps/v1, kind: Deployment, name: web, uid: 6b1f0c52-0000-4000-8000-000000000015, controller: true}]
+spec:
+  template:
+    metadata: {labels: {app: web, pod-template-hash: 7d4b9c6f5d}}
+    spec: {containers: [{name: web, image: "registry.example.com/shop/web:4.3.0"}]}
+status: {replicas: 2}
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: web-5c8d6b7f49
+  namespace: shop
+  uid: 5e000000-0000-4000-8000-000000000002
+  creationTimestamp: "2026-12-12T09:00:00Z"
+  annotations: {deployment.kubernetes.io/revision: "5"}
+  ownerReferences: [{apiVersion: apps/v1, kind: Deployment, name: web, uid: 6b1f0c52-0000-4000-8000-000000000015, controller: true}]
+spec:
+  template:
+    metadata: {labels: {app: web, pod-template-hash: 5c8d6b7f49}}
+    spec: {containers: [{name: web, image: "registry.example.com/shop/web:4.2.0"}]}
+status: {replicas: 3}

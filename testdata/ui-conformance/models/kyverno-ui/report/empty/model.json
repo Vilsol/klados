@@ -1,0 +1,118 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "report",
+  "label": "Results",
+  "blocks": [
+    {
+      "t": "stats",
+      "k": "1",
+      "items": [
+        {
+          "label": "Fail",
+          "value": {
+            "t": "number",
+            "text": "0",
+            "value": 0
+          },
+          "tone": "neutral"
+        },
+        {
+          "label": "Warn",
+          "value": {
+            "t": "number",
+            "text": "0",
+            "value": 0
+          },
+          "tone": "neutral"
+        },
+        {
+          "label": "Error",
+          "value": {
+            "t": "number",
+            "text": "0",
+            "value": 0
+          },
+          "tone": "neutral"
+        },
+        {
+          "label": "Pass",
+          "value": {
+            "t": "number",
+            "text": "0",
+            "value": 0
+          }
+        },
+        {
+          "label": "Skip",
+          "value": {
+            "t": "number",
+            "text": "0",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "2",
+      "source": "paged",
+      "title": "Results (0)",
+      "total": 0,
+      "columns": [
+        {
+          "id": "result",
+          "label": "Result",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "severity",
+          "label": "Severity",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "policy",
+          "label": "Policy",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "rule",
+          "label": "Rule",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "message",
+          "label": "Message",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        }
+      ],
+      "rows": [],
+      "window": {
+        "offset": 0,
+        "count": 0,
+        "found": 0
+      },
+      "defaultSort": {
+        "column": "result"
+      },
+      "search": false,
+      "select": "none",
+      "empty": {
+        "t": "emptyState",
+        "k": "2:empty",
+        "title": "No policy says anything about this",
+        "icon": "check"
+      }
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "chain",
+  "label": "Issuing",
+  "notices": [
+    "Not everything was read yet."
+  ],
+  "blocks": [
+    {
+      "t": "table",
+      "k": "1",
+      "state": "pending"
+    },
+    {
+      "t": "section",
+      "k": "2",
+      "title": "Chain",
+      "blocks": [
+        {
+          "t": "tree",
+          "k": "2.0",
+          "nodes": [
+            {
+              "k": "cert-manager.io.v1.certificates|shop|shop-tls",
+              "label": "Certificate shop-tls",
+              "value": {
+                "t": "badge",
+                "text": "Ready",
+                "tone": "ok"
+              },
+              "ref": {
+                "gvr": "cert-manager.io.v1.certificates",
+                "kind": "Certificate",
+                "namespace": "shop",
+                "name": "shop-tls",
+                "text": "shop-tls"
+              }
+            }
+          ],
+          "expandDepth": 4
+        }
+      ]
+    },
+    {
+      "t": "repeat",
+      "k": "3",
+      "state": "pending"
+    },
+    {
+      "t": "section",
+      "k": "4",
+      "title": "What the Secret holds",
+      "blocks": [
+        {
+          "t": "fields",
+          "k": "4.1",
+          "state": "pending"
+        }
+      ]
+    }
+  ]
+}

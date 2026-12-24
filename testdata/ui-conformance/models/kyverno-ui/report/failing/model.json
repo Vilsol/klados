@@ -1,0 +1,284 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "report",
+  "label": "Results",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "About",
+          "value": {
+            "t": "ref",
+            "text": "Deployment/web",
+            "ref": {
+              "gvr": "apps.v1.deployments",
+              "group": "apps",
+              "kind": "Deployment",
+              "namespace": "shop",
+              "name": "web",
+              "text": "Deployment/web",
+              "served": true
+            },
+            "showKind": true,
+            "copy": "Deployment/web"
+          }
+        }
+      ]
+    },
+    {
+      "t": "stats",
+      "k": "1",
+      "items": [
+        {
+          "label": "Fail",
+          "value": {
+            "t": "number",
+            "text": "1",
+            "value": 1
+          },
+          "tone": "error"
+        },
+        {
+          "label": "Warn",
+          "value": {
+            "t": "number",
+            "text": "1",
+            "value": 1
+          },
+          "tone": "warn"
+        },
+        {
+          "label": "Error",
+          "value": {
+            "t": "number",
+            "text": "0",
+            "value": 0
+          },
+          "tone": "neutral"
+        },
+        {
+          "label": "Pass",
+          "value": {
+            "t": "number",
+            "text": "2",
+            "value": 2
+          }
+        },
+        {
+          "label": "Skip",
+          "value": {
+            "t": "number",
+            "text": "0",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "2",
+      "source": "paged",
+      "title": "Results (4)",
+      "total": 4,
+      "columns": [
+        {
+          "id": "result",
+          "label": "Result",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "severity",
+          "label": "Severity",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "policy",
+          "label": "Policy",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "rule",
+          "label": "Rule",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "message",
+          "label": "Message",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        }
+      ],
+      "rows": [
+        {
+          "k": "2",
+          "cells": [
+            {
+              "t": "badge",
+              "text": "fail",
+              "tone": "error",
+              "sort": 0
+            },
+            {
+              "t": "badge",
+              "text": "high",
+              "tone": "error",
+              "sort": "high"
+            },
+            {
+              "t": "text",
+              "text": "require-run-as-nonroot",
+              "maxLines": 0,
+              "sort": "require-run-as-nonroot"
+            },
+            {
+              "t": "text",
+              "text": "run-as-non-root",
+              "maxLines": 0,
+              "sort": "run-as-non-root"
+            },
+            {
+              "t": "text",
+              "text": "validation error: Running as root is not allowed. Either the field spec.securityContext.runAsNonRoot must be set to true, or each container must set it. rule run-as-non-root failed at path /spec/template/spec/securityContext/runAsNonRoot/",
+              "maxLines": 0,
+              "sort": "validation error: Running as root is not allowed. Either the field spec.securityContext.runAsNonRoot must be set to true, or each container must set it. rule run-as-non-root failed at path /spec/template/spec/securityContext/runAsNonRoot/"
+            }
+          ]
+        },
+        {
+          "k": "3",
+          "cells": [
+            {
+              "t": "badge",
+              "text": "warn",
+              "tone": "warn",
+              "sort": 2
+            },
+            {
+              "t": "badge",
+              "text": "low",
+              "tone": "neutral",
+              "sort": "low"
+            },
+            {
+              "t": "text",
+              "text": "require-requests-limits",
+              "maxLines": 0,
+              "sort": "require-requests-limits"
+            },
+            {
+              "t": "text",
+              "text": "validate-resources",
+              "maxLines": 0,
+              "sort": "validate-resources"
+            },
+            {
+              "t": "text",
+              "text": "validation warning: CPU and memory limits are recommended.",
+              "maxLines": 0,
+              "sort": "validation warning: CPU and memory limits are recommended."
+            }
+          ]
+        },
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "badge",
+              "text": "pass",
+              "tone": "ok",
+              "sort": 4
+            },
+            {
+              "t": "badge",
+              "state": "empty",
+              "tone": "neutral",
+              "empty": "—"
+            },
+            {
+              "t": "text",
+              "text": "require-probes",
+              "maxLines": 0,
+              "sort": "require-probes"
+            },
+            {
+              "t": "text",
+              "text": "readiness",
+              "maxLines": 0,
+              "sort": "readiness"
+            },
+            {
+              "t": "text",
+              "text": "validation rule 'readiness' passed.",
+              "maxLines": 0,
+              "sort": "validation rule 'readiness' passed."
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "cells": [
+            {
+              "t": "badge",
+              "text": "pass",
+              "tone": "ok",
+              "sort": 4
+            },
+            {
+              "t": "badge",
+              "text": "medium",
+              "tone": "warn",
+              "sort": "medium"
+            },
+            {
+              "t": "text",
+              "text": "disallow-latest-tag",
+              "maxLines": 0,
+              "sort": "disallow-latest-tag"
+            },
+            {
+              "t": "text",
+              "text": "require-image-tag",
+              "maxLines": 0,
+              "sort": "require-image-tag"
+            },
+            {
+              "t": "text",
+              "text": "validation rule 'require-image-tag' passed.",
+              "maxLines": 0,
+              "sort": "validation rule 'require-image-tag' passed."
+            }
+          ]
+        }
+      ],
+      "window": {
+        "offset": 0,
+        "count": 4,
+        "found": 4
+      },
+      "defaultSort": {
+        "column": "result"
+      },
+      "search": false,
+      "select": "none",
+      "empty": {
+        "t": "emptyState",
+        "k": "2:empty",
+        "title": "No policy says anything about this",
+        "icon": "check"
+      }
+    }
+  ]
+}

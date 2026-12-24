@@ -19,6 +19,9 @@ const (
 	RenderProgress     RenderType = "progress"
 	RenderContainers   RenderType = "containers"
 	RenderControlledBy RenderType = "controlledBy"
+	// RenderUsage is of the native client: what a pod or a node uses, which is in
+	// no cell of the server's.
+	RenderUsage RenderType = "usage"
 )
 
 type AlignType string

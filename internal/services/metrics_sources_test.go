@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -269,6 +271,29 @@ func TestGetListMetrics_TooManyPodsAreNotFetched(t *testing.T) {
 	_, err := f.GetListMetrics("ctx", "core.v1.pods", "")
 	testza.AssertErrorIs(t, err, internalmetrics.ErrTooManyResources)
 	testza.AssertFalse(t, prom.seen("rate("))
+}
+
+func TestGetRowMetrics(t *testing.T) {
+	rows := []types.NamespacedName{{Namespace: "shop", Name: "web-0"}, {Namespace: "blog", Name: "web.1"}}
+	series := matrix(`"namespace":"shop","pod":"web-0"`, "0.2") + "," + matrix(`"namespace":"blog","pod":"web.1"`, "0.7")
+	prom := newFakeProm(t, func(q string) string { return series })
+	f := newMetricsFixture(t, promCap(prom.URL, false), nil)
+	of, err := f.GetRowMetrics(t.Context(), "ctx", "core.v1.pods", rows)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 0.7, of["blog/web.1"][0].Series[0].Points[1].Value)
+	testza.AssertTrue(t, prom.seen(`namespace=~"shop|blog", pod=~"web-0|web\\.1"`))
+	testza.AssertFalse(t, prom.seen("count("))
+
+	// metrics-server has them all: those of the one namespace, or of the cluster.
+	api := newMetricsFixture(t, internalmetrics.MetricsCapability{HasMetricsServer: true}, fakeMetricsAPI(t, "shop/web-0", "shop/web-1", "blog/web-0"))
+	for want, rows := range map[string][]types.NamespacedName{"shop/web-0 shop/web-1": rows[:1], "blog/web-0 shop/web-0 shop/web-1": rows} {
+		of, err := api.GetRowMetrics(t.Context(), "ctx", "core.v1.pods", rows)
+		testza.AssertNoError(t, err)
+		testza.AssertEqual(t, want, strings.Join(slices.Sorted(maps.Keys(of)), " "))
+	}
+	nodes, err := api.GetRowMetrics(t.Context(), "ctx", "core.v1.nodes", []types.NamespacedName{{Name: "n1"}})
+	testza.AssertNoError(t, err)
+	testza.AssertLen(t, nodes, 1)
 }
 
 func node(name, ip string) *corev1.Node {

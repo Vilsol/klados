@@ -234,6 +234,7 @@ func (w *tw) mapNode(n *node, m map[string]any, def string, path []string, sc sc
 	if def == "Block" || def == "ValueObject" || def == "Action" || def == "DataSource" {
 		elem = elementOf(def, n)
 	}
+	w.since(w.s.defs[elem], underKey)
 	sc = w.check(elem, n, path, sc, parentOwner, underKey)
 	// A block's let binds names for its other keys; its when guards them.
 	inner := sc
@@ -251,6 +252,7 @@ func (w *tw) mapNode(n *node, m map[string]any, def string, path []string, sc sc
 		if !ok {
 			continue
 		}
+		w.since(p.schema, k.raw)
 		child := n.vals[i]
 		cpath := append(slices.Clone(path), k.raw)
 		base := inner
@@ -271,6 +273,52 @@ func (w *tw) mapNode(n *node, m map[string]any, def string, path []string, sc sc
 	if inner.column != "" {
 		w.derivedCells(elem, n, path, inner)
 	}
+}
+
+// since notes the use of an element or a field, called name when it has no name of
+// its own, that came after the vocabulary its file is written for.
+func (w *tw) since(m map[string]any, name string) {
+	since, ok := m["x-since"].(string)
+	if !ok {
+		return
+	}
+	if elem, ok := m["x-element"].(string); ok {
+		name = elem
+	}
+	w.needs(name, "ui/"+since)
+}
+
+func (w *tw) needs(name, version string) {
+	said, _ := w.root.get("schema").str()
+	_, has, ok := parseVersion(said)
+	_, minor, _ := parseVersion(version)
+	if !ok || minor <= has {
+		return
+	}
+	l := w.later[w.file]
+	if l == nil {
+		l = &later{schema: w.root.get("schema"), said: said}
+		w.later[w.file] = l
+	}
+	l.minor = max(l.minor, minor)
+	if !slices.Contains(l.names, name) {
+		l.names = append(l.names, name)
+	}
+}
+
+// later is what a file uses of a vocabulary after its own. A klados with the
+// vocabulary it names knows none of it, and could not say so (9.2).
+type later struct {
+	schema *node
+	said   string
+	names  []string
+	minor  int
+}
+
+func (l *later) problem(file string) Problem {
+	return Problem{File: file, Line: l.schema.line, Column: l.schema.col, Path: "/schema", Severity: SeverityError, Pass: 2,
+		Message: fmt.Sprintf("%s needs klados vocabulary 1.%d (%s), but says %s", file, l.minor, strings.Join(l.names, ", "), l.said),
+		Fix:     fmt.Sprintf("write schema: ui/1.%d, so that an older klados can say what it lacks", l.minor)}
 }
 
 // derivedCells adds, beside the cells of a column's value, one
@@ -363,7 +411,7 @@ func keysOf(n *node) []string {
 var (
 	elementPrefix = map[string]string{"Block": "Block", "ValueObject": "Value", "Action": "Action", "DataSource": "Data"}
 	elementKeys   = map[string][]string{
-		"Block":       {"include", "text", "markdown", "callout", "emptyState", "fields", "stats", "code", "source", "diff", "section", "group", "tabs", "conditions", "columns", "grid", "card", "repeat", "table", "list", "tree", "timeline", "steps", "events", "logs", "chart", "terminal", "graph", "related", "metadata", "overview", "yaml", "form", "actions"},
+		"Block":       {"include", "text", "markdown", "callout", "emptyState", "fields", "stats", "code", "source", "diff", "section", "group", "tabs", "conditions", "columns", "grid", "card", "repeat", "table", "list", "tree", "timeline", "steps", "events", "logs", "chart", "terminal", "graph", "picture", "related", "metadata", "overview", "yaml", "form", "actions"},
 		"ValueObject": {"link", "badge", "time", "duration", "since", "until", "number", "quantity", "bool", "progress", "value", "timeRange", "meter", "ref", "chips", "labels", "icon", "image", "secret", "sparkline", "text"},
 		"Action":      {"open", "navigate", "copy", "external", "download", "refresh", "dialog", "openPanel", "command", "patch", "apply", "delete", "saveSettings"},
 		"DataSource":  {"fn", "lookup", "lookupAll", "metric", "const"},
@@ -483,6 +531,16 @@ func listSite(owner, key string) bool {
 }
 
 func (w *tw) text(n *node, path []string, s string, sc scope) {
+	if key, ok := strings.CutPrefix(s, "$t:"); ok {
+		if !reMessageKey.MatchString(key) {
+			w.problem(n, -1, path, 3, SeverityError, quoteWord(key)+" is no key of a message", "write $t: and a key of strings/en.json, and nothing else; in a longer text ${t('key')}")
+			return
+		}
+		if e := w.compileSite(n, path, "t('"+key+"', null)", "string", sc, siteOpts{text: true}); e != nil {
+			w.tmpl.Texts[w.ptr(path)] = &Text{Parts: []TextPart{{Expr: e}}}
+		}
+		return
+	}
 	if !strings.Contains(s, "${") {
 		return
 	}
@@ -618,7 +676,11 @@ func (w *tw) compileSite(n *node, path []string, src, want string, sc scope, o s
 		return nil
 	}
 	if c.cost > limit {
-		w.problem(n, offsetPlus(0, o.offset), path, 3, SeverityWarning, fmt.Sprintf("its worst case may cost %d, over the limit of %d for this place, with 100-item lists; at run time it fails when it really does", c.cost, limit), "filter or cap the lists it walks (.filter first), or move the work into let")
+		advice := "filter or cap the lists it walks (.filter first), or move the work into let"
+		if len(path) > 0 && path[0] == nLet {
+			advice = "filter or cap the lists it walks (.filter first), look things up by key (let.byName[?key], after a groupBy) and not with in or exists, or do it where one item is drawn: a let of the block in a repeat, or of the table"
+		}
+		w.problem(n, offsetPlus(0, o.offset), path, 3, SeverityWarning, fmt.Sprintf("its worst case may cost %d, over the limit of %d for this place, with 100-item lists; at run time it fails when it really does", c.cost, limit), advice)
 	}
 	cell := sc.cell
 	if sc.object && !sc.cell && !o.list {
@@ -628,6 +690,16 @@ func (w *tw) compileSite(n *node, path []string, src, want string, sc scope, o s
 				cell = false
 			}
 		}
+	}
+	if len(path) > 1 && path[len(path)-2] == nLet {
+		if w.optional == nil {
+			w.optional = map[string]bool{}
+		}
+		w.optional[path[len(path)-1]] = c.out.TypeName() == "optional_type"
+	}
+	if slices.Contains(c.free, nStrings) {
+		w.needs("t()", "ui/1.1")
+		w.messageKeys(n, path, src, celenv.MessageKeys(c.parsed.Ast), o.offset)
 	}
 	line, col := w.pos(n, offsetPlus(0, o.offset))
 	e := &Expr{Source: src, Type: want, Line: line, Col: col, Program: c.prg, CostLimit: limit, Reads: c.free, Cell: cell, Invocation: sc.invocation, Guards: sc.guards,
@@ -668,6 +740,11 @@ func (w *tw) chains(n *node, path []string, src string, c *compiled, sc scope, o
 	report := func(name, msg, fix string) {
 		w.problem(n, offsetPlus(identOffset(src, name), o.offset), path, 3, SeverityError, msg, fix)
 		ok = false
+	}
+	for _, name := range pastLets(c.parsed.Ast) {
+		if w.optional[name] {
+			report(nLet, fmt.Sprintf("let.%s is an optional, in which .? finds no fields", name), "end the let with .orValue({})")
+		}
 	}
 	identChains(c.parsed.Ast, func(chain []string, _ int64, _ bool) {
 		if chain[0] == LetVariable {

@@ -178,3 +178,71 @@ func TestShots_PluginSettings(t *testing.T) {
 	u.sees("group", "Kit notice")
 	u.client.shot("plugins-around-list-150", 1)
 }
+
+// schemed is a plugin that has only a schema for its settings.
+var schemed = pluginFiles{
+	"manifest.json": `{"schemaVersion": 1, "name": "asked", "version": "1.0.0", "displayName": "Asked", "minHostVersion": "0.1.0", "permissions": {"storage": true},
+		"extensions": {"settings": {"schema": {"type": "object", "required": ["url", "token"], "properties": {
+			"url": {"type": "string", "title": "Address", "description": "Where it asks."},
+			"token": {"type": "string", "minLength": 3, "title": "Token"},
+			"every": {"type": "integer", "minimum": 5, "maximum": 60, "default": 30, "title": "Every"},
+			"loud": {"type": "boolean", "title": "Loud"}, "colour": {"type": "string", "format": "color"},
+			"unit": {"type": "string", "enum": ["GiB", "MiB"], "default": "GiB", "title": "Unit"}}}}}}`,
+}
+
+// The settings of a plugin without a template are a form made of their schema.
+func TestSettings_OfAPluginWithASchema(t *testing.T) {
+	m := installed(t, uitest.New(t, two()), map[string]pluginFiles{"asked": schemed})
+	u := start(t, m)
+	u.toPlugins()
+	u.click("button", "Settings of asked")
+	u.sees("heading", "Asked")
+	u.sees("group", "Address")
+	u.sees("textbox", "colour")
+
+	u.click("textbox", "Address")
+	u.types("http://one")
+	u.sees("group", "Not saved: The plugin's settings do not allow this: token: This field is required.")
+	testza.AssertEqual(t, "", stored(t, "asked"), "it lacks the token")
+	u.press("Ctrl+Q")
+	u.sees("dialog", "Discard what you entered?")
+	u.click("button", "Keep editing")
+	u.click("textbox", "Token")
+	u.types("abc")
+	u.misses("group", "Not saved…")
+	u.click("button", "Loud: On")
+	u.click("button", "Unit: MiB")
+	u.click("button", "Every: more")
+	u.until("what is stored", func() bool {
+		return strings.Contains(stored(t, "asked"), `{\"every\":31,\"loud\":true,\"token\":\"abc\",\"unit\":\"MiB\",\"url\":\"http://one\"}`)
+	})
+	u.click("textbox", "Every")
+	u.press("Ctrl+A")
+	u.types("99")
+	u.sees("text", "It is at most 60")
+	testza.AssertNotContains(t, stored(t, "asked"), "99")
+
+	u.press("Escape", "Escape")
+	u.press("Ctrl+,")
+	u.click("item", "Asked")
+	u.sees("text", "9") // which was a value on the way to 99
+}
+
+func TestScreensOfASchema(t *testing.T) {
+	if os.Getenv("NATIVE_SCREENSHOTS") == "" {
+		t.Skip("NATIVE_SCREENSHOTS says where to")
+	}
+	for _, theme := range []string{"dark", "light"} {
+		t.Run(theme, func(t *testing.T) {
+			m := installed(t, uitest.New(t, two()), map[string]pluginFiles{"asked": schemed})
+			settings(t, `{"theme":"`+theme+`"}`)
+			u := start(t, m)
+			u.toPlugins()
+			u.click("button", "Settings of asked")
+			u.click("textbox", "Address")
+			u.types("http://one")
+			u.sees("group", "Not saved…")
+			u.client.shot("schema-"+theme, 1)
+		})
+	}
+}

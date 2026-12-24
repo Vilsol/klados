@@ -1,0 +1,29 @@
+[
+  {"role":"field","name":"State","children":[
+    "Unknown",
+    {"role":"button","name":"Copy Unknown"}
+  ]},
+  {"role":"field","name":"Last sync","children":[
+    "never"
+  ]},
+  {"role":"field","name":"Every","children":[
+    "Never again: its interval is 0",
+    {"role":"button","name":"Copy Never again: its interval is 0"}
+  ]},
+  {"role":"field","name":"Secret","children":[
+    {"role":"link","name":"database"},
+    {"role":"button","name":"Copy database"}
+  ]},
+  {"role":"field","name":"Store","children":[
+    {"role":"link","name":"ClusterSecretStore vault"},
+    {"role":"button","name":"Copy vault"}
+  ]},
+  {"role":"field","name":"When this is deleted","children":[
+    "The Secret goes, too",
+    {"role":"button","name":"Copy The Secret goes, too"}
+  ]},
+  "Keys",
+  "Every key of the store that dataFrom finds",
+  "No conditions",
+  {"role":"button","name":"Sync now","description":"Changes externalsecrets database at once"}
+]

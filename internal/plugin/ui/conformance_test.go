@@ -11,43 +11,19 @@ import (
 
 // The manifests of the conformance plugins: what their templates need, and
 // nothing more.
-var conformanceManifests = map[string]string{
-	"argo-ui": `{"schemaVersion": 1, "name": "argo-ui", "version": "0.1.0", "displayName": "Argo UI", "minHostVersion": "0.1.0",
-		"permissions": {"resources": [
-			{"group": "argoproj.io", "version": "v1alpha1", "resource": "applications", "verbs": ["get", "patch"]},
-			{"group": "argoproj.io", "version": "v1alpha1", "resource": "rollouts", "verbs": ["patch"]},
-			{"group": "argoproj.io", "version": "v1alpha1", "resource": "analysisruns", "verbs": ["list", "watch"]},
-			{"group": "apps", "version": "v1", "resource": "deployments", "verbs": ["get"]},
-			{"group": "", "version": "v1", "resource": "services", "verbs": ["get"]},
-			{"group": "apps", "version": "v1", "resource": "replicasets", "verbs": ["list", "watch"]},
-			{"group": "", "version": "v1", "resource": "pods", "verbs": ["list", "watch"]}]},
-		"extensions": {"ui": ["ui/"]}}`,
-	"gateway-ui": `{"schemaVersion": 1, "name": "gateway-ui", "version": "0.1.0", "displayName": "Gateway UI", "minHostVersion": "0.1.0",
-		"permissions": {"resources": [{"group": "gateway.networking.k8s.io", "version": "v1", "resource": "httproutes", "verbs": ["get", "list", "watch"]}, {"group": "", "version": "v1", "resource": "services", "verbs": ["get"]}]},
-		"extensions": {"ui": ["ui/"]}}`,
-	"crossplane-ui": `{"schemaVersion": 1, "name": "crossplane-ui", "version": "0.1.0", "displayName": "Crossplane UI", "minHostVersion": "0.1.0",
-		"permissions": {"resources": [
-			{"group": "platform.example.org", "version": "v1alpha1", "resource": "xdatabases", "verbs": ["get", "patch"]},
-			{"group": "network.example.org", "version": "v1alpha1", "resource": "xnetworks", "verbs": ["get"]},
-			{"group": "ec2.aws.upbound.io", "version": "v1beta1", "resource": "vpcs", "verbs": ["get"]},
-			{"group": "rds.aws.upbound.io", "version": "v1beta1", "resource": "instances", "verbs": ["get"]},
-			{"group": "rds.aws.upbound.io", "version": "v1beta1", "resource": "parametergroups", "verbs": ["get"]}]},
-		"extensions": {"ui": ["ui/"]}}`,
-	"cert-manager-ui": `{"schemaVersion": 1, "name": "cert-manager-ui", "version": "0.1.0", "displayName": "cert-manager UI", "minHostVersion": "0.1.0",
-		"permissions": {"resources": [{"group": "cert-manager.io", "version": "v1", "resource": "certificates", "verbs": ["get", "list", "watch", "patch"]}]},
-		"extensions": {"ui": ["ui/"]}}`,
-	"flux-ui": `{"schemaVersion": 1, "name": "flux-ui", "version": "0.3.0", "displayName": "Flux UI", "minHostVersion": "0.1.0",
-		"permissions": {"resources": [{"group": "kustomize.toolkit.fluxcd.io", "version": "v1", "resource": "kustomizations", "verbs": ["list", "watch", "get", "patch"]}]},
-		"extensions": {"ui": ["ui/"]}}`,
-	"hello-plugin": `{"schemaVersion": 1, "name": "hello-plugin", "version": "0.1.0", "displayName": "Hello", "minHostVersion": "0.1.0",
-		"permissions": {"resources": [{"group": "apps", "version": "v1", "resource": "deployments", "verbs": ["list", "watch"]}]},
-		"extensions": {"ui": ["ui/"]}}`,
-	"scaler": `{"schemaVersion": 1, "name": "scaler", "version": "0.1.0", "displayName": "Scaler", "minHostVersion": "0.1.0",
-		"permissions": {"resources": [{"group": "apps", "version": "v1", "resource": "deployments", "verbs": ["patch"]}, {"group": "", "version": "v1", "resource": "configmaps", "verbs": ["get", "create"]}]},
-		"extensions": {"ui": ["ui/"]}}`,
-	"node-annotator": `{"schemaVersion": 1, "name": "node-annotator", "version": "0.1.0", "displayName": "Node Annotator", "minHostVersion": "0.1.0",
-		"permissions": {"metrics": true, "resources": [{"group": "", "version": "v1", "resource": "nodes", "verbs": ["get", "list", "watch"]}, {"group": "", "version": "v1", "resource": "configmaps", "verbs": ["create"]}], "storage": true},
-		"extensions": {"ui": ["ui/"], "enrichers": {"wasm": "plugin.wasm", "gvrs": ["core.v1.nodes"]}, "data": [{"name": "clusterHealth"}]}}`,
+var conformanceManifests = readManifests()
+
+func readManifests() map[string]string {
+	out := map[string]string{}
+	files, _ := filepath.Glob(filepath.Join("..", "..", "..", "testdata", "ui-conformance", "templates", "*", "manifest.json"))
+	for _, file := range files {
+		src, err := os.ReadFile(file)
+		if err != nil {
+			panic(err)
+		}
+		out[filepath.Base(filepath.Dir(file))] = string(src)
+	}
+	return out
 }
 
 // Every conformance template loads with no problem at all.
@@ -59,19 +35,11 @@ func TestConformanceTemplatesLoadClean(t *testing.T) {
 	for _, e := range entries {
 		name := e.Name()
 		t.Run(name, func(t *testing.T) {
-			m, ok := conformanceManifests[name]
-			if !ok {
+			if _, ok := conformanceManifests[name]; !ok {
 				t.Fatalf("no manifest for conformance plugin %s", name)
 			}
-			files := map[string]string{}
 			ys, _ := filepath.Glob(filepath.Join(base, name, "*.yaml"))
-			for _, y := range ys {
-				b, err := os.ReadFile(y)
-				testza.AssertNoError(t, err)
-				files["ui/"+filepath.Base(y)] = string(b)
-			}
-			set := loadPlugin(t, plugin(t, files), manifest(t, m))
-			testza.AssertEqual(t, "", problemLines(set.Problems))
+			set := conformanceSet(t, name)
 			testza.AssertEqual(t, len(ys), len(set.Templates))
 			total += len(set.Templates)
 			for _, tm := range set.Templates {
@@ -80,7 +48,7 @@ func TestConformanceTemplatesLoadClean(t *testing.T) {
 			}
 		})
 	}
-	testza.AssertEqual(t, 19, total)
+	testza.AssertEqual(t, 40, total)
 }
 
 // The complete plugin of section 13 loads clean, with its manifest.
@@ -117,7 +85,7 @@ const specSnippetManifest = `{"schemaVersion": 1, "name": "spec-examples", "vers
 		{"group": "velero.io", "version": "v1", "resource": "backups", "verbs": ["create"]},
 		{"group": "argoproj.io", "version": "v1alpha1", "resource": "rollouts", "verbs": ["get", "list", "watch", "patch"]},
 		{"group": "kustomize.toolkit.fluxcd.io", "version": "v1", "resource": "kustomizations", "verbs": ["get", "list", "watch", "patch"]}]},
-	"extensions": {"ui": ["ui/"]}}`
+	"extensions": {"ui": ["ui/"], "enrichers": {"wasm": "plugin.wasm", "gvrs": []}, "data": [{"name": "heat"}]}}`
 
 // How each of the spec's smaller YAML examples becomes a template: the kind
 // of fragment it is, the slot and kind it is shown in, and the template
@@ -146,6 +114,7 @@ var specSnippets = map[string]specSnippet{
 	"4.6.3#1":  {"blocks", "detailTab", "argoproj.io.v1alpha1.rollouts", "", ""},
 	"4.6.6#1":  {"blocks", "detailTab", "argoproj.io.v1alpha1.rollouts", "", ""},
 	"4.7.3#1":  {"blocks", "detailTab", "core.v1.nodes", "", ""},
+	"4.4.9#1":  {"templateBody", "detailTab", "core.v1.nodes", "", ""},
 	"4.7.5#1":  {"blocks", "detailTab", "argoproj.io.v1alpha1.rollouts", "", ""},
 	"4.8.3#1":  {"templateBody", "", "", "", ""},
 	"4.19#1":   {"templateBody", "", "", "", ""},
@@ -190,7 +159,7 @@ func indent(s, by string) string {
 }
 
 func snippetTemplate(kind, slot, gvr, extra, body string) string {
-	head := "schema: ui/1.0\nslot: " + slot + "\nid: example\n"
+	head := "schema: ui/1.1\nslot: " + slot + "\nid: example\n"
 	if gvr != "" {
 		head += "gvr: " + gvr + "\n"
 	}
@@ -230,7 +199,7 @@ func TestNewerVocabularyWithFallbacks(t *testing.T) {
 	src := "schema: ui/1.4\nslot: detailTab\nid: tab\ngvr: apps.v1.deployments\nblocks:\n" +
 		"  - sankey: {nodes: \"[]\", node: {id: item.id, label: x}}\n" +
 		"    fallback: {text: \"Topology of ${metadata.name}\"}\n" +
-		"  - section:\n      title: More\n      blocks:\n        - picture: {fn: map}\n          fallback: {callout: {title: Map, body: Not drawn here}}\n"
+		"  - section:\n      title: More\n      blocks:\n        - map: {fn: map}\n          fallback: {callout: {title: Map, body: Not drawn here}}\n"
 	set := loadPlugin(t, plugin(t, map[string]string{"ui/tab.yaml": src}), manifest(t, conformanceManifests["hello-plugin"]))
 	testza.AssertEqual(t, "", problemLines(set.Problems))
 	testza.AssertEqual(t, 1, len(set.Templates))

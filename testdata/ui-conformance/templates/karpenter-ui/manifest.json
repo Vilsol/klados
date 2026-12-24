@@ -1,0 +1,4 @@
+{"schemaVersion": 1, "name": "karpenter-ui", "version": "0.1.0", "displayName": "Karpenter UI", "minHostVersion": "0.1.0",
+  "permissions": {"resources": [
+    {"group": "karpenter.sh", "version": "v1", "resource": "nodeclaims", "verbs": ["list", "watch"]}]},
+  "extensions": {"ui": ["ui/"]}}

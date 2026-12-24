@@ -46,7 +46,7 @@
 </script>
 
 <div class="w-full min-w-0">
-  <div role="tablist" tabindex="-1" class="flex overflow-x-auto border-b border-border" {onkeydown}>
+  <div role="tablist" tabindex="-1" class="flex flex-wrap border-b border-border" {onkeydown}>
     {#each tabs as tab (tab.id)}
       {@const selected = tab.id === active?.id}
       <button

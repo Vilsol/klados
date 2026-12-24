@@ -1,0 +1,6 @@
+object: helmrelease.yaml
+kinds:
+  apps.v1.deployments: {kind: Deployment, namespaced: true}
+  core.v1.services: {kind: Service, namespaced: true}
+  rbac.authorization.k8s.io.v1.clusterroles: {kind: ClusterRole}
+  source.toolkit.fluxcd.io.v1.helmrepositories: {kind: HelmRepository, namespaced: true}

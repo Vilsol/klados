@@ -1,8 +1,15 @@
 text "Clusters"
 text "2 contexts in your kubeconfigs"
 button "Order of the clusters"
+button "Choose columns"
 button "Add a kubeconfig"
 textbox "Filter: name, cluster, user or file"
+button "Name" (not sorted, column 1 of 6)
+button "Cluster" (not sorted, column 2 of 6)
+button "User" (not sorted, column 3 of 6)
+button "Version" (not sorted, column 4 of 6)
+button "Provider" (not sorted, column 5 of 6)
+button "Status" (not sorted, column 6 of 6)
 list "Clusters" focused
 item "prod" (not connected  ·  cluster prod · user user) selected
 button "Make prod a favourite"

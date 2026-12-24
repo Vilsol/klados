@@ -1,0 +1,4 @@
+Tab* radio "Set a number of replicas"
+Tab* spinbutton "Replicas"
+Tab* button "Cancel"
+Tab button "Pause"

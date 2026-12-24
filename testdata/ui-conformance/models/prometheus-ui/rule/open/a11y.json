@@ -1,0 +1,89 @@
+[
+  {"role":"region","name":"shop.rules","description":"Every 1m","children":[
+    {"role":"heading","name":"shop.rules","level":3,"children":[
+      {"role":"button","name":"shop.rules","expanded":true}
+    ]},
+    "Every 1m",
+    {"role":"grid","name":"Table","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","children":[
+          "Details"
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Rule"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"State"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Severity"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"For"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          {"role":"button","name":"Details of ShopErrorRateHigh","expanded":true}
+        ]},
+        {"role":"gridcell","children":[
+          "ShopErrorRateHigh"
+        ]},
+        {"role":"gridcell","children":[
+          "Inactive"
+        ]},
+        {"role":"gridcell","children":[
+          "critical"
+        ]},
+        {"role":"gridcell","children":[
+          "10m"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          {"role":"group","name":"Code","children":[
+            {"role":"code","name":"sum(rate(http_requests_total{job=\"web\",code=~\"5..\"}[5m])) / sum(rate(http_requests_total{job=\"web\"}[5m])) > 0.05"}
+          ]},
+          "More than 5% of the requests to",
+          {"role":"code","name":"web"},
+          "fail.",
+          {"role":"button","name":"Runbook"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          {"role":"button","name":"Details of ShopQueueLong","expanded":false}
+        ]},
+        {"role":"gridcell","children":[
+          "ShopQueueLong"
+        ]},
+        {"role":"gridcell","children":[
+          "Inactive"
+        ]},
+        {"role":"gridcell","children":[
+          "warning"
+        ]},
+        {"role":"gridcell","children":[
+          "30m"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          {"role":"button","name":"Details of job:http_requests:rate5m","expanded":false}
+        ]},
+        {"role":"gridcell","children":[
+          "job:http_requests:rate5m"
+        ]},
+        {"role":"gridcell","children":[
+          "—"
+        ]},
+        {"role":"gridcell","children":[
+          "—"
+        ]},
+        {"role":"gridcell","children":[
+          "—"
+        ]}
+      ]}
+    ]}
+  ]}
+]

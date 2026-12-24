@@ -1,0 +1,9 @@
+object: virtualservice.yaml
+patch:
+  spec: {http: [{redirect: {uri: /, authority: www.example.com}, match: [{uri: {exact: /old}}]}]}
+  status: {validationMessages: [{type: {code: IST0101, name: ReferencedResourceNotFound}, level: ERROR, documentationUrl: "https://istio.io/latest/docs/reference/config/analysis/ist0101/"}]}
+objects: []
+kinds:
+  core.v1.services: {kind: Service, namespaced: true}
+  networking.istio.io.v1.gateways: {kind: Gateway, namespaced: true}
+  networking.istio.io.v1.destinationrules: {kind: DestinationRule, namespaced: true}

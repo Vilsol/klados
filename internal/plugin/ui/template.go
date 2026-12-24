@@ -24,8 +24,10 @@ type tstate struct {
 	data         map[string]*node
 	views        map[string]string
 	// tallies are the facets and sums of each view ("facets.ready").
-	tallies  map[string][]string
-	dialogs  map[string]bool
+	tallies map[string][]string
+	dialogs map[string]bool
+	// later is what each file uses that came after the vocabulary it names.
+	later    map[string]*later
 	tmpl     *Template
 	problems []Problem
 	seen     map[string]bool
@@ -47,6 +49,8 @@ type tw struct {
 	src       []byte
 	root      *node
 	lineCache []string
+	// optional has the let names whose value may be none.
+	optional map[string]bool
 	// prefix is the pointer under which a fragment's expressions are kept:
 	// <include site>/@<fragment>.
 	prefix   string
@@ -244,6 +248,10 @@ func (w *tw) childScope(owner, key string, parent *node, sc scope, path []string
 		}
 	case "TreeSpec":
 		if key == "children" || key == "node" {
+			return sc.withItem(nItem), false
+		}
+	case "BlockPicture":
+		if key == "regions" {
 			return sc.withItem(nItem), false
 		}
 	case "GraphSpec":

@@ -192,6 +192,9 @@ func (c *Cluster) ReadMetrics(ctx context.Context, ref realtime.ObjectRef, minut
 	})
 }
 
+func (c *Cluster) ReadRowMetrics(context.Context, cluster.ContextID, string, []realtime.ObjectKey, func(map[realtime.ObjectKey][]metrics.MetricResult, error)) {
+}
+
 func (c *Cluster) ReadPluginMetrics(context.Context, realtime.ObjectRef, int, func(map[string][]metrics.MetricResult, error)) {
 }
 

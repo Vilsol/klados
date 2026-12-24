@@ -28,7 +28,7 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 	if w.isBad(path) {
 		return sc
 	}
-	for _, key := range []string{"actions", "rowActions", "bulkActions"} {
+	for _, key := range []string{"actions", "rowActions", "bulkActions", "regions"} {
 		w.uniqueActions(n.get(key), append(slices.Clone(path), key))
 	}
 	switch elem {
@@ -108,6 +108,7 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 		w.needVerbs(n.get("secret"), append(slices.Clone(path), "secret"), "core.v1.secrets", "a secret value", "get")
 	case "BlockOverview":
 		w.tmpl.overview = true
+		w.needObject(n, "overview", path, sc)
 	case "BlockLogs":
 		w.needFlag(n.get("logs"), append(slices.Clone(path), "logs"), "logs", "a logs block")
 	case "BlockTerminal":
@@ -131,7 +132,12 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 			}
 		}
 		w.selfScopedOnly(n, path, "a walk from object to object")
+	case "BlockRelated":
+		w.needObject(n, "related", path, sc)
+	case "BlockMetadata":
+		w.needObject(n, "metadata", path, sc)
 	case "BlockEvents":
+		w.needObject(n, "events", path, sc)
 		if f := n.get("events").get("for"); f != nil {
 			at := append(slices.Clone(path), "events", "for")
 			if src, _ := f.str(); src != "self" {
@@ -374,7 +380,20 @@ func (w *tw) checkImage(n *node, path []string) {
 	}
 }
 
+// needObject requires an object for a block of klados' own that shows one, the panel's when it names none.
+func (w *tw) needObject(n *node, key string, path []string, sc scope) {
+	if sc.object || n.get(key).has("for") {
+		return
+	}
+	fix := "take it out"
+	if key == "events" || key == "yaml" {
+		fix = "give it for: ref('<gvr>', namespace, name)"
+	}
+	w.keyProblem(n, key, path, 5, SeverityError, fmt.Sprintf("%s shows what belongs to an object, and %s shows none", key, describeSlot(w.slot)), fix)
+}
+
 func (w *tw) checkYaml(n *node, path []string, sc scope) {
+	w.needObject(n, "yaml", path, sc)
 	y := n.get("yaml")
 	f := y.get("for")
 	src, _ := f.str()
@@ -649,6 +668,7 @@ func shortDuration(d time.Duration) string {
 // The action kinds each on* place allows (sections 4.2, 4.6.1, 4.11).
 var (
 	valueClickKinds = []string{"open", "navigate", "external", "copy", "dialog", "openPanel"}
+	regionKinds     = append([]string{"command"}, valueClickKinds...)
 	navigateKinds   = []string{"open", "navigate"} // a link opens on a click only (7.2)
 	submitKinds     = []string{"patch", "apply", "command", "saveSettings"}
 	mutatingKinds   = []string{"patch", "apply", "delete"}
@@ -677,6 +697,12 @@ func (w *tw) checkAction(elem string, n *node, path []string, sc scope, parentOw
 		}
 	case key == "onClick":
 		place, allowed = "an onClick", valueClickKinds
+	case parentOwner == "BlockPicture":
+		place, allowed = "a region of a picture", regionKinds
+		if mutates {
+			w.problem(n, -1, path, 4, SeverityError, "a region of a picture runs no action that changes the cluster", "open a dialog that holds the action")
+			allowed = nil
+		}
 	case key == "onRowClick":
 		place = "onRowClick"
 		if mutates {

@@ -74,16 +74,20 @@ func (ev *ev) action(n *pnode, s *bind, k string, ac actionCtx) *Action {
 	return a
 }
 
+// actionID is what an action is called among those beside it.
+func actionID(n *pnode) string {
+	if id := n.litString("id"); id != "" {
+		return id
+	}
+	raw, _ := n.get("label").raw.(string)
+	return slug(raw)
+}
+
 func (ev *ev) drawAction(n *pnode, s *bind, k string, ac actionCtx) *Action {
 	if n == nil {
 		return nil
 	}
-	kind := actionKindOf(n)
-	id := n.litString("id")
-	if id == "" {
-		raw, _ := n.get("label").raw.(string)
-		id = slug(raw)
-	}
+	kind, id := actionKindOf(n), actionID(n)
 	key := id
 	if k != "" {
 		key = k + ":" + id
@@ -173,6 +177,11 @@ func (ev *ev) drawAction(n *pnode, s *bind, k string, ac actionCtx) *Action {
 		ev.payload(a, n, s, &e)
 	}
 	if e.failed() {
+		if a.Disabled && !a.ReadOnly {
+			// Why it is off says more than what it could not have read to run.
+			a.Confirm = nil
+			return a
+		}
 		return ev.failedAction(a, &e)
 	}
 	return a

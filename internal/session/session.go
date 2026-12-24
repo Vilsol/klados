@@ -47,13 +47,16 @@ type Session struct {
 	PortForwards     map[string][]config.SavedPortForward       `json:"portForwards,omitempty"`
 	KubeconfigPaths  []string                                   `json:"kubeconfigPaths,omitempty"`
 	FavoriteContexts []string                                   `json:"favoriteContexts,omitempty"`
-	ContextOrder     string                                     `json:"contextOrder,omitempty"`
-	OpenTabs         []TabState                                 `json:"openTabs"`
-	ActiveTab        int                                        `json:"activeTab"`
-	SidebarCollapsed bool                                       `json:"sidebarCollapsed"`
-	TerminalFontSize int                                        `json:"terminalFontSize"`
-	SidebarWidth     int                                        `json:"sidebarWidth,omitempty"`
-	Window           WindowState                                `json:"window"`
+	// ParkedChoices is what the user decided there of what config.json keeps under a
+	// context name, by that name.
+	ParkedChoices    map[string]ParkedChoice `json:"parkedChoices,omitempty"`
+	ContextOrder     string                  `json:"contextOrder,omitempty"`
+	OpenTabs         []TabState              `json:"openTabs"`
+	ActiveTab        int                     `json:"activeTab"`
+	SidebarCollapsed bool                    `json:"sidebarCollapsed"`
+	TerminalFontSize int                     `json:"terminalFontSize"`
+	SidebarWidth     int                     `json:"sidebarWidth,omitempty"`
+	Window           WindowState             `json:"window"`
 	// SidebarOpen has the groups of the sidebar that the user opened or closed,
 	// and FavoriteKinds the GVRs that they have at its top. Only the native
 	// client keeps these too.

@@ -1,0 +1,58 @@
+# Row 35 of docs/PLUGIN_UI.md, section 12: what cluster-autoscaler (1.30 and later)
+# says of itself in a ConfigMap, as YAML in one of its keys.
+schema: ui/1.0
+slot: page
+id: status
+label: Cluster autoscaler
+icon: scale
+tick: 30s
+data:
+  status:
+    lookup: {gvr: core.v1.configmaps, namespace: "'kube-system'", name: "'cluster-autoscaler-status'"}
+let:
+  text: "data.status.?data.?status.orValue('')"
+  # Before 1.30 it is prose.
+  now: "let.text.contains('autoscalerStatus:') ? fromYaml(let.text) : {}"
+  wide: "let.now.?clusterWide.orValue({})"
+  groups: "let.now.?nodeGroups.orValue([])"
+  nodes: "let.wide.?health.?nodeCounts.?registered.orValue({})"
+  probed: "let.wide.?health.?lastProbeTime.orValue('')"
+blocks:
+  - when: data.status == null
+    emptyState: {icon: scale, title: No cluster-autoscaler, body: "The ConfigMap cluster-autoscaler-status is not in kube-system."}
+  - when: "data.status != null && size(let.now) == 0"
+    code: let.text
+    title: "Its status, which this version does not write as YAML"
+  - when: size(let.now) > 0
+    group:
+      blocks:
+        - when: "let.probed != '' && t(let.probed) < host.now - duration('5m')"
+          callout: {tone: warn, title: It has not looked at the cluster for a while, body: "It writes its status every few seconds; the last one is ${formatDuration(host.now - t(let.probed), 1)} old."}
+        - stats:
+            items:
+              - {label: Health, value: {badge: "let.wide.?health.?status.orValue('Unknown')", tone: "let.wide.?health.?status.orValue('') == 'Healthy' ? 'ok' : 'error'"}}
+              - {label: Nodes ready, value: {number: "let.nodes.?ready.orValue(0)"}, sub: "of ${let.nodes.?total.orValue(0)}"}
+              - {label: Scaling up, value: {badge: "let.wide.?scaleUp.?status.orValue('')"}}
+              - {label: Scaling down, value: {badge: "let.wide.?scaleDown.?status.orValue('')"}}
+        - table:
+            title: Node groups
+            rows: let.groups
+            rowKey: row.name
+            empty: It manages no node groups
+            columns:
+              - {label: Name, value: {text: row.name, maxLines: 0}}
+              - {label: Health, value: {badge: "row.health.?status.orValue('')", tone: "row.health.?status.orValue('') == 'Healthy' ? 'ok' : 'error'"}}
+              - label: Size
+                value:
+                  meter: {value: row.health.cloudProviderTarget, min: row.health.minSize, max: row.health.maxSize}
+                  markers: [{at: "row.health.?nodeCounts.?registered.?ready.orValue(0)", label: ready}]
+                  label: "${row.health.cloudProviderTarget} (${row.health.minSize} to ${row.health.maxSize})"
+                sortBy: row.health.cloudProviderTarget
+              - label: Scaling up
+                value:
+                  badge: "row.?scaleUp.?status.orValue('')"
+                  tone: "row.?scaleUp.?status.orValue('') == 'Backoff' ? 'error' : row.?scaleUp.?status.orValue('') == 'InProgress' ? 'info' : 'neutral'"
+              - {label: Why it waits, value: {text: "row.?scaleUp.?backoffInfo.?errorMessage.orValue('')", maxLines: 0}}
+        - fields:
+            items:
+              - {label: Last looked, value: {time: let.probed}}

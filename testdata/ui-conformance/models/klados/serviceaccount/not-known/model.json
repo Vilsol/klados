@@ -129,7 +129,7 @@
       "t": "table",
       "k": "4",
       "state": "error",
-      "error": "serviceaccount.yaml:46:13: data source clusterRoleBindings failed: Not permitted: list on rbac.authorization.k8s.io.v1.clusterrolebindings"
+      "error": "data source clusterRoleBindings failed: Not permitted: list on rbac.authorization.k8s.io.v1.clusterrolebindings"
     }
   ]
 }

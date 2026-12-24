@@ -1,0 +1,627 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "nodepool",
+  "label": "Capacity",
+  "blocks": [
+    {
+      "t": "stats",
+      "k": "1",
+      "items": [
+        {
+          "label": "Nodes",
+          "value": {
+            "t": "number",
+            "state": "unavailable",
+            "error": "You are not permitted to list these"
+          }
+        },
+        {
+          "label": "Drifted",
+          "value": {
+            "t": "number",
+            "state": "unavailable",
+            "error": "You are not permitted to list these"
+          }
+        },
+        {
+          "label": "Weight",
+          "value": {
+            "t": "number",
+            "text": "10",
+            "value": 10
+          }
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "2",
+      "title": "Limits",
+      "blocks": [
+        {
+          "t": "table",
+          "k": "2.1",
+          "source": "rows",
+          "total": 2,
+          "columns": [
+            {
+              "id": "resource",
+              "label": "Resource",
+              "align": "start",
+              "width": "auto"
+            },
+            {
+              "id": "used",
+              "label": "Used",
+              "align": "end",
+              "width": "auto"
+            },
+            {
+              "id": "limit",
+              "label": "Limit",
+              "align": "end",
+              "width": "auto"
+            },
+            {
+              "id": "share",
+              "label": "Share",
+              "align": "start",
+              "width": "auto"
+            }
+          ],
+          "rows": [
+            {
+              "k": "0",
+              "cells": [
+                {
+                  "t": "text",
+                  "text": "cpu",
+                  "mono": true,
+                  "maxLines": 0,
+                  "sort": "cpu"
+                },
+                {
+                  "t": "quantity",
+                  "text": "188",
+                  "value": 188,
+                  "raw": "188",
+                  "sort": 188
+                },
+                {
+                  "t": "quantity",
+                  "text": "200",
+                  "value": 200,
+                  "raw": "200",
+                  "sort": 200
+                },
+                {
+                  "t": "meter",
+                  "value": 188,
+                  "fraction": 0.94,
+                  "max": 200,
+                  "label": "94%",
+                  "thresholds": [
+                    {
+                      "at": 0.7,
+                      "tone": "warn"
+                    },
+                    {
+                      "at": 0.9,
+                      "tone": "error"
+                    }
+                  ],
+                  "tone": "error",
+                  "sort": 0.94
+                }
+              ]
+            },
+            {
+              "k": "1",
+              "cells": [
+                {
+                  "t": "text",
+                  "text": "memory",
+                  "mono": true,
+                  "maxLines": 0,
+                  "sort": "memory"
+                },
+                {
+                  "t": "quantity",
+                  "text": "512 GiB",
+                  "value": 549755813888,
+                  "raw": "512Gi",
+                  "sort": 549755813888
+                },
+                {
+                  "t": "quantity",
+                  "text": "800 GiB",
+                  "value": 858993459200,
+                  "raw": "800Gi",
+                  "sort": 858993459200
+                },
+                {
+                  "t": "meter",
+                  "value": 549755813888,
+                  "fraction": 0.64,
+                  "max": 858993459200,
+                  "label": "64%",
+                  "thresholds": [
+                    {
+                      "at": 0.7,
+                      "tone": "warn"
+                    },
+                    {
+                      "at": 0.9,
+                      "tone": "error"
+                    }
+                  ],
+                  "sort": 0.64
+                }
+              ]
+            }
+          ],
+          "search": false,
+          "select": "none",
+          "empty": "Nothing to show"
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "3",
+      "title": "Disruption",
+      "blocks": [
+        {
+          "t": "fields",
+          "k": "3.0",
+          "layout": "inline",
+          "items": [
+            {
+              "label": "Consolidates",
+              "value": {
+                "t": "text",
+                "text": "WhenEmptyOrUnderutilized",
+                "maxLines": 0,
+                "copy": "WhenEmptyOrUnderutilized"
+              }
+            },
+            {
+              "label": "After",
+              "value": {
+                "t": "text",
+                "text": "1m",
+                "copy": "1m"
+              }
+            },
+            {
+              "label": "Nodes live for",
+              "value": {
+                "t": "text",
+                "text": "720h",
+                "copy": "720h"
+              }
+            }
+          ]
+        },
+        {
+          "t": "table",
+          "k": "3.1",
+          "source": "rows",
+          "title": "Budgets",
+          "total": 2,
+          "columns": [
+            {
+              "id": "at-most",
+              "label": "At most",
+              "align": "start",
+              "width": "auto"
+            },
+            {
+              "id": "reasons",
+              "label": "Reasons",
+              "align": "start",
+              "width": "auto"
+            },
+            {
+              "id": "from",
+              "label": "From",
+              "align": "start",
+              "width": "auto"
+            },
+            {
+              "id": "for",
+              "label": "For",
+              "align": "end",
+              "width": "auto"
+            }
+          ],
+          "rows": [
+            {
+              "k": "0",
+              "cells": [
+                {
+                  "t": "text",
+                  "text": "10%",
+                  "sort": "10%"
+                },
+                {
+                  "t": "chips",
+                  "items": [
+                    {
+                      "text": "any"
+                    }
+                  ],
+                  "sort": "any"
+                },
+                {
+                  "t": "text",
+                  "state": "empty",
+                  "mono": true,
+                  "empty": "always"
+                },
+                {
+                  "t": "duration",
+                  "state": "empty",
+                  "empty": "—"
+                }
+              ]
+            },
+            {
+              "k": "1",
+              "cells": [
+                {
+                  "t": "text",
+                  "text": "0",
+                  "sort": "0"
+                },
+                {
+                  "t": "chips",
+                  "items": [
+                    {
+                      "text": "Drifted"
+                    },
+                    {
+                      "text": "Underutilized"
+                    }
+                  ],
+                  "sort": "Drifted, Underutilized"
+                },
+                {
+                  "t": "text",
+                  "text": "0 9 * * mon-fri",
+                  "mono": true,
+                  "sort": "0 9 * * mon-fri"
+                },
+                {
+                  "t": "duration",
+                  "text": "8h",
+                  "seconds": 28800,
+                  "sort": 28800
+                }
+              ]
+            }
+          ],
+          "search": false,
+          "select": "none",
+          "empty": "Nothing to show"
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "4",
+      "source": "rows",
+      "title": "Requirements",
+      "total": 3,
+      "columns": [
+        {
+          "id": "key",
+          "label": "Key",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "operator",
+          "label": "Operator",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "values",
+          "label": "Values",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "text",
+              "text": "karpenter.sh/capacity-type",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "karpenter.sh/capacity-type"
+            },
+            {
+              "t": "text",
+              "text": "In",
+              "sort": "In"
+            },
+            {
+              "t": "chips",
+              "items": [
+                {
+                  "text": "spot"
+                },
+                {
+                  "text": "on-demand"
+                }
+              ],
+              "sort": "spot, on-demand"
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "cells": [
+            {
+              "t": "text",
+              "text": "kubernetes.io/arch",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "kubernetes.io/arch"
+            },
+            {
+              "t": "text",
+              "text": "In",
+              "sort": "In"
+            },
+            {
+              "t": "chips",
+              "items": [
+                {
+                  "text": "amd64"
+                }
+              ],
+              "sort": "amd64"
+            }
+          ]
+        },
+        {
+          "k": "2",
+          "cells": [
+            {
+              "t": "text",
+              "text": "karpenter.k8s.aws/instance-generation",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "karpenter.k8s.aws/instance-generation"
+            },
+            {
+              "t": "text",
+              "text": "Gt",
+              "sort": "Gt"
+            },
+            {
+              "t": "chips",
+              "items": [
+                {
+                  "text": "5"
+                }
+              ],
+              "sort": "5"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "Nothing to show"
+    },
+    {
+      "t": "table",
+      "k": "5",
+      "source": "view",
+      "columns": [
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "text",
+            "main": "text",
+            "parts": {
+              "text": "cel:metadata.name"
+            },
+            "options": {
+              "empty": "—",
+              "maxLines": 1
+            }
+          },
+          "sort": "cel:metadata.name"
+        },
+        {
+          "id": "node",
+          "label": "Node",
+          "align": "start",
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "ref",
+            "main": "ref",
+            "parts": {
+              "ref": "cel:ref('core.v1.nodes', '', self.?status.?nodeName.orValue(''))"
+            },
+            "options": {
+              "empty": "—"
+            }
+          },
+          "sort": "cel:self.?status.?nodeName.orValue('')"
+        },
+        {
+          "id": "type",
+          "label": "Type",
+          "align": "start",
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "text",
+            "main": "text",
+            "parts": {
+              "text": "cel:metadata.?labels['node.kubernetes.io/instance-type'].orValue('')"
+            },
+            "options": {
+              "empty": "—",
+              "maxLines": 1
+            }
+          },
+          "sort": "cel:metadata.?labels['node.kubernetes.io/instance-type'].orValue('')"
+        },
+        {
+          "id": "zone",
+          "label": "Zone",
+          "align": "start",
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "text",
+            "main": "text",
+            "parts": {
+              "text": "cel:metadata.?labels['topology.kubernetes.io/zone'].orValue('')"
+            },
+            "options": {
+              "empty": "—",
+              "maxLines": 1
+            }
+          },
+          "sort": "cel:metadata.?labels['topology.kubernetes.io/zone'].orValue('')"
+        },
+        {
+          "id": "ready",
+          "label": "Ready",
+          "align": "start",
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "badge",
+            "main": "badge",
+            "parts": {
+              "badge": "cel:conditionStatus(self, 'Ready')",
+              "tone": "cel:toneOf(conditionStatus(self, 'Ready'))"
+            },
+            "options": {
+              "empty": "—",
+              "variant": "pill"
+            }
+          },
+          "sort": "cel:conditionStatus(self, 'Ready')"
+        },
+        {
+          "id": "age",
+          "label": "Age",
+          "align": "end",
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "time",
+            "main": "time",
+            "parts": {
+              "time": "cel:metadata.creationTimestamp"
+            },
+            "options": {
+              "empty": "—",
+              "format": "relative"
+            }
+          },
+          "sort": "cel:metadata.creationTimestamp"
+        }
+      ],
+      "view": {
+        "query": {
+          "columnIds": [
+            "cel:metadata.name",
+            "cel:ref('core.v1.nodes', '', self.?status.?nodeName.orValue(''))",
+            "cel:self.?status.?nodeName.orValue('')",
+            "cel:metadata.?labels['node.kubernetes.io/instance-type'].orValue('')",
+            "cel:metadata.?labels['topology.kubernetes.io/zone'].orValue('')",
+            "cel:conditionStatus(self, 'Ready')",
+            "cel:toneOf(conditionStatus(self, 'Ready'))",
+            "cel:metadata.creationTimestamp"
+          ],
+          "context": "k0a1b2c3d4e",
+          "filter": {
+            "terms": [
+              {
+                "field": "FIELD_LABEL",
+                "value": "karpenter.sh/nodepool=default"
+              }
+            ]
+          },
+          "gvr": "karpenter.sh.v1.nodeclaims"
+        },
+        "columnIds": [
+          "cel:metadata.name",
+          "cel:ref('core.v1.nodes', '', self.?status.?nodeName.orValue(''))",
+          "cel:self.?status.?nodeName.orValue('')",
+          "cel:metadata.?labels['node.kubernetes.io/instance-type'].orValue('')",
+          "cel:metadata.?labels['topology.kubernetes.io/zone'].orValue('')",
+          "cel:conditionStatus(self, 'Ready')",
+          "cel:toneOf(conditionStatus(self, 'Ready'))",
+          "cel:metadata.creationTimestamp"
+        ]
+      },
+      "defaultSort": {
+        "column": "name"
+      },
+      "search": true,
+      "select": "none",
+      "empty": "This pool has no nodes now",
+      "onRowClick": {
+        "t": "action",
+        "k": "5:onRowClick",
+        "id": "open",
+        "label": "Open",
+        "kind": "open",
+        "mutates": false
+      }
+    },
+    {
+      "t": "conditions",
+      "k": "6",
+      "columns": [
+        "type",
+        "status",
+        "reason",
+        "lastTransitionTime"
+      ],
+      "rows": [
+        {
+          "type": "ValidationSucceeded",
+          "status": "True",
+          "reason": "ValidationSucceeded",
+          "lastTransitionTime": "2026-11-01T00:00:00Z",
+          "tone": "ok"
+        },
+        {
+          "type": "NodeClassReady",
+          "status": "True",
+          "reason": "NodeClassReady",
+          "lastTransitionTime": "2026-11-01T00:00:00Z",
+          "tone": "ok"
+        },
+        {
+          "type": "Ready",
+          "status": "True",
+          "reason": "Ready",
+          "lastTransitionTime": "2026-11-01T00:00:00Z",
+          "tone": "ok"
+        }
+      ]
+    }
+  ]
+}

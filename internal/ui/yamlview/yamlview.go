@@ -162,9 +162,10 @@ func (v *View) load() {
 		default:
 			v.show(y)
 			v.saved = false
-			if v.begin {
+			if v.begin && v.Locked() == "" {
 				v.start()
 			}
+			v.begin = false
 		}
 		v.changed()
 	})

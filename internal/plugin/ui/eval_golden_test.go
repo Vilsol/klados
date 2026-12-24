@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -235,7 +236,10 @@ func caseBindings(t testing.TB, tmpl *Template, plugin, version string, in caseI
 	if len(in.Data) > 0 {
 		b.Data = map[string]DataResult{}
 		for name, d := range in.Data {
-			r := DataResult{Value: normalise(d.Value), Error: d.Error, Incomplete: d.Incomplete}
+			// Through JSON, for whole numbers to be int64 as in what a data function answers.
+			js, err := json.Marshal(d.Value)
+			testza.AssertNoError(t, err)
+			r := DataResult{Value: readValue(t, js), Error: d.Error, Incomplete: d.Incomplete}
 			switch d.State {
 			case "", "ready":
 				r.State = DataReady
@@ -298,7 +302,9 @@ func caseBindings(t testing.TB, tmpl *Template, plugin, version string, in caseI
 			b.Views[name] = ViewSummary{Count: v.Count, Facets: v.Facets, Missing: v.Missing, State: v.State}
 			if v.Sums != nil {
 				s := b.Views[name]
-				s.Sums, _ = normalise(v.Sums).(map[string]any)
+				js, err := json.Marshal(v.Sums)
+				testza.AssertNoError(t, err)
+				s.Sums, _ = readValue(t, js).(map[string]any)
 				b.Views[name] = s
 			}
 		}
@@ -407,7 +413,9 @@ func runModelCases(t *testing.T, dir string, tmpl *Template, plugin, version str
 			} else {
 				perms := ManifestPermissions(manifest(t, orText(conformanceManifests[plugin], specSnippetManifest)))
 				cluster := clusterOf(t, in)
+				given := b.Data
 				b.Data = ResolveSources(context.Background(), Sources(context.Background(), tmpl, b), cluster, perms)
+				maps.Copy(b.Data, given)
 				r = WithReads(context.Background(), b, cluster, perms, evaluate)
 			}
 			if r.Model == nil {
@@ -431,11 +439,13 @@ func runModelCases(t *testing.T, dir string, tmpl *Template, plugin, version str
 func conformanceSet(t testing.TB, name string) *Set {
 	t.Helper()
 	files := map[string]string{}
-	ys, _ := filepath.Glob(conformanceDir(t, "templates", name, "*.yaml"))
-	for _, y := range ys {
-		b, err := os.ReadFile(y)
-		testza.AssertNoError(t, err)
-		files["ui/"+filepath.Base(y)] = string(b)
+	for pattern, dir := range map[string]string{"*.yaml": "ui/", "strings/*.json": "strings/"} {
+		found, _ := filepath.Glob(conformanceDir(t, "templates", name, pattern))
+		for _, f := range found {
+			b, err := os.ReadFile(f)
+			testza.AssertNoError(t, err)
+			files[dir+filepath.Base(f)] = string(b)
+		}
 	}
 	set := loadPlugin(t, plugin(t, files), manifest(t, conformanceManifests[name]))
 	testza.AssertEqual(t, "", problemLines(set.Problems))

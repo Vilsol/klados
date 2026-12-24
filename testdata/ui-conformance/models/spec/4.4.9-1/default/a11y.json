@@ -1,0 +1,17 @@
+[
+  {"role":"img","name":"The load of twelve pods. web-2 and batch-4 are at over 90%."},
+  {"role":"group","name":"In the picture","children":[
+    {"role":"link","name":"web-0","description":"Open web-0"},
+    {"role":"link","name":"web-1","description":"Open web-1"},
+    {"role":"link","name":"web-2","description":"Open web-2"},
+    {"role":"link","name":"web-3","description":"Open web-3"},
+    {"role":"link","name":"web-4","description":"Open web-4"},
+    {"role":"link","name":"web-5","description":"Open web-5"},
+    {"role":"link","name":"batch-0","description":"Open batch-0"},
+    {"role":"link","name":"batch-1","description":"Open batch-1"},
+    {"role":"link","name":"batch-2","description":"Open batch-2"},
+    {"role":"link","name":"batch-3","description":"Open batch-3"},
+    {"role":"link","name":"batch-4","description":"Open batch-4"},
+    {"role":"link","name":"batch-5","description":"Open batch-5"}
+  ]}
+]

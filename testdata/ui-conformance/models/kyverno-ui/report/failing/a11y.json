@@ -1,0 +1,116 @@
+[
+  {"role":"field","name":"About","children":[
+    {"role":"link","name":"Deployment/web"},
+    {"role":"button","name":"Copy Deployment/web"}
+  ]},
+  {"role":"group","children":[
+    {"role":"group","name":"Fail 1","children":[
+      "1",
+      "Fail"
+    ]},
+    {"role":"group","name":"Warn 1","children":[
+      "1",
+      "Warn"
+    ]},
+    {"role":"group","name":"Error 0","children":[
+      "0",
+      "Error"
+    ]},
+    {"role":"group","name":"Pass 2","children":[
+      "2",
+      "Pass"
+    ]},
+    {"role":"group","name":"Skip 0","children":[
+      "0",
+      "Skip"
+    ]}
+  ]},
+  "Results (4)",
+  {"role":"grid","name":"Results (4)","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"ascending","children":[
+        {"role":"button","name":"Result"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Severity"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Policy"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Rule"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Message"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "fail"
+      ]},
+      {"role":"gridcell","children":[
+        "high"
+      ]},
+      {"role":"gridcell","children":[
+        "require-run-as-nonroot"
+      ]},
+      {"role":"gridcell","children":[
+        "run-as-non-root"
+      ]},
+      {"role":"gridcell","children":[
+        "validation error: Running as root is not allowed. Either the field spec.securityContext.runAsNonRoot must be set to true, or each container must set it. rule run-as-non-root failed at path /spec/template/spec/securityContext/runAsNonRoot/"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "warn"
+      ]},
+      {"role":"gridcell","children":[
+        "low"
+      ]},
+      {"role":"gridcell","children":[
+        "require-requests-limits"
+      ]},
+      {"role":"gridcell","children":[
+        "validate-resources"
+      ]},
+      {"role":"gridcell","children":[
+        "validation warning: CPU and memory limits are recommended."
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "pass"
+      ]},
+      {"role":"gridcell","children":[
+        "—"
+      ]},
+      {"role":"gridcell","children":[
+        "require-probes"
+      ]},
+      {"role":"gridcell","children":[
+        "readiness"
+      ]},
+      {"role":"gridcell","children":[
+        "validation rule 'readiness' passed."
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "pass"
+      ]},
+      {"role":"gridcell","children":[
+        "medium"
+      ]},
+      {"role":"gridcell","children":[
+        "disallow-latest-tag"
+      ]},
+      {"role":"gridcell","children":[
+        "require-image-tag"
+      ]},
+      {"role":"gridcell","children":[
+        "validation rule 'require-image-tag' passed."
+      ]}
+    ]}
+  ]}
+]

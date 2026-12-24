@@ -151,7 +151,7 @@ func TestLookupPermissions(t *testing.T) {
 	testza.AssertEqual(t, DataResult{State: DataError, Error: "Not permitted: list on apps.v1.deployments"}, b.Data["rs"])
 	res := Evaluate(context.Background(), tm, b)
 	items := res.Model.Blocks[0].Items.([]FieldItem)
-	eq(t, `{"t":"text","state":"error","error":"ui/t.yaml:19:42: data source tls failed: Not permitted: get on core.v1.secrets"}`, jsonOf(t, items[0].Value))
+	eq(t, `{"t":"text","state":"error","error":"data source tls failed: Not permitted: get on core.v1.secrets"}`, jsonOf(t, items[0].Value))
 	testza.AssertEqual(t, "web-1", items[5].Value.Text)
 
 	// Undeclared: the manifest grants nothing; the resolver is not asked.

@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime"
@@ -15,6 +16,7 @@ import (
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/panelview"
 	"github.com/Vilsol/klados/internal/ui/state"
+	"github.com/Vilsol/klados/internal/ui/usage"
 )
 
 // List is the list of one kind.
@@ -33,6 +35,8 @@ type List struct {
 	filter string
 	top    float64
 	added  []panelview.PluginColumn
+	// usage is what the rows use, nil for a kind without.
+	usage *usage.Rows
 }
 
 // place is what the next run is to come back to.
@@ -44,6 +48,24 @@ func (l *List) place() (filter string, top float64) {
 		return l.filter, l.top
 	}
 	return l.Table.Filter(), l.Table.Place()
+}
+
+// Filter is the text of the filter box, which can be there before the Table.
+func (l *List) Filter() string {
+	filter, _ := l.place()
+	return filter
+}
+
+// SetFilter puts a text into it.
+func (l *List) SetFilter(text string) {
+	switch {
+	case l.Events != nil:
+		l.FilterEvents(events.Filter{Text: text})
+	case l.Table == nil:
+		l.filter = text
+	default:
+		l.Table.SetFilter(text)
+	}
 }
 
 // source is a backend.List that says so while its cluster is unreachable. A
@@ -73,10 +95,16 @@ func (s *Shell) openList(gvr string, snap *state.Snapshot) *List {
 		l.filter, l.top = r.Filter, r.Top
 		s.returning = nil
 	}
+	l.usage = usage.NewRows(ctx, s.b, snap.Active, gvr, func() {
+		if l.Table != nil {
+			l.Table.Reformat()
+			s.opt.Changed()
+		}
+	})
 	open := func(ctx context.Context, q backend.Query, changed func()) backend.List {
 		return s.b.OpenList(ctx, snap.Active, gvr, q, changed)
 	}
-	options := list.Options{Gutter: s.opt.Gutter}
+	options := list.Options{Gutter: s.opt.Gutter, Column: l.dress}
 	changed := func() {
 		d := l.src.Descriptor()
 		if d == nil || d == l.desc {
@@ -91,6 +119,14 @@ func (s *Shell) openList(gvr string, snap *state.Snapshot) *List {
 		} else {
 			options.Layout, options.RowHeight, options.Query, options.Top = columns, s.rowHeight(prefs.CompactRows), l.ask, l.top
 			options.Save = func(p *config.GVRColumnPrefs) { s.b.SaveColumns(snap.Active, gvr, p) }
+			if l.usage != nil {
+				options.Seen = func(now time.Time, rows []realtime.ObjectKey) time.Time {
+					if !usage.Shown(l.Table.Layout()) {
+						return time.Time{}
+					}
+					return l.usage.See(now, rows)
+				}
+			}
 			l.Table = list.New(options)
 			l.ask(columns.Sort, realtime.Filter{})
 			if l.filter != "" {
@@ -129,11 +165,20 @@ func (s *Shell) layout(l *List, prefs config.ResolvedPrefs) list.Layout {
 		}
 		d = &more
 	}
-	columns := list.Columns(d, prefs.ColumnPrefs[l.GVR])
-	for _, c := range l.added {
-		c.Dress(&columns)
+	if l.usage != nil {
+		d = l.usage.Columns(d)
 	}
-	return columns
+	return list.Columns(d, prefs.ColumnPrefs[l.GVR])
+}
+
+// dress completes a column whose cells are not the server's.
+func (l *List) dress(c *list.Column) {
+	if l.usage != nil {
+		l.usage.Dress(c)
+	}
+	if p, ok := l.PluginColumn(c.ID); ok {
+		p.Dress(c)
+	}
 }
 
 // PluginsChanged takes in that plugins add other columns now.

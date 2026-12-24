@@ -1,0 +1,357 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "node",
+  "label": "Node",
+  "readOnly": {
+    "cluster": "prod",
+    "reason": "Read-only mode is on for prod"
+  },
+  "blocks": [
+    {
+      "t": "callout",
+      "k": "0",
+      "title": "Cordoned",
+      "body": "No new pods are scheduled here.",
+      "tone": "warn"
+    },
+    {
+      "t": "fields",
+      "k": "1",
+      "layout": "stack",
+      "items": [
+        {
+          "label": "CPU requested",
+          "value": {
+            "t": "meter",
+            "value": 0,
+            "fraction": 0,
+            "max": 3.92,
+            "label": "0 / 3.92 cores",
+            "thresholds": [
+              {
+                "at": 0.7,
+                "tone": "warn"
+              },
+              {
+                "at": 0.9,
+                "tone": "error"
+              }
+            ]
+          }
+        },
+        {
+          "label": "Memory requested",
+          "value": {
+            "t": "meter",
+            "value": 0,
+            "fraction": 0,
+            "max": 32212254720,
+            "label": "0 B / 30 GiB",
+            "thresholds": [
+              {
+                "at": 0.7,
+                "tone": "warn"
+              },
+              {
+                "at": 0.9,
+                "tone": "error"
+              }
+            ]
+          }
+        },
+        {
+          "label": "Pods",
+          "value": {
+            "t": "meter",
+            "value": 0,
+            "fraction": 0,
+            "max": 110,
+            "label": "0 / 110",
+            "thresholds": [
+              {
+                "at": 0.7,
+                "tone": "warn"
+              },
+              {
+                "at": 0.9,
+                "tone": "error"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "2",
+      "source": "rows",
+      "title": "Capacity",
+      "total": 4,
+      "columns": [
+        {
+          "id": "resource",
+          "label": "Resource",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "allocatable",
+          "label": "Allocatable",
+          "align": "end",
+          "width": "auto"
+        },
+        {
+          "id": "capacity",
+          "label": "Capacity",
+          "align": "end",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "text",
+              "text": "cpu",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "cpu"
+            },
+            {
+              "t": "quantity",
+              "text": "3.92 cores",
+              "value": 3.92,
+              "raw": "3920m",
+              "sort": 3.92
+            },
+            {
+              "t": "quantity",
+              "text": "4",
+              "value": 4,
+              "raw": "4",
+              "sort": 4
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "cells": [
+            {
+              "t": "text",
+              "text": "ephemeral-storage",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "ephemeral-storage"
+            },
+            {
+              "t": "quantity",
+              "text": "92.3G",
+              "value": 92346123456,
+              "raw": "92346123456",
+              "sort": 92346123456
+            },
+            {
+              "t": "quantity",
+              "text": "100 GiB",
+              "value": 107374182400,
+              "raw": "100Gi",
+              "sort": 107374182400
+            }
+          ]
+        },
+        {
+          "k": "2",
+          "cells": [
+            {
+              "t": "text",
+              "text": "memory",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "memory"
+            },
+            {
+              "t": "quantity",
+              "text": "30 GiB",
+              "value": 32212254720,
+              "raw": "30Gi",
+              "sort": 32212254720
+            },
+            {
+              "t": "quantity",
+              "text": "32 GiB",
+              "value": 34359738368,
+              "raw": "32Gi",
+              "sort": 34359738368
+            }
+          ]
+        },
+        {
+          "k": "3",
+          "cells": [
+            {
+              "t": "text",
+              "text": "pods",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "pods"
+            },
+            {
+              "t": "quantity",
+              "text": "110",
+              "value": 110,
+              "raw": "110",
+              "sort": 110
+            },
+            {
+              "t": "quantity",
+              "text": "110",
+              "value": 110,
+              "raw": "110",
+              "sort": 110
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "Nothing to show"
+    },
+    {
+      "t": "table",
+      "k": "3",
+      "source": "rows",
+      "title": "Taints",
+      "total": 0,
+      "columns": [
+        {
+          "id": "key",
+          "label": "Key",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "value",
+          "label": "Value",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "effect",
+          "label": "Effect",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [],
+      "search": false,
+      "select": "none",
+      "empty": "No taints"
+    },
+    {
+      "t": "conditions",
+      "k": "4",
+      "columns": [
+        "type",
+        "status",
+        "reason",
+        "message",
+        "lastTransitionTime"
+      ],
+      "rows": [
+        {
+          "type": "MemoryPressure",
+          "status": "True",
+          "reason": "KubeletHasInsufficientMemory",
+          "message": "kubelet has insufficient memory available: 312Mi of 32Gi are left, below the soft eviction threshold of 500Mi since 4 minutes",
+          "lastTransitionTime": "2026-12-19T09:00:00Z",
+          "tone": "error"
+        },
+        {
+          "type": "DiskPressure",
+          "status": "False",
+          "reason": "KubeletHasNoDiskPressure",
+          "message": "kubelet has no disk pressure",
+          "lastTransitionTime": "2026-12-19T09:00:00Z",
+          "tone": "ok"
+        },
+        {
+          "type": "KernelDeadlock",
+          "status": "False",
+          "reason": "KernelHasNoDeadlock",
+          "message": "kernel has no deadlock",
+          "lastTransitionTime": "2026-12-19T09:00:00Z",
+          "tone": "ok"
+        },
+        {
+          "type": "Ready",
+          "status": "Unknown",
+          "reason": "NodeStatusUnknown",
+          "message": "Kubelet stopped posting node status.",
+          "lastTransitionTime": "2026-12-19T09:00:00Z",
+          "tone": "warn"
+        }
+      ]
+    },
+    {
+      "t": "chart",
+      "k": "5",
+      "kind": "area",
+      "unit": "auto",
+      "range": "1h",
+      "min": "zero",
+      "height": "m",
+      "series": [
+        {
+          "label": "CPU",
+          "unit": "cpu",
+          "state": "pending"
+        }
+      ],
+      "markers": [
+        {
+          "value": 3.92,
+          "label": "allocatable",
+          "tone": "warn"
+        }
+      ]
+    },
+    {
+      "t": "events",
+      "k": "6",
+      "for": {
+        "gvr": "core.v1.nodes",
+        "kind": "Node",
+        "name": "worker-1"
+      },
+      "limit": 5,
+      "compact": true
+    },
+    {
+      "t": "actions",
+      "k": "7",
+      "align": "start",
+      "actions": [
+        {
+          "t": "action",
+          "k": "7:uncordon",
+          "id": "uncordon",
+          "label": "Uncordon",
+          "kind": "patch",
+          "intent": "primary",
+          "mutates": true,
+          "disabled": true,
+          "disabledReason": "Read-only mode is on for prod",
+          "readOnly": true,
+          "undo": true,
+          "target": {
+            "gvr": "core.v1.nodes",
+            "kind": "Node",
+            "name": "worker-1"
+          }
+        }
+      ]
+    }
+  ]
+}

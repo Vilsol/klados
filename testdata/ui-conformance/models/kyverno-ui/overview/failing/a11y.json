@@ -1,0 +1,75 @@
+[
+  {"role":"group","children":[
+    {"role":"group","name":"Failures 342 in 4210 reports","children":[
+      "342 in 4210 reports",
+      "Failures"
+    ]},
+    {"role":"group","name":"Warnings 77","children":[
+      "77",
+      "Warnings"
+    ]},
+    {"role":"group","name":"Passes 38,211","children":[
+      "38,211",
+      "Passes"
+    ]},
+    {"role":"group","name":"Failures of cluster-wide objects 3","children":[
+      "3",
+      "Failures of cluster-wide objects"
+    ]}
+  ]},
+  "Namespaces with objects that fail",
+  {"role":"grid","name":"Namespaces with objects that fail","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Namespace"}
+      ]},
+      {"role":"columnheader","sort":"descending","children":[
+        {"role":"button","name":"Objects"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "shop"
+      ]},
+      {"role":"gridcell","children":[
+        "120"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "billing"
+      ]},
+      {"role":"gridcell","children":[
+        "38"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "monitoring"
+      ]},
+      {"role":"gridcell","children":[
+        "1"
+      ]}
+    ]}
+  ]},
+  {"role":"searchbox","name":"Search Table"},
+  {"role":"grid","name":"Table","busy":true,"children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"ascending","children":[
+        {"role":"button","name":"Kind"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Name"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Namespace"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Fail"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Warn"}
+      ]}
+    ]}
+  ]}
+]

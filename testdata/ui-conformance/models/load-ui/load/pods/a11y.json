@@ -1,0 +1,32 @@
+[
+  {"role":"img","name":"The CPU that each pod of the node asks for, as an area. 2 of 8 cores are free."},
+  {"role":"group","name":"In the picture","children":[
+    {"role":"link","name":"web-7d4b9c-2xkqp","description":"Open pod web-7d4b9c-2xkqp"},
+    {"role":"link","name":"postgres-0","description":"Open pod postgres-0"},
+    {"role":"link","name":"node-exporter-4x8sd","description":"Open pod node-exporter-4x8sd"},
+    {"role":"link","name":"kube-proxy-lk2vz","description":"Open pod kube-proxy-lk2vz"},
+    {"role":"link","name":"fluent-bit-x7k2m","description":"Open pod fluent-bit-x7k2m"},
+    {"role":"button","name":"evicting-pod","description":"The node is being drained","disabled":true},
+    {"role":"link","name":"web-7d4b9c-9fjwl","description":"Open pod web-7d4b9c-9fjwl"},
+    {"role":"button","name":"Free, 2 cores","description":"What fits here"}
+  ]},
+  {"role":"region","name":"Profile of the kubelet","children":[
+    {"role":"heading","name":"Profile of the kubelet","level":3},
+    {"role":"img","name":"A flame graph of the kubelet. Three quarters of its time go to syncLoop."},
+    {"role":"group","name":"In the picture","children":[
+      {"role":"button","name":"grpc.Invoke","description":"Copy the name"},
+      {"role":"button","name":"ensureImage","description":"Copy the name"},
+      {"role":"button","name":"http.Get","description":"Copy the name"},
+      {"role":"button","name":"SyncPod","description":"Copy the name"},
+      {"role":"button","name":"probeManager","description":"Copy the name"},
+      {"role":"button","name":"cgroups.Stat","description":"Copy the name"},
+      {"role":"button","name":"readdir","description":"Copy the name"},
+      {"role":"button","name":"syncPod","description":"Copy the name"},
+      {"role":"button","name":"housekeeping","description":"Copy the name"},
+      {"role":"button","name":"scanobject","description":"Copy the name"},
+      {"role":"button","name":"syncLoop","description":"Copy the name"},
+      {"role":"button","name":"gcBgMarkWorker","description":"Copy the name"},
+      {"role":"button","name":"kubelet","description":"Copy the name"}
+    ]}
+  ]}
+]

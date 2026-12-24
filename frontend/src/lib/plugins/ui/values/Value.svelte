@@ -105,7 +105,7 @@
 {/snippet}
 
 {#snippet clickable()}
-  {#if value.copy !== undefined && oncopy && value.t !== "secret"}{@const text = value.copy}<span class="inline-flex max-w-full items-start align-top"
+  {#if value.copy !== undefined && oncopy && value.t !== "secret"}{@const text = value.copy}<span class="inline-flex max-w-full items-start align-top [&>:first-child]:min-w-0"
       >{@render pressable()}<button
         type="button"
         class="shrink-0 inline-flex items-center justify-center min-w-6 min-h-6 -my-0.5 rounded text-muted hover:text-fg hover:bg-surface-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-accent"

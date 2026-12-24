@@ -19,7 +19,7 @@
             "value": {
               "t": "text",
               "state": "error",
-              "error": "ui/cluster-health.yaml:25:24: data source health failed: k8s.list nodes: forbidden"
+              "error": "data source health failed: k8s.list nodes: forbidden"
             }
           },
           {
@@ -27,7 +27,7 @@
             "value": {
               "t": "number",
               "state": "error",
-              "error": "ui/cluster-health.yaml:28:32: data source health failed: k8s.list nodes: forbidden"
+              "error": "data source health failed: k8s.list nodes: forbidden"
             }
           },
           {
@@ -147,7 +147,7 @@
         "t": "section",
         "k": "dialog:health.2",
         "state": "error",
-        "error": "ui/cluster-health.yaml:47:16: data source health failed: k8s.list nodes: forbidden"
+        "error": "data source health failed: k8s.list nodes: forbidden"
       }
     ],
     "submitLabel": "Apply",

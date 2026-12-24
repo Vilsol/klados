@@ -195,6 +195,26 @@ installed hello-pods 0.1.0
 
 Without `--allow` it asks. Now open a pod in klados.
 
+## What trips people up
+
+- **Quotes.** Inside `{ }` and `[ ]` an expression with a `?`, a comma or `: ` in it
+  needs them: `{text: "status.?phase.orValue('')"}`. In double quotes `\n` is a line
+  break already, so a CEL string takes `\\n`.
+- **What may be missing.** `status.?a.?b.orValue('')`, also right after the create, when
+  there is no status yet. End a `let` that picks one of a list with `.orValue({})`, or
+  fields read from it with `.?` are never there. For no object a `ref` takes `{}`.
+- **One line.** A text is cut after one line. Names, messages and whatever else has to
+  be read whole take `maxLines: 0`, most of all in a table.
+- **A source that fails** puts everything that reads it in the error state. To say it
+  yourself, the expression that reads the data has to ask, not a `let` beside it:
+  `sources.quota.state == 'ready' ? data.quota.hard : {}`.
+- **Tones.** A badge knows the [usual words](functions.md#tones-and-formatting). For a
+  word of your project give the `tone`, and for its conditions the `polarity`.
+- **References.** An object is found by its group and kind. A `sourceRef` or `targetRef`
+  without an `apiVersion` needs the group from you: `{'group': 'example.com', 'kind': …}`.
+- **Cost.** `x in let.list` looks at the whole list for each row. `let.byName[?x]`, after
+  a `groupBy`, does not.
+
 ## Further
 
 - What templates cannot do, a Wasm module does: `klados plugin init --wasm` writes a

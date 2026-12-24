@@ -1,0 +1,76 @@
+object: node-worker-a.json
+data:
+  load:
+    value:
+      alt: The CPU that each pod of the node asks for, as an area. 2 of 8 cores are free.
+      svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -30 800 330" font-family="Inter, sans-serif">
+          <title>Not shown</title>
+          <text x="0" y="-12" font-size="13" fill="currentColor">CPU asked for, of <tspan font-weight="bold">8 cores</tspan></text>
+          <g stroke="currentColor" stroke-opacity=".25">
+            <rect x="1" y="1" width="298" height="148" rx="4" fill="#0e7490"/>
+            <rect x="1" y="151" width="298" height="108" rx="4" fill="#0e7490"/>
+            <rect x="301" y="1" width="218" height="258" rx="4" fill="#b45309"/>
+            <rect x="521" y="1" width="158" height="68" rx="4" fill="#4d7c0f"/>
+            <rect x="681" y="1" width="118" height="68" rx="4" fill="#4d7c0f"/>
+            <rect x="521" y="71" width="148" height="88" rx="4" fill="#6d28d9"/>
+            <rect x="671" y="71" width="128" height="88" rx="4" fill="#475569"/>
+          </g>
+          <rect x="522" y="162" width="276" height="96" rx="4" fill="none" stroke="currentColor" stroke-dasharray="6 4" stroke-width="1.5"/>
+          <g fill="#fff" font-size="12">
+            <text x="10" y="22">web-7d4b9c-2xkqp<tspan x="10" dy="16" font-size="11" opacity=".85">2.0</tspan></text>
+            <text x="10" y="172">web-7d4b9c-9fjwl<tspan x="10" dy="16" font-size="11" opacity=".85">1.5</tspan></text>
+            <text x="310" y="22">postgres-0<tspan x="310" dy="16" font-size="11" opacity=".85">1.9</tspan></text>
+            <text x="530" y="22">node-exporter-4x8sd<tspan x="530" dy="16" font-size="11" opacity=".85">0.1</tspan></text>
+            <text x="690" y="22">kube-proxy-lk…<tspan x="690" dy="16" font-size="11" opacity=".85">0.1</tspan></text>
+            <text x="530" y="92">fluent-bit-x7k2m<tspan x="530" dy="16" font-size="11" opacity=".85">0.4</tspan></text>
+            <text x="681" y="93">evicting</text>
+          </g>
+          <text x="660" y="214" text-anchor="middle" fill="currentColor" font-size="13">free: 2.0</text>
+          <g transform="translate(0 285)">
+            <path d="M0 0h800" stroke="currentColor" stroke-opacity=".3" stroke-width="8" stroke-linecap="round" fill="none"/>
+            <path d="M0 0h600" stroke="#0e7490" stroke-width="8" stroke-linecap="round" fill="none"/>
+          </g>
+        </svg>
+      regions:
+        - {label: 'web-7d4b9c-2xkqp', action: pod, x: 1, 'y': 1, w: 298, h: 148, pod: web-7d4b9c-2xkqp, namespace: shop}
+        - {label: 'web-7d4b9c-9fjwl', action: pod, x: 1, 'y': 151, w: 298, h: 108, pod: web-7d4b9c-9fjwl, namespace: shop}
+        - {label: 'postgres-0', action: pod, x: 301, 'y': 1, w: 218, h: 258, pod: postgres-0, namespace: data}
+        - {label: 'node-exporter-4x8sd', action: pod, x: 521, 'y': 1, w: 158, h: 68, pod: node-exporter-4x8sd, namespace: monitoring}
+        - {label: 'kube-proxy-lk2vz', action: pod, x: 681, 'y': 1, w: 118, h: 68, pod: kube-proxy-lk2vz, namespace: kube-system}
+        - {label: 'fluent-bit-x7k2m', action: pod, x: 521, 'y': 71, w: 148, h: 88, pod: fluent-bit-x7k2m, namespace: logging}
+        - {label: 'evicting-pod', action: drained, x: 671, 'y': 71, w: 128, h: 88}
+        - {label: 'Free, 2 cores', action: free, x: 522, 'y': 162, w: 276, h: 96, cpu: '2.0'}
+  profile:
+    value:
+      alt: A flame graph of the kubelet. Three quarters of its time go to syncLoop.
+      svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" width="900" height="136">
+          <g transform="translate(0 108)"><path d="M0 0H899V26H0Z" fill="#b91c1c"/><text x="6" y="13" dominant-baseline="middle" font-family="monospace" font-size="11" fill="white">kubelet</text></g>
+          <g transform="translate(0 81)"><path d="M0 0H689V26H0Z" fill="#c2410c"/><text x="6" y="13" dominant-baseline="middle" font-family="monospace" font-size="11" fill="white">syncLoop</text></g>
+          <g transform="translate(690 81)"><path d="M0 0H209V26H0Z" fill="#b45309"/><text x="6" y="13" dominant-baseline="middle" font-family="monospace" font-size="11" fill="white">gcBgMarkWorker</text></g>
+          <g transform="translate(0 54)"><path d="M0 0H419V26H0Z" fill="#b45309"/><text x="6" y="13" dominant-baseline="middle" font-family="monospace" font-size="11" fill="white">syncPod</text></g>
+          <g transform="translate(420 54)"><path d="M0 0H269V26H0Z" fill="#a16207"/><text x="6" y="13" dominant-baseline="middle" font-family="monospace" font-size="11" fill="white">housekeeping</text></g>
+          <g transform="translate(690 54)"><path d="M0 0H189V26H0Z" fill="#b91c1c"/><text x="6" y="13" dominant-baseline="middle" font-family="monospace" font-size="11" fill="white">scanobject</text></g>
+          <g transform="translate(0 27)"><path d="M0 0H249V26H0Z" fill="#a16207"/><text x="6" y="13" dominant-baseline="middle" font-family="monospace" font-size="11" fill="white">SyncPod</text></g>
+          <g transform="translate(250 27)"><path d="M0 0H149V26H0Z" fill="#b91c1c"/><text x="6" y="13" dominant-baseline="middle" font-family="monospace" font-size="11" fill="white">probeManager</text></g>
+          <g transform="translate(420 27)"><path d="M0 0H139V26H0Z" fill="#c2410c"/><text x="6" y="13" dominant-baseline="middle" font-family="monospace" font-size="11" fill="white">cgroups.Stat</text></g>
+          <g transform="translate(560 27)"><path d="M0 0H89V26H0Z" fill="#b45309"/><text x="6" y="13" dominant-baseline="middle" font-family="monospace" font-size="11" fill="white">readdir</text></g>
+          <g transform="translate(0 0)"><path d="M0 0H159V26H0Z" fill="#b91c1c"/><text x="6" y="13" dominant-baseline="middle" font-family="monospace" font-size="11" fill="white">grpc.Invoke</text></g>
+          <g transform="translate(160 0)"><path d="M0 0H79V26H0Z" fill="#c2410c"/></g>
+          <g transform="translate(250 0)"><path d="M0 0H59V26H0Z" fill="#b45309"/></g>
+        </svg>
+      regions:
+        - {label: 'kubelet', action: search, x: 0, 'y': 108, w: 899, h: 26}
+        - {label: 'syncLoop', action: search, x: 0, 'y': 81, w: 689, h: 26}
+        - {label: 'gcBgMarkWorker', action: search, x: 690, 'y': 81, w: 209, h: 26}
+        - {label: 'syncPod', action: search, x: 0, 'y': 54, w: 419, h: 26}
+        - {label: 'housekeeping', action: search, x: 420, 'y': 54, w: 269, h: 26}
+        - {label: 'scanobject', action: search, x: 690, 'y': 54, w: 189, h: 26}
+        - {label: 'SyncPod', action: search, x: 0, 'y': 27, w: 249, h: 26}
+        - {label: 'probeManager', action: search, x: 250, 'y': 27, w: 149, h: 26}
+        - {label: 'cgroups.Stat', action: search, x: 420, 'y': 27, w: 139, h: 26}
+        - {label: 'readdir', action: search, x: 560, 'y': 27, w: 89, h: 26}
+        - {label: 'grpc.Invoke', action: search, x: 0, 'y': 0, w: 159, h: 26}
+        - {label: 'ensureImage', action: search, x: 160, 'y': 0, w: 79, h: 26}
+        - {label: 'http.Get', action: search, x: 250, 'y': 0, w: 59, h: 26}

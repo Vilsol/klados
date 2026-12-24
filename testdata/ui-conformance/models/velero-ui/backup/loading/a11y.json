@@ -1,0 +1,65 @@
+[
+  {"role":"list","children":[
+    {"role":"listitem","children":[
+      {"role":"img","name":"Done"},
+      "Validate"
+    ]},
+    {"role":"listitem","children":[
+      {"role":"img","name":"Done"},
+      "Back up"
+    ]},
+    {"role":"listitem","children":[
+      {"role":"img","name":"Done"},
+      "Wait for plugins"
+    ]},
+    {"role":"listitem","children":[
+      {"role":"img","name":"Done"},
+      "Finalize"
+    ]}
+  ]},
+  {"role":"field","name":"Phase","children":[
+    "Completed",
+    {"role":"button","name":"Copy Completed"}
+  ]},
+  {"role":"field","name":"Items","children":[
+    {"role":"progressbar","name":"Items","value":100}
+  ]},
+  {"role":"field","name":"Errors","children":[
+    "0",
+    {"role":"button","name":"Copy 0"}
+  ]},
+  {"role":"field","name":"Warnings","children":[
+    "0",
+    {"role":"button","name":"Copy 0"}
+  ]},
+  {"role":"field","name":"Started","children":[
+    {"role":"time","at":"2026-12-20T02:00:00Z"},
+    {"role":"button","name":"Copy 2026-12-20T02:00:00Z"}
+  ]},
+  {"role":"field","name":"Took","children":[
+    "6m12s",
+    {"role":"button","name":"Copy 6m12s"}
+  ]},
+  {"role":"field","name":"Expires","children":[
+    {"role":"time","at":"2027-01-19T02:00:00Z"},
+    {"role":"button","name":"Copy 2027-01-19T02:00:00Z"}
+  ]},
+  {"role":"field","name":"Namespaces","children":[
+    {"role":"list","children":[
+      {"role":"listitem","children":[
+        "shop"
+      ]},
+      {"role":"listitem","children":[
+        "billing"
+      ]}
+    ]}
+  ]},
+  {"role":"field","name":"Location","children":[
+    {"role":"link","name":"default"},
+    {"role":"button","name":"Copy default"}
+  ]},
+  {"role":"button","name":"Restore"},
+  {"role":"button","name":"Get the log","description":"Not available now","disabled":true},
+  {"role":"button","name":"Download the log","description":"Not available now","disabled":true},
+  {"role":"img","name":"Loading","busy":true}
+]

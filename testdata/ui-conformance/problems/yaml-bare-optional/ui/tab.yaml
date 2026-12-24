@@ -1,0 +1,8 @@
+schema: ui/1.0
+slot: detailTab
+id: tab
+gvr: core.v1.pods
+blocks:
+  - fields:
+      items:
+        - {label: Phase, value: {badge: status.?phase.orValue('Unknown')}}

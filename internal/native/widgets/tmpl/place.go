@@ -294,6 +294,7 @@ type Press struct {
 	Radius  float32
 	Width   float32 // 0: as wide as the content
 	Height  float32
+	X, Y    float32 // its place on a canvas
 	Do      func(*gui.Window)
 	Sizing  gui.Sizing
 	// Hot is the colour under the pointer.
@@ -369,7 +370,7 @@ func (b Press) View(at Place, content ...gui.View) gui.View {
 	cfg := bare(gui.ContainerCfg{
 		ID: b.ID, Sizing: b.Sizing, Focusable: true, FocusSkip: b.Skip, ClickOnEnter: true, ClickOnSpace: b.Role != gui.AccessRoleLink,
 		Color: b.Color, Radius: gui.RadiusPx(max(b.Radius, 2)), Padding: b.Padding, AmendLayout: at.outline(b.ID),
-		VAlign: gui.VAlignMiddle, HAlign: gui.HAlignCenter, Spacing: gui.SpacingPx(4), Width: b.Width, Height: b.Height,
+		VAlign: gui.VAlignMiddle, HAlign: gui.HAlignCenter, Spacing: gui.SpacingPx(4), Width: b.Width, Height: b.Height, X: b.X, Y: b.Y,
 		A11YRole: b.Role, A11YState: b.State, A11YCfg: gui.A11YCfg{A11YLabel: b.Says, A11YDescription: or(b.More, b.Tells)}, OnKeyDown: b.Keys, Content: content,
 	})
 	if b.Sizing == (gui.Sizing{}) {

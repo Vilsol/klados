@@ -12,7 +12,7 @@ import (
 // block), so they stay the same across updates; inside repeat they carry
 // the item's key.
 
-var blockKeys = []string{"include", "text", "markdown", "callout", "emptyState", "fields", "stats", "code", "source", "diff", "section", "group", "tabs", "conditions", "columns", "grid", "card", "repeat", "table", "list", "tree", "timeline", "steps", "events", "logs", "chart", "terminal", "graph", "related", "metadata", "overview", "yaml", "form", "actions"}
+var blockKeys = []string{"include", "text", "markdown", "callout", "emptyState", "fields", "stats", "code", "source", "diff", "section", "group", "tabs", "conditions", "columns", "grid", "card", "repeat", "table", "list", "tree", "timeline", "steps", "events", "logs", "chart", "terminal", "graph", "picture", "related", "metadata", "overview", "yaml", "form", "actions"}
 
 func blockType(n *pnode) string {
 	for _, k := range blockKeys {
@@ -36,6 +36,7 @@ func childKey(parent string, i int) string {
 func (ev *ev) blocks(list []*pnode, s *bind, parent string) []*Block {
 	out := make([]*Block, 0, len(list))
 	var keys map[string]bool
+	before := ""
 	for i, n := range list {
 		if ev.cut || ev.stopMsg != "" {
 			break
@@ -47,10 +48,15 @@ func (ev *ev) blocks(list []*pnode, s *bind, parent string) []*Block {
 				keys[strconv.Itoa(i)] = true
 			}
 		}
-		if b := ev.block(n, s, parent, childKey(parent, i), keys); b != nil {
+		ev.untold = ""
+		b := ev.block(n, s, parent, childKey(parent, i), keys)
+		// Of blocks in a row that cannot tell whether they are shown, for one reason, the first says so.
+		if b != nil && (ev.untold == "" || ev.untold != before) {
 			out = append(out, b)
 		}
+		before = ev.untold
 	}
+	ev.untold = ""
 	return out
 }
 
@@ -98,6 +104,7 @@ func (ev *ev) block(n *pnode, s *bind, parent, k string, keys map[string]bool) *
 			if !ev.node() {
 				return nil
 			}
+			ev.untold = string(r.st.state()) + r.msg
 			return &Block{T: t, K: k, State: r.st.state(), Error: ev.out(r.msg)}
 		}
 	}
@@ -171,6 +178,8 @@ func (ev *ev) block(n *pnode, s *bind, parent, k string, keys map[string]bool) *
 		return ev.tree(n.child("tree"), s, k)
 	case "graph":
 		return ev.graph(n.child("graph"), s, k)
+	case "picture":
+		return ev.picture(n, s, k)
 	case "conditions":
 		return ev.conditions(n, s, k)
 	case "timeline":

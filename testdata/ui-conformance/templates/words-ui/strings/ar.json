@@ -1,0 +1,17 @@
+{
+  "tab.title": "كلمات",
+  "callout.title": "هذا البود بلغتك",
+  "callout.body": "يعمل {pod} على {node}.",
+  "phase": "المرحلة",
+  "phase.Running": "قيد التشغيل",
+  "containers": "الحاويات",
+  "containers.of": "{0} في {1}",
+  "limit": "الحد",
+  "none": "لا شيء",
+  "name": "الاسم",
+  "image": "الصورة",
+  "copy": "نسخ صورة {0}",
+  "restart": "إعادة التشغيل",
+  "restart.title": "إعادة تشغيل {0}؟",
+  "restart.body": "سيبدأ المتحكم بودًا آخر."
+}

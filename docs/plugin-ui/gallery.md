@@ -227,6 +227,141 @@ detailTab "Rollout"
 
 </details>
 
+## autoscaler-ui: status
+
+```yaml
+# Row 35 of docs/PLUGIN_UI.md, section 12: what cluster-autoscaler (1.30 and later)
+# says of itself in a ConfigMap, as YAML in one of its keys.
+schema: ui/1.0
+slot: page
+id: status
+label: Cluster autoscaler
+icon: scale
+tick: 30s
+data:
+  status:
+    lookup: {gvr: core.v1.configmaps, namespace: "'kube-system'", name: "'cluster-autoscaler-status'"}
+let:
+  text: "data.status.?data.?status.orValue('')"
+  # Before 1.30 it is prose.
+  now: "let.text.contains('autoscalerStatus:') ? fromYaml(let.text) : {}"
+  wide: "let.now.?clusterWide.orValue({})"
+  groups: "let.now.?nodeGroups.orValue([])"
+  nodes: "let.wide.?health.?nodeCounts.?registered.orValue({})"
+  probed: "let.wide.?health.?lastProbeTime.orValue('')"
+blocks:
+  - when: data.status == null
+    emptyState: {icon: scale, title: No cluster-autoscaler, body: "The ConfigMap cluster-autoscaler-status is not in kube-system."}
+  - when: "data.status != null && size(let.now) == 0"
+    code: let.text
+    title: "Its status, which this version does not write as YAML"
+  - when: size(let.now) > 0
+    group:
+      blocks:
+        - when: "let.probed != '' && t(let.probed) < host.now - duration('5m')"
+          callout: {tone: warn, title: It has not looked at the cluster for a while, body: "It writes its status every few seconds; the last one is ${formatDuration(host.now - t(let.probed), 1)} old."}
+        - stats:
+            items:
+              - {label: Health, value: {badge: "let.wide.?health.?status.orValue('Unknown')", tone: "let.wide.?health.?status.orValue('') == 'Healthy' ? 'ok' : 'error'"}}
+              - {label: Nodes ready, value: {number: "let.nodes.?ready.orValue(0)"}, sub: "of ${let.nodes.?total.orValue(0)}"}
+              - {label: Scaling up, value: {badge: "let.wide.?scaleUp.?status.orValue('')"}}
+              - {label: Scaling down, value: {badge: "let.wide.?scaleDown.?status.orValue('')"}}
+        - table:
+            title: Node groups
+            rows: let.groups
+            rowKey: row.name
+            empty: It manages no node groups
+            columns:
+              - {label: Name, value: {text: row.name, maxLines: 0}}
+              - {label: Health, value: {badge: "row.health.?status.orValue('')", tone: "row.health.?status.orValue('') == 'Healthy' ? 'ok' : 'error'"}}
+              - label: Size
+                value:
+                  meter: {value: row.health.cloudProviderTarget, min: row.health.minSize, max: row.health.maxSize}
+                  markers: [{at: "row.health.?nodeCounts.?registered.?ready.orValue(0)", label: ready}]
+                  label: "${row.health.cloudProviderTarget} (${row.health.minSize} to ${row.health.maxSize})"
+                sortBy: row.health.cloudProviderTarget
+              - label: Scaling up
+                value:
+                  badge: "row.?scaleUp.?status.orValue('')"
+                  tone: "row.?scaleUp.?status.orValue('') == 'Backoff' ? 'error' : row.?scaleUp.?status.orValue('') == 'InProgress' ? 'info' : 'neutral'"
+              - {label: Why it waits, value: {text: "row.?scaleUp.?backoffInfo.?errorMessage.orValue('')", maxLines: 0}}
+        - fields:
+            items:
+              - {label: Last looked, value: {time: let.probed}}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/autoscaler-ui/status/before-1.30">before-1.30</a></summary>
+
+```text
+page "Cluster autoscaler"
+  code "Its status, which this version does not write as YAML": text
+    | Cluster-autoscaler status at 2026-12-20 11:59:50.1 +0000 UTC:
+    | Cluster-wide:
+    |   Health:      Healthy (ready=8 unready=0)
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/autoscaler-ui/status/loading">loading</a></summary>
+
+```text
+page "Cluster autoscaler"
+  emptyState: loading
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/autoscaler-ui/status/no-permission">no-permission</a></summary>
+
+```text
+page "Cluster autoscaler"
+  emptyState: error: data source status failed: configmaps "cluster-autoscaler-status" is forbidden: User "dev" cannot get resource "configmaps" in API group "" in the namespace "kube-system"
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/autoscaler-ui/status/not-there">not-there</a></summary>
+
+```text
+page "Cluster autoscaler"
+  empty "No cluster-autoscaler": The ConfigMap cluster-autoscaler-status is not in kube-system.
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/autoscaler-ui/status/scaling">scaling</a></summary>
+
+```text
+page "Cluster autoscaler"
+  field "Health": Healthy (ok)
+  field "Nodes ready": 8, of 9
+  field "Scaling up": InProgress (info)
+  field "Scaling down": NoCandidates
+  table "Node groups": Name | Health | Size | Scaling up | Why it waits
+    row: general | Healthy (ok) | 43% 6 (3 to 10) | InProgress (info) | —
+    row: gpu | Unhealthy (error) | 100% 5 (0 to 5) (error) | Backoff (error) | Instance quota of the region is used up
+  field "Last looked": 2026-12-20T11:59:50Z
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/autoscaler-ui/status/stuck">stuck</a></summary>
+
+```text
+page "Cluster autoscaler"
+  callout "It has not looked at the cluster for a while": warn, It writes its status every few seconds; the last one is 2h old.
+  field "Health": Healthy (ok)
+  field "Nodes ready": 8, of 9
+  field "Scaling up": InProgress (info)
+  field "Scaling down": NoCandidates
+  table "Node groups": Name | Health | Size | Scaling up | Why it waits
+    row: general | Healthy (ok) | 43% 6 (3 to 10) | InProgress (info) | —
+    row: gpu | Unhealthy (error) | 100% 5 (0 to 5) (error) | Backoff (error) | Instance quota of the region is used up
+  field "Last looked": 2026-12-20T09:12:00Z
+```
+
+</details>
+
 ## cert-manager-ui: certificate-status
 
 ```yaml
@@ -361,7 +496,7 @@ detailTab "Certificate"
   field "State": Ready (ok) {Certificate is up to date and has not expired}
   field "Expires": —
   field "Renews": —
-  field "Revision": —
+  field "Revision": 0
   section "Validity"
     field "Not before": —
     field "Not after": —
@@ -463,6 +598,976 @@ detailTab "Certificate"
 
 </details>
 
+## cert-manager-ui: chain
+
+```yaml
+# Row 25 of docs/PLUGIN_UI.md, section 12: what issues a Certificate, as
+# "cmctl status certificate" tells it.
+schema: ui/1.1
+slot: detailTab
+id: chain
+label: Issuing
+gvr: cert-manager.io.v1.certificates
+data:
+  requests:
+    lookupAll: {gvr: cert-manager.io.v1.certificaterequests, namespace: metadata.namespace, ownerUid: metadata.uid}
+  # They belong to an Order, whose UID no source can be given: one source cannot read another.
+  challenges:
+    lookupAll: {gvr: acme.cert-manager.io.v1.challenges, namespace: metadata.namespace, filter: "item.spec.dnsName in args.names"}
+    args: {names: "spec.?dnsNames.orValue([]).map(n, n.startsWith('*.') ? n.substring(2) : n)"}
+  x509: {fn: x509, args: {namespace: metadata.namespace, secret: spec.secretName}}
+blocks:
+  - when: "conditionStatus(self, 'Ready') != 'True'"
+    callout:
+      tone: "isTrue(self, 'Issuing') ? 'info' : 'error'"
+      title: "${isTrue(self, 'Issuing') ? 'A certificate is being issued' : 'There is no valid certificate'}"
+      body: "${condition(self, 'Ready').?message.orValue('cert-manager has not looked at it yet')}"
+  - when: "data.challenges.exists(c, c.status.?reason.orValue('') != '')"
+    table:
+      title: What the challenges wait for
+      rows: "data.challenges.filter(c, c.status.?state.orValue('') != 'valid')"
+      columns:
+        - {label: Domain, value: {text: row.spec.dnsName, maxLines: 0}}
+        - {label: Type, value: {badge: row.spec.type, tone: neutral}}
+        - {label: State, value: {badge: "row.status.?state.orValue('pending')", tone: "row.status.?state.orValue('') in ['invalid', 'expired', 'errored'] ? 'error' : 'info'"}}
+        - {label: Reason, value: {text: "row.status.?reason.orValue('')", maxLines: 0}}
+      onRowClick: {label: Open the challenge, open: "ref('acme.cert-manager.io.v1.challenges', row.metadata.namespace, row.metadata.name)"}
+  - section:
+      title: Chain
+      blocks:
+        - tree:
+            source:
+              ownership:
+                root: self
+                kinds: [cert-manager.io.v1.certificaterequests, acme.cert-manager.io.v1.orders, acme.cert-manager.io.v1.challenges]
+            expandDepth: 4
+            node:
+              label: "${item.kind} ${item.metadata.name}"
+              value:
+                badge: >-
+                  item.kind in ['Order', 'Challenge'] ? item.?status.?state.orValue('pending')
+                  : isTrue(item, 'Issuing') ? 'Issuing' : isTrue(item, 'Ready') ? 'Ready' : condition(item, 'Ready').?reason.orValue('Pending')
+                tone: >-
+                  isTrue(item, 'Ready') || item.?status.?state.orValue('') in ['valid', 'ready'] ? 'ok'
+                  : item.?status.?state.orValue('') in ['invalid', 'errored', 'expired'] || condition(item, 'Ready').?reason.orValue('') in ['Failed', 'Denied'] ? 'error' : 'info'
+            empty: Nothing was requested yet
+  - repeat: data.requests
+    as: request
+    key: request.metadata.name
+    empty: No CertificateRequest belongs to this Certificate
+    blocks:
+      - card:
+          title: "${request.metadata.name}"
+          subtitle: "Revision ${request.metadata.?annotations['cert-manager.io/certificate-revision'].orValue('?')}"
+          collapsible: true
+          onClick: {label: Open, open: "ref('cert-manager.io.v1.certificaterequests', request.metadata.namespace, request.metadata.name)"}
+          blocks:
+            - conditions: "request.?status.?conditions.orValue([])"
+  - section:
+      title: What the Secret holds
+      blocks:
+        - when: "sources.x509.state == 'ready' && data.x509 == null"
+          text: "The Secret ${spec.secretName} has no certificate yet"
+        - when: data.x509 != null
+          fields:
+            items:
+              - {label: Secret, value: {ref: "ref('core.v1.secrets', metadata.namespace, spec.secretName)"}}
+              - {label: Subject, value: {text: data.x509.subject, maxLines: 0}}
+              - {label: Issued by, value: {text: data.x509.issuer, maxLines: 0}}
+              - {label: Serial number, value: {text: data.x509.serial, mono: true}}
+              - {label: Names, value: {chips: data.x509.dnsNames}}
+              - {label: Expires, value: {time: data.x509.notAfter, format: both}}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/cert-manager-ui/chain/issued">issued</a></summary>
+
+```text
+detailTab "Issuing"
+  section "Chain"
+    node "Certificate shop-tls": Ready (ok)
+  empty: No CertificateRequest belongs to this Certificate
+  section "What the Secret holds"
+    field "Secret": shop-tls
+    field "Subject": CN=shop.example.com
+    field "Issued by": CN=R11,O=Let's Encrypt,C=US
+    field "Serial number": 04:9a:be:11:77
+    field "Names": [shop.example.com] [www.shop.example.com] [api.shop.example.com]
+    field "Expires": 2027-01-14T12:00:00Z
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/cert-manager-ui/chain/issuing">issuing</a></summary>
+
+```text
+detailTab "Issuing"
+  callout "A certificate is being issued": info, Issuing certificate as Secret does not exist
+  table "What the challenges wait for": Domain | Type | State | Reason
+    row: www.shop.example.com | HTTP-01 | pending (info) | Waiting for HTTP-01 challenge propagation: failed to perform self check GET request 'http://www.shop.example.com/.well-known/acme-challenge/x': dial tcp: lookup www.shop.example.com: no such host
+      button "Open the challenge": open
+  section "Chain"
+    node "Certificate shop-tls": Issuing (info)
+      node "CertificateRequest shop-tls-4": Pending (info)
+        node "Order shop-tls-4-1234567890": pending (info)
+          node "Challenge shop-tls-4-1234567890-1": valid (ok)
+          node "Challenge shop-tls-4-1234567890-2": pending (info)
+  card "shop-tls-4": Revision 4
+    button "Open": open
+    condition "Approved": True, cert-manager.io, Certificate request has been approved by cert-manager.io, 2026-12-20T11:40:00Z
+    condition "Ready": False, Pending, Waiting on certificate issuance from order shop/shop-tls-4-1234567890: "pending", 2026-12-20T11:40:00Z
+  section "What the Secret holds"
+    text: The Secret shop-tls has no certificate yet
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/cert-manager-ui/chain/loading">loading</a></summary>
+
+```text
+detailTab "Issuing"
+  table: loading
+  section "Chain"
+    node "Certificate shop-tls": Ready (ok)
+  repeat: loading
+  section "What the Secret holds"
+    fields: loading
+  note: Not everything was read yet.
+```
+
+</details>
+
+## core-ui: deployment
+
+```yaml
+# Row 12 of docs/PLUGIN_UI.md, section 12: a Deployment. A rollback puts back the
+# pod template of the ReplicaSet before the present one, as kubectl does.
+schema: ui/1.0
+slot: detailTab
+id: deployment
+label: Deployment
+gvr: apps.v1.deployments
+data:
+  replicasets:
+    lookupAll: {gvr: apps.v1.replicasets, namespace: metadata.namespace, ownerUid: metadata.uid}
+let:
+  paused: spec.?paused.orValue(false)
+  wanted: spec.?replicas.orValue(1)
+  ready: status.?readyReplicas.orValue(0)
+  revision: "int(metadata.?annotations['deployment.kubernetes.io/revision'].orValue('0'))"
+  earlier: "data.replicasets.map(r, int(r.metadata.?annotations['deployment.kubernetes.io/revision'].orValue('0'))).filter(n, n < let.revision)"
+  target: "size(let.earlier) > 0 ? string(math.greatest(let.earlier)) : ''"
+  before: "data.replicasets.filter(r, r.metadata.?annotations['deployment.kubernetes.io/revision'].orValue('') == let.target)[?0]"
+blocks:
+  - when: let.paused
+    callout: {tone: warn, title: Rollouts are paused, body: Changes of the pod template wait until you resume.}
+  - stats:
+      items:
+        - {label: Ready, value: {number: let.ready}, sub: "of ${let.wanted}", tone: "let.ready >= let.wanted ? 'ok' : 'error'"}
+        - {label: Up to date, value: {number: "status.?updatedReplicas.orValue(0)"}}
+        - {label: Available, value: {number: "status.?availableReplicas.orValue(0)"}}
+        - {label: Revision, value: {number: let.revision}}
+  - fields:
+      items:
+        - {label: Selector, value: {labels: "spec.selector.?matchLabels.orValue({})", filterLink: false}}
+        - {label: Strategy, value: "spec.?strategy.type.orValue('RollingUpdate')"}
+        - {label: Max unavailable, value: spec.strategy.rollingUpdate.maxUnavailable, when: has(spec.strategy.rollingUpdate)}
+        - {label: Max surge, value: spec.strategy.rollingUpdate.maxSurge, when: has(spec.strategy.rollingUpdate)}
+        - {label: Images, value: {chips: "spec.template.spec.containers.map(c, c.image)"}}
+  - actions:
+      - id: scale
+        label: Scale
+        icon: gauge
+        dialog: scale
+      - id: restart
+        label: Restart
+        icon: refresh-cw
+        disabledWhen: let.paused
+        disabledReason: Rollouts are paused
+        patch: {body: "{'spec': {'template': {'metadata': {'annotations': {'kubectl.kubernetes.io/restartedAt': string(host.now)}}}}}"}
+        confirm: "Replace the pods of ${metadata.name}, a few at a time?"
+      - id: pause
+        label: Pause
+        when: "!let.paused"
+        patch: {body: "{'spec': {'paused': true}}"}
+      - id: resume
+        label: Resume
+        intent: primary
+        when: let.paused
+        patch: {body: "{'spec': {'paused': null}}"}
+      - id: rollback
+        label: Roll back
+        intent: danger
+        disabledWhen: "sources.replicasets.state != 'ready' || !let.before.hasValue()"
+        disabledReason: "${sources.replicasets.state == 'ready' ? 'There is no earlier revision' : 'The revisions are not known'}"
+        patch:
+          type: json
+          body: >-
+            [{'op': 'replace', 'path': '/spec/template', 'value': {
+              'metadata': {
+                'labels': let.before.value().spec.template.metadata.labels.transformMap(k, v, k != 'pod-template-hash', v),
+                'annotations': let.before.value().spec.template.metadata.?annotations.orValue({})},
+              'spec': let.before.value().spec.template.spec}}]
+        confirm:
+          title: "Roll ${metadata.name} back to revision ${let.target}?"
+          body: "Its pods will run ${let.before.value().spec.template.spec.containers.map(c, c.image).join(', ')}."
+          preview: true
+  - table:
+      title: Revisions
+      rows: data.replicasets
+      defaultSort: {column: revision, desc: true}
+      rowKey: row.metadata.uid
+      empty: No ReplicaSet belongs to this Deployment
+      columns:
+        - {label: Revision, value: {number: "int(row.metadata.?annotations['deployment.kubernetes.io/revision'].orValue('0'))"}, align: start}
+        - {label: ReplicaSet, value: {ref: "ref('apps.v1.replicasets', row.metadata.namespace, row.metadata.name)"}}
+        - {label: Images, value: {text: "row.spec.template.spec.containers.map(c, c.image)", mono: true, maxLines: 0}}
+        - {label: Pods, value: {number: "row.status.?replicas.orValue(0)"}}
+        - {label: Age, value: {time: row.metadata.creationTimestamp}}
+  - tabs:
+      - {id: conditions, label: Conditions, blocks: [{conditions: null}]}
+      - id: logs
+        label: Logs
+        blocks:
+          - logs: {selector: {namespace: metadata.namespace, labels: "spec.selector.?matchLabels.orValue({})"}}
+      - {id: events, label: Events, blocks: [{events: {}}]}
+      - id: usage
+        label: Usage
+        blocks:
+          - chart: {series: [{label: CPU, usage: cpu}]}
+          - chart: {series: [{label: Memory, usage: memory}]}
+dialogs:
+  scale:
+    title: "Scale ${metadata.name}"
+    size: s
+    form:
+      inputs:
+        - {id: replicas, label: Replicas, type: number, min: 0, max: 1000, required: true, default: "spec.?replicas.orValue(1)", help: "${let.ready} are ready now"}
+    submit:
+      label: Scale
+      patch: {subresource: scale, body: "{'spec': {'replicas': input.replicas}}"}
+      onSuccess: {toast: "${metadata.name} goes to ${input.replicas} replicas"}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/core-ui/deployment/loading">loading</a></summary>
+
+```text
+detailTab "Deployment"
+  field "Ready": 3, of 4, error
+  field "Up to date": 2
+  field "Available": 3
+  field "Revision": 7
+  field "Selector": app=web tier=frontend
+  field "Strategy": RollingUpdate
+  field "Max unavailable": 0
+  field "Max surge": 25%
+  field "Images": [registry.example.com/shop/web:4.3.0]
+  button "Scale": dialog
+  button "Restart": patch, asks Replace the pods of web, a few at a time?
+  button "Pause": patch
+  button "Roll back": patch, disabled, loading
+  table: loading
+  tab "Conditions": open
+    condition "Available": True, MinimumReplicasAvailable, Deployment has minimum availability., 2026-12-19T09:00:00Z
+    condition "Progressing": True, ReplicaSetUpdated, ReplicaSet "web-7d4b9c6f5d" is progressing., 2026-12-19T09:00:00Z
+    condition "ReplicaFailure": True, FailedCreate, pods "web-7d4b9c6f5d-" is forbidden: exceeded quota: compute, requested: limits.memory=2Gi, used: limits.memory=7Gi, limited: limits.memory=8Gi, 2026-12-19T09:00:00Z
+  tab "Logs"
+  tab "Events"
+  tab "Usage"
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/core-ui/deployment/no-permission">no-permission</a></summary>
+
+```text
+detailTab "Deployment"
+  field "Ready": 3, of 4, error
+  field "Up to date": 2
+  field "Available": 3
+  field "Revision": 7
+  field "Selector": app=web tier=frontend
+  field "Strategy": RollingUpdate
+  field "Max unavailable": 0
+  field "Max surge": 25%
+  field "Images": [registry.example.com/shop/web:4.3.0]
+  button "Scale": dialog
+  button "Restart": patch, asks Replace the pods of web, a few at a time?
+  button "Pause": patch
+  button "Roll back": patch, disabled data source replicasets failed: replicasets.apps is forbidden: User "dev" cannot list resource "replicasets" in API group "apps" in the namespace "shop", error: data source replicasets failed: replicasets.apps is forbidden: User "dev" cannot list resource "replicasets" in API group "apps" in the namespace "shop"
+  table: error: data source replicasets failed: replicasets.apps is forbidden: User "dev" cannot list resource "replicasets" in API group "apps" in the namespace "shop"
+  tab "Conditions": open
+    condition "Available": True, MinimumReplicasAvailable, Deployment has minimum availability., 2026-12-19T09:00:00Z
+    condition "Progressing": True, ReplicaSetUpdated, ReplicaSet "web-7d4b9c6f5d" is progressing., 2026-12-19T09:00:00Z
+    condition "ReplicaFailure": True, FailedCreate, pods "web-7d4b9c6f5d-" is forbidden: exceeded quota: compute, requested: limits.memory=2Gi, used: limits.memory=7Gi, limited: limits.memory=8Gi, 2026-12-19T09:00:00Z
+  tab "Logs"
+  tab "Events"
+  tab "Usage"
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/core-ui/deployment/paused">paused</a></summary>
+
+```text
+detailTab "Deployment"
+  callout "Rollouts are paused": warn, Changes of the pod template wait until you resume.
+  field "Ready": 3, of 4, error
+  field "Up to date": 2
+  field "Available": 3
+  field "Revision": 7
+  field "Selector": app=web tier=frontend
+  field "Strategy": RollingUpdate
+  field "Max unavailable": 0
+  field "Max surge": 25%
+  field "Images": [registry.example.com/shop/web:4.3.0]
+  button "Scale": dialog
+  button "Restart": patch, disabled Rollouts are paused, asks Replace the pods of web, a few at a time?
+  button "Resume": patch
+  button "Roll back": patch, asks Roll web back to revision 5?
+  table "Revisions": Revision | ReplicaSet | Images | Pods | Age
+    row: 7 | web-7d4b9c6f5d | registry.example.com/shop/web:4.3.0 | 2 | 2026-12-20T11:40:00Z
+    row: 5 | web-5c8d6b7f49 | registry.example.com/shop/web:4.2.0 | 3 | 2026-12-12T09:00:00Z
+  tab "Conditions": open
+    condition "Available": True, MinimumReplicasAvailable, Deployment has minimum availability., 2026-12-19T09:00:00Z
+    condition "Progressing": True, ReplicaSetUpdated, ReplicaSet "web-7d4b9c6f5d" is progressing., 2026-12-19T09:00:00Z
+    condition "ReplicaFailure": True, FailedCreate, pods "web-7d4b9c6f5d-" is forbidden: exceeded quota: compute, requested: limits.memory=2Gi, used: limits.memory=7Gi, limited: limits.memory=8Gi, 2026-12-19T09:00:00Z
+  tab "Logs"
+  tab "Events"
+  tab "Usage"
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/core-ui/deployment/rollout">rollout</a></summary>
+
+```text
+detailTab "Deployment"
+  field "Ready": 3, of 4, error
+  field "Up to date": 2
+  field "Available": 3
+  field "Revision": 7
+  field "Selector": app=web tier=frontend
+  field "Strategy": RollingUpdate
+  field "Max unavailable": 0
+  field "Max surge": 25%
+  field "Images": [registry.example.com/shop/web:4.3.0]
+  button "Scale": dialog
+  button "Restart": patch, asks Replace the pods of web, a few at a time?
+  button "Pause": patch
+  button "Roll back": patch, asks Roll web back to revision 5?
+  table "Revisions": Revision | ReplicaSet | Images | Pods | Age
+    row: 7 | web-7d4b9c6f5d | registry.example.com/shop/web:4.3.0 | 2 | 2026-12-20T11:40:00Z
+    row: 5 | web-5c8d6b7f49 | registry.example.com/shop/web:4.2.0 | 3 | 2026-12-12T09:00:00Z
+  tab "Conditions": open
+    condition "Available": True, MinimumReplicasAvailable, Deployment has minimum availability., 2026-12-19T09:00:00Z
+    condition "Progressing": True, ReplicaSetUpdated, ReplicaSet "web-7d4b9c6f5d" is progressing., 2026-12-19T09:00:00Z
+    condition "ReplicaFailure": True, FailedCreate, pods "web-7d4b9c6f5d-" is forbidden: exceeded quota: compute, requested: limits.memory=2Gi, used: limits.memory=7Gi, limited: limits.memory=8Gi, 2026-12-19T09:00:00Z
+  tab "Logs"
+  tab "Events"
+  tab "Usage"
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/core-ui/deployment/scale">scale</a></summary>
+
+```text
+detailTab "Deployment"
+  dialog "Scale web"
+    input "Replicas": number, 4, required, 3 are ready now
+    button "Scale": patch
+```
+
+</details>
+
+## core-ui: instance
+
+```yaml
+# Row 18 of docs/PLUGIN_UI.md, section 12: an object of any kind.
+schema: ui/1.0
+slot: detailTab
+id: instance
+label: Everything
+gvr: "*"
+let:
+  applied: "metadata.?annotations['kubectl.kubernetes.io/last-applied-configuration'].orValue('')"
+blocks:
+  - overview: {}
+  - when: "size(self.?status.?conditions.orValue([])) > 0"
+    conditions: self.status.conditions
+  - when: "let.applied != '' && fromJson(let.applied)[?'spec'] != self[?'spec']"
+    section:
+      title: Changed since it was applied
+      blocks:
+        - diff:
+            left: "fromJson(let.applied)[?'spec'].orValue({})"
+            right: "self.?spec.orValue({})"
+          leftLabel: Last applied
+          rightLabel: Live
+  - tabs:
+      - {id: metadata, label: Metadata, blocks: [{metadata: {}}]}
+      - {id: related, label: Related, blocks: [{related: {}}]}
+      - {id: events, label: Events, blocks: [{events: {}}]}
+      - {id: yaml, label: YAML, blocks: [{yaml: {}}]}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/core-ui/instance/drift">drift</a></summary>
+
+```text
+detailTab "Everything"
+  overview: of Widget shop/gadget
+  section "Changed since it was applied"
+    diff: Last applied → Live
+      before
+        | size: 5
+      after
+        | size: 3
+  tab "Metadata": open
+    metadata: of Widget shop/gadget
+  tab "Related"
+  tab "Events"
+  tab "YAML"
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/core-ui/instance/widget">widget</a></summary>
+
+```text
+detailTab "Everything"
+  overview: of Widget shop/gadget
+  condition "Ready": True, AllGood, every part is in place, 2026-12-19T09:00:00Z
+  condition "Synced": False, ApplyFailed, part 7 was refused by the admission webhook: the label owner is missing, 2026-12-19T09:00:00Z
+  condition "Stalled": Unknown, 2026-12-19T09:00:00Z
+  tab "Metadata": open
+    metadata: of Widget shop/gadget
+  tab "Related"
+  tab "Events"
+  tab "YAML"
+```
+
+</details>
+
+## core-ui: node
+
+```yaml
+# Row 13 of docs/PLUGIN_UI.md, section 12: a Node. Draining it is an operation of
+# klados (6.3.1), whose panel is a case of klados' own (klados/drain).
+schema: ui/1.0
+slot: detailTab
+id: node
+label: Node
+gvr: core.v1.nodes
+data:
+  pods:
+    lookupAll: {gvr: core.v1.pods, filter: "item.spec.?nodeName.orValue('') == args.node && !(item.status.?phase.orValue('') in ['Succeeded', 'Failed'])"}
+    args: {node: metadata.name}
+let:
+  containers: data.pods.map(p, p.spec.containers).flatten()
+  cordoned: spec.?unschedulable.orValue(false)
+  room: status.?allocatable.orValue({})
+blocks:
+  - when: let.cordoned
+    callout:
+      tone: warn
+      title: Cordoned
+      body: No new pods are scheduled here.
+  - fields:
+      layout: stack
+      items:
+        - {label: CPU requested, value: {meter: {value: "let.containers.sumBy(c, cores(c.?resources.?requests.?cpu.orValue('0')))", max: let.room.cpu}, unit: cpu}}
+        - {label: Memory requested, value: {meter: {value: "let.containers.sumBy(c, double(byteCount(c.?resources.?requests.?memory.orValue('0'))))", max: let.room.memory}, unit: bytes}}
+        - {label: Pods, value: {meter: {value: size(data.pods), max: let.room.pods}, unit: count}}
+  - table:
+      title: Capacity
+      rows: "status.?capacity.orValue({}).transformList(k, v, {'name': k, 'capacity': v, 'allocatable': let.room[?k].orValue('0')})"
+      columns:
+        - {label: Resource, value: {text: row.name, mono: true, maxLines: 0}}
+        - {label: Allocatable, value: {quantity: row.allocatable}}
+        - {label: Capacity, value: {quantity: row.capacity}}
+  - table:
+      title: Taints
+      rows: spec.?taints.orValue([])
+      empty: No taints
+      columns:
+        - {label: Key, value: {text: row.key, mono: true, maxLines: 0}}
+        - {label: Value, value: {text: "row.?value.orValue('')"}}
+        - {label: Effect, value: {badge: row.effect, tone: "row.effect == 'NoExecute' ? 'error' : 'warn'"}}
+  - conditions: null
+    polarity: {KernelDeadlock: negative, ReadonlyFilesystem: negative} # of node-problem-detector
+  - chart: {kind: area, series: [{label: CPU, usage: cpu}], markers: [{label: allocatable, value: let.room.cpu, tone: warn}]}
+  - events: {compact: true}
+  - actions:
+      - id: cordon
+        label: Cordon
+        icon: ban
+        when: "!let.cordoned"
+        patch: {body: "{'spec': {'unschedulable': true}}", undo: {body: "{'spec': {'unschedulable': null}}"}}
+        onSuccess: {toast: "${metadata.name} takes no new pods"}
+      - id: uncordon
+        label: Uncordon
+        intent: primary
+        when: let.cordoned
+        patch: {body: "{'spec': {'unschedulable': null}}", undo: {body: "{'spec': {'unschedulable': true}}"}}
+        onSuccess: {toast: "${metadata.name} takes new pods again"}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/core-ui/node/cordoned">cordoned</a></summary>
+
+```text
+detailTab "Node"
+  read-only: Read-only mode is on for prod
+  callout "Cordoned": warn, No new pods are scheduled here.
+  field "CPU requested": 0% 0 / 3.92 cores
+  field "Memory requested": 0% 0 B / 30 GiB
+  field "Pods": 0% 0 / 110
+  table "Capacity": Resource | Allocatable | Capacity
+    row: cpu | 3.92 cores | 4
+    row: ephemeral-storage | 92.3G | 100 GiB
+    row: memory | 30 GiB | 32 GiB
+    row: pods | 110 | 110
+  table "Taints": Key | Value | Effect
+  empty: No taints
+  condition "MemoryPressure": True, KubeletHasInsufficientMemory, kubelet has insufficient memory available: 312Mi of 32Gi are left, below the soft eviction threshold of 500Mi since 4 minutes, 2026-12-19T09:00:00Z
+  condition "DiskPressure": False, KubeletHasNoDiskPressure, kubelet has no disk pressure, 2026-12-19T09:00:00Z
+  condition "KernelDeadlock": False, KernelHasNoDeadlock, kernel has no deadlock, 2026-12-19T09:00:00Z
+  condition "Ready": Unknown, NodeStatusUnknown, Kubelet stopped posting node status., 2026-12-19T09:00:00Z
+  chart: area, auto, 1h
+    series "CPU": 0 points, loading
+  events: of Node worker-1
+  button "Uncordon": patch, disabled Read-only mode is on for prod
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/core-ui/node/loading">loading</a></summary>
+
+```text
+detailTab "Node"
+  field "CPU requested": (loading)
+  field "Memory requested": (loading)
+  field "Pods": (loading)
+  table "Capacity": Resource | Allocatable | Capacity
+    row: cpu | 3.92 cores | 4
+    row: ephemeral-storage | 92.3G | 100 GiB
+    row: memory | 30 GiB | 32 GiB
+    row: pods | 110 | 110
+  table "Taints": Key | Value | Effect
+    row: dedicated | gpu | NoSchedule (warn)
+    row: node.kubernetes.io/memory-pressure | — | NoExecute (error)
+  condition "MemoryPressure": True, KubeletHasInsufficientMemory, kubelet has insufficient memory available: 312Mi of 32Gi are left, below the soft eviction threshold of 500Mi since 4 minutes, 2026-12-19T09:00:00Z
+  condition "DiskPressure": False, KubeletHasNoDiskPressure, kubelet has no disk pressure, 2026-12-19T09:00:00Z
+  condition "KernelDeadlock": False, KernelHasNoDeadlock, kernel has no deadlock, 2026-12-19T09:00:00Z
+  condition "Ready": Unknown, NodeStatusUnknown, Kubelet stopped posting node status., 2026-12-19T09:00:00Z
+  chart: area, auto, 1h
+    series "CPU": 0 points, loading
+  events: of Node worker-1
+  button "Cordon": patch
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/core-ui/node/no-permission">no-permission</a></summary>
+
+```text
+detailTab "Node"
+  field "CPU requested": (error: data source pods failed: pods is forbidden: User "dev" cannot list resource "pods" in API group "" at the cluster scope)
+  field "Memory requested": (error: data source pods failed: pods is forbidden: User "dev" cannot list resource "pods" in API group "" at the cluster scope)
+  field "Pods": (error: data source pods failed: pods is forbidden: User "dev" cannot list resource "pods" in API group "" at the cluster scope)
+  table "Capacity": Resource | Allocatable | Capacity
+    row: cpu | 3.92 cores | 4
+    row: ephemeral-storage | 92.3G | 100 GiB
+    row: memory | 30 GiB | 32 GiB
+    row: pods | 110 | 110
+  table "Taints": Key | Value | Effect
+    row: dedicated | gpu | NoSchedule (warn)
+    row: node.kubernetes.io/memory-pressure | — | NoExecute (error)
+  condition "MemoryPressure": True, KubeletHasInsufficientMemory, kubelet has insufficient memory available: 312Mi of 32Gi are left, below the soft eviction threshold of 500Mi since 4 minutes, 2026-12-19T09:00:00Z
+  condition "DiskPressure": False, KubeletHasNoDiskPressure, kubelet has no disk pressure, 2026-12-19T09:00:00Z
+  condition "KernelDeadlock": False, KernelHasNoDeadlock, kernel has no deadlock, 2026-12-19T09:00:00Z
+  condition "Ready": Unknown, NodeStatusUnknown, Kubelet stopped posting node status., 2026-12-19T09:00:00Z
+  chart: area, auto, 1h
+    series "CPU": 0 points, loading
+  events: of Node worker-1
+  button "Cordon": patch
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/core-ui/node/pressure">pressure</a></summary>
+
+```text
+detailTab "Node"
+  field "CPU requested": 66% 2.6 / 3.92 cores
+  field "Memory requested": 44% 13.1 / 30 GiB
+  field "Pods": 2% 2 / 110
+  table "Capacity": Resource | Allocatable | Capacity
+    row: cpu | 3.92 cores | 4
+    row: ephemeral-storage | 92.3G | 100 GiB
+    row: memory | 30 GiB | 32 GiB
+    row: pods | 110 | 110
+  table "Taints": Key | Value | Effect
+    row: dedicated | gpu | NoSchedule (warn)
+    row: node.kubernetes.io/memory-pressure | — | NoExecute (error)
+  condition "MemoryPressure": True, KubeletHasInsufficientMemory, kubelet has insufficient memory available: 312Mi of 32Gi are left, below the soft eviction threshold of 500Mi since 4 minutes, 2026-12-19T09:00:00Z
+  condition "DiskPressure": False, KubeletHasNoDiskPressure, kubelet has no disk pressure, 2026-12-19T09:00:00Z
+  condition "KernelDeadlock": False, KernelHasNoDeadlock, kernel has no deadlock, 2026-12-19T09:00:00Z
+  condition "Ready": Unknown, NodeStatusUnknown, Kubelet stopped posting node status., 2026-12-19T09:00:00Z
+  chart: area, auto, 1h
+    series "CPU": 4 points
+  events: of Node worker-1
+  button "Cordon": patch
+```
+
+</details>
+
+## core-ui: pod
+
+```yaml
+# Row 11 of docs/PLUGIN_UI.md, section 12: a Pod.
+schema: ui/1.0
+slot: detailTab
+id: pod
+label: Pod
+gvr: core.v1.pods
+let:
+  statuses: "status.?containerStatuses.orValue([])"
+  waiting: "let.statuses.filter(s, s.?state.?waiting.?reason.orValue('') in ['CrashLoopBackOff', 'ImagePullBackOff', 'ErrImagePull', 'CreateContainerConfigError'])"
+  running: "status.?phase.orValue('') == 'Running'"
+blocks:
+  - when: size(let.waiting) > 0
+    callout:
+      tone: error
+      title: "${plural(size(let.waiting), 'container')} cannot start"
+      body: "${let.waiting.map(c, c.name + ': ' + c.state.waiting.?message.orValue(c.state.waiting.reason)).join('. ')}"
+      actions:
+        - {label: Last logs, icon: scroll, openPanel: logs, container: "let.waiting[0].name"}
+  - when: size(let.waiting) > 0
+    events: {types: [Warning], compact: true}
+  - fields:
+      items:
+        - {label: Phase, value: {badge: "status.?phase.orValue('Unknown')"}}
+        - {label: Node, value: {ref: "has(spec.nodeName) ? ref('core.v1.nodes', '', spec.nodeName) : {}", empty: Not scheduled yet}}
+        - {label: Pod IP, value: {text: "status.?podIP.orValue('')", mono: true}}
+        - {label: Service account, value: {ref: "ref('core.v1.serviceaccounts', metadata.namespace, spec.?serviceAccountName.orValue('default'))"}}
+        - {label: Controlled by, value: {ref: controllerRef(metadata), showKind: true}, when: controllerRef(metadata) != null}
+        - {label: Quality of service, value: "status.?qosClass.orValue('')"}
+        - {label: Started, value: {time: "status.?startTime.orValue('')"}}
+  - section:
+      title: Containers
+      blocks:
+        - repeat: spec.containers
+          as: c
+          key: c.name
+          blocks:
+            - let: {state: "let.statuses.filter(s, s.name == c.name)[?0].orValue({})"}
+              card:
+                title: "${c.name}"
+                subtitle: "${c.image}"
+                icon: box
+                badge:
+                  badge: >-
+                    let.state.?state.?waiting.?reason.or(let.state.?state.?terminated.?reason)
+                    .orValue(let.state.?state.?running.hasValue() ? 'Running' : 'Pending')
+                blocks:
+                  - fields:
+                      items:
+                        - {label: Ready, value: {bool: "let.state.?ready.orValue(false)"}}
+                        - {label: Restarts, value: {number: "let.state.?restartCount.orValue(0)", tone: "let.state.?restartCount.orValue(0) > 5 ? 'warn' : 'neutral'"}}
+                        - {label: Tag, value: {text: parseImage(c.image).tag, mono: true}}
+                        - {label: CPU, value: {quantity: "c.?resources.?requests.?cpu.orValue('')", unit: cpu, of: "c.?resources.?limits.?cpu.orValue(null)"}}
+                        - {label: Memory, value: {quantity: "c.?resources.?requests.?memory.orValue('')", unit: bytes, of: "c.?resources.?limits.?memory.orValue(null)"}}
+                        - label: Last exit
+                          when: "let.state.?lastState.?terminated.hasValue()"
+                          value: {text: "let.state.lastState.terminated.?reason.orValue('') + ' (' + string(let.state.lastState.terminated.exitCode) + ')'", tone: error}
+                        - {label: Ports, value: {chips: "c.ports.map(p, string(p.containerPort) + '/' + p.?protocol.orValue('TCP'))"}, when: has(c.ports)}
+                actions:
+                  - {id: logs, label: Logs, icon: scroll, openPanel: logs, container: c.name}
+                  - {id: shell, label: Shell, icon: terminal, openPanel: terminal, container: c.name, disabledWhen: "!let.state.?state.?running.hasValue()", disabledReason: The container does not run}
+                  - {id: forward, label: Forward port, openPanel: portForward, port: "c.ports[0].containerPort", when: "has(c.ports) && 'portForward' in host.cluster.capabilities"}
+  - tabs:
+      - {id: conditions, label: Conditions, blocks: [{conditions: null}]}
+      - {id: logs, label: Logs, blocks: [{logs: {pod: self}}]}
+      - {id: terminal, label: Terminal, when: let.running, blocks: [{terminal: {pod: self}}]}
+      - {id: events, label: Events, blocks: [{events: {}}]}
+      - id: usage
+        label: Usage
+        blocks:
+          - chart:
+              kind: area
+              unit: cpu
+              series: [{label: CPU, usage: cpu}]
+              markers:
+                - {label: requested, value: "spec.containers.sumBy(c, cores(c.?resources.?requests.?cpu.orValue('0')))", tone: info}
+                - {label: limit, value: "spec.containers.sumBy(c, cores(c.?resources.?limits.?cpu.orValue('0')))", tone: warn}
+          - chart:
+              unit: bytes
+              series: [{label: Memory, usage: memory}]
+      - {id: yaml, label: YAML, blocks: [{yaml: {}}]}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/core-ui/pod/crashing">crashing</a></summary>
+
+```text
+detailTab "Pod"
+  callout "1 container cannot start": error, app: back-off 5m0s restarting failed container=app pod=web-7d9f6c-x2x9k
+    button "Last logs": openPanel
+  events: of Pod shop/web-7d9f6c-x2x9k
+  field "Phase": Running (ok)
+  field "Node": worker-1
+  field "Pod IP": 10.0.3.7
+  field "Service account": web
+  field "Quality of service": —
+  field "Started": —
+  section "Containers"
+    card "app": registry.example.com/shop/web:4.2.0, CrashLoopBackOff (error)
+      button "Logs": openPanel
+      button "Shell": openPanel, disabled The container does not run
+      field "Ready": No
+      field "Restarts": 12 (warn)
+      field "Tag": 4.2.0
+      field "CPU": 100m / 500m
+      field "Memory": 128 / 256 MiB
+      field "Last exit": Error (1) (error)
+      field "Ports": [8080/TCP] [9090/UDP]
+    card "metrics": registry.example.com/metrics:2, Running (ok)
+      button "Logs": openPanel
+      button "Shell": openPanel
+      field "Ready": Yes
+      field "Restarts": 0
+      field "Tag": 2
+      field "CPU": —
+      field "Memory": 32 MiB
+  tab "Conditions": open
+    condition "Ready": False, ContainersNotReady, containers with unready status: [app], 2026-12-20T11:50:00Z
+  tab "Logs"
+  tab "Terminal"
+  tab "Events"
+  tab "Usage"
+  tab "YAML"
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/core-ui/pod/running">running</a></summary>
+
+```text
+detailTab "Pod"
+  field "Phase": Running (ok)
+  field "Node": worker-1
+  field "Pod IP": 10.0.3.7
+  field "Service account": web
+  field "Controlled by": ReplicaSet web-7d9f6c
+  field "Quality of service": —
+  field "Started": —
+  section "Containers"
+    card "app": registry.example.com/shop/web:4.2.0, Running (ok)
+      button "Logs": openPanel
+      button "Shell": openPanel
+      button "Forward port": openPanel
+      field "Ready": Yes
+      field "Restarts": 2
+      field "Tag": 4.2.0
+      field "CPU": 100m / 500m
+      field "Memory": 128 / 256 MiB
+      field "Last exit": OOMKilled (137) (error)
+      field "Ports": [8080/TCP] [9090/UDP]
+    card "metrics": registry.example.com/metrics:2, Running (ok)
+      button "Logs": openPanel
+      button "Shell": openPanel
+      field "Ready": Yes
+      field "Restarts": 0
+      field "Tag": 2
+      field "CPU": —
+      field "Memory": 32 MiB
+  tab "Conditions": open
+    condition "Ready": True, 2026-12-19T12:00:40Z
+    condition "PodScheduled": True, 2026-12-19T12:00:00Z
+  tab "Logs"
+  tab "Terminal"
+  tab "Events"
+  tab "Usage"
+  tab "YAML"
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/core-ui/pod/unscheduled">unscheduled</a></summary>
+
+```text
+detailTab "Pod"
+  field "Phase": Pending (info)
+  field "Node": Not scheduled yet
+  field "Pod IP": —
+  field "Service account": web
+  field "Controlled by": ReplicaSet web-7d9f6c
+  field "Quality of service": —
+  field "Started": —
+  section "Containers"
+    card "app": registry.example.com/shop/web:4.2.0, Pending (info)
+      button "Logs": openPanel
+      button "Shell": openPanel, disabled The container does not run
+      field "Ready": No
+      field "Restarts": 0
+      field "Tag": 4.2.0
+      field "CPU": 100m / 500m
+      field "Memory": 128 / 256 MiB
+      field "Ports": [8080/TCP] [9090/UDP]
+    card "metrics": registry.example.com/metrics:2, Pending (info)
+      button "Logs": openPanel
+      button "Shell": openPanel, disabled The container does not run
+      field "Ready": No
+      field "Restarts": 0
+      field "Tag": 2
+      field "CPU": —
+      field "Memory": 32 MiB
+  tab "Conditions": open
+    condition "PodScheduled": False, Unschedulable, 0/3 nodes are available: 3 Insufficient cpu.
+  tab "Logs"
+  tab "Events"
+  tab "Usage"
+  tab "YAML"
+```
+
+</details>
+
+## core-ui: pvc
+
+```yaml
+# Row 16 of docs/PLUGIN_UI.md, section 12: a PersistentVolumeClaim, with a dialog
+# to make it larger where its storage class lets it grow.
+schema: ui/1.0
+slot: detailTab
+id: pvc
+label: Volume
+gvr: core.v1.persistentvolumeclaims
+data:
+  class:
+    lookup: {gvr: storage.k8s.io.v1.storageclasses, name: "spec.?storageClassName.orValue('')"}
+let:
+  requested: spec.resources.requests.storage
+  size: status.?capacity.?storage.orValue('')
+  grows: "sources.class.state == 'ready' && data.class != null && data.class.?allowVolumeExpansion.orValue(false)"
+  resizing: "let.size != '' && quantity(let.size).compareTo(quantity(let.requested)) < 0"
+blocks:
+  - when: "status.?phase.orValue('') == 'Pending'"
+    callout: {tone: warn, title: Waits for a volume, body: "Nothing has bound this claim yet. Its events say what is missing."}
+  - when: let.resizing
+    callout: {tone: info, title: "Growing to ${formatQuantity(let.requested, 'bytes')}", body: "${status.?conditions.orValue([]).map(c, c.?message.orValue(c.type)).join(' ')}"}
+  - fields:
+      items:
+        - {label: Phase, value: {badge: "status.?phase.orValue('Unknown')"}}
+        - {label: Size, value: {quantity: let.size, unit: bytes, empty: Not bound}}
+        - {label: Requested, value: {quantity: let.requested, unit: bytes}}
+        - {label: Storage class, value: {ref: "has(spec.storageClassName) ? ref('storage.k8s.io.v1.storageclasses', '', spec.storageClassName) : {}"}}
+        - {label: Access modes, value: {chips: spec.accessModes}}
+        - {label: Volume, value: {ref: "has(spec.volumeName) ? ref('core.v1.persistentvolumes', '', spec.volumeName) : {}", empty: Not bound}}
+        - {label: Volume mode, value: "spec.?volumeMode.orValue('Filesystem')"}
+  - actions:
+      - id: expand
+        label: Expand
+        icon: gauge
+        dialog: expand
+        disabledWhen: "!let.grows || let.size == ''"
+        disabledReason: >-
+          ${let.size == '' ? 'The claim has no volume yet' : sources.class.state != 'ready' ? 'Its storage class is not known'
+          : 'Its storage class does not allow volumes to grow'}
+dialogs:
+  expand:
+    title: "Expand ${metadata.name}"
+    form:
+      inputs:
+        - id: size
+          label: New size
+          type: quantity
+          unit: bytes
+          required: true
+          default: let.requested
+          help: A volume cannot be made smaller again.
+          validate:
+            - {rule: "quantity(input.size).compareTo(quantity(let.requested)) > 0", message: "Give more than the ${let.requested} that it asks for now."}
+    submit:
+      label: Expand
+      patch: {body: "{'spec': {'resources': {'requests': {'storage': input.size}}}}"}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/core-ui/pvc/bound">bound</a></summary>
+
+```text
+detailTab "Volume"
+  field "Phase": Bound (ok)
+  field "Size": 20 GiB
+  field "Requested": 20 GiB
+  field "Storage class": fast
+  field "Access modes": [ReadWriteOnce]
+  field "Volume": pvc-9c000000-0000-4000-8000-000000000001
+  field "Volume mode": Filesystem
+  button "Expand": dialog
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/core-ui/pvc/expand">expand</a></summary>
+
+```text
+detailTab "Volume"
+  dialog "Expand data-postgres-0"
+    input "New size": quantity, 10Gi, required, Give more than the 20Gi that it asks for now., A volume cannot be made smaller again.
+    button "Expand": patch
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/core-ui/pvc/growing">growing</a></summary>
+
+```text
+detailTab "Volume"
+  callout: error: ui/pvc.yaml:20:48: formatQuantity: unknown unit "bytes" (auto, binary, decimal or cores)
+  field "Phase": Bound (ok)
+  field "Size": 20 GiB
+  field "Requested": 40 GiB
+  field "Storage class": fast
+  field "Access modes": [ReadWriteOnce]
+  field "Volume": pvc-9c000000-0000-4000-8000-000000000001
+  field "Volume mode": Filesystem
+  button "Expand": dialog
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/core-ui/pvc/no-permission">no-permission</a></summary>
+
+```text
+detailTab "Volume"
+  field "Phase": Bound (ok)
+  field "Size": 20 GiB
+  field "Requested": 20 GiB
+  field "Storage class": fast
+  field "Access modes": [ReadWriteOnce]
+  field "Volume": pvc-9c000000-0000-4000-8000-000000000001
+  field "Volume mode": Filesystem
+  button "Expand": dialog, disabled Its storage class is not known
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/core-ui/pvc/pending">pending</a></summary>
+
+```text
+detailTab "Volume"
+  callout "Waits for a volume": warn, Nothing has bound this claim yet. Its events say what is missing.
+  field "Phase": Pending (info)
+  field "Size": Not bound
+  field "Requested": 20 GiB
+  field "Storage class": slow
+  field "Access modes": [ReadWriteOnce]
+  field "Volume": Not bound
+  field "Volume mode": Filesystem
+  button "Expand": dialog, disabled The claim has no volume yet
+```
+
+</details>
+
 ## crossplane-ui: trace
 
 ```yaml
@@ -523,6 +1628,281 @@ detailTab "Composition"
     row: ParameterGroup | ParameterGroup/orders-7k2pq-params
     row: Role | (error: ui/trace.yaml:25:38: refOf: a reference needs a kind and a name)
   button "Pause": patch
+```
+
+</details>
+
+## external-secrets-ui: externalsecret
+
+```yaml
+# Row 38 of docs/PLUGIN_UI.md, section 12: an ExternalSecret.
+schema: ui/1.0
+slot: detailTab
+id: externalsecret
+label: Sync
+gvr: external-secrets.io.v1.externalsecrets
+let:
+  target: "spec.?target.?name.orValue(metadata.name)"
+  interval: "spec.?refreshInterval.orValue('1h')"
+blocks:
+  - when: "conditionStatus(self, 'Ready') == 'False'"
+    callout:
+      tone: error
+      title: "The Secret ${let.target} is not up to date"
+      body: "${condition(self, 'Ready').?message.orValue('')}"
+  - fields:
+      items:
+        - {label: State, value: {badge: "condition(self, 'Ready').?reason.orValue('Unknown')", tone: readiness(self).tone}}
+        - {label: Last sync, value: {time: "status.?refreshTime.orValue('')", empty: never}}
+        - label: Next sync
+          when: "has(status.refreshTime) && seconds(let.interval) > 0.0"
+          value: {time: "t(status.refreshTime) + duration(let.interval)"}
+        - {label: Every, value: {duration: let.interval}, when: seconds(let.interval) > 0.0}
+        - {label: Every, value: "'Never again: its interval is 0'", when: seconds(let.interval) == 0.0}
+        - {label: Secret, value: {ref: "ref('core.v1.secrets', metadata.namespace, let.target)"}}
+        - {label: Store, value: {ref: "{'group': 'external-secrets.io', 'kind': spec.secretStoreRef.?kind.orValue('SecretStore'), 'namespace': metadata.namespace, 'name': spec.secretStoreRef.name}", showKind: true}, when: has(spec.secretStoreRef)}
+        - {label: When this is deleted, value: "spec.?target.?creationPolicy.orValue('Owner') == 'Owner' ? 'The Secret goes, too' : 'The Secret stays'"}
+  - table:
+      title: Keys
+      rows: "spec.?data.orValue([])"
+      empty: "Every key of the store that dataFrom finds"
+      columns:
+        - {label: Key, value: {text: row.secretKey, mono: true, maxLines: 0}}
+        - {label: From, value: {text: "row.remoteRef.key + (has(row.remoteRef.property) ? ' · ' + row.remoteRef.property : '')", mono: true, maxLines: 0}}
+        - {label: Version, value: {text: "row.remoteRef.?version.orValue('')", empty: latest}}
+  - conditions: null
+  - actions:
+      - id: sync
+        label: Sync now
+        icon: refresh-cw
+        intent: primary
+        patch: {body: "{'metadata': {'annotations': {'force-sync': string(host.now)}}}"}
+        onSuccess: {toast: "Asked for ${let.target} to be synced"}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/external-secrets-ui/externalsecret/failed">failed</a></summary>
+
+```text
+detailTab "Sync"
+  read-only: Read-only mode is on for prod
+  callout "The Secret database-credentials is not up to date": error, could not get secret data from provider
+  field "State": SecretSyncedError (error)
+  field "Last sync": 2026-12-20T11:20:00Z
+  field "Next sync": 2026-12-20T12:20:00Z
+  field "Every": 1h
+  field "Secret": database-credentials
+  field "Store": ClusterSecretStore vault
+  field "When this is deleted": The Secret goes, too
+  table "Keys": Key | From | Version
+    row: username | shop/database · username | latest
+    row: password | shop/database · password | 3
+  condition "Ready": False, SecretSyncedError, could not get secret data from provider, 2026-12-20T11:20:00Z
+  button "Sync now": patch, disabled Read-only mode is on for prod
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/external-secrets-ui/externalsecret/new">new</a></summary>
+
+```text
+detailTab "Sync"
+  field "State": Unknown
+  field "Last sync": never
+  field "Every": Never again: its interval is 0
+  field "Secret": database
+  field "Store": ClusterSecretStore vault
+  field "When this is deleted": The Secret goes, too
+  table "Keys": Key | From | Version
+  empty: Every key of the store that dataFrom finds
+  button "Sync now": patch
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/external-secrets-ui/externalsecret/synced">synced</a></summary>
+
+```text
+detailTab "Sync"
+  field "State": SecretSynced (ok)
+  field "Last sync": 2026-12-20T11:20:00Z
+  field "Next sync": 2026-12-20T12:20:00Z
+  field "Every": 1h
+  field "Secret": database-credentials
+  field "Store": ClusterSecretStore vault
+  field "When this is deleted": The Secret goes, too
+  table "Keys": Key | From | Version
+    row: username | shop/database · username | latest
+    row: password | shop/database · password | 3
+  condition "Ready": True, SecretSynced, secret synced, 2026-11-01T00:00:10Z
+  button "Sync now": patch
+```
+
+</details>
+
+## flux-ui: helmrelease
+
+```yaml
+# Row 26 of docs/PLUGIN_UI.md, section 12: a Flux HelmRelease.
+schema: ui/1.0
+slot: detailTab
+id: helmrelease
+label: Flux
+gvr: helm.toolkit.fluxcd.io.v2.helmreleases
+let:
+  state: readiness(self)
+  history: "status.?history.orValue([])"
+  chart: "spec.?chart.?spec.orValue({})"
+  source: "has(spec.chartRef) ? spec.chartRef : let.chart.sourceRef"
+blocks:
+  - fields:
+      layout: inline
+      items:
+        - {label: State, value: {badge: let.state.state, tone: let.state.tone}}
+        - {label: Chart, value: "has(spec.chartRef) ? spec.chartRef.name : let.chart.?chart.orValue('')"}
+        - {label: Version, value: {text: "let.history[?0].?chartVersion.or(let.chart.?version).orValue('*')", mono: true}}
+        - {label: Interval, value: {duration: spec.interval}}
+  - when: "let.state.state == 'Failed'"
+    callout:
+      tone: error
+      title: "${let.state.reason}"
+      body: "${let.state.message}"
+      actions: [{label: Events, navigate: {to: tab, tab: events}}]
+  - fields:
+      items:
+        - {label: Source, value: {ref: "{'group': 'source.toolkit.fluxcd.io', 'kind': let.source.kind, 'namespace': let.source.?namespace.orValue(metadata.namespace), 'name': let.source.name}", showKind: true}}
+        - {label: Release, value: "spec.?targetNamespace.orValue(metadata.namespace) + '/' + spec.?releaseName.orValue(metadata.name)"}
+        - {label: Last attempt, value: {text: "status.?lastAttemptedRevision.orValue('')", mono: true}}
+        - {label: Failures, value: {number: "status.?failures.orValue(0)", tone: "status.?failures.orValue(0) > 0 ? 'error' : 'neutral'"}}
+        - {label: Install failures, value: {number: status.installFailures, tone: error}, when: "status.?installFailures.orValue(0) > 0"}
+        - {label: Upgrade failures, value: {number: status.upgradeFailures, tone: error}, when: "status.?upgradeFailures.orValue(0) > 0"}
+  - actions:
+      - id: reconcile
+        label: Reconcile
+        icon: refresh-cw
+        intent: primary
+        disabledWhen: "spec.?suspend.orValue(false)"
+        disabledReason: It is suspended
+        patch: {body: "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now)}}}"}
+      - id: suspend
+        label: Suspend
+        when: "!spec.?suspend.orValue(false)"
+        patch: {body: "{'spec': {'suspend': true}}", undo: {body: "{'spec': {'suspend': null}}"}}
+      - id: resume
+        label: Resume
+        when: "spec.?suspend.orValue(false)"
+        patch: {body: "{'spec': {'suspend': null}}"}
+      - id: force
+        label: Force an upgrade
+        when: "!spec.?suspend.orValue(false)"
+        patch: {body: "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now), 'reconcile.fluxcd.io/forceAt': string(host.now)}}}"}
+        confirm: {title: "Upgrade ${metadata.name} even if nothing changed?", preview: true}
+      - id: reset
+        label: Reset failures
+        when: "status.?failures.orValue(0) > 0 && !spec.?suspend.orValue(false)"
+        patch: {body: "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now), 'reconcile.fluxcd.io/resetAt': string(host.now)}}}"}
+  - section:
+      title: History
+      blocks:
+        - when: size(let.history) == 0
+          text: Nothing was released yet
+        - when: size(let.history) > 0
+          timeline:
+            items: let.history
+            item:
+              time: item.lastDeployed
+              title: "Revision ${item.version}: ${item.chartName} ${item.chartVersion}"
+              body: "${item.status}${has(item.appVersion) ? ', app ' + item.appVersion : ''}"
+              tone: "{'deployed': 'ok', 'failed': 'error'}[?item.status].orValue('neutral')"
+  - when: has(status.inventory)
+    table:
+      title: "Inventory (${total})"
+      rows: status.inventory.entries
+      paged: true
+      rowKey: row.id
+      # <namespace>_<name>_<group>_<kind>
+      let: {id: "row.id.split('_')"}
+      columns:
+        - {label: Kind, value: "let.id[3]"}
+        - {label: Name, value: {ref: "{'group': let.id[2], 'kind': let.id[3], 'namespace': let.id[0], 'name': let.id[1], 'text': let.id[1]}"}}
+        - {label: Namespace, value: "let.id[0]"}
+  - conditions: null
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/flux-ui/helmrelease/failed">failed</a></summary>
+
+```text
+detailTab "Flux"
+  field "State": Failed (error)
+  field "Chart": web
+  field "Version": 1.6.0
+  field "Interval": 10m
+  callout "UpgradeFailed": error, Helm upgrade failed for release shop/web with chart web@1.6.0: cannot patch "web" with kind Deployment: Deployment.apps "web" is invalid: spec.selector: Invalid value: field is immutable
+    button "Events": navigate
+  field "Source": HelmRepository example
+  field "Release": shop/web
+  field "Last attempt": 1.6.0
+  field "Failures": 4 (error)
+  field "Upgrade failures": 3 (error)
+  button "Reconcile": patch
+  button "Suspend": patch
+  button "Force an upgrade": patch, asks Upgrade web even if nothing changed?
+  button "Reset failures": patch
+  section "History"
+    entry "Revision 4: web 1.6.0": 2026-12-20T11:30:00Z, failed, app 4.3, error
+    entry "Revision 3: web 1.5.1": 2026-12-19T08:15:00Z, deployed, app 4.2, ok
+  table "Inventory (3)": Kind | Name | Namespace
+    row: Service | web | shop
+    row: Deployment | web | shop
+    row: ClusterRole | web-reader | —
+  condition "Ready": False, UpgradeFailed, Helm upgrade failed for release shop/web with chart web@1.6.0: cannot patch "web" with kind Deployment: Deployment.apps "web" is invalid: spec.selector: Invalid value: field is immutable, 2026-12-20T11:30:00Z
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/flux-ui/helmrelease/ready">ready</a></summary>
+
+```text
+detailTab "Flux"
+  field "State": Ready (ok)
+  field "Chart": web
+  field "Version": 1.5.1
+  field "Interval": 10m
+  field "Source": HelmRepository example
+  field "Release": shop/web
+  field "Last attempt": 1.5.1
+  field "Failures": 0
+  button "Reconcile": patch
+  button "Suspend": patch
+  button "Force an upgrade": patch, asks Upgrade web even if nothing changed?
+  section "History"
+    entry "Revision 3: web 1.5.1": 2026-12-19T08:15:00Z, deployed, app 4.2, ok
+    entry "Revision 2: web 1.5.0": 2026-12-12T14:30:00Z, superseded, app 4.1
+  table "Inventory (3)": Kind | Name | Namespace
+    row: Service | web | shop
+    row: Deployment | web | shop
+    row: ClusterRole | web-reader | —
+  condition "Ready": True, UpgradeSucceeded, Helm upgrade succeeded for release shop/web.v3 with chart web@1.5.1, 2026-12-19T08:15:00Z
+  condition "Released": True, UpgradeSucceeded, Helm upgrade succeeded for release shop/web.v3 with chart web@1.5.1, 2026-12-19T08:15:00Z
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/flux-ui/helmrelease/suspended-new">suspended-new</a></summary>
+
+```text
+detailTab "Flux"
+  field "State": Suspended (warn)
+  field "Chart": web
+  field "Version": 1.5.x
+  field "Interval": 10m
+  field "Source": HelmRepository example
+  field "Release": shop/web
+  field "Last attempt": —
+  field "Failures": 0
+  button "Reconcile": patch, disabled It is suspended
+  button "Resume": patch
+  section "History"
+    text: Nothing was released yet
 ```
 
 </details>
@@ -943,6 +2323,1043 @@ detailTab "Hello"
 
 </details>
 
+## helm-ui: release
+
+```yaml
+# Row 24 of docs/PLUGIN_UI.md, section 12: a Helm release, as a page of the plugin:
+# /c/<cluster>/p/helm-ui/release?namespace=shop&name=web. klados keeps the Secret of
+# a release without its content, so a data function reads and unpacks it.
+schema: ui/1.0
+slot: page
+id: release
+label: "${params.?name.orValue('Helm release')}"
+icon: package
+data:
+  history: {fn: history, args: {namespace: "params.?namespace.orValue('')", name: "params.?name.orValue('')"}}
+  shown: {fn: revision, args: {namespace: "params.?namespace.orValue('')", name: "params.?name.orValue('')", revision: "params.?revision.orValue('')"}}
+  before: {fn: revision, args: {namespace: "params.?namespace.orValue('')", name: "params.?name.orValue('')", revision: "params.?compare.orValue('')"}, when: "params.?compare.orValue('') != ''"}
+blocks:
+  - when: "params.?name.orValue('') == ''"
+    emptyState: {icon: package, title: No release is chosen, body: Open one from the list of releases.}
+  - when: "params.?name.orValue('') != ''"
+    group:
+      blocks:
+        - fields:
+            layout: inline
+            items:
+              - {label: Status, value: {badge: data.shown.status, tone: "{'deployed': 'ok', 'failed': 'error', 'superseded': 'neutral'}[?data.shown.status].orValue('info')"}}
+              - {label: Chart, value: "data.shown.chart + ' ' + data.shown.version"}
+              - {label: App version, value: "data.shown.?appVersion.orValue('')"}
+              - {label: Revision, value: {number: data.shown.revision}}
+              - {label: Updated, value: {time: data.shown.updated}}
+        - when: "data.shown.status == 'failed'"
+          callout: {tone: error, title: The last action failed, body: "${data.shown.?description.orValue('')}"}
+        - when: "params.?compare.orValue('') != ''"
+          section:
+            title: "Changes since revision ${params.compare}"
+            actions:
+              - {label: Close, navigate: {to: page, page: release, params: {namespace: params.namespace, name: params.name}}}
+            blocks:
+              - diff: {left: data.before.manifest, right: data.shown.manifest}
+                leftLabel: "Revision ${data.before.revision}"
+                rightLabel: "Revision ${data.shown.revision}"
+                mode: unified
+        - tabs:
+            - id: history
+              label: History
+              blocks:
+                - table:
+                    rows: data.history
+                    rowKey: string(row.revision)
+                    defaultSort: {column: revision, desc: true}
+                    empty: No revisions
+                    columns:
+                      - {label: Revision, value: {number: row.revision}, align: start}
+                      - {label: Status, value: {badge: row.status, tone: "{'deployed': 'ok', 'failed': 'error'}[?row.status].orValue('neutral')"}}
+                      - {label: Chart version, value: {text: row.version, mono: true}}
+                      - {label: Updated, value: {time: row.updated}}
+                      - {label: Description, value: {text: "row.?description.orValue('')", maxLines: 0}}
+                    rowActions:
+                      - {id: show, label: Show, navigate: {to: page, page: release, params: {namespace: params.namespace, name: params.name, revision: string(row.revision)}}}
+                      - id: compare
+                        label: Compare
+                        navigate: {to: page, page: release, params: {namespace: params.namespace, name: params.name, revision: "params.?revision.orValue('')", compare: string(row.revision)}}
+            - id: values
+              label: Values
+              blocks:
+                - {code: data.shown.values, language: yaml}
+            - id: manifest
+              label: Manifest
+              blocks:
+                - {code: data.shown.manifest, language: yaml, maxLines: 60}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/helm-ui/release/changes">changes</a></summary>
+
+```text
+page "web"
+  field "Status": failed (error)
+  field "Chart": web 1.5.1
+  field "App version": 4.2
+  field "Revision": 3
+  field "Updated": 2026-12-19T08:15:00Z
+  callout "The last action failed": error, Upgrade "web" failed: post-upgrade hooks failed: job web-migrate: BackoffLimitExceeded
+  section "Changes since revision 2"
+    button "Close": navigate
+    diff: Revision 2 → Revision 3
+      before
+        | apiVersion: v1
+        | kind: Service
+        | metadata:
+        |   name: web
+        | spec:
+        |   ports:
+        |     - port: 80
+      after
+        | apiVersion: v1
+        | kind: Service
+        | metadata:
+        |   name: web
+        | spec:
+        |   ports:
+        |     - port: 8080
+  tab "History": open
+    table: Revision | Status | Chart version | Updated | Description
+      row: 1 | superseded | 1.4.0 | 2026-12-01T09:00:00Z | Install complete
+        button "Show": navigate
+        button "Compare": navigate
+      row: 2 | superseded | 1.5.0 | 2026-12-12T14:30:00Z | Upgrade complete
+        button "Show": navigate
+        button "Compare": navigate
+      row: 3 | failed (error) | 1.5.1 | 2026-12-19T08:15:00Z | Upgrade "web" failed: post-upgrade hooks failed: job web-migrate: BackoffLimitExceeded
+        button "Show": navigate
+        button "Compare": navigate
+  tab "Values"
+  tab "Manifest"
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/helm-ui/release/deployed">deployed</a></summary>
+
+```text
+page "web"
+  field "Status": deployed (ok)
+  field "Chart": web 1.5.1
+  field "App version": 4.2
+  field "Revision": 3
+  field "Updated": 2026-12-19T08:15:00Z
+  tab "History": open
+    table: Revision | Status | Chart version | Updated | Description
+      row: 1 | superseded | 1.4.0 | 2026-12-01T09:00:00Z | Install complete
+        button "Show": navigate
+        button "Compare": navigate
+      row: 2 | superseded | 1.5.0 | 2026-12-12T14:30:00Z | Upgrade complete
+        button "Show": navigate
+        button "Compare": navigate
+      row: 3 | deployed (ok) | 1.5.1 | 2026-12-19T08:15:00Z | Upgrade complete
+        button "Show": navigate
+        button "Compare": navigate
+  tab "Values"
+  tab "Manifest"
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/helm-ui/release/loading">loading</a></summary>
+
+```text
+page "web"
+  field "Status": (loading)
+  field "Chart": (loading)
+  field "App version": (loading)
+  field "Revision": (loading)
+  field "Updated": (loading)
+  callout: loading
+  tab "History": open
+    table: loading
+  tab "Values"
+  tab "Manifest"
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/helm-ui/release/no-permission">no-permission</a></summary>
+
+```text
+page "web"
+  field "Status": (error: data source shown failed: secrets is forbidden: User "dev" cannot list resource "secrets" in API group "" in the namespace "shop")
+  field "Chart": (error: data source shown failed: secrets is forbidden: User "dev" cannot list resource "secrets" in API group "" in the namespace "shop")
+  field "App version": (error: data source shown failed: secrets is forbidden: User "dev" cannot list resource "secrets" in API group "" in the namespace "shop")
+  field "Revision": (error: data source shown failed: secrets is forbidden: User "dev" cannot list resource "secrets" in API group "" in the namespace "shop")
+  field "Updated": (error: data source shown failed: secrets is forbidden: User "dev" cannot list resource "secrets" in API group "" in the namespace "shop")
+  callout: error: data source shown failed: secrets is forbidden: User "dev" cannot list resource "secrets" in API group "" in the namespace "shop"
+  tab "History": open
+    table: error: data source history failed: secrets is forbidden: User "dev" cannot list resource "secrets" in API group "" in the namespace "shop"
+  tab "Values"
+  tab "Manifest"
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/helm-ui/release/none-chosen">none-chosen</a></summary>
+
+```text
+page "Helm release"
+  empty "No release is chosen": Open one from the list of releases.
+```
+
+</details>
+
+## istio-ui: virtualservice
+
+```yaml
+# Row 31 of docs/PLUGIN_UI.md, section 12: an Istio VirtualService.
+schema: ui/1.0
+slot: detailTab
+id: virtualservice
+label: Routes
+gvr: networking.istio.io.v1.virtualservices
+data:
+  rules:
+    lookupAll: {gvr: networking.istio.io.v1.destinationrules, namespace: metadata.namespace}
+let:
+  messages: "status.?validationMessages.orValue([])"
+blocks:
+  - repeat: let.messages
+    as: m
+    blocks:
+      - callout:
+          tone: "{'ERROR': 'error', 'WARNING': 'warn'}[?m.?level.orValue('')].orValue('info')"
+          title: "${m.?type.?code.orValue('')} ${m.?type.?name.orValue('')}"
+          body: "${m.?message.orValue('')}"
+          actions: [{label: What this means, external: "m.?documentationUrl.orValue('')", when: has(m.documentationUrl)}]
+  - fields:
+      items:
+        - {label: Hosts, value: {chips: "spec.?hosts.orValue([])"}}
+        - label: Gateways
+          value:
+            chips: "spec.?gateways.orValue(['mesh'])"
+            item:
+              text: "item == 'mesh' ? 'every sidecar (mesh)' : item"
+              ref: "item == 'mesh' ? {} : ref('networking.istio.io.v1.gateways', item.contains('/') ? item.split('/')[0] : metadata.namespace, item.split('/')[size(item.split('/')) - 1])"
+  - section:
+      title: HTTP
+      blocks:
+        - repeat: "spec.?http.orValue([])"
+          as: route
+          empty: No HTTP routes
+          blocks:
+            - card:
+                title: "${route.?name.orValue('Route ' + string(index + 1))}"
+                blocks:
+                  - when: has(route.match)
+                    fields:
+                      items:
+                        - label: Matches
+                          value:
+                            chips: route.match
+                            item: {text: "item.?uri.?prefix.optMap(p, p + '*').or(item.?uri.?exact).or(item.?uri.?regex).or(item.?name).orValue('other rules')"}
+                  - when: "route.?match.orValue([]).exists(m, size(m) > 1 || !has(m.uri))"
+                    code: route.match
+                    title: All that it matches
+                    maxLines: 10
+                  - when: has(route.redirect)
+                    fields: {items: [{label: Redirects to, value: "route.redirect.?authority.orValue('') + route.redirect.?uri.orValue('')"}]}
+                  - when: "size(route.?route.orValue([])) > 0"
+                    table:
+                      rows: route.route
+                      let:
+                        # reviews, or reviews.shop.svc.cluster.local
+                        host: row.destination.host.split('.')
+                        rule: "sources.rules.state == 'ready' ? data.rules.filter(r, r.spec.host.split('.')[0] == row.destination.host.split('.')[0])[?0].orValue({}) : {}"
+                        subset: "row.destination.?subset.orValue('')"
+                      columns:
+                        - {label: Service, value: {ref: "{'gvr': 'core.v1.services', 'namespace': let.host[?1].orValue(metadata.namespace), 'name': let.host[0], 'text': row.destination.host}"}}
+                        - {label: Subset, value: {text: let.subset, tone: "sources.rules.state == 'ready' && let.subset != '' && !let.rule.?spec.?subsets.orValue([]).exists(s, s.name == let.subset) ? 'error' : 'neutral'"}}
+                        - {label: Labels, value: {labels: "let.rule.?spec.?subsets.orValue([]).filter(s, s.name == let.subset)[?0].?labels.orValue({})", filterLink: false}}
+                        - label: Weight
+                          value:
+                            meter: {value: "row.?weight.orValue(100)", max: "100"}
+                            label: "${row.?weight.orValue(100)}%"
+                            thresholds: []
+                  - when: has(route.timeout) || has(route.retries) || has(route.fault)
+                    fields:
+                      layout: inline
+                      items:
+                        - {label: Timeout, value: {duration: route.timeout}, when: has(route.timeout)}
+                        - {label: Retries, value: {number: route.retries.attempts}, when: has(route.retries)}
+                        - {label: Injected faults, value: {badge: "route.fault.transformList(k, v, k).join(', ')", tone: warn}, when: has(route.fault)}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/istio-ui/virtualservice/canary">canary</a></summary>
+
+```text
+detailTab "Routes"
+  field "Hosts": [reviews.shop.svc.cluster.local] [reviews.example.com]
+  field "Gateways": [every sidecar (mesh)] [istio-ingress/public]
+  section "HTTP"
+    card "canary"
+      field "Matches": [/reviews*] [other rules]
+      code "All that it matches": yaml
+        | - uri:
+        |     prefix: /reviews
+        | - headers:
+        |     end-user:
+        |       exact: tester
+      table: Service | Subset | Labels | Weight
+        row: reviews | v2 | version=v2 | 20% 20%
+        row: reviews.shop.svc.cluster.local | v1 | version=v1 | 80% 80%
+      field "Timeout": 2s
+      field "Retries": 3
+    card "Route 2"
+      table: Service | Subset | Labels | Weight
+        row: reviews | v3 (error) | — | 100% 100%
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/istio-ui/virtualservice/messages">messages</a></summary>
+
+```text
+detailTab "Routes"
+  callout "IST0101 ReferencedResourceNotFound": error
+    button "What this means": external
+  field "Hosts": [reviews.shop.svc.cluster.local] [reviews.example.com]
+  field "Gateways": [every sidecar (mesh)] [istio-ingress/public]
+  section "HTTP"
+    card "Route 1"
+      field "Matches": [/old]
+      field "Redirects to": www.example.com/
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/istio-ui/virtualservice/no-permission">no-permission</a></summary>
+
+```text
+detailTab "Routes"
+  field "Hosts": [reviews.shop.svc.cluster.local] [reviews.example.com]
+  field "Gateways": [every sidecar (mesh)] [istio-ingress/public]
+  section "HTTP"
+    card "canary"
+      field "Matches": [/reviews*] [other rules]
+      code "All that it matches": yaml
+        | - uri:
+        |     prefix: /reviews
+        | - headers:
+        |     end-user:
+        |       exact: tester
+      table: Service | Subset | Labels | Weight
+        row: reviews | v2 | — | 20% 20%
+        row: reviews.shop.svc.cluster.local | v1 | — | 80% 80%
+      field "Timeout": 2s
+      field "Retries": 3
+    card "Route 2"
+      table: Service | Subset | Labels | Weight
+        row: reviews | v3 | — | 100% 100%
+```
+
+</details>
+
+## karpenter-ui: nodepool
+
+```yaml
+# Row 34 of docs/PLUGIN_UI.md, section 12: a Karpenter NodePool with its NodeClaims.
+schema: ui/1.0
+slot: detailTab
+id: nodepool
+label: Capacity
+gvr: karpenter.sh.v1.nodepools
+views:
+  claims:
+    gvr: karpenter.sh.v1.nodeclaims
+    labelSelector: "{'karpenter.sh/nodepool': metadata.name}"
+    facets: {ready: "conditionStatus(self, 'Ready')", drifted: "conditionStatus(self, 'Drifted')"}
+let:
+  limits: "spec.?limits.orValue({})"
+  used: "status.?resources.orValue({})"
+  disruption: "spec.?disruption.orValue({})"
+blocks:
+  - when: "conditionStatus(self, 'Ready') == 'False'"
+    callout: {tone: error, title: This pool cannot start nodes, body: "${condition(self, 'Ready').?message.orValue('')}"}
+  - stats:
+      items:
+        - {label: Nodes, value: {number: views.claims.count}, sub: "${views.claims.facets.ready[?'True'].orValue(0)} ready"}
+        - {label: Drifted, value: {number: "views.claims.facets.drifted[?'True'].orValue(0)"}, tone: "views.claims.facets.drifted[?'True'].orValue(0) > 0 ? 'warn' : 'neutral'"}
+        - {label: Weight, value: {number: "spec.?weight.orValue(0)"}}
+  - section:
+      title: Limits
+      blocks:
+        - when: size(let.limits) == 0
+          text: "This pool has no limits: it grows as long as pods wait for a node."
+          tone: warn
+        - when: size(let.limits) > 0
+          table:
+            rows: "let.limits.transformList(k, v, {'name': k, 'limit': v, 'used': let.used[?k].orValue('0')})"
+            columns:
+              - {label: Resource, value: {text: row.name, mono: true, maxLines: 0}}
+              - {label: Used, value: {quantity: row.used}}
+              - {label: Limit, value: {quantity: row.limit}}
+              - label: Share
+                value:
+                  meter: {value: row.used, max: row.limit}
+                  label: "${percent(row.used, row.limit)}%"
+  - section:
+      title: Disruption
+      blocks:
+        - fields:
+            layout: inline
+            items:
+              - {label: Consolidates, value: {text: "let.disruption.?consolidationPolicy.orValue('WhenEmptyOrUnderutilized')", maxLines: 0}}
+              - {label: After, value: "let.disruption.?consolidateAfter.orValue('0s')"}
+              - {label: Nodes live for, value: "spec.template.spec.?expireAfter.orValue('720h')"}
+        - table:
+            title: Budgets
+            rows: "let.disruption.?budgets.orValue([{'nodes': '10%'}])"
+            columns:
+              - {label: At most, value: row.nodes}
+              - {label: Reasons, value: {chips: "row.?reasons.orValue(['any'])"}}
+              - {label: From, value: {text: "row.?schedule.orValue('')", mono: true, empty: always}}
+              - {label: For, value: {duration: "row.?duration.orValue('')"}}
+  - table:
+      title: Requirements
+      rows: "spec.template.spec.?requirements.orValue([])"
+      columns:
+        - {label: Key, value: {text: row.key, mono: true, maxLines: 0}}
+        - {label: Operator, value: row.operator}
+        - {label: Values, value: {chips: "row.?values.orValue([])"}}
+  - table:
+      title: "Nodes (${total})"
+      view: claims
+      empty: This pool has no nodes now
+      columns:
+        - {label: Name, value: metadata.name}
+        - {label: Node, value: {ref: "ref('core.v1.nodes', '', self.?status.?nodeName.orValue(''))"}, sortBy: "self.?status.?nodeName.orValue('')"}
+        - {label: Type, value: "metadata.?labels['node.kubernetes.io/instance-type'].orValue('')"}
+        - {label: Zone, value: "metadata.?labels['topology.kubernetes.io/zone'].orValue('')"}
+        - {label: Ready, value: {badge: "conditionStatus(self, 'Ready')"}}
+        - {label: Age, value: {time: metadata.creationTimestamp}}
+  - conditions: null
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/karpenter-ui/nodepool/loading">loading</a></summary>
+
+```text
+detailTab "Capacity"
+  field "Nodes": (loading)
+  field "Drifted": (loading)
+  field "Weight": 10
+  section "Limits"
+    table: Resource | Used | Limit | Share
+      row: cpu | 188 | 200 | 94% 94% (error)
+      row: memory | 512 GiB | 800 GiB | 64% 64%
+  section "Disruption"
+    field "Consolidates": WhenEmptyOrUnderutilized
+    field "After": 1m
+    field "Nodes live for": 720h
+    table "Budgets": At most | Reasons | From | For
+      row: 10% | [any] | always | —
+      row: 0 | [Drifted] [Underutilized] | 0 9 * * mon-fri | 8h
+  table "Requirements": Key | Operator | Values
+    row: karpenter.sh/capacity-type | In | [spot] [on-demand]
+    row: kubernetes.io/arch | In | [amd64]
+    row: karpenter.k8s.aws/instance-generation | Gt | [5]
+  table: Name | Node | Type | Zone | Ready | Age
+    rows: of karpenter.sh.v1.nodeclaims
+    button "Open": open
+  when empty: This pool has no nodes now
+  condition "ValidationSucceeded": True, ValidationSucceeded, 2026-11-01T00:00:00Z
+  condition "NodeClassReady": True, NodeClassReady, 2026-11-01T00:00:00Z
+  condition "Ready": True, Ready, 2026-11-01T00:00:00Z
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/karpenter-ui/nodepool/nearly-full">nearly-full</a></summary>
+
+```text
+detailTab "Capacity"
+  field "Nodes": 12, 11 ready
+  field "Drifted": 2, warn
+  field "Weight": 10
+  section "Limits"
+    table: Resource | Used | Limit | Share
+      row: cpu | 188 | 200 | 94% 94% (error)
+      row: memory | 512 GiB | 800 GiB | 64% 64%
+  section "Disruption"
+    field "Consolidates": WhenEmptyOrUnderutilized
+    field "After": 1m
+    field "Nodes live for": 720h
+    table "Budgets": At most | Reasons | From | For
+      row: 10% | [any] | always | —
+      row: 0 | [Drifted] [Underutilized] | 0 9 * * mon-fri | 8h
+  table "Requirements": Key | Operator | Values
+    row: karpenter.sh/capacity-type | In | [spot] [on-demand]
+    row: kubernetes.io/arch | In | [amd64]
+    row: karpenter.k8s.aws/instance-generation | Gt | [5]
+  table: Name | Node | Type | Zone | Ready | Age
+    rows: of karpenter.sh.v1.nodeclaims
+    button "Open": open
+  when empty: This pool has no nodes now
+  condition "ValidationSucceeded": True, ValidationSucceeded, 2026-11-01T00:00:00Z
+  condition "NodeClassReady": True, NodeClassReady, 2026-11-01T00:00:00Z
+  condition "Ready": True, Ready, 2026-11-01T00:00:00Z
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/karpenter-ui/nodepool/no-permission">no-permission</a></summary>
+
+```text
+detailTab "Capacity"
+  field "Nodes": (unavailable: You are not permitted to list these)
+  field "Drifted": (unavailable: You are not permitted to list these)
+  field "Weight": 10
+  section "Limits"
+    table: Resource | Used | Limit | Share
+      row: cpu | 188 | 200 | 94% 94% (error)
+      row: memory | 512 GiB | 800 GiB | 64% 64%
+  section "Disruption"
+    field "Consolidates": WhenEmptyOrUnderutilized
+    field "After": 1m
+    field "Nodes live for": 720h
+    table "Budgets": At most | Reasons | From | For
+      row: 10% | [any] | always | —
+      row: 0 | [Drifted] [Underutilized] | 0 9 * * mon-fri | 8h
+  table "Requirements": Key | Operator | Values
+    row: karpenter.sh/capacity-type | In | [spot] [on-demand]
+    row: kubernetes.io/arch | In | [amd64]
+    row: karpenter.k8s.aws/instance-generation | Gt | [5]
+  table: Name | Node | Type | Zone | Ready | Age
+    rows: of karpenter.sh.v1.nodeclaims
+    button "Open": open
+  when empty: This pool has no nodes now
+  condition "ValidationSucceeded": True, ValidationSucceeded, 2026-11-01T00:00:00Z
+  condition "NodeClassReady": True, NodeClassReady, 2026-11-01T00:00:00Z
+  condition "Ready": True, Ready, 2026-11-01T00:00:00Z
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/karpenter-ui/nodepool/not-ready">not-ready</a></summary>
+
+```text
+detailTab "Capacity"
+  callout "This pool cannot start nodes": error, NodeClass default is not found on the cluster
+  field "Nodes": 0, 0 ready
+  field "Drifted": 0
+  field "Weight": 0
+  section "Limits"
+    text: This pool has no limits: it grows as long as pods wait for a node.
+  section "Disruption"
+    field "Consolidates": WhenEmptyOrUnderutilized
+    field "After": 0s
+    field "Nodes live for": 720h
+    table "Budgets": At most | Reasons | From | For
+      row: 10% | [any] | always | —
+  table "Requirements": Key | Operator | Values
+    row: karpenter.sh/capacity-type | In | [spot] [on-demand]
+    row: kubernetes.io/arch | In | [amd64]
+    row: karpenter.k8s.aws/instance-generation | Gt | [5]
+  table: Name | Node | Type | Zone | Ready | Age
+    rows: of karpenter.sh.v1.nodeclaims
+    button "Open": open
+  when empty: This pool has no nodes now
+  condition "Ready": False, NodeClassReadinessUnknown, NodeClass default is not found on the cluster, 2026-12-20T10:00:00Z
+```
+
+</details>
+
+## keda-ui: scaledobject
+
+```yaml
+# Row 37 of docs/PLUGIN_UI.md, section 12: a KEDA ScaledObject.
+schema: ui/1.0
+slot: detailTab
+id: scaledobject
+label: Scaling
+gvr: keda.sh.v1alpha1.scaledobjects
+data:
+  hpa:
+    lookup: {gvr: autoscaling.v2.horizontalpodautoscalers, namespace: metadata.namespace, name: "status.?hpaName.orValue('keda-hpa-' + metadata.name)"}
+let:
+  annotations: "metadata.?annotations.orValue({})"
+  paused: "let.annotations[?'autoscaling.keda.sh/paused'].orValue('') == 'true' || 'autoscaling.keda.sh/paused-replicas' in let.annotations"
+  most: "spec.?maxReplicaCount.orValue(100)"
+blocks:
+  - when: let.paused
+    callout:
+      tone: warn
+      title: Scaling is paused
+      body: "${let.annotations[?'autoscaling.keda.sh/paused-replicas'].optMap(n, 'KEDA keeps ' + n + ' replicas.').orValue('KEDA keeps the number of replicas as it is.')}"
+  - when: "conditionStatus(self, 'Fallback') == 'True'"
+    callout: {tone: error, title: KEDA cannot read a metric and uses the fallback, body: "${condition(self, 'Fallback').?message.orValue('')}"}
+  - fields:
+      items:
+        - label: Replicas
+          value:
+            meter: {value: "data.hpa.?status.?currentReplicas.orValue(0)", max: let.most}
+            markers: [{at: "data.hpa.?status.?desiredReplicas.orValue(0)", label: desired}]
+            thresholds: []
+        - {label: Range, value: "string(spec.?minReplicaCount.orValue(0)) + ' to ' + string(let.most)"}
+        - {label: Target, value: {ref: "{'apiVersion': spec.scaleTargetRef.?apiVersion.orValue('apps/v1'), 'kind': spec.scaleTargetRef.?kind.orValue('Deployment'), 'namespace': metadata.namespace, 'name': spec.scaleTargetRef.name}", showKind: true}}
+        - {label: HPA, value: {ref: "data.hpa == null ? {} : ref('autoscaling.v2.horizontalpodautoscalers', metadata.namespace, data.hpa.metadata.name)", empty: Not created}}
+        - {label: Polling interval, value: {duration: "spec.?pollingInterval.orValue(30)"}}
+        - {label: Cooldown, value: {duration: "spec.?cooldownPeriod.orValue(300)"}}
+        - {label: Last active, value: {time: "status.?lastActiveTime.orValue('')", empty: never}}
+  - table:
+      title: Triggers
+      rows: spec.triggers
+      columns:
+        - {label: Type, value: {badge: row.type, tone: neutral}}
+        - {label: Name, value: "row.?name.orValue('')"}
+        - {label: Settings, value: {labels: row.metadata, filterLink: false}}
+        - {label: Authentication, value: {ref: "has(row.authenticationRef) ? {'group': 'keda.sh', 'kind': row.authenticationRef.?kind.orValue('TriggerAuthentication'), 'namespace': metadata.namespace, 'name': row.authenticationRef.name} : {}"}}
+  - when: "size(status.?health.orValue({})) > 0"
+    table:
+      title: Health of the metrics
+      rows: "status.health.transformList(name, h, {'name': name, 'status': h.?status.orValue(''), 'failures': h.?numberOfFailures.orValue(0)})"
+      columns:
+        - {label: Metric, value: {text: row.name, mono: true, maxLines: 0}}
+        - {label: Status, value: {badge: row.status, tone: "row.status == 'Happy' ? 'ok' : row.status == 'Failing' ? 'error' : 'neutral'"}}
+        - {label: Failures in a row, value: {number: row.failures}}
+  - conditions: null
+    # With nothing to do a trigger is not active, which is no problem.
+    polarity: {Active: neutral, Fallback: negative, Paused: negative}
+  - actions:
+      - id: pause
+        label: Pause
+        icon: pause
+        when: "!let.paused"
+        dialog: pause
+      - id: resume
+        label: Resume
+        icon: play
+        intent: primary
+        when: let.paused
+        patch: {body: "{'metadata': {'annotations': {'autoscaling.keda.sh/paused': null, 'autoscaling.keda.sh/paused-replicas': null}}}"}
+dialogs:
+  pause:
+    title: "Pause the scaling of ${metadata.name}"
+    size: s
+    form:
+      inputs:
+        - id: how
+          label: Meanwhile
+          type: select
+          style: radio
+          options: [{value: keep, label: Keep the replicas as they are}, {value: set, label: Set a number of replicas}]
+          default: "'keep'"
+        - {id: replicas, label: Replicas, type: number, min: 0, max: 1000, default: "0", required: true, when: input.how == 'set'}
+    submit:
+      label: Pause
+      patch:
+        body: "{'metadata': {'annotations': input.how == 'set' ? {'autoscaling.keda.sh/paused-replicas': string(input.replicas)} : {'autoscaling.keda.sh/paused': 'true'}}}"
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/keda-ui/scaledobject/active">active</a></summary>
+
+```text
+detailTab "Scaling"
+  field "Replicas": 30% 6 / 20
+  field "Range": 0 to 20
+  field "Target": Deployment orders-worker
+  field "HPA": keda-hpa-orders
+  field "Polling interval": 15s
+  field "Cooldown": 5m
+  field "Last active": 2026-12-20T11:58:00Z
+  table "Triggers": Type | Name | Settings | Authentication
+    row: kafka | lag | bootstrapServers=kafka.shop.svc:9092 consumerGroup=orders lagThreshold=50 topic=orders | kafka
+    row: cron | — | desiredReplicas=3 end=0 18 * * 1-5 start=0 8 * * 1-5 timezone=Europe/Riga | —
+  table "Health of the metrics": Metric | Status | Failures in a row
+    row: s0-kafka-orders | Happy (ok) | 0
+  condition "Ready": True, ScaledObjectReady, ScaledObject is defined correctly and is ready for scaling
+  condition "Active": True, ScalerActive, Scaling is performed because triggers are active
+  condition "Fallback": False, NoFallbackFound, No fallbacks are active on this scaled object
+  condition "Paused": Unknown
+  button "Pause": dialog
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/keda-ui/scaledobject/fallback">fallback</a></summary>
+
+```text
+detailTab "Scaling"
+  callout "KEDA cannot read a metric and uses the fallback": error, error getting metrics for trigger 0: kafka: client has run out of available brokers
+  field "Replicas": 20% 4 / 20
+  field "Range": 0 to 20
+  field "Target": Deployment orders-worker
+  field "HPA": keda-hpa-orders
+  field "Polling interval": 15s
+  field "Cooldown": 5m
+  field "Last active": 2026-12-20T11:58:00Z
+  table "Triggers": Type | Name | Settings | Authentication
+    row: kafka | lag | bootstrapServers=kafka.shop.svc:9092 consumerGroup=orders lagThreshold=50 topic=orders | kafka
+    row: cron | — | desiredReplicas=3 end=0 18 * * 1-5 start=0 8 * * 1-5 timezone=Europe/Riga | —
+  table "Health of the metrics": Metric | Status | Failures in a row
+    row: s0-kafka-orders | Failing (error) | 12
+  condition "Ready": False, TriggerError, Triggers defined in ScaledObject are not working correctly
+  condition "Active": Unknown, UnkownState, No further information available
+  condition "Fallback": True, FallbackExists, error getting metrics for trigger 0: kafka: client has run out of available brokers
+  button "Pause": dialog
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/keda-ui/scaledobject/loading">loading</a></summary>
+
+```text
+detailTab "Scaling"
+  field "Replicas": (loading)
+  field "Range": 0 to 20
+  field "Target": Deployment orders-worker
+  field "HPA": (loading)
+  field "Polling interval": 15s
+  field "Cooldown": 5m
+  field "Last active": 2026-12-20T11:58:00Z
+  table "Triggers": Type | Name | Settings | Authentication
+    row: kafka | lag | bootstrapServers=kafka.shop.svc:9092 consumerGroup=orders lagThreshold=50 topic=orders | kafka
+    row: cron | — | desiredReplicas=3 end=0 18 * * 1-5 start=0 8 * * 1-5 timezone=Europe/Riga | —
+  table "Health of the metrics": Metric | Status | Failures in a row
+    row: s0-kafka-orders | Happy (ok) | 0
+  condition "Ready": True, ScaledObjectReady, ScaledObject is defined correctly and is ready for scaling
+  condition "Active": True, ScalerActive, Scaling is performed because triggers are active
+  condition "Fallback": False, NoFallbackFound, No fallbacks are active on this scaled object
+  condition "Paused": Unknown
+  button "Pause": dialog
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/keda-ui/scaledobject/pause">pause</a></summary>
+
+```text
+detailTab "Scaling"
+  dialog "Pause the scaling of orders"
+    input "Meanwhile": select, set
+    input "Replicas": number, 2, required
+    button "Pause": patch
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/keda-ui/scaledobject/paused">paused</a></summary>
+
+```text
+detailTab "Scaling"
+  callout "Scaling is paused": warn, KEDA keeps 0 replicas.
+  field "Replicas": 0% 0 / 20
+  field "Range": 0 to 20
+  field "Target": Deployment orders-worker
+  field "HPA": Not created
+  field "Polling interval": 15s
+  field "Cooldown": 5m
+  field "Last active": never
+  table "Triggers": Type | Name | Settings | Authentication
+    row: kafka | lag | bootstrapServers=kafka.shop.svc:9092 consumerGroup=orders lagThreshold=50 topic=orders | kafka
+    row: cron | — | desiredReplicas=3 end=0 18 * * 1-5 start=0 8 * * 1-5 timezone=Europe/Riga | —
+  condition "Paused": True, ScaledObjectPaused, ScaledObject is paused
+  button "Resume": patch
+```
+
+</details>
+
+## kyverno-ui: overview
+
+```yaml
+# Row 29 of docs/PLUGIN_UI.md, section 12: all policy reports, of which a large
+# cluster has one for each object. The host counts and adds them up.
+schema: ui/1.0
+slot: page
+id: overview
+label: Policy reports
+icon: shield-check
+views:
+  reports:
+    gvr: wgpolicyk8s.io.v1alpha2.policyreports
+    facets: {failing: "self.?summary.?fail.orValue(0) > 0 ? metadata.namespace : ''"}
+    sums: {fail: "self.?summary.?fail.orValue(0)", warn: "self.?summary.?warn.orValue(0)", pass: "self.?summary.?pass.orValue(0)"}
+  cluster:
+    gvr: wgpolicyk8s.io.v1alpha2.clusterpolicyreports
+    sums: {fail: "self.?summary.?fail.orValue(0)"}
+  failing:
+    gvr: wgpolicyk8s.io.v1alpha2.policyreports
+    filter: "self.?summary.?fail.orValue(0) > 0"
+let:
+  bad: "views.reports.facets.failing.transformList(ns, n, ns != '', {'namespace': ns, 'n': n})"
+blocks:
+  - stats:
+      items:
+        - {label: Failures, value: {number: views.reports.sums.fail}, tone: "views.reports.sums.fail > 0 ? 'error' : 'ok'", sub: "in ${plural(views.reports.count, 'report')}"}
+        - {label: Warnings, value: {number: views.reports.sums.warn}, tone: "views.reports.sums.warn > 0 ? 'warn' : 'neutral'"}
+        - {label: Passes, value: {number: views.reports.sums.pass}}
+        - {label: Failures of cluster-wide objects, value: {number: views.cluster.sums.fail, when: "views.cluster.state != 'forbidden'"}, tone: "views.cluster.sums.fail > 0 ? 'error' : 'neutral'"}
+  - table:
+      title: Namespaces with objects that fail
+      rows: let.bad
+      rowKey: row.namespace
+      defaultSort: {column: objects, desc: true}
+      empty: {emptyState: {icon: check, title: Nothing fails}}
+      columns:
+        - {label: Namespace, value: {text: row.namespace, maxLines: 0}}
+        - {label: Objects, value: {number: row.n}}
+      onRowClick: {label: Reports, navigate: {to: list, gvr: wgpolicyk8s.io.v1alpha2.policyreports, namespaces: "[row.namespace]"}}
+  - table:
+      title: "Reports with failures (${total})"
+      view: failing
+      columns:
+        - {label: Kind, value: "self.?scope.?kind.orValue('')"}
+        - {label: Name, value: "self.?scope.?name.orValue(metadata.name)"}
+        - {label: Namespace, value: metadata.namespace}
+        - {label: Fail, value: {number: self.summary.fail, tone: error}}
+        - {label: Warn, value: {number: "self.summary.?warn.orValue(0)"}}
+      empty: Nothing fails
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/kyverno-ui/overview/failing">failing</a></summary>
+
+```text
+page "Policy reports"
+  field "Failures": 342, in 4210 reports, error
+  field "Warnings": 77, warn
+  field "Passes": 38,211
+  field "Failures of cluster-wide objects": 3, error
+  table "Namespaces with objects that fail": Namespace | Objects
+    row: billing | 38
+      button "Reports": navigate
+    row: monitoring | 1
+      button "Reports": navigate
+    row: shop | 120
+      button "Reports": navigate
+  table: Kind | Name | Namespace | Fail | Warn
+    rows: of wgpolicyk8s.io.v1alpha2.policyreports
+    button "Open": open
+  when empty: Nothing fails
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/kyverno-ui/overview/loading">loading</a></summary>
+
+```text
+page "Policy reports"
+  field "Failures": (loading)
+  field "Warnings": (loading)
+  field "Passes": (loading)
+  field "Failures of cluster-wide objects": (loading)
+  table: loading
+  table: Kind | Name | Namespace | Fail | Warn
+    rows: of wgpolicyk8s.io.v1alpha2.policyreports
+    button "Open": open
+  when empty: Nothing fails
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/kyverno-ui/overview/well">well</a></summary>
+
+```text
+page "Policy reports"
+  field "Failures": 0, in 12 reports, ok
+  field "Warnings": 0
+  field "Passes": 48
+  table "Namespaces with objects that fail": Namespace | Objects
+  empty "Nothing fails"
+  table: Kind | Name | Namespace | Fail | Warn
+    rows: of wgpolicyk8s.io.v1alpha2.policyreports
+    button "Open": open
+  when empty: Nothing fails
+```
+
+</details>
+
+## kyverno-ui: report
+
+```yaml
+# Row 29 of docs/PLUGIN_UI.md, section 12: a policy report, about one object or a
+# whole namespace.
+schema: ui/1.0
+slot: detailTab
+id: report
+label: Results
+gvr: wgpolicyk8s.io.v1alpha2.policyreports
+let:
+  sum: "self.?summary.orValue({})"
+  results: "self.?results.orValue([])"
+blocks:
+  - when: has(self.scope)
+    fields:
+      items:
+        - {label: About, value: {ref: "refOf(self.scope, metadata.namespace)", showKind: true}}
+  - stats:
+      items:
+        - {label: Fail, value: {number: "let.sum.?fail.orValue(0)"}, tone: "let.sum.?fail.orValue(0) > 0 ? 'error' : 'neutral'"}
+        - {label: Warn, value: {number: "let.sum.?warn.orValue(0)"}, tone: "let.sum.?warn.orValue(0) > 0 ? 'warn' : 'neutral'"}
+        - {label: Error, value: {number: "let.sum.?error.orValue(0)"}, tone: "let.sum.?error.orValue(0) > 0 ? 'error' : 'neutral'"}
+        - {label: Pass, value: {number: "let.sum.?pass.orValue(0)"}}
+        - {label: Skip, value: {number: "let.sum.?skip.orValue(0)"}}
+  - table:
+      title: "Results (${total})"
+      rows: let.results
+      paged: true
+      empty: {emptyState: {icon: check, title: No policy says anything about this}}
+      columns:
+        - label: Result
+          value: {badge: row.result, tone: "{'pass': 'ok', 'fail': 'error', 'error': 'error', 'warn': 'warn'}[?row.result].orValue('neutral')"}
+          sortBy: "{'fail': 0, 'error': 1, 'warn': 2, 'skip': 3}[?row.result].orValue(4)"
+        - label: Severity
+          value: {badge: "row.?severity.orValue('')", tone: "{'critical': 'error', 'high': 'error', 'medium': 'warn'}[?row.?severity.orValue('')].orValue('neutral')"}
+        - {label: Policy, value: {text: row.policy, maxLines: 0}}
+        - {label: Rule, value: {text: "row.?rule.orValue('')", maxLines: 0}}
+        - {label: Message, value: {text: "row.?message.orValue('')", maxLines: 0}}
+      defaultSort: {column: result}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/kyverno-ui/report/empty">empty</a></summary>
+
+```text
+detailTab "Results"
+  field "Fail": 0
+  field "Warn": 0
+  field "Error": 0
+  field "Pass": 0
+  field "Skip": 0
+  table "Results (0)": Result | Severity | Policy | Rule | Message
+  empty "No policy says anything about this"
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/kyverno-ui/report/failing">failing</a></summary>
+
+```text
+detailTab "Results"
+  field "About": Deployment/web
+  field "Fail": 1, error
+  field "Warn": 1, warn
+  field "Error": 0
+  field "Pass": 2
+  field "Skip": 0
+  table "Results (4)": Result | Severity | Policy | Rule | Message
+    row: fail (error) | high (error) | require-run-as-nonroot | run-as-non-root | validation error: Running as root is not allowed. Either the field spec.securityContext.runAsNonRoot must be set to true, or each container must set it. rule run-as-non-root failed at path /spec/template/spec/securityContext/runAsNonRoot/
+    row: warn (warn) | low | require-requests-limits | validate-resources | validation warning: CPU and memory limits are recommended.
+    row: pass (ok) | — | require-probes | readiness | validation rule 'readiness' passed.
+    row: pass (ok) | medium (warn) | disallow-latest-tag | require-image-tag | validation rule 'require-image-tag' passed.
+```
+
+</details>
+
+## load-ui: load
+
+```yaml
+# Two drawings that no other block gives, of data functions: the pods of a node by
+# what they ask for, and where the time of a program goes.
+schema: ui/1.1
+slot: detailTab
+id: load
+label: Load
+gvr: core.v1.nodes
+data:
+  load: {fn: load}
+  profile: {fn: profile}
+blocks:
+  - picture: data.load
+    size: full
+    regions:
+      - {id: pod, label: "Open pod ${item.pod}", open: "ref('core.v1.pods', item.namespace, item.pod)"}
+      - {id: drained, label: Move away, disabledWhen: "true", disabledReason: The node is being drained, dialog: free}
+      - {id: free, label: What fits here, dialog: free, params: {cpu: item.cpu}}
+  - section:
+      title: Profile of the kubelet
+      blocks:
+        - picture: data.profile
+          regions:
+            - {id: search, label: "Copy the name", copy: item.label}
+dialogs:
+  free:
+    title: Free on ${metadata.name}
+    blocks:
+      - text: "Pods that ask for less than ${params.?cpu.orValue('0')} CPU fit on this node."
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/load-ui/load/hostile">hostile</a></summary>
+
+```text
+detailTab "Load"
+  picture "What is left of a hostile drawing": full
+  section "Profile of the kubelet"
+    picture: error: ui/node.yaml:21:20: the picture cannot be drawn: its svg has a DOCTYPE with declarations
+  note: Not drawn in a picture: <a>, <animate>, <foreignObject>, <image>, <script>, <style>, url().
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/load-ui/load/loading">loading</a></summary>
+
+```text
+detailTab "Load"
+  picture: loading
+  section "Profile of the kubelet"
+    picture: error: data source profile failed: profile timed out after 2s
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/load-ui/load/pods">pods</a></summary>
+
+```text
+detailTab "Load"
+  picture "The CPU that each pod of the node asks for, as an area. 2 of 8 cores are free.": full
+    region "web-7d4b9c-2xkqp"
+      button "Open pod web-7d4b9c-2xkqp": open
+    region "postgres-0"
+      button "Open pod postgres-0": open
+    region "node-exporter-4x8sd"
+      button "Open pod node-exporter-4x8sd": open
+    region "kube-proxy-lk2vz"
+      button "Open pod kube-proxy-lk2vz": open
+    region "fluent-bit-x7k2m"
+      button "Open pod fluent-bit-x7k2m": open
+    region "evicting-pod"
+      button "Move away": dialog, disabled The node is being drained
+    region "web-7d4b9c-9fjwl"
+      button "Open pod web-7d4b9c-9fjwl": open
+    region "Free, 2 cores"
+      button "What fits here": dialog
+  section "Profile of the kubelet"
+    picture "A flame graph of the kubelet. Three quarters of its time go to syncLoop.": l
+      region "grpc.Invoke"
+        button "Copy the name": copy
+      region "ensureImage"
+        button "Copy the name": copy
+      region "http.Get"
+        button "Copy the name": copy
+      region "SyncPod"
+        button "Copy the name": copy
+      region "probeManager"
+        button "Copy the name": copy
+      region "cgroups.Stat"
+        button "Copy the name": copy
+      region "readdir"
+        button "Copy the name": copy
+      region "syncPod"
+        button "Copy the name": copy
+      region "housekeeping"
+        button "Copy the name": copy
+      region "scanobject"
+        button "Copy the name": copy
+      region "syncLoop"
+        button "Copy the name": copy
+      region "gcBgMarkWorker"
+        button "Copy the name": copy
+      region "kubelet"
+        button "Copy the name": copy
+```
+
+</details>
+
 ## node-annotator: node-annotator-cluster-health
 
 ```yaml
@@ -1031,8 +3448,8 @@ command "Cluster Node Health"
       when empty: Nothing to show
     section "Taint Key Breakdown"
       table: Key | Effects | Nodes
-        row: dedicated (error) | [NoSchedule] | 1.00
-        row: node.kubernetes.io/unreachable (error) | [NoExecute] [NoSchedule] | 1.00
+        row: dedicated (error) | [NoSchedule] | 1
+        row: node.kubernetes.io/unreachable (error) | [NoExecute] [NoSchedule] | 1
 ```
 
 </details>
@@ -1042,15 +3459,15 @@ command "Cluster Node Health"
 ```text
 command "Cluster Node Health"
   dialog "Cluster Node Health"
-    field "Nodes Ready": (error: ui/cluster-health.yaml:25:24: data source health failed: k8s.list nodes: forbidden)
-    field "Unique Taint Keys": (error: ui/cluster-health.yaml:28:32: data source health failed: k8s.list nodes: forbidden)
+    field "Nodes Ready": (error: data source health failed: k8s.list nodes: forbidden)
+    field "Unique Taint Keys": (error: data source health failed: k8s.list nodes: forbidden)
     field "Cluster": test
     section "Nodes"
       table: Name | Readiness | Taints
         rows: of core.v1.nodes
         button "Open": open
       when empty: Nothing to show
-    section: error: ui/cluster-health.yaml:47:16: data source health failed: k8s.list nodes: forbidden
+    section: error: data source health failed: k8s.list nodes: forbidden
 ```
 
 </details>
@@ -1518,6 +3935,123 @@ listColumn "Taints"
 
 </details>
 
+## prometheus-ui: rule
+
+```yaml
+# Row 32 of docs/PLUGIN_UI.md, section 12: a PrometheusRule with what fires now. A
+# query takes one value for a label, not a list, so it asks for all alerts.
+schema: ui/1.0
+slot: detailTab
+id: rule
+label: Rules
+gvr: monitoring.coreos.com.v1.prometheusrules
+data:
+  alerts: {metric: {query: 'ALERTS{alertstate=~"firing|pending"}'}, refresh: 30s}
+let:
+  names: "spec.?groups.orValue([]).map(g, g.?rules.orValue([])).flatten().filter(r, has(r.alert)).groupBy(r, r.alert)"
+  mine: "sources.alerts.state == 'ready' ? data.alerts.filter(a, let.names[?a.labels.alertname].hasValue()) : []"
+  firing: "let.mine.filter(a, a.labels.alertstate == 'firing')"
+  counts: "let.firing.countBy(a, a.labels.alertname)"
+blocks:
+  - when: sources.alerts.state == 'error' || sources.alerts.state == 'unavailable'
+    callout: {tone: info, title: Whether an alert fires is not known, body: "${sources.alerts.problem}"}
+  - when: size(let.firing) > 0
+    callout:
+      tone: error
+      title: "${plural(size(let.firing), 'alert')} firing"
+      body: "${let.counts.transformList(name, n, name).join(', ')}"
+  - repeat: "spec.?groups.orValue([])"
+    as: group
+    key: group.name
+    empty: No groups
+    blocks:
+      - section:
+          title: "${group.name}"
+          description: "${has(group.interval) ? 'Every ' + group.interval : ''}"
+          collapsible: true
+          blocks:
+            - table:
+                rows: "group.?rules.orValue([])"
+                rowKey: "row.?alert.or(row.?record).orValue('') + string(index)"
+                empty: No rules
+                let:
+                  states: "has(row.alert) ? let.mine.filter(a, a.labels.alertname == row.alert).map(a, a.labels.alertstate) : []"
+                columns:
+                  - {label: Rule, value: {text: "row.?alert.or(row.?record).orValue('')", maxLines: 0}}
+                  - label: State
+                    value:
+                      badge: "!has(row.alert) ? '' : sources.alerts.state != 'ready' ? 'Unknown' : 'firing' in let.states ? 'Firing' : 'pending' in let.states ? 'Pending' : 'Inactive'"
+                      tone: "'firing' in let.states ? 'error' : 'pending' in let.states ? 'warn' : 'neutral'"
+                  - {label: Severity, value: {badge: "row.?labels.?severity.orValue('')", tone: "{'critical': 'error', 'warning': 'warn'}[?row.?labels.?severity.orValue('')].orValue('neutral')"}}
+                  - {label: For, value: {duration: "row.?for.orValue('')"}}
+                expand:
+                  blocks:
+                    - {code: row.expr, wrap: true}
+                    - when: has(row.annotations)
+                      markdown: "row.annotations.?description.or(row.annotations.?message).or(row.annotations.?summary).orValue('')"
+                      expr: true
+                    - when: has(row.annotations.runbook_url)
+                      actions: [{label: Runbook, icon: book-open, external: row.annotations.runbook_url}]
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/prometheus-ui/rule/firing">firing</a></summary>
+
+```text
+detailTab "Rules"
+  callout "2 alerts firing": error, ShopErrorRateHigh
+  section "shop.rules": Every 1m
+    table: Rule | State | Severity | For
+      row: ShopErrorRateHigh | Firing (error) | critical (error) | 10m
+      row: ShopQueueLong | Pending (warn) | warning (warn) | 30m
+      row: job:http_requests:rate5m | — | — | —
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/prometheus-ui/rule/loading">loading</a></summary>
+
+```text
+detailTab "Rules"
+  section "shop.rules": Every 1m
+    table: Rule | State | Severity | For
+      row: ShopErrorRateHigh | Unknown | critical (error) | 10m
+      row: ShopQueueLong | Unknown | warning (warn) | 30m
+      row: job:http_requests:rate5m | — | — | —
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/prometheus-ui/rule/no-prometheus">no-prometheus</a></summary>
+
+```text
+detailTab "Rules"
+  callout "Whether an alert fires is not known": info, data source alerts is unavailable: This cluster has no Prometheus that klados knows
+  section "shop.rules": Every 1m
+    table: Rule | State | Severity | For
+      row: ShopErrorRateHigh | Unknown | critical (error) | 10m
+      row: ShopQueueLong | Unknown | warning (warn) | 30m
+      row: job:http_requests:rate5m | — | — | —
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/prometheus-ui/rule/open">open</a></summary>
+
+```text
+detailTab "Rules"
+  section "shop.rules": Every 1m
+    table: Rule | State | Severity | For
+      row: ShopErrorRateHigh | Inactive | critical (error) | 10m
+        code: text
+          | sum(rate(http_requests_total{job="web",code=~"5.."}[5m])) / sum(rate(http_requests_total{job="web"}[5m])) > 0.05
+        text: More than 5% of the requests to web fail.
+        button "Runbook": external
+      row: ShopQueueLong | Inactive | warning (warn) | 30m
+      row: job:http_requests:rate5m | — | — | —
+```
+
+</details>
+
 ## scaler: scale
 
 ```yaml
@@ -1780,6 +4314,481 @@ detailTab "Tools"
 detailTab "Tools"
   button "Scale": dialog
   button "Copy settings": dialog
+```
+
+</details>
+
+## velero-ui: backup
+
+```yaml
+# Row 33 of docs/PLUGIN_UI.md, section 12: a Velero Backup. Its log is a file in the
+# object store: Velero gives an address of it for a DownloadRequest.
+schema: ui/1.0
+slot: detailTab
+id: backup
+label: Backup
+gvr: velero.io.v1.backups
+tick: 1m
+data:
+  restores:
+    lookupAll: {gvr: velero.io.v1.restores, namespace: metadata.namespace, filter: item.spec.backupName == args.name}
+    args: {name: metadata.name}
+  log:
+    lookup: {gvr: velero.io.v1.downloadrequests, namespace: metadata.namespace, name: metadata.name + '-log'}
+let:
+  phase: "status.?phase.orValue('New')"
+  bad: "let.phase in ['Failed', 'PartiallyFailed', 'FailedValidation', 'FinalizingPartiallyFailed', 'WaitingForPluginOperationsPartiallyFailed']"
+  at: "let.phase in ['New', 'FailedValidation'] ? 0 : let.phase.startsWith('WaitingForPluginOperations') ? 2 : let.phase.startsWith('Finalizing') ? 3 : let.phase == 'Completed' || let.phase == 'PartiallyFailed' ? 4 : 1"
+  done: "let.phase in ['Completed', 'PartiallyFailed']"
+  link: "data.log.?status.?downloadURL.orValue('')"
+blocks:
+  - when: let.bad
+    callout:
+      tone: "let.phase.endsWith('PartiallyFailed') ? 'warn' : 'error'"
+      title: "${let.phase == 'FailedValidation' ? 'Velero refuses this backup' : let.phase == 'PartiallyFailed' ? 'Some of it could not be backed up' : 'The backup failed'}"
+      body: "${status.?failureReason.orValue(status.?validationErrors.orValue([]).join(' '))}${status.?errors.orValue(0) > 0 ? plural(status.errors, 'error') + ' in its log.' : ''}"
+  - steps: "['Validate', 'Back up', 'Wait for plugins', 'Finalize']"
+    current: let.at
+    failed: let.bad && !let.done
+  - fields:
+      items:
+        - {label: Phase, value: {badge: let.phase, tone: "let.phase.endsWith('PartiallyFailed') ? 'warn' : let.bad ? 'error' : toneOf(let.phase)"}}
+        - label: Items
+          when: has(status.progress)
+          value:
+            value: "status.progress.?itemsBackedUp.orValue(0)"
+            max: "status.progress.?totalItems.orValue(0)"
+            label: "${status.progress.?itemsBackedUp.orValue(0)} of ${status.progress.?totalItems.orValue(0)}"
+        - {label: Errors, value: {number: "status.?errors.orValue(0)", tone: "status.?errors.orValue(0) > 0 ? 'error' : 'neutral'"}}
+        - {label: Warnings, value: {number: "status.?warnings.orValue(0)", tone: "status.?warnings.orValue(0) > 0 ? 'warn' : 'neutral'"}}
+        - {label: Started, value: {time: "status.?startTimestamp.orValue('')", empty: not yet}}
+        - label: Took
+          when: has(status.completionTimestamp)
+          value: {duration: "t(status.completionTimestamp) - t(status.startTimestamp)"}
+        - {label: Expires, value: {time: "status.?expiration.orValue('')"}}
+        - {label: Namespaces, value: {chips: "spec.?includedNamespaces.orValue(['*']).map(n, n == '*' ? 'all' : n)"}}
+        - {label: Location, value: {ref: "ref('velero.io.v1.backupstoragelocations', metadata.namespace, spec.?storageLocation.orValue('default'))"}}
+  - actions:
+      - {id: restore, label: Restore, icon: rotate-ccw, intent: primary, dialog: restore, disabledWhen: "!let.done", disabledReason: Only a backup that ended can be restored}
+      - id: ask-log
+        label: Get the log
+        when: let.link == '' || t(data.log.status.expiration) < host.now
+        disabledWhen: "!let.done && let.phase != 'Failed' || data.log != null"
+        disabledReason: "${data.log != null ? 'Velero prepares it' : 'The log is there when the backup ended'}"
+        apply:
+          object: >-
+            {'apiVersion': 'velero.io/v1', 'kind': 'DownloadRequest', 'metadata': {'name': metadata.name + '-log', 'namespace': metadata.namespace},
+             'spec': {'target': {'kind': 'BackupLog', 'name': metadata.name}}}
+      - {id: open-log, label: Download the log, icon: download, when: "let.link != '' && t(data.log.status.expiration) >= host.now", external: let.link}
+  - table:
+      title: Restores
+      rows: data.restores
+      rowKey: row.metadata.uid
+      empty: Nobody restored it
+      columns:
+        - {label: Name, value: {ref: "ref('velero.io.v1.restores', row.metadata.namespace, row.metadata.name)"}}
+        - {label: Phase, value: {badge: "row.status.?phase.orValue('New')"}}
+        - {label: Started, value: {time: "row.status.?startTimestamp.orValue('')"}}
+        - {label: Errors, value: {number: "row.status.?errors.orValue(0)"}}
+        - {label: Warnings, value: {number: "row.status.?warnings.orValue(0)"}}
+dialogs:
+  restore:
+    title: "Restore ${metadata.name}"
+    form:
+      inputs:
+        - {id: name, label: Name, type: text, format: dns1123Subdomain, required: true, default: "metadata.name + '-restore'"}
+        - id: namespaces
+          label: Namespaces
+          type: multiSelect
+          style: checkboxes
+          allowCustom: true
+          options: "spec.?includedNamespaces.orValue([]).filter(n, n != '*')"
+          help: None chosen restores all that the backup has.
+        - id: policy
+          label: Objects that exist already
+          type: select
+          style: radio
+          options: [{value: none, label: Leave them as they are}, {value: update, label: Update them to the backup}]
+          default: "'none'"
+    submit:
+      label: Restore
+      apply:
+        object: >-
+          {'apiVersion': 'velero.io/v1', 'kind': 'Restore', 'metadata': {'name': input.name, 'namespace': metadata.namespace},
+           'spec': {'backupName': metadata.name, 'includedNamespaces': size(input.namespaces) == 0 ? ['*'] : input.namespaces, 'existingResourcePolicy': input.policy}}
+      confirm: {title: "Restore ${metadata.name} into this cluster?", preview: true}
+      onSuccess: {toast: "Restore ${input.name} was created"}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/velero-ui/backup/completed">completed</a></summary>
+
+```text
+detailTab "Backup"
+  step "Validate": done
+  step "Back up": done
+  step "Wait for plugins": done
+  step "Finalize": done
+  field "Phase": Completed (ok)
+  field "Items": 100% 412 of 412
+  field "Errors": 0
+  field "Warnings": 0
+  field "Started": 2026-12-20T02:00:00Z
+  field "Took": 6m12s
+  field "Expires": 2027-01-19T02:00:00Z
+  field "Namespaces": [shop] [billing]
+  field "Location": default
+  button "Restore": dialog
+  button "Download the log": external
+  table "Restores": Name | Phase | Started | Errors | Warnings
+    row: nightly-20261220-restore | PartiallyFailed (warn) | 2026-12-20T09:00:00Z | 2 | 5
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/velero-ui/backup/failed">failed</a></summary>
+
+```text
+detailTab "Backup"
+  callout "Some of it could not be backed up": warn, 3 errors in its log.
+  step "Validate": done
+  step "Back up": done
+  step "Wait for plugins": done
+  step "Finalize": done
+  field "Phase": PartiallyFailed (warn)
+  field "Items": 100% 412 of 412
+  field "Errors": 3 (error)
+  field "Warnings": 1 (warn)
+  field "Started": 2026-12-20T02:00:00Z
+  field "Took": 6m12s
+  field "Expires": 2027-01-19T02:00:00Z
+  field "Namespaces": [shop] [billing]
+  field "Location": default
+  button "Restore": dialog
+  button "Get the log": apply
+  table "Restores": Name | Phase | Started | Errors | Warnings
+  empty: Nobody restored it
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/velero-ui/backup/loading">loading</a></summary>
+
+```text
+detailTab "Backup"
+  step "Validate": done
+  step "Back up": done
+  step "Wait for plugins": done
+  step "Finalize": done
+  field "Phase": Completed (ok)
+  field "Items": 100% 412 of 412
+  field "Errors": 0
+  field "Warnings": 0
+  field "Started": 2026-12-20T02:00:00Z
+  field "Took": 6m12s
+  field "Expires": 2027-01-19T02:00:00Z
+  field "Namespaces": [shop] [billing]
+  field "Location": default
+  button "Restore": dialog
+  button "Get the log": apply, disabled, loading
+  button "Download the log": external, disabled, loading
+  table: loading
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/velero-ui/backup/refused">refused</a></summary>
+
+```text
+detailTab "Backup"
+  callout "Velero refuses this backup": error, an existing backup storage location was not specified at backup creation time and the default default was not found.
+  step "Validate": failed
+  step "Back up": pending
+  step "Wait for plugins": pending
+  step "Finalize": pending
+  field "Phase": FailedValidation (error)
+  field "Errors": 0
+  field "Warnings": 0
+  field "Started": not yet
+  field "Expires": —
+  field "Namespaces": [shop] [billing]
+  field "Location": default
+  button "Restore": dialog, disabled Only a backup that ended can be restored
+  button "Get the log": apply, disabled The log is there when the backup ended
+  table "Restores": Name | Phase | Started | Errors | Warnings
+  empty: Nobody restored it
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/velero-ui/backup/restore">restore</a></summary>
+
+```text
+detailTab "Backup"
+  dialog "Restore nightly-20261220"
+    input "Name": text, nightly-20261220-restore, required
+    input "Namespaces": multiSelect, ["shop"], None chosen restores all that the backup has.
+    input "Objects that exist already": select, none
+    button "Restore": apply, asks Restore nightly-20261220 into this cluster?
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/velero-ui/backup/running">running</a></summary>
+
+```text
+detailTab "Backup"
+  step "Validate": done
+  step "Back up": current
+  step "Wait for plugins": pending
+  step "Finalize": pending
+  field "Phase": InProgress (info)
+  field "Items": 32% 130 of 412
+  field "Errors": 0
+  field "Warnings": 0
+  field "Started": 2026-12-20T02:00:00Z
+  field "Expires": 2027-01-19T02:00:00Z
+  field "Namespaces": [shop] [billing]
+  field "Location": default
+  button "Restore": dialog, disabled Only a backup that ended can be restored
+  button "Get the log": apply, disabled The log is there when the backup ended
+  table "Restores": Name | Phase | Started | Errors | Warnings
+  empty: Nobody restored it
+```
+
+</details>
+
+## velero-ui: new-backup
+
+```yaml
+# Row 33 of docs/PLUGIN_UI.md, section 12: a form in klados' create dialog.
+schema: ui/1.0
+slot: createForm
+id: new-backup
+label: Backup
+gvr: velero.io.v1.backups
+blocks:
+  - form:
+      id: backup
+      inputs:
+        - {id: name, label: Name, type: text, format: dns1123Subdomain, required: true}
+        - {id: namespaces, label: Namespaces, type: namespacePicker, multi: true, placeholder: All namespaces, help: None chosen backs up all of them.}
+        - {id: ttl, label: Keep it for, type: duration, default: "'720h'", min: 1h}
+        - {id: volumes, label: Take snapshots of the volumes, type: toggle, default: "true"}
+      submit:
+        label: Create backup
+        apply:
+          object: >-
+            {'apiVersion': 'velero.io/v1', 'kind': 'Backup', 'metadata': {'name': input.name, 'namespace': 'velero'},
+             'spec': {'includedNamespaces': size(input.namespaces) == 0 ? ['*'] : input.namespaces, 'ttl': input.ttl, 'snapshotVolumes': input.volumes}}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/velero-ui/new-backup/filled">filled</a></summary>
+
+```text
+createForm "Backup"
+  form "backup"
+    input "Name": text, Before Upgrade, required, Use at most 253 lowercase letters, digits, “-” and “.”; each part starts and ends with a letter or digit.
+    input "Namespaces": namespacePicker, ["shop"], None chosen backs up all of them.
+    input "Keep it for": duration, 10m, Must be at least 1h.
+    input "Take snapshots of the volumes": toggle, false
+    button "Create backup": apply
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/velero-ui/new-backup/open">open</a></summary>
+
+```text
+createForm "Backup"
+  form "backup"
+    input "Name": text, required, This field is required.
+    input "Namespaces": namespacePicker, None chosen backs up all of them.
+    input "Keep it for": duration, 720h
+    input "Take snapshots of the volumes": toggle, true
+    button "Create backup": apply
+```
+
+</details>
+
+## velero-ui: schedule
+
+```yaml
+# Row 33 of docs/PLUGIN_UI.md, section 12: a Velero Schedule and its backups.
+schema: ui/1.0
+slot: detailTab
+id: schedule
+label: Schedule
+gvr: velero.io.v1.schedules
+views:
+  backups:
+    gvr: velero.io.v1.backups
+    namespaces: "[metadata.namespace]"
+    labelSelector: "{'velero.io/schedule-name': metadata.name}"
+let:
+  paused: "spec.?paused.orValue(false)"
+blocks:
+  - when: size(status.?validationErrors.orValue([])) > 0
+    callout: {tone: error, title: Velero refuses this schedule, body: "${status.validationErrors.join(' ')}"}
+  - fields:
+      layout: inline
+      items:
+        - {label: State, value: {badge: "let.paused ? 'Paused' : status.?phase.orValue('New')", tone: "let.paused ? 'warn' : status.?phase.orValue('') == 'Enabled' ? 'ok' : 'neutral'"}}
+        - {label: Schedule, value: {text: spec.schedule, mono: true}}
+        - {label: Last backup, value: {time: "status.?lastBackup.orValue('')", empty: none yet}}
+        - {label: Kept for, value: {duration: "spec.template.?ttl.orValue('720h')"}}
+  - actions:
+      - {id: pause, label: Pause, icon: pause, when: "!let.paused", patch: {body: "{'spec': {'paused': true}}", undo: {body: "{'spec': {'paused': false}}"}}}
+      - {id: resume, label: Resume, icon: play, intent: primary, when: let.paused, patch: {body: "{'spec': {'paused': false}}"}}
+  - table:
+      title: "Backups (${total})"
+      view: backups
+      defaultSort: {column: started, desc: true}
+      empty: It made no backup yet
+      columns:
+        - {label: Name, value: metadata.name}
+        - {label: Phase, value: {badge: "self.?status.?phase.orValue('New')"}}
+        - {label: Started, value: {time: "self.?status.?startTimestamp.orValue('')"}}
+        - {label: Errors, value: {number: "self.?status.?errors.orValue(0)"}}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/velero-ui/schedule/enabled">enabled</a></summary>
+
+```text
+detailTab "Schedule"
+  field "State": Enabled (ok)
+  field "Schedule": 0 2 * * *
+  field "Last backup": 2026-12-20T02:00:00Z
+  field "Kept for": 30d
+  button "Pause": patch
+  table: Name | Phase | Started | Errors
+    rows: of velero.io.v1.backups
+    button "Open": open
+  when empty: It made no backup yet
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/velero-ui/schedule/paused">paused</a></summary>
+
+```text
+detailTab "Schedule"
+  read-only: Read-only mode is on for prod
+  field "State": Paused (warn)
+  field "Schedule": 0 2 * * *
+  field "Last backup": none yet
+  field "Kept for": 30d
+  button "Resume": patch, disabled Read-only mode is on for prod
+  table: Name | Phase | Started | Errors
+    rows: of velero.io.v1.backups
+    button "Open": open
+  when empty: It made no backup yet
+```
+
+</details>
+
+## words-ui: words
+
+```yaml
+# A tab whose words are messages (11.3): the user reads them in their language, or in
+# English.
+schema: ui/1.1
+slot: detailTab
+id: words
+label: $t:tab.title
+gvr: core.v1.pods
+blocks:
+  - callout:
+      tone: info
+      title: $t:callout.title
+      body: "${t('callout.body', {'pod': metadata.name, 'node': spec.nodeName})}"
+  - fields:
+      items:
+        - {label: "$t:phase", value: {badge: "t('phase.' + status.phase, null)", tone: toneOf(status.phase)}}
+        - {label: "$t:containers", value: "t('containers.of', [size(spec.containers), metadata.namespace])"}
+        - {label: "$t:limit", value: {quantity: spec.none, empty: "$t:none"}}
+  - table:
+      title: "${t('containers')} (${total})"
+      rows: spec.containers
+      columns:
+        - {label: "$t:name", value: row.name}
+        - {label: "$t:image", value: row.image}
+      rowActions: [{id: copy, label: "${t('copy', row.name)}", copy: row.image}]
+      empty: $t:none
+  - actions:
+      - id: restart
+        label: $t:restart
+        delete: {}
+        confirm: {title: "${t('restart.title', metadata.name)}", body: $t:restart.body, confirmLabel: $t:restart}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/words-ui/words/arabic">arabic</a></summary>
+
+```text
+detailTab "كلمات"
+  callout "هذا البود بلغتك": info, يعمل web-7d9f8 على worker-a.
+  field "المرحلة": قيد التشغيل (ok)
+  field "الحاويات": 2 في shop
+  field "الحد": لا شيء
+  table "الحاويات (٢)": الاسم | الصورة
+    row: web | ghcr.io/example/web:1.4.2
+      button "نسخ صورة web": copy
+    row: sidecar | ghcr.io/example/proxy@sha256:4f2c9e1a
+      button "نسخ صورة sidecar": copy
+  button "إعادة التشغيل": delete, asks إعادة تشغيل web-7d9f8؟
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/words-ui/words/english">english</a></summary>
+
+```text
+detailTab "Words"
+  callout "This pod in your language": info, web-7d9f8 runs on worker-a.
+  field "Phase": Running (ok)
+  field "Containers": 2 in shop
+  field "Limit": None
+  table "Containers (2)": Name | Image
+    row: web | ghcr.io/example/web:1.4.2
+      button "Copy the image of web": copy
+    row: sidecar | ghcr.io/example/proxy@sha256:4f2c9e1a
+      button "Copy the image of sidecar": copy
+  button "Restart": delete, asks Restart web-7d9f8?
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/words-ui/words/latvian">latvian</a></summary>
+
+```text
+detailTab "Vārdi"
+  callout "Šis pods tavā valodā": info, web-7d9f8 darbojas uz worker-a.
+  field "Fāze": Darbojas (ok)
+  field "Konteineri": 2, nosaukumvieta shop
+  field "Ierobežojums": Nav
+  table "Konteineri (2)": Nosaukums | Attēls
+    row: web | ghcr.io/example/web:1.4.2
+      button "Kopēt web attēlu": copy
+    row: sidecar | ghcr.io/example/proxy@sha256:4f2c9e1a
+      button "Kopēt sidecar attēlu": copy
+  button "Pārstartēt": delete, asks Vai pārstartēt web-7d9f8?
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/words-ui/words/no-french">no-french</a></summary>
+
+```text
+detailTab "Words"
+  callout "This pod in your language": info, web-7d9f8 runs on worker-a.
+  field "Phase": Running (ok)
+  field "Containers": 2 in shop
+  field "Limit": None
+  table "Containers (2)": Name | Image
+    row: web | ghcr.io/example/web:1.4.2
+      button "Copy the image of web": copy
+    row: sidecar | ghcr.io/example/proxy@sha256:4f2c9e1a
+      button "Copy the image of sidecar": copy
+  button "Restart": delete, asks Restart web-7d9f8?
 ```
 
 </details>
@@ -2505,7 +5514,7 @@ detailTab "Capabilities"
   field "Storage Capacity": Yes
   field "FS Group Policy": File
   field "Volume Lifecycle Modes": Persistent, Ephemeral
-  field "Snapshot Classes": (error: csi-capabilities.yaml:27:20: data source classes failed: Not permitted: list on snapshot.storage.k8s.io.v1.volumesnapshotclasses)
+  field "Snapshot Classes": (error: data source classes failed: Not permitted: list on snapshot.storage.k8s.io.v1.volumesnapshotclasses)
 ```
 
 </details>
@@ -2681,11 +5690,6 @@ detailTab "Drain"
 ```text
 detailTab "Drain"
   card: loading
-  callout: loading
-  table: loading
-  section: loading
-  code: loading
-  text: loading
 ```
 
 </details>
@@ -4147,7 +7151,7 @@ detailTab "Endpoints"
 detailTab "Endpoints"
   field "Selector": No selector
   section "Endpoints"
-    list: error: service.yaml:33:21: data source endpoints failed: Not permitted: get on core.v1.endpoints
+    list: error: data source endpoints failed: Not permitted: get on core.v1.endpoints
 ```
 
 </details>
@@ -4203,7 +7207,7 @@ detailTab "Token & Secrets"
     row: mirror-login
   table "Associated Bindings (this namespace)": Kind | Name
   empty: None found, but not all could be read
-  table: error: serviceaccount.yaml:46:13: data source clusterRoleBindings failed: Not permitted: list on rbac.authorization.k8s.io.v1.clusterrolebindings
+  table: error: data source clusterRoleBindings failed: Not permitted: list on rbac.authorization.k8s.io.v1.clusterrolebindings
   note: Only 20000 of the 35000 rolebindings were searched.
 ```
 

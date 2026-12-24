@@ -1,0 +1,37 @@
+# Row 29 of docs/PLUGIN_UI.md, section 12: a policy report, about one object or a
+# whole namespace.
+schema: ui/1.0
+slot: detailTab
+id: report
+label: Results
+gvr: wgpolicyk8s.io.v1alpha2.policyreports
+let:
+  sum: "self.?summary.orValue({})"
+  results: "self.?results.orValue([])"
+blocks:
+  - when: has(self.scope)
+    fields:
+      items:
+        - {label: About, value: {ref: "refOf(self.scope, metadata.namespace)", showKind: true}}
+  - stats:
+      items:
+        - {label: Fail, value: {number: "let.sum.?fail.orValue(0)"}, tone: "let.sum.?fail.orValue(0) > 0 ? 'error' : 'neutral'"}
+        - {label: Warn, value: {number: "let.sum.?warn.orValue(0)"}, tone: "let.sum.?warn.orValue(0) > 0 ? 'warn' : 'neutral'"}
+        - {label: Error, value: {number: "let.sum.?error.orValue(0)"}, tone: "let.sum.?error.orValue(0) > 0 ? 'error' : 'neutral'"}
+        - {label: Pass, value: {number: "let.sum.?pass.orValue(0)"}}
+        - {label: Skip, value: {number: "let.sum.?skip.orValue(0)"}}
+  - table:
+      title: "Results (${total})"
+      rows: let.results
+      paged: true
+      empty: {emptyState: {icon: check, title: No policy says anything about this}}
+      columns:
+        - label: Result
+          value: {badge: row.result, tone: "{'pass': 'ok', 'fail': 'error', 'error': 'error', 'warn': 'warn'}[?row.result].orValue('neutral')"}
+          sortBy: "{'fail': 0, 'error': 1, 'warn': 2, 'skip': 3}[?row.result].orValue(4)"
+        - label: Severity
+          value: {badge: "row.?severity.orValue('')", tone: "{'critical': 'error', 'high': 'error', 'medium': 'warn'}[?row.?severity.orValue('')].orValue('neutral')"}
+        - {label: Policy, value: {text: row.policy, maxLines: 0}}
+        - {label: Rule, value: {text: "row.?rule.orValue('')", maxLines: 0}}
+        - {label: Message, value: {text: "row.?message.orValue('')", maxLines: 0}}
+      defaultSort: {column: result}

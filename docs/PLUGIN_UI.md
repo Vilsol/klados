@@ -288,7 +288,8 @@ plugins/flux-ui/
 │   ├── overview-page.yaml
 │   └── fragments/
 │       └── source-ref.yaml       reusable block trees (section 3.9)
-├── strings/                       optional translations (section 11.3)
+├── strings/                       optional messages by language (section 11.3)
+│   ├── en.json
 │   └── de.json
 ├── assets/                        optional images (PNG, SVG), at most 2 MiB in all
 └── plugin.wasm                    optional: enrichers, data functions, commands
@@ -1459,8 +1460,9 @@ A label or annotation map.
 
 - **Sources:** no remote URLs. A remote image tells a third party that the
   user opened this object, and it can change after review.
-- **SVG** is sanitised at load: scripts, `foreignObject`, event attributes
-  and external references are stripped. Each file is at most 512 KiB.
+- **SVG** is not sanitised yet (`picture` is, 4.4.9): in an `<img>` a browser runs no script
+  and loads nothing, and the server answers with `Content-Security-Policy: sandbox` for one that is
+  opened by itself. go-gui knows no scripts, but has no bound on what a file costs it.
 - **Web:** `<img>` from `/plugins/<name>/assets/…` (same origin, behind
   the token). **go-gui:** `Image`, `Svg`.
 
@@ -1682,15 +1684,70 @@ Read-only code or YAML.
 - **Web:** static lines, matched by `@codemirror/merge` (4.14). **go-gui:** the
   editor spike's diff.
 
-#### 4.4.9 `picture` **(1.1)**
+#### 4.4.9 `picture` **(1.1)** (T46, as built)
 
-A static image computed by the plugin, with optional clickable regions.
-This is the vocabulary's escape valve for custom visualisations (section 8.3).
+A static drawing that the plugin computes, with regions that can be clicked.
+This is the vocabulary's escape valve for custom visualisations (section 8.3):
+heat maps, flame graphs, maps.
 
 | Field | Type | Default |
 |---|---|---|
-| `picture` | name of an `fn` data source whose result is `{svg, alt, regions?: [{x, y, w, h, label, action}]}` | required |
+| `picture` | `CEL<map>`: `{svg, alt, regions?: [{x, y, w, h, label, action}]}`, as a rule `data.<name>` of an `fn` source | required |
 | `size` | `m`, `l`, `full` | `l` |
+| `regions` | actions, each with an `id`; `item` is the region that was clicked | none |
+
+```yaml
+data:
+  heat: {fn: heat}
+blocks:
+  - picture: data.heat
+    size: full
+    regions:
+      - {id: pod, label: "Open ${item.label}", open: "ref('core.v1.pods', item.namespace, item.label)"}
+```
+
+- **What the function returns.** `svg` is the source of an SVG, `alt` says in words what it shows and
+  is required. A region is a rectangle in the coordinates of the SVG's `viewBox`; `label` is its
+  name, and `action` the `id` of one of the block's `regions`. Whatever else it holds is `item.<name>`
+  there, as `item.namespace` above. So the result says where a click does something and to what, and
+  never what: that is in the template, where the check of the permissions sees it. Kinds: those of a
+  value's `onClick`, and a `command` that does not mutate. (In YAML quote the key: `'y': 10`.)
+- **Nothing of the SVG is passed on** (`internal/plugin/ui/svg.go`). It is read into shapes and lines
+  of text, and these are written anew as one `svg` with nothing in it but `path` (`M`, `L`, `C`, `Z`,
+  absolute) and `text`, in pixels of the drawing. Reading that again gives the same text.
+
+| | |
+|---|---|
+| Drawn | `svg`, `g`, `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `text`, `tspan`; `transform`, `viewBox` |
+| Looks | `fill`, `stroke`, their `-opacity` and `opacity`, `fill-rule`, `stroke-width`, `-linecap`, `-linejoin`, `-dasharray`, `-dashoffset`, `color`, `display`, `visibility`, `font-size`, `font-weight` (normal or bold), `font-style`, `font-family` (sans-serif or monospace), `text-anchor`, `dominant-baseline`; as attributes or in a `style` attribute |
+| Colours | names, `#rgb` and longer, `rgb()`, `rgba()`, `currentColor` |
+| Left out, and said below the view | any other element, `url()` (gradients, patterns, clips), `filter`, `mask`, markers, text that is turned or stretched, `rotate`, `textLength` |
+| Left out silently | `defs`, `title`, `desc`, `metadata`, `id`, `class`, event handlers, `href` and every other attribute |
+| Refused, with the reason in the block's place | no XML, no UTF-8, a DOCTYPE with declarations (one without is ignored), an entity that XML does not have, no size |
+
+- **Different from SVG:** what has no colour of its own takes that of the text around the picture,
+  which `currentColor` is too, so that a drawing is legible in both themes. Texts stand over all
+  shapes. `opacity` of a group is that of each shape in it. A `tspan` without an `x` goes on with
+  the line as it looks. The font is the renderer's: leave a tenth more room for words.
+- **Size.** `width` and `height` (px, pt, mm, cm, in) are the drawing's own size, at most 4,096 pixels a
+  side; without them it is the `viewBox`'s, brought between 100 and 4,096. `m` is drawn at most 240 pixels
+  high, `l` 480, neither larger than its own size; `full` is as wide as its place and at most 2,000
+  pixels high. A place narrower than two thirds of the drawing scrolls.
+- **Limits.** 256 KiB as it comes and as it is written (a data function returns no more than that in
+  all), 5,000 shapes and lines of text, 50,000 corners with curves as so many lines, 20,000 letters, 500 for a line,
+  nested 32 deep, 16 parts of a dash pattern and 20,000 dashes, 500 regions. A shape is compared with itself
+  before it is let through: go-gui cuts one at every height where its lines cross, so 2 KB of path could
+  hold it up for seconds. All shapes together cover the drawing at most 64 times.
+  What is over a limit is refused as a whole, but for regions, a line's end and dashes. Reading 250 KB takes 20 ms, and
+  what is let through costs the native client at most 0.2 s, once for each width.
+- **Filled alike.** go-gui fills a single outline right only when it does not cross itself, so
+  klados writes one that does twice into its path. A test fills random shapes with go-gui and holds them to the
+  rule of SVG (`TestPicture_ShapesAreFilledAsInABrowser`).
+- **Accessibility:** an image named by `alt`, and a group "In the picture" of the regions, each a link or a
+  button with its `label` and what it does, with one stop for Tab. The arrows go through them as
+  one reads, from above and from the left, Home and End to the first and the last.
+- **Web:** `frontend/src/lib/plugins/ui/picture/`: an `<img>` with a `data:` URL, never markup of the page.
+  **go-gui:** `widgets/tmpl/picture.go`, `Svg`.
 
 ### 4.5 Containers (7)
 
@@ -2334,7 +2391,7 @@ components. Only `self` is allowed.
 | `id` | identifier | required |
 | `inputs` | list of input, at most 40 | required |
 | `submit` | action (`patch`, `apply`, `command` or `saveSettings`) | required unless `live` |
-| `submitLabel` | text | "Apply" |
+| `submitLabel` | text | the label of `submit`, else "Apply" |
 | `live` | bool | `false`. A live form has no submit; its values are bound as `input.<id>` for the other blocks of the panel. Use it for a "Warnings only" toggle or a version selector |
 | `validate` | list of `{rule: CEL<bool>, message: text}` over several inputs; asked once every input is in order | none |
 | `layout` | `stack`, `grid` | `stack` |
@@ -2670,7 +2727,7 @@ with a form 19 ms of CPU and 14 ms p50, 10 of them 3.2 and 2.3.
 | `form` | a form (4.8.1) of `inputs`, `layout` and `validate` | none |
 | `steps` | list of `{id, title: text, inputs, blocks?, when?, validate?}`, at most 8 | none; a multi-step flow |
 | `submit` | action | required with `form` or `steps` |
-| `submitLabel`, `cancelLabel` | text | "Apply"; "Cancel", or "Close" without a `submit` |
+| `submitLabel`, `cancelLabel` | text | the label of `submit`, else "Apply"; "Cancel", or "Close" without a `submit` |
 
 - **Steps.** Values persist across steps. Next validates the current step
   on the host. Back never loses values. Cancel discards everything, after a
@@ -3380,8 +3437,8 @@ Code: `frontend/src/lib/plugins/ui/blocks/`. Where the spec left a choice:
     raised to AA on the page, on a surface and on their own tint
     (`.plugin-ui` in `theme.css`), so a panel's blue and red differ slightly
     from the rest of the app until its own tokens are raised.
-14. **Not there yet.** The app has no density setting and no translations;
-    11.2 and 11.3 have nothing to follow. `picture` is not in the schema.
+14. **Not there yet.** The app has no density setting and no translations of its
+    own words; 11.2 has nothing to follow.
 15. **Schema gaps.** An error block does not say whether a data source
     failed, so Retry (4.2) cannot be offered. `fields` and `stats` items have
     no `k`; the label stands in for it.
@@ -3802,7 +3859,7 @@ their arguments.
 | `fraction(start, end, at timestamp) -> double` | `fraction(t(status.notBefore), t(status.notAfter), host.now)` | 0 to 1, clamped; 0 when end ≤ start |
 | `seconds(dyn) -> double` | `seconds(spec.interval)` | a duration, a number of seconds, or text like `90m`: what a duration sorts by |
 | `formatDuration(duration, int precision = 2) -> string` | `formatDuration(duration('9000s'))` | `"2h30m"` |
-| `t(dyn) -> timestamp` | `t(status.notAfter)` | like `timestamp()`, but also accepts Kubernetes' `2026-01-02T03:04:05Z` with or without fractions |
+| `t(dyn) -> timestamp` | `t(status.notAfter)` | like `timestamp()`, but also accepts Kubernetes' `2026-01-02T03:04:05Z` with or without fractions. With a constant text that is no time, or a second argument, it is a message |
 
 **Quantities** (on top of the Kubernetes `quantity` library)
 
@@ -3812,7 +3869,7 @@ their arguments.
 | `byteCount(dyn) -> int` | `byteCount('1Gi')` | `1073741824` |
 | `ratio(a, b) -> double` | `ratio(status.used.cpu, status.hard.cpu)` | quantities or numbers; 0 when b is 0 |
 | `percent(a, b) -> int` | `percent(3, 4)` | `75` |
-| `formatQuantity(dyn, string unit = 'auto') -> string` | `formatQuantity('1536Mi')` | `"1.5 GiB"` |
+| `formatQuantity(dyn, string unit = 'auto') -> string` | `formatQuantity('1536Mi')` | the unit is `auto`, `binary`, `decimal` or `cores` |
 
 **Conditions**
 
@@ -3833,6 +3890,7 @@ their arguments.
 | `plural(int n, string one, string many = one + 's') -> string` | `plural(3, 'node')` | `"3 nodes"` |
 | `truncate(string, int) -> string` | `truncate(msg, 80)` | ends in "…" |
 | `humanize(number) -> string` | `humanize(12345)` | `"12.3k"` |
+| `t(string key, dyn args) -> string` **(1.1)** | `t('pods.ready', {'n': 3})` | a message of `strings/` in the user's language (11.3) |
 
 `toneOf` (case-insensitive, without the `Init:` before what an init container
 is at), the one table that replaces `badgeClass`, `StatusBadge` and the others.
@@ -4609,6 +4667,7 @@ On top of the expression limits in 5.6:
 | Lookups per panel | 32 objects |
 | What trees and graphs walk through, per panel | 128 lists by owner, 64 objects by name; at most 5 levels (4.6.3) |
 | A graph | 300 nodes, 1,000 lines; its layout is laid to the budget of the panel (4.7.5) |
+| A picture | 256 KiB, 5,000 shapes, 50,000 corners, 64 layers, 500 regions (4.4.9) |
 | Values in forms | 8 MiB per panel, 64 MiB for all windows; 10,000 entries of a list or map |
 | `lookupAll` items | 500 per source; a filter is asked about 20,000 at most, in a tenth of a processor (3.4.1) |
 | Data function calls per plugin | 10 per second (beyond that, calls are coalesced) |
@@ -4677,7 +4736,7 @@ vocabulary (section 12):
 
 ### 8.3 Recommendation
 
-**A and D from wave 1, E in wave 2 (task T46). B only to migrate,
+**A and D from wave 1, E in wave 2 (task T46, done: 4.4.9). B only to migrate,
 time-boxed. C deferred.**
 
 - **A** is the default, and the vocabulary is sized so that A suffices
@@ -4722,6 +4781,11 @@ time-boxed. C deferred.**
   refuses that template with "ui/kustomization-tab.yaml needs klados
   vocabulary 1.4 (graph); this klados has 1.3. Update klados", and loads
   the rest of the plugin.
+- **The other way round** a file (a template or a fragment) that uses an element, field or function
+  which came after the version that it states does not load either, on any klados:
+  "ui/tab.yaml needs klados vocabulary 1.1 (graph, picture), but says ui/1.0; write schema:
+  ui/1.1, so that an older klados can say what it lacks". Without that the author would not notice, and the
+  user of an older klados would read about fields that do not exist.
 - `minHostVersion` remains the coarse gate.
 
 **Host and renderer.**
@@ -4796,9 +4860,9 @@ model) and the manifest additions implement sections 3 to 9 (tasks T1 and
 T2). Where this document was silent, ambiguous or self-contradictory, the
 schema decided as follows. These notes are part of the contract.
 
-1. **Wave 2 is absent**, but for view `sums`, which came before any host with
-   `ui/1.0` was released and are part of it. `picture`, `graph` and tree `source`
-   (row 28 of section 12 marks `ownership` as 1.1 too) are not in the schema, so a file that uses them fails until a host adds them. `schema`
+1. **What came when.** View `sums` are of wave 2 but came before any host with
+   `ui/1.0` was released, so they are part of it. `graph`, the `source` of a tree (row 28 of
+   section 12 marks `ownership` as 1.1 too) and `picture` came with 1.1. `schema`
    accepts any `ui/1.N`; the loader refuses a file that uses an element the
    host lacks (9.2). Elements carry `x-since`; a field inherits its
    element's unless it carries its own.
@@ -5155,9 +5219,30 @@ content as it does to the app's own pages. A template cannot set density.
 
 - **Literal strings** are the default. Prose fields are plain strings in
   the author's language.
-- **Optional string tables (1.1).** `strings/<locale>.json` maps keys to
-  messages. A prose field may be `$t:key` or contain `${t('key', arg)}`.
-- **Lookup order:** exact locale, then language, then the literal key.
+- **Optional string tables** (1.1, T49, as built: `internal/plugin/ui/strings.go`).
+  `strings/<locale>.json` is one map from key to message, `{"pods.ready": "{n} of {total} pods are
+  ready"}`. The file has the name of a BCP 47 tag (`en`, `pt-BR`); a key has letters, digits, dots, `-`
+  and `_`. The files count among those of the templates (5.6, 10.8), and a message has at most 4 KiB.
+- **Using one.** A prose field is `$t:key`, or contains `${t('key')}` or `${t('key', arg)}`; `t()` works in every
+  expression of a panel. `arg` fills the places in braces: a map by name (`{n}`), a list by number
+  (`{0}`, `{1}`), anything else as `{0}`. A number is put in as its digits. A place without a
+  value stays as it is written.
+- **`t()` has two meanings.** `t(x)` has always been a time (5.3), and still is; with a constant text that is
+  no time, or with a second argument, it is a message. So a key that is computed needs the
+  second one: `t('phase.' + status.phase, null)`.
+- **Lookup order:** exact locale, then language, then English, then the literal key; for each message by
+  itself, so `pt-BR.json` holds only what differs from `pt.json`. English stands in because klados itself is in
+  it: a user of a third language would read keys otherwise.
+- **`plugin check` says**, as warnings: a key that is not in `en.json` (with the nearest one), no
+  `en.json`, what a language lacks of English or has beyond it, a place in braces that English does not have, a file
+  that no language names. What cannot be read is an error.
+- **Not in cells.** What is computed once for all windows has no language: the label and the value of a
+  `listColumn`, the columns of a view table (their labels do), filters and facets. A tab or an
+  entry whose label is a message appears under it when its panel is open, as with any computed label.
+- **Plural forms** are not there: give both sentences and choose, or use `plural()` in English.
+- **The user's language** is the browser's in the web client, and that of `LC_ALL`, `LC_MESSAGES` or `LANG`
+  in the native one (`boot.Locale`), which writes the numbers of templates by it too.
+  In a test case it is `host: {locale: lv}` (10.5).
 - **Formatting.** Renderers format times and numbers in the user's locale.
   Host helpers (`plural`, `humanize`) use `host.locale`.
 - **Host strings are the app's.** State texts, confirmation chrome and
@@ -5193,6 +5278,8 @@ Verdicts:
 - **Fits**: expressible with `ui/1.0`.
 - **Fits (1.1: X)**: needs X, which is in the vocabulary but in the second
   wave.
+- **Fits with a trick**, **in part**, **does not fit**: what the row could not say
+  as it is meant to be said is in 12.5.
 - **Escape hatch**: needs section 8.
 
 The "Wasm" column says whether plugin logic (a data function or command)
@@ -5203,10 +5290,14 @@ How sure each part is:
 - Rows 1 to 10 were ported and run in the spike against the spike's
   smaller vocabulary [spike]. Their mapping onto this vocabulary is
   [proposed].
-- Rows 11 to 24 were read in the app's code [code], and rows 25 to 38 in
-  current project docs and CRD sources [source]. Both mappings are
-  **paper mappings [proposed]**. Tasks T47 and T48 port them as
-  conformance fixtures, which turns each claim into a test.
+- Rows 11 to 38 were paper mappings until T47 and T48 wrote each as a template of the
+  conformance suite (14.5), over objects as those projects' public API types have
+  them, with the cases that matter to a user: well, in trouble, loading, empty, not
+  permitted. Both frontends draw every case and tell a screen reader the same. "Proof"
+  names the template: `core-ui/pod` is `testdata/ui-conformance/templates/core-ui/pod.yaml`,
+  with its cases in `models/core-ui/pod`; `klados/…` is a panel of the app itself
+  (`internal/plugin/ui/builtin`), which plugins could write the same way. No template
+  ran against a live cluster of its project.
 
 ### 12.1 The experiment's ten
 
@@ -5225,47 +5316,48 @@ How sure each part is:
 
 ### 12.2 The app's own pages
 
-| # | Page | Elements | Wasm | Verdict |
-|---|---|---|---|---|
-| 11 | Pod | fields; containers as `repeat` → `card` (fields, chips, `openPanel` logs, terminal and portForward); conditions; logs; terminal; events; chart (`usage` cpu and memory, `markers` for requests and limits); yaml; the diagnosis banner as `callout` plus `events` compact | no | Fits |
-| 12 | Deployment | stats; fields; labels (selector); conditions; logs by selector; events; chart; pause and resume (`patch`); restart (`patch` of the `restartedAt` annotation); scale (dialog with `number` → `patch` on `scale`); rollback (`lookupAll` ReplicaSets by `ownerUid`, newest older revision → `patch spec.template`) | no | Fits. Rollback's patch expression is long [inferred] |
-| 13 | Node | conditions; taints table; allocatable and capacity as `quantity` and `meter`; chart; events; cordon and uncordon (`patch`) | drain as an operation (6.3) | Fits |
-| 14 | Service | labels (selector); ports table with `rowActions` → `openPanel: portForward`; endpoints (view of EndpointSlices by `kubernetes.io/service-name`) | no | Fits |
-| 15 | Ingress | `grid` of `repeat` cards per host; `external` Open; paths table with `ref` backends; TLS cards with chips | no | Fits |
-| 16 | PVC | fields (capacity, storage class `ref`, access-mode chips, volume `ref`); expand dialog (`quantity` input, a `validate` rule over `lookup` of the StorageClass's `allowVolumeExpansion`, `patch`) | no | Fits. "Browse volume" stays a host feature |
-| 17 | Secret | type field; `repeat` over the data keys (the cache keeps the keys, `ObjectState.redacted_fields`); a `secret` value per key with reveal and copy | no | Fits |
-| 18 | Generic CRD instance | descriptor fields; conditions; events; related; metadata; yaml; drift as `diff` of last-applied against live | no | Fits |
-| 19 | CRD definition | fields; versions table with `bool`; a live form `select` of the version → `code` of that version's schema | no | Fits |
-| 20 | HPA | `ref` scale target; `meter` with a desired marker; metrics table; behaviour fields; conditions | no | Fits |
-| 21 | ResourceQuota | `repeat` over `status.hard` → `meter` (used against hard, thresholds 70 and 90) | no | Fits |
-| 22 | Cluster overview | stats from view facets (nodes ready, not ready, cordoned); table of ComponentStatuses; chart (Prometheus, namespaces CPU and memory); API server checks from `host.cluster.health` | no | Fits |
-| 23 | Events page | `events` (the host component, severity timeline and brush included) | no | Fits |
-| 24 | Helm release (as a plugin page) | history `timeline`; values as `code`; manifest `diff` between revisions | the release Secret is gzip and base64; decoding needs a data function | Fits |
+| # | Page | Elements | Wasm | Verdict | Proof |
+|---|---|---|---|---|---|
+| 11 | Pod | fields; containers as `repeat` → `card` (fields, chips, `openPanel` logs, terminal and portForward); conditions; logs; terminal; events; chart (`usage` cpu and memory, `markers` for requests and limits); yaml; the diagnosis banner as `callout` plus `events` compact | no | Fits | `core-ui/pod`, `klados/pod-diagnosis` |
+| 12 | Deployment | stats; fields; labels (selector); conditions; logs by selector; events; chart; pause and resume (`patch`); restart (`patch` of the `restartedAt` annotation); scale (dialog with `number` → `patch` on `scale`); rollback (`lookupAll` ReplicaSets by `ownerUid`, newest older revision → `patch spec.template`) | no | Fits. A rollback finds the revision before the present one in three `let`s, as `kubectl` does | `core-ui/deployment` |
+| 13 | Node | conditions; taints table; allocatable and capacity as `quantity` and `meter`; chart; events; cordon and uncordon (`patch`) | drain as an operation (6.3) | Fits with a trick: what the pods of the node ask for is added up from a `lookupAll` of at most 500 pods, because a view cannot be told which node; and a table of all resources shows plain numbers of bytes as numbers, because the unit cannot depend on the row | `core-ui/node`, `klados/drain` |
+| 14 | Service | labels (selector); ports table with `rowActions` → `openPanel: portForward`; endpoints (view of EndpointSlices by `kubernetes.io/service-name`) | no | Fits | `klados/service`, `klados/endpointslice` |
+| 15 | Ingress | `grid` of `repeat` cards per host; `external` Open; paths table with `ref` backends; TLS cards with chips | no | Fits | `klados/ingress` |
+| 16 | PVC | fields (capacity, storage class `ref`, access-mode chips, volume `ref`); expand dialog (`quantity` input, a `validate` rule over `lookup` of the StorageClass's `allowVolumeExpansion`, `patch`) | no | Fits. "Browse volume" stays a host feature | `core-ui/pvc` |
+| 17 | Secret | type field; `repeat` over the data keys (the cache keeps the keys, `ObjectState.redacted_fields`); a `secret` value per key with reveal and copy | no | Fits | `klados/secret` |
+| 18 | Generic CRD instance | descriptor fields; conditions; events; related; metadata; yaml; drift as `diff` of last-applied against live | no | Fits. The YAML of "any kind" cannot be edited there: the permission has to name the kind | `core-ui/instance` |
+| 19 | CRD definition | fields; versions table with `bool`; a live form `select` of the version → `code` of that version's schema | no | Fits | `klados/crd`, `klados/crd-schema` |
+| 20 | HPA | `ref` scale target; `meter` with a desired marker; metrics table; behaviour fields; conditions | no | Fits | `klados/hpa` |
+| 21 | ResourceQuota | `repeat` over `status.hard` → `meter` (used against hard, thresholds 70 and 90) | no | Fits | `klados/resourcequota` |
+| 22 | Cluster overview | stats from view facets (nodes ready, not ready, cordoned); table of ComponentStatuses; chart (Prometheus, namespaces CPU and memory); API server checks from `host.cluster.health` | no | Fits | `klados/cluster`, `klados/warnings` |
+| 23 | Events page | `events` (the host component, severity timeline and brush included) | no | **Does not fit.** `events` shows those of one object, and a page has none (`plugin check` says so). A table over a view of `core.v1.events` works, without the timeline and the brush | — |
+| 24 | Helm release (as a plugin page) | history `timeline`; values as `code`; manifest `diff` between revisions | the release Secret is gzip and base64; decoding needs a data function | Fits. A page cannot be opened at one of its tabs, so a comparison stands above them | `helm-ui/release` |
 
 ### 12.3 Ecosystem UIs
 
-| # | UI | Elements | Wasm | Verdict |
-|---|---|---|---|---|
-| 25 | cert-manager chain (`cmctl status`): CertificateRequest, Order, Challenge | tables of views by `ownerUid`; conditions; `ref`; certificate fields decoded from the Secret | x509 decoding (needs `get` on Secrets) | Fits |
-| 26 | Flux HelmRelease | `readiness()`; history `timeline` (`status.history`); failure counters; reconcile, force and reset annotations and suspend as `patch`; paged inventory | no | Fits |
-| 27 | Argo CD Application | sync and health badges; operation state as `steps` and fields; `status.resources` as a table of refs; history `timeline`; refresh (annotation `patch`); sync (`patch` of `operation`, `confirm.preview`); managed-resource graph | no | Fits (1.1: graph with `references` and `owned`). The live tree with pod health and the desired-state diff come from the Argo CD API server, not the cluster [source]. No plugin can reach them without network access; that is not a UI gap |
-| 28 | Argo Rollouts Rollout | `steps` (canary steps by `currentStepIndex`); `meter` for weights; abort, retry and promote (`patch` on `status`); restart (`patch spec.restartAt`); revisions tree | no | Fits (1.1: tree `ownership`) |
-| 29 | Kyverno PolicyReport | summary `stats`; results as a paged table with severity tone; `ref` to the scope; namespace and cluster summaries over thousands of reports | no | Fits |
-| 30 | Gateway API Gateway and HTTPRoute | listeners table with `expand` → conditions; route `parents` as `repeat` → conditions; topology graph of Gateway → routes → Services (`references`; the routes from a `lookupAll` with a `filter` by `parentRefs`) | no | Fits (1.1: graph) |
-| 31 | Istio VirtualService | hosts chips; HTTP routes table with destination refs and weight meters; gateway refs; `validationMessages` when present | optional: an analysis like `istioctl analyze`, which runs client-side [source] | Fits |
-| 32 | PrometheusRule with alert state | groups as `repeat` → rules table; alert state from a `metric` data source (`ALERTS{alertname="…"}`) joined by name; annotations as `markdown`; `runbook_url` as `external` | no | Fits. The CRD has no firing state; it needs Prometheus [source] |
-| 33 | Velero Backup, Restore, Schedule | phase badge; `progress` (items backed up of total); `steps` of phases; error and warning counts; expiration as a future `time`; `createForm` for Backup; a "Restore" dialog (`apply` Restore); schedule pause (`patch`); logs by `apply` of a DownloadRequest, then `external` to its pre-signed `downloadURL` (`lookup`) | no | Fits. Logs open as a gzipped download in the browser, not inline: the host does not fetch URLs for plugins |
-| 34 | Karpenter NodePool and NodeClaim | `meter` per resource (used against limits); disruption budgets table; conditions; NodeClaims as a view by the `karpenter.sh/nodepool` label | no | Fits |
-| 35 | cluster-autoscaler status | `lookup` of the status ConfigMap; `fromYaml` of its payload → fields and a node group table | no | Fits. The payload's exact keys were not verified [source] |
-| 36 | Crossplane XR, claim, managed resource | conditions (Synced, Ready); `resourceRefs` as a table of refs; pause (`patch` of the `crossplane.io/paused` annotation); the `resource trace` tree | no | Fits (1.1: tree `references`) |
-| 37 | KEDA ScaledObject | triggers table; trigger health (a map → table via `transformList`); `ref` to the `keda-hpa-<name>` HPA; pause annotations (`patch`); conditions | no | Fits. Live external metric values are not in the cluster objects; a Prometheus `chart` can show them where KEDA exports metrics |
-| 38 | External Secrets ExternalSecret | conditions; `refreshTime`; force-sync (annotation `patch`); `ref` to the target Secret | no | Fits |
+| # | UI | Elements | Wasm | Verdict | Proof |
+|---|---|---|---|---|---|
+| 25 | cert-manager chain (`cmctl status`): CertificateRequest, Order, Challenge | tables of views by `ownerUid`; conditions; `ref`; certificate fields decoded from the Secret | x509 decoding (needs `get` on Secrets) | Fits with a trick: Challenges belong to Orders, whose UID a data source cannot read from another one, so they are found by their DNS names. The tree shows the chain; a node has room for one value, so the reasons are in a table | `cert-manager-ui/chain` |
+| 26 | Flux HelmRelease | `readiness()`; history `timeline` (`status.history`); failure counters; reconcile, force and reset annotations and suspend as `patch`; paged inventory | no | Fits | `flux-ui/helmrelease` |
+| 27 | Argo CD Application | sync and health badges; operation state as `steps` and fields; `status.resources` as a table of refs; history `timeline`; refresh (annotation `patch`); sync (`patch` of `operation`, `confirm.preview`); managed-resource graph | no | Fits (1.1: graph with `references` and `owned`). The live tree with pod health and the desired-state diff come from the Argo CD API server, not the cluster [source]. No plugin can reach them without network access; that is not a UI gap | `argo-ui/application` |
+| 28 | Argo Rollouts Rollout | `steps` (canary steps by `currentStepIndex`); `meter` for weights; abort, retry and promote (`patch` on `status`); restart (`patch spec.restartAt`); revisions tree | no | Fits (1.1: tree `ownership`) | `argo-ui/rollout` |
+| 29 | Kyverno PolicyReport | summary `stats`; results as a paged table with severity tone; `ref` to the scope; namespace and cluster summaries over thousands of reports | no | **In part.** The report of an object, and all failures, warnings and passes added up over any number of reports, fit. Failures by namespace do not (only how many reports have some), nor failures by policy: a policy stands in a list inside each report | `kyverno-ui/report`, `kyverno-ui/overview` |
+| 30 | Gateway API Gateway and HTTPRoute | listeners table with `expand` → conditions; route `parents` as `repeat` → conditions; topology graph of Gateway → routes → Services (`references`; the routes from a `lookupAll` with a `filter` by `parentRefs`) | no | Fits (1.1: graph) | `gateway-ui/gateway` |
+| 31 | Istio VirtualService | hosts chips; HTTP routes table with destination refs and weight meters; gateway refs; `validationMessages` when present | optional: an analysis like `istioctl analyze`, which runs client-side [source] | Fits. Which subsets a DestinationRule lacks is an expression | `istio-ui/virtualservice` |
+| 32 | PrometheusRule with alert state | groups as `repeat` → rules table; alert state from a `metric` data source (`ALERTS{alertname="…"}`) joined by name; annotations as `markdown`; `runbook_url` as `external` | no | Fits with a trick: a query takes one name of an alert and not the names of a rule's alerts, so it asks for all alerts of the cluster. The CRD has no firing state; it needs Prometheus [source] | `prometheus-ui/rule` |
+| 33 | Velero Backup, Restore, Schedule | phase badge; `progress` (items backed up of total); `steps` of phases; error and warning counts; expiration as a future `time`; `createForm` for Backup; a "Restore" dialog (`apply` Restore); schedule pause (`patch`); logs by `apply` of a DownloadRequest, then `external` to its pre-signed `downloadURL` (`lookup`) | no | Fits. Logs open as a gzipped download in the browser, not inline: the host does not fetch URLs for plugins. It takes two clicks: one asks Velero for the address | `velero-ui/backup`, `velero-ui/schedule`, `velero-ui/create` |
+| 34 | Karpenter NodePool and NodeClaim | `meter` per resource (used against limits); disruption budgets table; conditions; NodeClaims as a view by the `karpenter.sh/nodepool` label | no | Fits | `karpenter-ui/nodepool` |
+| 35 | cluster-autoscaler status | `lookup` of the status ConfigMap; `fromYaml` of its payload → fields and a node group table | no | Fits, for cluster-autoscaler 1.30 and later, whose keys are now verified [source]; the prose of earlier ones is shown as it is | `autoscaler-ui/status` |
+| 36 | Crossplane XR, claim, managed resource | conditions (Synced, Ready); `resourceRefs` as a table of refs; pause (`patch` of the `crossplane.io/paused` annotation); the `resource trace` tree | no | Fits (1.1: tree `references`) | `crossplane-ui/trace` |
+| 37 | KEDA ScaledObject | triggers table; trigger health (a map → table via `transformList`); `ref` to the `keda-hpa-<name>` HPA; pause annotations (`patch`); conditions | no | Fits. Live external metric values are not in the cluster objects; a Prometheus `chart` can show them where KEDA exports metrics | `keda-ui/scaledobject` |
+| 38 | External Secrets ExternalSecret | conditions; `refreshTime`; force-sync (annotation `patch`); `ref` to the target Secret | no | Fits | `external-secrets-ui/externalsecret` |
 
 ### 12.4 Result
 
-- **38 of 38 UIs (100%) need no custom UI code.** 34 fit `ui/1.0`. 4 need
-  second-wave elements: graph (rows 27, 30) and tree sources (28, 36). Those are built, and the four
-  are cases of the conformance suite (`argo-ui`, `gateway-ui`, `crossplane-ui`).
+- **36 of 38 UIs need no custom UI code**, written and drawn, not claimed. Of those, 3
+  take a trick (13, 25, 32) and 4 need second-wave elements: graph (27, 30) and tree
+  sources (28, 36). One fits in part (29) and one does not (23), which only the app
+  itself has a page for. What the vocabulary would need for them is in 12.5.
 - **None needs the escape hatch.** That is no proof that no plugin ever
   will: the "may need it" list in 8.1 names real cases.
 - **Plugin logic (Wasm) is needed** by 3 UIs: Node drain, Helm release and
@@ -5292,6 +5384,24 @@ How sure each part is:
   | host blocks (logs, terminal, events, yaml, diff) | 11 to 18 |
   | graph and tree sources | 27, 28, 30, 36 |
   | sums | 29 |
+
+### 12.5 What the vocabulary lacks [proposed]
+
+Found by writing rows 11 to 38, the most useful first. Nothing of it is built; the
+order is by what is impossible without it, then by how many rows it makes simpler.
+
+| | Lacks | Rows | Proposal |
+|---|---|---|---|
+| 1 | Events of more than one object | 23 (impossible); 25, 26, 33 show only their own, not those of what they own | `events: {namespaces, kinds, types, ownedBy}` as an alternative to `for`, over the host's component with its timeline |
+| 2 | A sum by a value, and a facet of a list | 29 (impossible: failures by namespace, by policy); 34 (capacity by instance type) | `sums: {fail: {of: …, by: …}}`, a map as a facet gives; a facet whose cell is a list counts the row under each of its texts |
+| 3 | A data source that reads another one | 25 (trick); 11 (the Deployment behind a ReplicaSet), 33 (the log of a restore) | `args`, `ownerUid`, `name` and `when` of a source may read `data.<name>` of one declared before it; pending until that is there. At most 3 deep |
+| 4 | A view that is scoped by a value of the object | 13 (trick: a list of 500 at most); 33 (the restores of a backup) | `args` for the `filter` of a view, as `lookupAll` has them: the engine compares a cell with a constant |
+| 5 | A unit that depends on the row | 13, 21, 34: tables of cpu, memory and pods | `quantity.unit`, `meter.unit` and `base` take an expression, as `number.format` does; and `formatQuantity` takes the same words (it has `cores` and `binary` for `cpu` and `bytes`) |
+| 6 | A list in a query | 32 (trick) | `alertname=~"${…}"` takes a list of texts, written as alternatives that are quoted one by one |
+| 7 | More than one value for a node of a tree | 25, 28, 36 | `node.accessories`, as an item of a `list` has |
+| 8 | A place in a page | 24 | `tab` of `navigate` also with `to: page` |
+| 9 | A time in prose | 33, 35 (`formatDuration(host.now - …)` and a `tick` do it) | `${time(…)}` in a text, which the renderer keeps up to date |
+| 10 | "Loading" beside an own word for "failed" | 32: an expression that handles a failed source has to handle a pending one, too, and shows "Unknown" for a moment | an expression that asks `sources.<name>` only for `error` or `unavailable` stays pending |
 
 ---
 
@@ -6172,10 +6282,10 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T43 | Graph: renderers and outline alternative. **Done** (4.7.5), on both frontends | `frontend/src/lib/plugins/ui/graph/`, `internal/native/widgets/tmpl/graph.go` | T42, T22 |
 | T44 | Tree and graph sources `ownership` and `references`. **Done** (4.6.3) | `internal/plugin/ui/eval_walk.go`, `ui/panel/` | T12, T8 |
 | T45 | View `sums` | `internal/realtime/view/` | T13 |
-| T46 | `picture`: SVG sanitiser, block, regions | `internal/plugin/ui/svg.go`, frontend | T17, T22 |
+| T46 | `picture`: SVG sanitiser, block, regions. **Done** (4.4.9), on both frontends | `internal/plugin/ui/svg*.go`, `eval_picture.go`, `frontend/src/lib/plugins/ui/picture/`, `internal/native/widgets/tmpl/picture.go` | T17, T22 |
 | T47 | Rows 11 to 24 of section 12 as conformance fixtures | `testdata/ui-conformance/` | T36 |
 | T48 | Rows 25 to 38 of section 12 as conformance fixtures | same | T36 |
-| T49 | i18n string tables and `t()` | `internal/plugin/ui/`, loader | T7 |
+| T49 | i18n string tables and `t()`. **Done** (11.3), on both frontends | `internal/plugin/ui/strings.go`, `internal/celenv/message.go`, `internal/ui/boot/locale.go` | T7 |
 
 ### 14.4 What can run in parallel
 
@@ -6205,7 +6315,8 @@ One suite checks the host and both renderers against the same fixtures.
 
 ```
 testdata/ui-conformance/
-├── templates/, fixtures/            what the models are made from
+├── templates/<set>/                 a plugin: its manifest.json and its templates
+├── fixtures/                        the objects of the cases
 ├── models/<set>/<template>/<case>/
 │   ├── inputs.yaml                  object, data, host, input
 │   ├── model.json                   what the host must produce
@@ -6239,6 +6350,12 @@ testdata/ui-conformance/
 
 An element enters a release only when all its cases pass (2.5), with no
 `missing` node left in them.
+
+**`keys.txt`** is a keyboard script that both renderers play, from the top of the
+panel. A line is a key, and the role and the name of what has the focus after it, which
+may be left out: `ArrowRight tab "Logs"`. `Tab* button "Scale"` is Tab until the button
+has the focus: the two have different stops on the way (each cell of a native table is
+one), and which come first is no part of the contract. A line with `#` is a comment.
 
 **`a11y.json`** is an array in reading order. An entry is a string, which is
 text a user reads, or a node:

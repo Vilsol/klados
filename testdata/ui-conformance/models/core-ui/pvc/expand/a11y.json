@@ -1,0 +1,25 @@
+[
+  {"role":"dialog","name":"Expand data-postgres-0","children":[
+    {"role":"heading","name":"Expand data-postgres-0","level":2},
+    {"role":"group","name":"New size","children":[
+      "New size",
+      {"role":"textbox","name":"New size","description":"A volume cannot be made smaller again.","required":true,"value":"10"},
+      {"role":"combobox","name":"Unit of New size","children":[
+        "Ki (1024)",
+        "Mi (1024²)",
+        "Gi (1024³)",
+        "Ti (1024⁴)",
+        "Pi (1024⁵)",
+        "bytes",
+        "k (1000)",
+        "M (1000²)",
+        "G (1000³)",
+        "T (1000⁴)",
+        "P (1000⁵)"
+      ]},
+      "A volume cannot be made smaller again."
+    ]},
+    {"role":"button","name":"Cancel"},
+    {"role":"button","name":"Expand"}
+  ]}
+]

@@ -4,8 +4,11 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
+
+	"k8s.io/apimachinery/pkg/types"
 )
 
 // What cAdvisor (the kubelet's /metrics/cadvisor) reports for one pod:
@@ -134,6 +137,12 @@ var BuiltinQueries = map[string][]MetricQuery{
 		{Name: "Memory", Query: podMemory(listedPods), Unit: "bytes", Source: "builtin"},
 	},
 
+	// The same of some pods, which RowVars name.
+	"rows:core.v1.pods": {
+		{Name: "CPU", Query: podCPU(namedPods), Unit: "cores", Source: "builtin"},
+		{Name: "Memory", Query: podMemory(namedPods), Unit: "bytes", Source: "builtin"},
+	},
+
 	// NodeOf reads the node from the labels.
 	"sparkline:core.v1.nodes": {
 		{Name: "CPU", Query: `sum by (node, instance) (max by (node, instance, cpu, mode) (rate(node_cpu_seconds_total{` + busyCPU + `}[5m])))`, Unit: "cores", Source: "builtin"},
@@ -145,6 +154,7 @@ const (
 	thisPod = `namespace="{{namespace}}", pod="{{name}}"`
 	// Every named namespace when {{namespaces}} is ".+".
 	listedPods = `namespace=~"{{namespaces}}"`
+	namedPods  = `namespace=~"{{namespaces}}", pod=~"{{pods}}"`
 )
 
 // PodCountQuery counts the pods "sparkline:core.v1.pods" would return.
@@ -158,6 +168,19 @@ func PodVars(namespace, name string) map[string]string {
 		namespaces = ".+"
 	}
 	return map[string]string{"namespace": namespace, "name": name, "namespaces": namespaces}
+}
+
+// RowVars are the variables of the queries about some pods. They also find a pod
+// that has the name of one of them and the namespace of another.
+func RowVars(pods []types.NamespacedName) map[string]string {
+	var namespaces, names []string
+	for _, p := range pods {
+		if ns := regexp.QuoteMeta(p.Namespace); !slices.Contains(namespaces, ns) {
+			namespaces = append(namespaces, ns)
+		}
+		names = append(names, regexp.QuoteMeta(p.Name))
+	}
+	return map[string]string{"namespaces": strings.Join(namespaces, "|"), "pods": strings.Join(names, "|")}
 }
 
 // WorkloadVars are the variables of a workload's queries. replicaSets are the

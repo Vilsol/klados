@@ -44,6 +44,7 @@ func Layer(cfg *Config, over Overlay) (*Layered, error) {
 	l := &Layered{cfg: cfg, over: Overlay{}}
 	cfg.mu.Lock()
 	file, err := cfg.treeLocked()
+	cfg.layers = l
 	cfg.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -57,6 +58,25 @@ func Layer(cfg *Config, over Overlay) (*Layered, error) {
 		}
 	}
 	return l, nil
+}
+
+// changeFile does with what is known of config.json what was done with the Config.
+func (l *Layered) changeFile(change func(*Config) error) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	data, err := json.Marshal(l.file)
+	if err != nil {
+		return err
+	}
+	file := &Config{path: l.cfg.path, detached: true}
+	if err := file.replaceLocked(data); err != nil {
+		return err
+	}
+	if err := change(file); err != nil {
+		return err
+	}
+	l.file, err = file.treeLocked()
+	return err
 }
 
 // Value is what is known of one setting.

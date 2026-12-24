@@ -24,7 +24,13 @@ func (b *Backend) WatchPlugins(ctx context.Context, fn func(backend.Plugins)) {
 		}
 		p.poke()
 		follow(ctx, b, p, func() backend.Plugins {
-			return backend.Plugins{List: b.plugin.DescribePlugins(), Commands: b.plugin.GetPluginCommands(), Sidebar: b.plugin.GetPluginSidebarEntries(), Operations: b.plugin.Operations()}
+			list, schemas := b.plugin.DescribePlugins(), map[string]string{}
+			for _, p := range list {
+				if schema, err := b.plugin.GetPluginSettingsSchema(p.Name); err == nil && schema != "" && p.Status == string(plugin.StatusActive) {
+					schemas[p.Name] = schema
+				}
+			}
+			return backend.Plugins{List: list, Schemas: schemas, Commands: b.plugin.GetPluginCommands(), Sidebar: b.plugin.GetPluginSidebarEntries(), Operations: b.plugin.Operations()}
 		}, sameJSON, fn)
 	})
 }
@@ -34,6 +40,21 @@ func sameJSON[T any](a, b T) bool {
 	x, errX := json.Marshal(a)
 	y, errY := json.Marshal(b)
 	return errX == nil && errY == nil && string(x) == string(y)
+}
+
+func (b *Backend) ReadPluginSettings(ctx context.Context, name string, fn func(string, error)) {
+	type answer struct {
+		values string
+		err    error
+	}
+	once(ctx, b, func(context.Context) (a answer) {
+		a.values, a.err = b.plugin.GetPluginSettings(name)
+		return a
+	}, func(a answer) { fn(a.values, a.err) })
+}
+
+func (b *Backend) SavePluginSettings(ctx context.Context, name, values string, fn func(error)) {
+	once(ctx, b, func(context.Context) error { return services.SettingsRefusal(b.plugin.SetPluginSettings(name, values)) }, fn)
 }
 
 type pluginAnswer struct {

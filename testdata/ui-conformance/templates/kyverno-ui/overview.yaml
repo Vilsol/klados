@@ -1,0 +1,47 @@
+# Row 29 of docs/PLUGIN_UI.md, section 12: all policy reports, of which a large
+# cluster has one for each object. The host counts and adds them up.
+schema: ui/1.0
+slot: page
+id: overview
+label: Policy reports
+icon: shield-check
+views:
+  reports:
+    gvr: wgpolicyk8s.io.v1alpha2.policyreports
+    facets: {failing: "self.?summary.?fail.orValue(0) > 0 ? metadata.namespace : ''"}
+    sums: {fail: "self.?summary.?fail.orValue(0)", warn: "self.?summary.?warn.orValue(0)", pass: "self.?summary.?pass.orValue(0)"}
+  cluster:
+    gvr: wgpolicyk8s.io.v1alpha2.clusterpolicyreports
+    sums: {fail: "self.?summary.?fail.orValue(0)"}
+  failing:
+    gvr: wgpolicyk8s.io.v1alpha2.policyreports
+    filter: "self.?summary.?fail.orValue(0) > 0"
+let:
+  bad: "views.reports.facets.failing.transformList(ns, n, ns != '', {'namespace': ns, 'n': n})"
+blocks:
+  - stats:
+      items:
+        - {label: Failures, value: {number: views.reports.sums.fail}, tone: "views.reports.sums.fail > 0 ? 'error' : 'ok'", sub: "in ${plural(views.reports.count, 'report')}"}
+        - {label: Warnings, value: {number: views.reports.sums.warn}, tone: "views.reports.sums.warn > 0 ? 'warn' : 'neutral'"}
+        - {label: Passes, value: {number: views.reports.sums.pass}}
+        - {label: Failures of cluster-wide objects, value: {number: views.cluster.sums.fail, when: "views.cluster.state != 'forbidden'"}, tone: "views.cluster.sums.fail > 0 ? 'error' : 'neutral'"}
+  - table:
+      title: Namespaces with objects that fail
+      rows: let.bad
+      rowKey: row.namespace
+      defaultSort: {column: objects, desc: true}
+      empty: {emptyState: {icon: check, title: Nothing fails}}
+      columns:
+        - {label: Namespace, value: {text: row.namespace, maxLines: 0}}
+        - {label: Objects, value: {number: row.n}}
+      onRowClick: {label: Reports, navigate: {to: list, gvr: wgpolicyk8s.io.v1alpha2.policyreports, namespaces: "[row.namespace]"}}
+  - table:
+      title: "Reports with failures (${total})"
+      view: failing
+      columns:
+        - {label: Kind, value: "self.?scope.?kind.orValue('')"}
+        - {label: Name, value: "self.?scope.?name.orValue(metadata.name)"}
+        - {label: Namespace, value: metadata.namespace}
+        - {label: Fail, value: {number: self.summary.fail, tone: error}}
+        - {label: Warn, value: {number: "self.summary.?warn.orValue(0)"}}
+      empty: Nothing fails
