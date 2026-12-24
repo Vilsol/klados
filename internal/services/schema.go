@@ -11,6 +11,7 @@ import (
 
 	"github.com/Vilsol/slox"
 	"github.com/adrg/xdg"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/resource"
@@ -41,7 +42,7 @@ func (s *SchemaService) For(ctx context.Context) *SchemaService {
 }
 
 // GetSchema returns the JSON Schema for the given GVR, extracted from the cluster's OpenAPI v3 spec.
-// The schema is cached to disk keyed by server URL + server version to survive restarts.
+// The schema is cached to disk, for the document that the API server has now, to survive restarts.
 // kind must be the PascalCase resource Kind (e.g. "Deployment") used to locate the schema in OpenAPI.
 func (s *SchemaService) GetSchema(contextName, gvr, kind string) (map[string]any, error) {
 	conn, err := s.appSvc.ClusterManager().GetConnection(contextName)
@@ -66,17 +67,19 @@ func (s *SchemaService) GetSchema(contextName, gvr, kind string) (map[string]any
 		}
 	}
 
-	sv, err := conn.Clientset.Discovery().ServerVersion()
+	parsed, err := resource.ParseGVR(gvr)
 	if err != nil {
-		return nil, fmt.Errorf("getting server version: %w", err)
+		return nil, err
+	}
+	doc, err := s.openAPIPath(conn, parsed.GroupVersion())
+	if err != nil {
+		return nil, err
 	}
 
 	// Use server URL as a stable cluster identifier (more stable than context name).
-	serverURL := conn.Config.Host
-	urlHash := fmt.Sprintf("%x", sha256.Sum256([]byte(serverURL)))[:12]
-	safeGVR := strings.ReplaceAll(gvr, "/", "_")
-	cacheKey := fmt.Sprintf("%s-%s-%s", urlHash, sv.GitVersion, safeGVR)
-	cachePath := filepath.Join(xdg.CacheHome, "klados", "schemas", cacheKey+".json")
+	hash := func(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s)))[:12] }
+	prefix := filepath.Join(xdg.CacheHome, "klados", "schemas", hash(conn.Config.Host)+"-"+strings.ReplaceAll(gvr, "/", "_")+"-")
+	cachePath := prefix + hash(doc) + ".json"
 
 	if data, err := os.ReadFile(cachePath); err == nil {
 		var schema map[string]any
@@ -85,23 +88,9 @@ func (s *SchemaService) GetSchema(contextName, gvr, kind string) (map[string]any
 		}
 	}
 
-	parsed, err := resource.ParseGVR(gvr)
+	body, err := conn.Clientset.Discovery().RESTClient().Get().RequestURI(doc).DoRaw(s.ctx)
 	if err != nil {
-		return nil, err
-	}
-
-	var apiPath string
-	if parsed.Group == "" {
-		apiPath = fmt.Sprintf("/openapi/v3/api/%s", parsed.Version)
-	} else {
-		apiPath = fmt.Sprintf("/openapi/v3/apis/%s/%s", parsed.Group, parsed.Version)
-	}
-
-	body, err := conn.Clientset.Discovery().RESTClient().Get().
-		AbsPath(apiPath).
-		DoRaw(s.ctx)
-	if err != nil {
-		return nil, fmt.Errorf("fetching schema from %s: %w", apiPath, err)
+		return nil, fmt.Errorf("fetching schema from %s: %w", doc, err)
 	}
 
 	var fullDoc map[string]any
@@ -120,11 +109,41 @@ func (s *SchemaService) GetSchema(contextName, gvr, kind string) (map[string]any
 	data, _ := json.Marshal(schema)
 	if data != nil {
 		if err := os.MkdirAll(filepath.Dir(cachePath), 0o755); err == nil {
+			old, _ := filepath.Glob(prefix + "*.json")
+			for _, path := range old {
+				_ = os.Remove(path)
+			}
 			_ = os.WriteFile(cachePath, data, 0o644)
 		}
 	}
 
 	return schema, nil
+}
+
+// openAPIPath is where the API server has the OpenAPI document of gv: a path with
+// a hash of what is in it, which a changed CRD changes.
+func (s *SchemaService) openAPIPath(conn *cluster.Connection, gv schema.GroupVersion) (string, error) {
+	index, err := conn.Clientset.Discovery().RESTClient().Get().AbsPath("/openapi/v3").DoRaw(s.ctx)
+	if err != nil {
+		return "", fmt.Errorf("fetching the list of schemas: %w", err)
+	}
+	var docs struct {
+		Paths map[string]struct {
+			ServerRelativeURL string `json:"serverRelativeURL"`
+		} `json:"paths"`
+	}
+	if err := json.Unmarshal(index, &docs); err != nil {
+		return "", fmt.Errorf("parsing the list of schemas: %w", err)
+	}
+	path := "apis/" + gv.String()
+	if gv.Group == "" {
+		path = "api/" + gv.Version
+	}
+	doc, ok := docs.Paths[path]
+	if !ok {
+		return "", fmt.Errorf("the API server has no schema of %s", gv)
+	}
+	return doc.ServerRelativeURL, nil
 }
 
 const openAPIRefPrefix = "#/components/schemas/"
