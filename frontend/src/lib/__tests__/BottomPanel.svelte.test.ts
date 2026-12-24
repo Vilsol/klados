@@ -151,6 +151,15 @@ describe("BottomPanel tabs", () => {
     expect(content?.parentElement?.style.display).toBe("");
   });
 
+  it("a new version of a tab's object is the same tab, with nothing else changed", () => {
+    const id = addTab("logs");
+    const tab = bottomPanelStore.tabs[0];
+    bottomPanelStore.setObj(id, {metadata: {resourceVersion: "2"}});
+    bottomPanelStore.setKind(id, "terminal");
+    expect(bottomPanelStore.tabs[0]).toBe(tab);
+    expect(tab).toMatchObject({kind: "terminal", obj: {metadata: {resourceVersion: "2"}}});
+  });
+
   it("brings the tab back when its window could not be opened, and says why", async () => {
     const id = addTab("logs");
     mockOpenPanelWindow.mockRejectedValueOnce(new Error("no display"));
