@@ -373,11 +373,11 @@ depends = ["generate:proto", "install:frontend"]
 dir = "frontend"
 run = ["pnpm check", "pnpm check:types"]
 
+# Of every workspace package that has a test script.
 [tasks."ci:frontend-test"]
-description = "Frontend unit tests"
+description = "Frontend unit tests, and those of the packages"
 depends = ["generate:proto", "install:frontend"]
-dir = "frontend"
-run = "pnpm test"
+run = "pnpm --recursive --workspace-concurrency=1 test"
 
 [tasks."ci:frontend-build"]
 description = "Production frontend build"
