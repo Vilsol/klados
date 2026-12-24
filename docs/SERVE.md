@@ -10,7 +10,9 @@ kubeconfig that they import may name one. So the address is the lock: either onl
 a login stands in front.
 
 As long as klados listens on 127.0.0.1 it refuses requests for a host name that it does not know, so that no web
-site that you visit can reach it through your browser. With any other `--addr` it answers to every name.
+site that you visit can reach it through your browser. With any other `--addr` it answers to every name, and a web
+site that has a name of its own point at your klados (DNS rebinding) can use it like you. Docker and
+`kubectl port-forward`, below, are such a case.
 
 ## Never
 
@@ -104,8 +106,11 @@ runs as, in the [same places](INSTALL.md#what-klados-writes).
 
 then open http://127.0.0.1:8080 and import a kubeconfig. No image is published.
 
-- In the image klados listens on every address, so `-p 127.0.0.1:…` is what keeps others out. `-p 8080:8080`
+- In the image klados listens on every address, so `-p 127.0.0.1:…` is what keeps other computers out. `-p 8080:8080`
   opens it to your network.
+- It does not keep out the web sites that you visit, as said above. On Linux this does, where klados listens on this
+  computer alone: `docker run --rm --network host -v klados-data:/data klados --addr 127.0.0.1:8080`. Elsewhere stop
+  the container when you do not use it, or use a browser for klados alone.
 - All it keeps is in `/data`, imported kubeconfigs too. It runs as user 65532, and a file or folder that you mount
   has to be readable for that one.
 - The image has klados and nothing else. A kubeconfig that needs a program for its login (`aws`,
@@ -120,7 +125,9 @@ then open http://127.0.0.1:8080 and import a kubeconfig. No image is published.
     kubectl apply -f deploy/kubernetes/klados.yaml
     kubectl -n klados port-forward service/klados 8080:80
 
-and http://127.0.0.1:8080 shows the cluster as the context `in-cluster`.
+and http://127.0.0.1:8080 shows the cluster as the context `in-cluster`. End the port-forward when you are done: while
+it runs, a web site that you visit can reach klados, as said at the top.
+
 [klados.yaml](../deploy/kubernetes/klados.yaml) makes
 
 - the namespace `klados`, a ServiceAccount, and one pod with a volume of 1 GiB for `/data`,

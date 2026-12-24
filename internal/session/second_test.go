@@ -43,6 +43,25 @@ func TestSecond_TakesOver(t *testing.T) {
 	testza.AssertEqual(t, 250, saved.SidebarWidth)
 }
 
+// The tabs are one value, whatever is open in them: those of the window that goes on.
+func TestSecond_KeepsItsOwnTabs(t *testing.T) {
+	p, err := sessionPath(file)
+	testza.AssertNoError(t, err)
+	t.Cleanup(func() { _ = os.Remove(p) })
+	testza.AssertNoError(t, os.WriteFile(p, []byte(`{"schemaVersion":1,"openTabs":[{"name":"was"}]}`), 0o600))
+	s, err := LoadSecond()
+	testza.AssertNoError(t, err)
+	s.Update(func(s *Session) { s.OpenTabs = []TabState{{Name: "was"}, {Name: "mine"}} })
+	first, err := Load()
+	testza.AssertNoError(t, err)
+	first.Update(func(s *Session) { s.OpenTabs = []TabState{{Name: "was"}, {Name: "theirs"}} })
+	testza.AssertNoError(t, first.Close())
+	testza.AssertNoError(t, s.TakeOver())
+	saved, err := Load()
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, []TabState{{Name: "was"}, {Name: "mine"}}, saved.OpenTabs)
+}
+
 func TestSecond_LeavesACorruptFileToItsOwner(t *testing.T) {
 	p, err := sessionPath(file)
 	testza.AssertNoError(t, err)

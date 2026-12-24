@@ -46,8 +46,8 @@ type FieldConflict struct {
 	// From is the value as it is and To as it would be, as JSON, "" for none.
 	From string `json:"from,omitempty"`
 	To   string `json:"to,omitempty"`
-	// Hidden: they differ, and are not shown: those of a Secret, and what may not be
-	// read.
+	// Hidden: they differ, and are not shown: those of a Secret, what may not be read,
+	// and a field that only another version of the kind has.
 	Hidden bool `json:"hidden,omitempty"`
 }
 
@@ -495,9 +495,15 @@ func questionOf(gvr string, live, obj map[string]any, err error) *OthersError {
 	for i := range q.Conflicts {
 		c := &q.Conflicts[i]
 		is, becomes := fieldValue(live, "."+c.Field), fieldValue(obj, "."+c.Field)
+		// It has the name that it has in the version its manager uses, such as a field of
+		// autoscaling/v1. What it is in this version is unknown, so the ticket is for all.
+		unknown := is == nil && becomes == nil
+		if unknown {
+			is, becomes = Settings(live), obj
+		}
 		line, _ := json.Marshal([]any{c.Field, c.Manager, is, becomes})
 		all = append(all, string(line))
-		if c.Hidden = live == nil || gvr == gvrSecrets; !c.Hidden {
+		if c.Hidden = live == nil || gvr == gvrSecrets || unknown; !c.Hidden {
 			c.From, c.To = shown(is, becomes)
 		}
 	}

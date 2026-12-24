@@ -17,6 +17,8 @@ import (
 // LockFile is what a klados that writes config.json holds (services.LoadState).
 func LockFile() string { return filepath.Join(xdg.ConfigHome, "klados", "config.json.lock") }
 
+var merging = statefile.Rules{Keys: []string{"id", "name"}, Protects: []string{"readOnly", "promptBeforeSpawn"}}
+
 // LoadSecond is LoadDetached for a klados that runs beside the one that has the
 // file, until that one ends: Reread takes in what it saves. The saved port-forwards
 // are off, as the other klados has their ports.
@@ -25,14 +27,24 @@ func LoadSecond() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, forwards := range c.PortForwards {
-		for i := range forwards {
-			forwards[i].Enabled = false
-		}
-	}
+	c.forwardsOff()
 	c.seen = c.raw
 	c.theirs, err = c.currentLocked()
 	return c, err
+}
+
+// forwardsOff switches the saved port-forwards off, and gives the ids of those that
+// were on.
+func (c *Config) forwardsOff() map[string]bool {
+	on := map[string]bool{}
+	for _, forwards := range c.PortForwards {
+		for i := range forwards {
+			if forwards[i].Enabled {
+				on[forwards[i].ID], forwards[i].Enabled = true, false
+			}
+		}
+	}
+	return on
 }
 
 // Second says whether another klados has the file.
@@ -67,6 +79,8 @@ func (c *Config) Reread(own bool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	// They are off in what is compared: that they are on is no change of the other one.
+	on := fresh.forwardsOff()
 	if fresh.raw != nil { // else there is no file, or one that cannot be read
 		theirs, err := fresh.currentLocked()
 		if err != nil {
@@ -76,7 +90,7 @@ func (c *Config) Reread(own bool) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		merged, err := statefile.Merge(c.theirs, theirs, mine)
+		merged, err := merging.Merge(c.theirs, theirs, mine)
 		if err != nil {
 			return false, err
 		}
@@ -86,9 +100,14 @@ func (c *Config) Reread(own bool) (bool, error) {
 		if err := c.replaceLocked(merged); err != nil {
 			return false, err
 		}
-		c.theirs, c.needsBackup, c.writeBlocked = theirs, fresh.needsBackup, fresh.writeBlocked
+		for _, forwards := range c.PortForwards {
+			for i := range forwards {
+				forwards[i].Enabled = forwards[i].Enabled || on[forwards[i].ID]
+			}
+		}
+		c.theirs = theirs
 	}
-	c.seen = data
+	c.seen, c.needsBackup, c.writeBlocked = data, fresh.needsBackup, fresh.writeBlocked
 	if own {
 		c.theirs, c.detached = nil, false
 		if c.saveLocked() == nil {

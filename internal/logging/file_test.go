@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"log/slog"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,6 +27,7 @@ import (
 	"helm.sh/helm/v4/pkg/chart/common/util"
 	chart "helm.sh/helm/v4/pkg/chart/v2"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 )
@@ -128,6 +130,21 @@ func TestFile_LeavesOutWhatLibrariesQuote(t *testing.T) {
 	_, err := clientcmd.NewDefaultClientConfig(*config, &clientcmd.ConfigOverrides{CurrentContext: "c"}).ClientConfig()
 	testza.AssertContains(t, err.Error(), "hunt%er2")
 	slox.Warn(ctx, "proxy", "error", err)
+	for _, proxy := range []string{`http://CORP\me:hunter2@proxy.example:3128`, `me:hunter2@proxy.example:3128`, `http://me:hun"ter 2@proxy.example:3128`} {
+		config.Clusters["c"].ProxyURL = proxy
+		_, err = clientcmd.NewDefaultClientConfig(*config, &clientcmd.ConfigOverrides{CurrentContext: "c"}).ClientConfig()
+		testza.AssertNotNil(t, err, proxy)
+		slox.Warn(ctx, "proxy", "error", err)
+	}
+	_, err = url.Parse(`http://CORP\me:hunter2@proxy.example:3128`)
+	testza.AssertContains(t, err.Error(), "hunter2")
+	slox.Warn(ctx, "address", "error", err)
+	// What a chart changes of a Job, and a password without quotes: Helm logs the answer.
+	template := map[string]any{"spec": map[string]any{"containers": []any{map[string]any{"env": []any{map[string]any{"name": "PASSWORD", "value": "hunter2"}}}}}}
+	slox.Warn(ctx, "job", "error", field.Invalid(field.NewPath("spec", "template"), template, "field is immutable"))
+	slox.Warn(ctx, "pod", "error", "spec: Forbidden: pod updates may not change fields other than these\n  core.PodSpec{\n- Env: {{Name: \"PASSWORD\", Value: \"hunter2\"}},\n}")
+	slox.Warn(ctx, "secret", "error", "failed to create typed patch object (a/s; /v1, Kind=Secret): .stringData.password: expected string, got &value.valueUnstructured{Value:hunter2}")
+	slox.Warn(ctx, "chart", "error", `Get "https://bucket.example/chart?X-Amz-Date=1&X-Amz-Signature=hunter2": EOF`)
 	_, err = clientcmd.Load([]byte("users:\n- name: a\n  user:\n    password: *hunter2\n"))
 	testza.AssertContains(t, err.Error(), "hunter2")
 	slox.Warn(ctx, "alias", "error", err)
@@ -145,8 +162,9 @@ func TestFile_LeavesOutWhatLibrariesQuote(t *testing.T) {
 	file := read(t, f.Path())
 	testza.AssertNotContains(t, file, "hunt")
 	for _, kept := range []string{
-		`http://…@proxy.example:3128`, `unknown anchor '…' referenced`, `?a=1&token=…&b=2 failed`,
-		`error="Object 'Kind' is missing in '…`,
+		`invalid 'proxy-url' …`, `parse \"http://…@proxy.example:3128\": net/url: invalid userinfo`, `unknown anchor '…' referenced`, `?a=1&token=…&b=2 failed`,
+		`error="Object 'Kind' is missing in '…`, `error="spec.template: Invalid value: {…`, `fields other than these\n  core.PodSpec{…`,
+		`.stringData.password: expected string, got &value.valueUnstructured{…`, `?X-Amz-Date=1&X-Amz-Signature=…\": EOF`,
 		`msg="warning: destination for web.one.auth is a table. Ignoring non-table value (…`, `for web.two.auth (…`,
 		`url="https://prometheus.example/api?query=up" image=registry.example/web@sha256:0123`,
 	} {

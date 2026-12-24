@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/yaml"
 )
 
@@ -74,4 +76,23 @@ func TestShown(t *testing.T) {
 	from, to = shown(nil, long)
 	testza.AssertEqual(t, "", from)
 	testza.AssertTrue(t, strings.HasPrefix(to, `"xxx`) && len(to) < 250, to)
+}
+
+// A conflict names a field as it is in the version that its manager uses. What it is
+// in this one is unknown, so the user is told so, and is asked again for any change.
+func TestQuestionOf_AFieldOfAnotherVersion(t *testing.T) {
+	conflict := &apierrors.StatusError{ErrStatus: metav1.Status{Reason: metav1.StatusReasonConflict, Details: &metav1.StatusDetails{Causes: []metav1.StatusCause{
+		{Type: metav1.CauseTypeFieldManagerConflict, Message: `conflict with "ops" using autoscaling/v1`, Field: ".spec.targetCPUUtilizationPercentage"},
+	}}}}
+	hpa := func(target, status int64) map[string]any {
+		return map[string]any{"metadata": map[string]any{"name": "h"}, "spec": map[string]any{"target": target}, "status": status}
+	}
+	ask := func(live, obj map[string]any) *OthersError {
+		return questionOf("autoscaling.v2.horizontalpodautoscalers", live, obj, conflict)
+	}
+	q := ask(hpa(50, 1), hpa(80, 0))
+	testza.AssertEqual(t, []FieldConflict{{Field: "spec.targetCPUUtilizationPercentage", Manager: "ops", Hidden: true}}, q.Conflicts)
+	testza.AssertEqual(t, q.Ticket, ask(hpa(50, 2), hpa(80, 0)).Ticket)
+	testza.AssertNotEqual(t, q.Ticket, ask(hpa(20, 1), hpa(80, 0)).Ticket)
+	testza.AssertNotEqual(t, q.Ticket, ask(hpa(50, 1), hpa(90, 0)).Ticket)
 }
