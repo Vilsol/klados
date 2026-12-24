@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"connectrpc.com/connect/v2"
 
@@ -15,12 +16,13 @@ var errOverflow = errors.New("event subscriber overflowed; resubscribe and re-li
 
 // EventHandler implements kladosv1connect.EventServiceHandler on top of Hub.
 type EventHandler struct {
-	hub *Hub
+	hub      *Hub
+	stopping context.Context
 }
 
-func NewEventHandler(hub *Hub) *EventHandler {
-	return &EventHandler{hub: hub}
-}
+// windowTopics are those of the windows among themselves (BottomPanel and
+// PanelWindow): the only ones that a client may publish.
+const windowTopics = "panel:"
 
 func (e *EventHandler) Publish(
 	ctx context.Context,
@@ -29,6 +31,9 @@ func (e *EventHandler) Publish(
 	ev := req.GetEvent()
 	if ev == nil || ev.GetName() == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "event name required")
+	}
+	if !strings.HasPrefix(ev.GetName(), windowTopics) {
+		return nil, connect.NewError(connect.CodePermissionDenied, "only events of the "+windowTopics+" topics can be published")
 	}
 	var payload any
 	if len(ev.GetPayloadJson()) > 0 {
@@ -50,6 +55,9 @@ func (e *EventHandler) Subscribe(
 		return connect.NewError(connect.CodeInvalidArgument, "at least one topic required")
 	}
 
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(e.stopping, cancel)()
 	sub := e.hub.Subscribe(topics)
 
 	// Flush an empty ack batch immediately: response headers are only written

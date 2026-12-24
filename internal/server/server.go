@@ -106,10 +106,17 @@ type Server struct {
 
 	httpSrv *http.Server
 	port    int
+
+	// stopping ends the event streams, which end by nothing else: Stop would
+	// wait for them.
+	stopping context.Context
+	stop     context.CancelFunc
 }
 
 func New(ctx context.Context, hub *Hub, deps Deps, opts Options) *Server {
-	return &Server{hub: hub, deps: deps, opts: opts, ctx: ctx}
+	s := &Server{hub: hub, deps: deps, opts: opts, ctx: ctx}
+	s.stopping, s.stop = context.WithCancel(context.WithoutCancel(ctx))
+	return s
 }
 
 func (s *Server) Port() int { return s.port }
@@ -197,6 +204,7 @@ func (s *Server) Stop() error {
 	if s.httpSrv == nil {
 		return nil
 	}
+	s.stop()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	return s.httpSrv.Shutdown(shutdownCtx)
@@ -214,7 +222,7 @@ func (s *Server) connectServer() *connect.Server {
 		interceptors = append(interceptors, clusterInterceptor(s.deps.App))
 	}
 	server := connect.NewServer(interceptors...)
-	kladosv1connect.RegisterEventServiceHandler(server, NewEventHandler(s.hub))
+	kladosv1connect.RegisterEventServiceHandler(server, &EventHandler{hub: s.hub, stopping: s.stopping})
 	kladosv1connect.RegisterAppServiceHandler(server, NewAppHandler(s.deps.App, s.opts.Capabilities, s.opts.Desktop))
 	kladosv1connect.RegisterWindowServiceHandler(server, NewWindowHandler(s.opts.Desktop))
 	kladosv1connect.RegisterClusterServiceHandler(server, NewClusterHandler(s.deps.Cluster))
