@@ -400,6 +400,11 @@ run = [
   "go run ./build/notices klados",
 ]
 
+# CI has it, and the gate has not: it needs Docker, and builds without a cache.
+[tasks."docker:check"]
+description = "Build the Docker image and start it on a fake cluster as the Kubernetes manifest does (needs Docker, not in the gate)"
+run = "deploy/check-image.sh"
+
 # The release workflow makes the packages and runs this. Here: `mise exec -- task
 # linux:create:deb linux:create:rpm`; an AppImage needs a system with /usr.
 [tasks."packages:check"]
