@@ -172,7 +172,7 @@ API same-origin.
 
 | Package | Responsibility |
 |---|---|
-| `logging/` | `Setup()` returns `context.Context` with tint-backed slog logger via slox. Use `slox.Info(ctx, ...)` everywhere — never pass `*slog.Logger` directly. |
+| `logging/` | `Setup()` returns `context.Context` with tint-backed slog logger via slox. Use `slox.Info(ctx, ...)` everywhere — never pass `*slog.Logger` directly. `ToFile()` adds the log file of the desktop app and the native client, which users attach to bug reports: log no credential, no value of a Secret, no kubeconfig content, at no level (`private` in `file.go` catches only what libraries quote). |
 | `config/` | JSON config at `$XDG_CONFIG_HOME/klados/config.json`; per-context entries keyed by context id (see "Context ids") |
 | `session/` | State at `$XDG_STATE_HOME/klados/session.json`, debounced 500ms save |
 | `cluster/` | `Manager`: kubeconfig loading, context ids, connect/disconnect, one monitored state per connection (see "Connection state"); discovery emits `discovery:{ctx}:resources` on activation, recovery and CRD changes (`{ctx}` is the context id) |

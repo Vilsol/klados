@@ -290,6 +290,7 @@ Plugins add columns, tabs, pages, actions, commands and more. A plugin is a mani
 | `$XDG_CONFIG_HOME/klados/kubeconfigs/` | Imported kubeconfigs; those of the native client are in `kubeconfigs-native/` |
 | `$XDG_STATE_HOME/klados/session.json` | Connected clusters, the last one, namespace per cluster, sidebar, window size and place |
 | `$XDG_STATE_HOME/klados/session-native.json` | The same and the settings of the native client, which does not write `config.json` |
+| `$XDG_STATE_HOME/klados/klados.log`, `klados.old.log` | The log of the desktop app (`internal/logging/file.go`): what stderr has, and Go's crash output. 5 MB each. The next process at the same time writes `klados-2.log`, the native client `klados-native.log`; the `.lock` beside each says that it is taken |
 | `$XDG_STATE_HOME/klados/webkit-renderer.json` | See "Linux webview renderer" |
 | `$XDG_STATE_HOME/klados/volume-browsers/`, `$XDG_DATA_HOME/klados/plugin-owners/` | Locks, by which several klados on one computer know of each other |
 | `$XDG_DATA_HOME/klados/plugins/`, `plugin-data/` | Installed plugins with their storage, and their `/data` |

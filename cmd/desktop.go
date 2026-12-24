@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/url"
@@ -94,6 +95,10 @@ func (d *wailsDesktop) OpenURL(url string) error {
 	return openURL(d.app, url)
 }
 
+func (d *wailsDesktop) ShowFile(path string) error {
+	return showFile(d.app, path)
+}
+
 func (d *wailsDesktop) OpenPanelWindow(panelID, title string) error {
 	d.opening.Lock()
 	defer d.opening.Unlock()
@@ -140,7 +145,7 @@ func (d *wailsDesktop) ClosePanelWindow(panelID string) error {
 // desktopMain runs the unified server on loopback and wraps it in a Wails
 // window. The webview loads the same SPA over the same transport the hosted
 // deployment uses — Wails provides the native window, dialogs, and pop-outs.
-func desktopMain(assets embed.FS) error {
+func desktopMain(assets embed.FS) (err error) {
 	ctx := logging.Setup()
 	title := "Klados"
 	if fakeClusterSpec != "" {
@@ -151,6 +156,9 @@ func desktopMain(assets embed.FS) error {
 		defer stop()
 		title = "Klados - FAKE CLUSTER (synthetic objects)"
 	}
+	// After fakecluster.Start, which moves the state folder.
+	ctx, logFile := logging.ToFile(ctx, "klados")
+	defer func() { logFile.Close(err) }()
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -166,6 +174,7 @@ func desktopMain(assets embed.FS) error {
 		OSWindows:      true,
 		NativeDialogs:  true,
 		Mode:           "desktop",
+		LogFile:        logFile.Path(),
 	}
 	hub := server.NewHub(ctx)
 	deps, err := server.Bootstrap(ctx, hub, cfg, sess, caps)
@@ -188,6 +197,15 @@ func desktopMain(assets embed.FS) error {
 		Description: "Kubernetes Desktop IDE",
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
+		},
+		// A production build of Wails says these to nobody. After a fatal one, which a
+		// panic in a callback is too, it exits by itself.
+		WarningHandler: func(msg string) { slox.Warn(ctx, "window shell", "warning", msg) },
+		ErrorHandler: func(err error) {
+			slox.Error(ctx, "window shell", "error", err)
+			if _, fatal := errors.AsType[*application.FatalError](err); fatal {
+				logFile.Close(errors.New("the window shell failed"))
+			}
 		},
 	})
 
@@ -219,6 +237,7 @@ func desktopMain(assets embed.FS) error {
 		app.OnShutdown(func() {
 			_ = srv.Stop()
 			shutdown()
+			logFile.Close(nil)
 		})
 	}
 	desktop.serverURL = fmt.Sprintf("http://127.0.0.1:%d", srv.Port())

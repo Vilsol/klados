@@ -342,6 +342,19 @@ func openURL(_ *application.App, url string) error {
 	return runURLHandler(url, childEnv(os.Environ(), launchEnv()))
 }
 
+// showFile opens the folder of path like a URL.
+func showFile(_ *application.App, path string) error {
+	opened := make(chan error, 1)
+	go func() { opened <- runURLHandler(filepath.Dir(path), childEnv(os.Environ(), launchEnv())) }()
+	select {
+	case err := <-opened:
+		return err
+	case <-time.After(2 * time.Second):
+		// Without a desktop environment xdg-open is there until the file manager is closed.
+		return nil
+	}
+}
+
 var urlHandlers = []string{"xdg-open", "x-www-browser", "www-browser"}
 
 func runURLHandler(url string, env []string) error {
