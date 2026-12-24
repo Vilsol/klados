@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {onDestroy} from "svelte";
   import {Dialog} from "bits-ui";
   import {
     DeleteResource,
@@ -107,13 +108,24 @@
     busy = v;
   };
 
+  // Not once the user is elsewhere: a delete can wait for its cluster.
+  let gone = false;
+  onDestroy(() => {
+    gone = true;
+  });
+  const leave = () => {
+    if (!gone) {
+      push(paths.list(ctxName, gvr));
+    }
+  };
+
   const doDelete = () =>
     withBusy(
       setBusy,
       () => DeleteResource(ctxName, gvr, namespace, name),
       `Deleted ${name}`,
       "Delete failed",
-      () => push(paths.list(ctxName, gvr)),
+      leave,
     );
 
   const doForceDelete = () =>
@@ -122,7 +134,7 @@
       () => ForceDeleteResource(ctxName, gvr, namespace, name),
       `Force deleted ${name}`,
       "Force delete failed",
-      () => push(paths.list(ctxName, gvr)),
+      leave,
     );
 
   const scaleValid = $derived(scaleReplicas !== null && Number.isInteger(scaleReplicas) && scaleReplicas >= 0);
@@ -156,7 +168,7 @@
       () => DeleteJobCascade(ctxName, namespace, name),
       `Deleted ${name} (cascade)`,
       "Delete failed",
-      () => push(paths.list(ctxName, gvr)),
+      leave,
     );
 
   const doDeleteJobOrphan = () =>
@@ -165,7 +177,7 @@
       () => DeleteJobOrphan(ctxName, namespace, name),
       `Deleted ${name} (orphan)`,
       "Delete failed",
-      () => push(paths.list(ctxName, gvr)),
+      leave,
     );
 
   const doTriggerCronJob = () => withBusy(setBusy, () => TriggerCronJob(ctxName, namespace, name), `Triggered ${name}`, "Trigger failed");

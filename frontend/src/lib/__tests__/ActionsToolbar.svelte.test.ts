@@ -45,6 +45,8 @@ vi.mock("$lib/stores/notification.svelte", () => ({
 
 vi.mock("svelte-spa-router", () => ({push: vi.fn()}));
 
+import {push} from "svelte-spa-router";
+import {notificationStore} from "$lib/stores/notification.svelte";
 import ActionsToolbar from "$lib/components/panels/ActionsToolbar.svelte";
 import LiveDetailHarness, {fakeLiveDetail} from "./stubs/LiveDetailHarness.svelte";
 
@@ -224,6 +226,24 @@ describe("ActionsToolbar delete", () => {
     await fireEvent.input(screen.getByLabelText("Type target to confirm"), {target: {value: "target"}});
     await fireEvent.click(confirm);
     await waitFor(() => expect(rpc.DeleteResource).toHaveBeenCalledWith("ctx", "core.v1.namespaces", "", "target"));
+  });
+
+  it.each([[false, 1], [true, 0]])("goes to the list after a delete, unless the user is elsewhere by then (%s)", async (left, pushes) => {
+    let deleted = () => {};
+    rpc.DeleteResource.mockReturnValue(new Promise<void>((r) => (deleted = r)));
+    vi.mocked(push).mockClear();
+    vi.mocked(notificationStore.push).mockClear();
+    const {unmount} = renderToolbar("core.v1.pods", "ns", [{name: "delete", label: "Delete"}]);
+    await fireEvent.click(screen.getByRole("button", {name: "Delete"}));
+    const dialog = await screen.findByRole("dialog");
+    await fireEvent.click(Array.from(dialog.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Delete") as HTMLButtonElement);
+    await waitFor(() => expect(rpc.DeleteResource).toHaveBeenCalled());
+    if (left) {
+      unmount();
+    }
+    deleted();
+    await waitFor(() => expect(notificationStore.push).toHaveBeenCalled());
+    expect(push).toHaveBeenCalledTimes(pushes);
   });
 
   it("keeps a plain confirmation for a pod", async () => {
