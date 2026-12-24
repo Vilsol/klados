@@ -121,11 +121,9 @@ func (ev *ev) bindSource(name string, src *pnode, s *bind) {
 			ev.blockSource(name, ev.wrongQuery(q.query, r.Error))
 			return
 		}
-		ev.blockSource(name, res{st: stError, msg: "data source " + name + " failed: " + orText(r.Error, "unknown error"), source: true})
-	case DataUnavailable:
-		ev.blockSource(name, res{st: stUnavailable, msg: "data source " + name + " is unavailable: " + orText(r.Error, "unknown reason"), source: true})
+		ev.blockSource(name, r.res(name))
 	default:
-		ev.blockSource(name, res{st: stPending})
+		ev.blockSource(name, r.res(name))
 	}
 }
 
@@ -291,7 +289,9 @@ func (r SourceRequest) Identity() string {
 
 // Sources evaluates the arguments of t's data sources for b: their when,
 // a lookup's namespace and name, a lookupAll's scope, a function's args. It reads b's
-// object, host and params only, and adds what it costs to b.Spent.
+// object, host and params, and adds what it costs to b.Spent. What a source reads
+// of others is in b.Data; while it is not there, or not all of it, the source has
+// no request, and waits (SourceLevels).
 func Sources(ctx context.Context, t *Template, b *Bindings) []SourceRequest {
 	if b == nil {
 		b = &Bindings{}
@@ -305,13 +305,12 @@ func Sources(ctx context.Context, t *Template, b *Bindings) []SourceRequest {
 		return nil
 	}
 	s := ev.sourceScope()
-	names := make([]string, 0, len(decl.f))
-	for name := range decl.f {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	out := make([]SourceRequest, 0, len(names))
-	for _, name := range names {
+	ev.data, ev.sources = map[string]any{}, map[string]any{}
+	out := make([]SourceRequest, 0, len(decl.f))
+	for i, name := range t.sources {
+		if i > 0 {
+			ev.offer(out[i-1], decl, s)
+		}
 		src := decl.child(name)
 		req := SourceRequest{Name: name, Kind: sourceKind(src)}
 		if w := src.get("when"); w != nil && w.expr != nil {
@@ -385,7 +384,36 @@ func Sources(ctx context.Context, t *Template, b *Bindings) []SourceRequest {
 		out = append(out, req)
 	}
 	b.Spent = ev.cost
+	slices.SortFunc(out, func(a, b SourceRequest) int { return strings.Compare(a.Name, b.Name) })
 	return out
+}
+
+// offer binds what is known of the source of req for those that read it.
+func (ev *ev) offer(req SourceRequest, decl *pnode, s *bind) {
+	r, ok := ev.in.Data[req.Name]
+	switch {
+	case ev.t.levels < 2:
+	case req.Skip:
+		ev.data[req.Name] = nil
+		ev.about(req.Name, "off", "")
+	case req.Failed != nil && !ok:
+		ev.blockSource(req.Name, req.Failed.res(req.Name))
+	case r.State == DataReady && r.Incomplete == NotReadYet:
+		ev.blockSource(req.Name, res{st: stPending})
+	default:
+		ev.bindSource(req.Name, decl.child(req.Name), s)
+	}
+}
+
+// res is a result without a value as the expressions that read it take it.
+func (r DataResult) res(name string) res {
+	switch r.State {
+	case DataError:
+		return res{st: stError, msg: "data source " + name + " failed: " + orText(r.Error, "unknown error"), source: true}
+	case DataUnavailable:
+		return res{st: stUnavailable, msg: "data source " + name + " is unavailable: " + orText(r.Error, "unknown reason"), source: true}
+	}
+	return res{st: stPending}
 }
 
 // fnArgs evaluates the arguments of a data function or a filter, and gives them
@@ -578,7 +606,9 @@ func ResolveSources(ctx context.Context, reqs []SourceRequest, r Resolver, perms
 		}
 		switch {
 		case req.Failed != nil:
-			out[req.Name] = *req.Failed
+			if req.Failed.State != DataPending {
+				out[req.Name] = *req.Failed
+			}
 			continue
 		case req.Skip:
 			out[req.Name] = DataResult{State: DataReady}

@@ -167,6 +167,8 @@ type Kinds interface {
 	Served(gvr string) bool
 	// ClusterScoped tells whether gvr is known to have no namespaces.
 	ClusterScoped(gvr string) bool
+	// Kind is what the objects of gvr call themselves, "" when that is not known.
+	Kind(gvr string) string
 }
 
 // Status is a panel's outcome (PanelState.status).

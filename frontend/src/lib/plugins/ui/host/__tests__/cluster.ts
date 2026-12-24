@@ -45,6 +45,15 @@ interface OpenView {
   fetch: FetchResponder;
 }
 
+/** The cells by which the host selects the events of many objects (eval_host.go). */
+function eventCell(o: Obj, key: string): string {
+  const about = o.involvedObject as {kind: string; apiVersion?: string; uid?: string} | undefined;
+  if (key === "cel:self.?type.orValue('')") {
+    return String(o.type);
+  }
+  return key.includes(".?uid") ? (about?.uid ?? "") : `${about?.kind}.${about?.apiVersion?.includes("/") ? about.apiVersion.split("/")[0] : ""}`;
+}
+
 export class FixtureCluster {
   readonly client: RealtimeClient;
   readonly objects = new Map<string, Obj[]>();
@@ -167,8 +176,9 @@ export class FixtureCluster {
             (!q?.namespaces.length || q.namespaces.includes(o.metadata.namespace ?? "")) &&
             terms.every(
               (t) =>
-                t.field === FilterTerm_Field.OWNER_UID &&
-                ((o.metadata.ownerReferences ?? []) as {uid: string}[]).some((r) => r.uid === t.value),
+                (t.field === FilterTerm_Field.OWNER_UID &&
+                  ((o.metadata.ownerReferences ?? []) as {uid: string}[]).some((r) => r.uid === t.value)) ||
+                (t.field === FilterTerm_Field.CELL && t.values.includes(eventCell(o, t.key))),
             );
           const view = new ScriptedView(session, msg.value.viewId, []);
           const v = {session, view, gvr: q?.gvr ?? "", match, fetch: new FetchResponder(session, view)};

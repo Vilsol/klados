@@ -7,8 +7,8 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"sort"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -129,6 +129,8 @@ func (k kinds) Resolve(group, kind string) (string, bool) {
 }
 
 func (k kinds) Served(gvr string) bool { return k[gvr].Kind != "" }
+
+func (k kinds) Kind(gvr string) string { return k[gvr].Kind }
 
 func (k kinds) ClusterScoped(gvr string) bool { return k.Served(gvr) && !k[gvr].Namespaced }
 
@@ -283,7 +285,7 @@ func caseBindings(t testing.TB, tmpl *Template, plugin, version string, in caseI
 			}
 			return answers[orText(q.Query, "usage "+q.Usage)]
 		}
-		for _, r := range Sources(t.Context(), tmpl, b) {
+		for _, r := range Sources(t.Context(), tmpl, b) { // no fixture has queries of what others gave
 			if r.Kind == "metric" && r.Failed == nil {
 				if b.Data == nil {
 					b.Data = map[string]DataResult{}
@@ -415,8 +417,10 @@ func runModelCases(t *testing.T, dir string, tmpl *Template, plugin, version str
 				perms := ManifestPermissions(manifest(t, orText(conformanceManifests[plugin], specSnippetManifest)))
 				cluster := clusterOf(t, in)
 				given := b.Data
-				b.Data = ResolveSources(context.Background(), Sources(context.Background(), tmpl, b), cluster, perms)
-				maps.Copy(b.Data, given)
+				for range tmpl.SourceLevels() {
+					b.Data = ResolveSources(context.Background(), Sources(context.Background(), tmpl, b), cluster, perms)
+					maps.Copy(b.Data, given)
+				}
 				r = WithReads(context.Background(), b, cluster, perms, evaluate)
 			}
 			if r.Model == nil {

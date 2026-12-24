@@ -196,8 +196,41 @@
       ]
     },
     {
-      "t": "repeat",
+      "t": "events",
       "k": "3",
+      "query": {
+        "context": "k0a1b2c3d4e",
+        "filter": {
+          "terms": [
+            {
+              "field": "FIELD_CELL",
+              "key": "cel:self.?involvedObject.?uid.orValue('')",
+              "values": [
+                "c0000000-0000-4000-8000-000000000001",
+                "c1000000-0000-4000-8000-000000000004",
+                "c2000000-0000-4000-8000-000000000004",
+                "c3000000-0000-4000-8000-000000000001",
+                "c3000000-0000-4000-8000-000000000002"
+              ]
+            }
+          ]
+        },
+        "gvr": "core.v1.events",
+        "namespaces": [
+          "shop"
+        ],
+        "sort": {
+          "columnId": "Last seen",
+          "descending": true
+        }
+      },
+      "about": "shop-tls and what it owns",
+      "limit": 8,
+      "compact": true
+    },
+    {
+      "t": "repeat",
+      "k": "4",
       "total": 1,
       "items": [
         {
@@ -205,14 +238,14 @@
           "blocks": [
             {
               "t": "card",
-              "k": "3[shop-tls-4].0",
+              "k": "4[shop-tls-4].0",
               "title": "shop-tls-4",
               "subtitle": "Revision 4",
               "collapsible": true,
               "blocks": [
                 {
                   "t": "conditions",
-                  "k": "3[shop-tls-4].0.0",
+                  "k": "4[shop-tls-4].0.0",
                   "columns": [
                     "type",
                     "status",
@@ -242,7 +275,7 @@
               ],
               "onClick": {
                 "t": "action",
-                "k": "3[shop-tls-4].0:onClick:open",
+                "k": "4[shop-tls-4].0:onClick:open",
                 "id": "open",
                 "label": "Open",
                 "kind": "open",
@@ -264,12 +297,12 @@
     },
     {
       "t": "section",
-      "k": "4",
+      "k": "5",
       "title": "What the Secret holds",
       "blocks": [
         {
           "t": "text",
-          "k": "4.0",
+          "k": "5.0",
           "text": "The Secret shop-tls has no certificate yet"
         }
       ]

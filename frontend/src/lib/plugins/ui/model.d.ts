@@ -1842,7 +1842,7 @@ export interface BlockSteps {
   orientation?: "horizontal" | "vertical";
 }
 /**
- * The host's events list for an object.
+ * The host's events list: for an object, or what query finds.
  */
 export interface BlockEvents {
   t: "events";
@@ -1850,6 +1850,16 @@ export interface BlockEvents {
   state?: State;
   error?: ErrorText;
   for?: Ref;
+  /**
+   * A ViewQuery of core.v1.events in protobuf JSON, newest first: the renderer opens it and shows the newest limit of them. The types are in it already.
+   */
+  query?: {
+    [k: string]: unknown;
+  };
+  /**
+   * query: what the events are about, for a caption after "Events of".
+   */
+  about?: string;
   types?: ("Normal" | "Warning")[];
   limit?: number;
   compact?: boolean;

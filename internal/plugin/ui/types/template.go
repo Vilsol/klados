@@ -1885,7 +1885,7 @@ func (j *EmptyStateSpec) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Events of an object.
+// Events of an object, or with kinds of many.
 type EventsSpec struct {
 	// A short list for banners.
 	Compact bool `json:"compact,omitempty"`
@@ -1893,8 +1893,21 @@ type EventsSpec struct {
 	// The object.
 	For CelRef `json:"for,omitempty"`
 
-	// Default: none (virtualised); with compact, 5.
+	// Instead of for: the events of all objects of these kinds, with a timeline. Each
+	// needs list and watch, as core.v1.events does.
+	Kinds []Gvr `json:"kinds,omitempty"`
+
+	// Default: none (virtualised); with compact, 5; with kinds the newest 200, at
+	// most 500.
 	Limit *int `json:"limit,omitempty"`
+
+	// kinds: only these namespaces; [] is all.
+	Namespaces CelList `json:"namespaces,omitempty"`
+
+	// kinds: only of this object and of what it owns, by metadata.ownerReferences, up
+	// to 4 levels deep. Another object than self needs get on its kind, which has to
+	// be a constant.
+	OwnedBy *CelRef `json:"ownedBy,omitempty"`
 
 	// Default: both.
 	Types []EventsSpecTypesElem `json:"types,omitempty"`
@@ -1947,8 +1960,17 @@ func (j *EventsSpec) UnmarshalJSON(value []byte) error {
 	if v, ok := raw["for"]; !ok || v == nil {
 		plain.For = "self"
 	}
+	if plain.Kinds != nil && len(plain.Kinds) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "kinds", 1)
+	}
+	if len(plain.Kinds) > 16 {
+		return fmt.Errorf("field %s length: must be <= %d", "kinds", 16)
+	}
 	if plain.Limit != nil && 1 > *plain.Limit {
 		return fmt.Errorf("field %s: must be >= %v", "limit", 1)
+	}
+	if v, ok := raw["namespaces"]; !ok || v == nil {
+		plain.Namespaces = "host.namespaces"
 	}
 	if plain.Types != nil && len(plain.Types) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "types", 1)

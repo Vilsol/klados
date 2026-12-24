@@ -285,7 +285,11 @@ func (o *outline) block(b node) {
 		if of == nil {
 			of = obj(b, "pod")
 		}
-		o.line(t, title, "of "+ref(of), str(b, "container"))
+		about := ref(of)
+		if of == nil {
+			about = str(b, "about")
+		}
+		o.line(t, title, "of "+about, str(b, "container"))
 	}
 }
 

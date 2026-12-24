@@ -199,7 +199,7 @@ func (s scope) binds(name string, own string) (ok bool, msg, fix string) {
 		if s.data {
 			return true, "", ""
 		}
-		return false, fmt.Sprintf("%s is not bound in %s", name, s.where), "data sources are read in the template's blocks, values and actions, not by other data sources, views or the template's when"
+		return false, fmt.Sprintf("%s is not bound in %s", name, s.where), "data sources are read in the template's blocks, values and actions, and by other data sources, not by views or the template's when"
 	case nViews:
 		if s.views {
 			return true, "", ""

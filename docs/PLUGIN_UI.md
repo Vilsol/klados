@@ -514,6 +514,26 @@ poked, as by an object. Equal queries are one, however many panels and windows s
 The log has no query and no answer of Prometheus, which may quote an object: only the plugin, the
 context, the time it took and how many series came.
 
+#### 3.4.3 A source that reads another one **(1.1)**
+
+```yaml
+data:
+  requests: {lookupAll: {gvr: cert-manager.io.v1.certificaterequests, namespace: metadata.namespace, ownerUid: metadata.uid}}
+  orders:
+    lookupAll: {gvr: acme.cert-manager.io.v1.orders, namespace: metadata.namespace, filter: "item.metadata.ownerReferences.exists(o, o.uid in args.of)"}
+    args: {of: "data.requests.map(r, r.metadata.uid)"}
+blocks:
+  - text: "${plural(size(data.orders), 'order')}"
+```
+
+What a source asks for (`when`, `args`, `namespace`, `name`, `ownerUid`, `labelSelector`, a
+query's `${…}`) may read `data.<name>` and `sources.<name>` of others. The order in the
+file does not matter: the loader finds it, and refuses a circle, more than 3 in a row, and
+`data[…]` with a name that is only known at run time. **Nothing is asked for with half an
+argument**: while the other one is pending, or a list that is still being read, the source
+is pending, too; and it takes its error. One whose `when` is false is `null`. A `filter` reads
+`args` only, as always. [code: `ui/source_order.go`; `readLevel` in `ui/panel/inputs.go`]
+
 ### 3.5 Who evaluates what, and where
 
 Everything runs in the klados server process. On the desktop that is the
@@ -2221,15 +2241,28 @@ the permission for the data shown.
 
 | Field | Type | Default |
 |---|---|---|
-| `events` | `{for: CEL<ref>}` | `self` |
+| `for` | `CEL<ref>` | `self` |
+| `kinds` **(1.1)** | list of GVRs | none; instead of `for`: the events of all objects of these kinds |
+| `namespaces` **(1.1)** | `CEL<list<string>>`, with `kinds` | `host.namespaces`; `[]` is all |
+| `ownedBy` **(1.1)** | `CEL<ref>`, with `kinds` | none; only of this object and of what it owns |
 | `types` | `Normal`, `Warning` | both |
-| `limit` | int | none (virtualised); with `compact`, 5 |
+| `limit` | int | none (virtualised); with `compact`, 5; with `kinds` the newest 200, at most 500 |
 | `compact` | bool | `false`; a short list for banners |
 
 - **Source:** a View of `core.v1.events` with the allow-listed field
   selector `involvedObject.uid=…` [code].
 - **Permission:** another object's events need `list` and `watch` on
   `core.v1.events`.
+- **Of many objects.** `events: {kinds: [core.v1.pods, apps.v1.replicasets]}` draws the
+  events of a cluster's objects, newest first, with what each is about, under a timeline in
+  which the user chooses a time; `{ownedBy: self, kinds: […]}` those of the object and of what
+  it owns, directly or through each other, up to 4 levels, as an ownership tree walks (what
+  is gone already has no events here). The kinds are constants, and each needs `list` and
+  `watch`: a plugin has to say of what it shows events, and the user agrees to that. The
+  host makes the query (a View with `FIELD_CELL` terms on the uid, or on kind and API
+  group of the object; at most 500 objects), so neither the template nor a renderer can widen it.
+  Permissions name no namespaces; which of them the user may read the cluster decides.
+  [code: `eventsOfMany` in `ui/eval_host.go`]
 - **Web:** `LiveEventsPanel` (4.15). **go-gui:** the list table.
 
 #### 4.7.2 `logs`

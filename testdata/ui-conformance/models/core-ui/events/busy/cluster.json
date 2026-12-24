@@ -1,0 +1,135 @@
+{
+  "place": {
+    "context": "events-busy",
+    "access": "app"
+  },
+  "objects": {
+    "core.v1.events": [
+      {
+        "apiVersion": "v1",
+        "kind": "Event",
+        "metadata": {
+          "uid": "e-1",
+          "name": "e-1",
+          "namespace": "shop"
+        },
+        "involvedObject": {
+          "apiVersion": "v1",
+          "kind": "Pod",
+          "namespace": "shop",
+          "name": "web-7d9f-x2x",
+          "uid": "u-web-7d9f-x2x"
+        },
+        "type": "Normal",
+        "reason": "Scheduled",
+        "message": "Successfully assigned shop/web-7d9f-x2x to worker-1",
+        "count": 1,
+        "firstTimestamp": "2026-12-20T11:41:00Z",
+        "lastTimestamp": "2026-12-20T11:41:00Z",
+        "source": {
+          "component": "default-scheduler"
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Event",
+        "metadata": {
+          "uid": "e-2",
+          "name": "e-2",
+          "namespace": "shop"
+        },
+        "involvedObject": {
+          "apiVersion": "v1",
+          "kind": "Pod",
+          "namespace": "shop",
+          "name": "web-7d9f-x2x",
+          "uid": "u-web-7d9f-x2x"
+        },
+        "type": "Warning",
+        "reason": "BackOff",
+        "message": "Back-off restarting failed container web in pod web-7d9f-x2x",
+        "count": 14,
+        "firstTimestamp": "2026-12-20T11:58:00Z",
+        "lastTimestamp": "2026-12-20T11:58:00Z",
+        "source": {
+          "component": "kubelet"
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Event",
+        "metadata": {
+          "uid": "e-3",
+          "name": "e-3",
+          "namespace": "shop"
+        },
+        "involvedObject": {
+          "apiVersion": "apps/v1",
+          "kind": "ReplicaSet",
+          "namespace": "shop",
+          "name": "web-7d9f",
+          "uid": "u-web-7d9f"
+        },
+        "type": "Normal",
+        "reason": "SuccessfulCreate",
+        "message": "Created pod: web-7d9f-x2x",
+        "count": 1,
+        "firstTimestamp": "2026-12-20T11:40:58Z",
+        "lastTimestamp": "2026-12-20T11:40:58Z",
+        "source": {
+          "component": "replicaset-controller"
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Event",
+        "metadata": {
+          "uid": "e-4",
+          "name": "e-4",
+          "namespace": "shop"
+        },
+        "involvedObject": {
+          "apiVersion": "apps/v1",
+          "kind": "Deployment",
+          "namespace": "shop",
+          "name": "web",
+          "uid": "u-web"
+        },
+        "type": "Normal",
+        "reason": "ScalingReplicaSet",
+        "message": "Scaled up replica set web-7d9f from 0 to 1",
+        "count": 1,
+        "firstTimestamp": "2026-12-20T11:40:57Z",
+        "lastTimestamp": "2026-12-20T11:40:57Z",
+        "source": {
+          "component": "deployment-controller"
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Event",
+        "metadata": {
+          "uid": "e-5",
+          "name": "e-5",
+          "namespace": "shop"
+        },
+        "involvedObject": {
+          "apiVersion": "v1",
+          "kind": "PersistentVolumeClaim",
+          "namespace": "shop",
+          "name": "data",
+          "uid": "u-data"
+        },
+        "type": "Warning",
+        "reason": "ProvisioningFailed",
+        "message": "storageclass.storage.k8s.io \"fast\" not found",
+        "count": 31,
+        "firstTimestamp": "2026-12-20T11:59:30Z",
+        "lastTimestamp": "2026-12-20T11:59:30Z",
+        "source": {
+          "component": "persistentvolume-controller"
+        }
+      }
+    ]
+  }
+}

@@ -449,6 +449,8 @@ func holdUp(late *atomic.Bool) lateKinds { return lateKinds{late: late, held: &a
 
 func (k lateKinds) Resolve(string, string) (string, bool) { return "", false }
 
+func (k lateKinds) Kind(string) string { return "" }
+
 func (k lateKinds) ClusterScoped(string) bool { return false }
 
 func (k lateKinds) Served(string) bool {

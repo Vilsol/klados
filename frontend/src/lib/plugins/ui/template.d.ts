@@ -8051,13 +8051,44 @@ export interface EventsSpec {
    */
   for?: string;
   /**
+   * Instead of for: the events of all objects of these kinds, with a timeline. Each needs list and watch, as core.v1.events does.
+   *
+   * @minItems 1
+   * @maxItems 16
+   */
+  kinds?:
+    | [Gvr]
+    | [Gvr, Gvr]
+    | [Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr];
+  /**
+   * kinds: only these namespaces; [] is all.
+   */
+  namespaces?: string;
+  /**
+   * kinds: only of this object and of what it owns, by metadata.ownerReferences, up to 4 levels deep. Another object than self needs get on its kind, which has to be a constant.
+   */
+  ownedBy?: string;
+  /**
    * Default: both.
    *
    * @minItems 1
    */
   types?: ["Normal" | "Warning", ...("Normal" | "Warning")[]];
   /**
-   * Default: none (virtualised); with compact, 5.
+   * Default: none (virtualised); with compact, 5; with kinds the newest 200, at most 500.
    */
   limit?: number;
   /**

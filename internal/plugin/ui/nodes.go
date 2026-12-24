@@ -196,6 +196,8 @@ type Block struct {
 	Layout      string        `json:"layout,omitzero"`
 	MinWidth    string        `json:"minWidth,omitzero"`
 	For         *Ref          `json:"for,omitzero"`
+	Query       any           `json:"query,omitzero"`
+	About       string        `json:"about,omitzero"`
 	Owner       *Ref          `json:"owner,omitzero"`
 	Pod         *Ref          `json:"pod,omitzero"`
 	Selector    *Selector     `json:"selector,omitzero"`

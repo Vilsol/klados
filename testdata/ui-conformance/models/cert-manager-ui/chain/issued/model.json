@@ -35,20 +35,49 @@
       ]
     },
     {
-      "t": "repeat",
+      "t": "events",
       "k": "3",
+      "query": {
+        "context": "k0a1b2c3d4e",
+        "filter": {
+          "terms": [
+            {
+              "field": "FIELD_CELL",
+              "key": "cel:self.?involvedObject.?uid.orValue('')",
+              "values": [
+                "c0000000-0000-4000-8000-000000000001"
+              ]
+            }
+          ]
+        },
+        "gvr": "core.v1.events",
+        "namespaces": [
+          "shop"
+        ],
+        "sort": {
+          "columnId": "Last seen",
+          "descending": true
+        }
+      },
+      "about": "shop-tls and what it owns",
+      "limit": 8,
+      "compact": true
+    },
+    {
+      "t": "repeat",
+      "k": "4",
       "total": 0,
       "items": [],
       "empty": "No CertificateRequest belongs to this Certificate"
     },
     {
       "t": "section",
-      "k": "4",
+      "k": "5",
       "title": "What the Secret holds",
       "blocks": [
         {
           "t": "fields",
-          "k": "4.1",
+          "k": "5.1",
           "layout": "grid",
           "items": [
             {

@@ -139,6 +139,15 @@ func (k fakeKinds) Served(gvr string) bool {
 	return false
 }
 
+func (k fakeKinds) Kind(gvr string) string {
+	for name, g := range k {
+		if g == gvr {
+			return name[strings.LastIndexByte(name, '/')+1:]
+		}
+	}
+	return ""
+}
+
 func (k fakeKinds) ClusterScoped(string) bool { return false }
 
 // Each input causes an evaluation of the panels that can see it, and of no

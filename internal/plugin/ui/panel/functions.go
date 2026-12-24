@@ -64,9 +64,9 @@ func (f *function) trouble() string {
 	return "Some of the data is being computed again"
 }
 
-// followFunctions holds the results that reqs name, by their keys, and lets go
-// of those that they do not name any more.
-func (in *inputs) followFunctions(reqs []ui.SourceRequest) {
+// followFunctions holds the results that reqs name, by their keys, and when they
+// are all lets go of those that they do not name any more.
+func (in *inputs) followFunctions(reqs []ui.SourceRequest, all bool) {
 	if in.m.cfg.Functions == nil {
 		return
 	}
@@ -98,8 +98,12 @@ func (in *inputs) followFunctions(reqs []ui.SourceRequest) {
 		f.look()
 		in.fns[r.Key] = f
 	}
-	for _, f := range was {
-		f.watch.Close()
+	for key, f := range was {
+		if all {
+			f.watch.Close()
+		} else {
+			in.fns[key] = f
+		}
 	}
 }
 

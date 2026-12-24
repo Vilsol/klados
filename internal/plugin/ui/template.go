@@ -200,7 +200,8 @@ func (w *tw) childScope(owner, key string, parent *node, sc scope, path []string
 		case "when", "label":
 			return w.headerScope(), false
 		case "data":
-			return w.dataScope("a data source"), false
+			// It may read another one (sourceOrder).
+			return w.dataScope("a data source").with(func(s *scope) { s.data = true }), false
 		case "views":
 			return w.dataScope("a view's namespaces, labelSelector, ownerUid and names"), false
 		case "let":

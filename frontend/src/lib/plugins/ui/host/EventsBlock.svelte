@@ -4,6 +4,7 @@
   import {getPanel} from "../blocks/context";
   import type {BlockEvents} from "../model";
   import {useTarget} from "./access.svelte";
+  import EventsOfMany from "./EventsOfMany.svelte";
   import HostObject from "./HostObject.svelte";
   import {opener} from "./open";
 
@@ -15,7 +16,9 @@
   let width = $state(0);
 </script>
 
-{#if to.current.target}
+{#if block.query}
+  <EventsOfMany {block} />
+{:else if to.current.target}
   {@const target = to.current.target}
   {#key to.key}
     <HostObject type="events" {target} label="Events of {target.name}" identity>

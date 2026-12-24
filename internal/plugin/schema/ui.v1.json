@@ -1278,17 +1278,21 @@
     },
     "BlockEvents": {
       "x-element": "events", "x-since": "1.0",
-      "description": "The host's events list, from a View of core.v1.events. Another object's events need list and watch on core.v1.events. Object form. Web: LiveEventsPanel.",
+      "description": "The host's events list, from a View of core.v1.events. Another object's events need list and watch on core.v1.events. With kinds, the events of many objects, newest first, under a timeline. Object form. Web: LiveEventsPanel.",
       "$ref": "#/$defs/BlockShared", "required": ["events"], "unevaluatedProperties": false,
       "properties": { "events": { "$ref": "#/$defs/EventsSpec", "description": "The events list." } },
-      "examples": [{ "events": {} }, { "events": { "types": ["Warning"], "compact": true } }]
+      "examples": [{ "events": {} }, { "events": { "types": ["Warning"], "compact": true } }, { "events": { "ownedBy": "self", "kinds": ["apps.v1.replicasets", "core.v1.pods"] } }]
     },
     "EventsSpec": {
-      "type": "object", "description": "Events of an object.", "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "type": "object", "description": "Events of an object, or with kinds of many.", "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "dependentRequired": { "namespaces": ["kinds"], "ownedBy": ["kinds"] },
       "properties": {
         "for": { "$ref": "#/$defs/CelRef", "default": "self", "description": "The object." },
+        "kinds": { "x-since": "1.1", "type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": { "$ref": "#/$defs/Gvr" }, "description": "Instead of for: the events of all objects of these kinds, with a timeline. Each needs list and watch, as core.v1.events does." },
+        "namespaces": { "x-since": "1.1", "$ref": "#/$defs/CelList", "default": "host.namespaces", "description": "kinds: only these namespaces; [] is all." },
+        "ownedBy": { "x-since": "1.1", "$ref": "#/$defs/CelRef", "description": "kinds: only of this object and of what it owns, by metadata.ownerReferences, up to 4 levels deep. Another object than self needs get on its kind, which has to be a constant." },
         "types": { "type": "array", "uniqueItems": true, "minItems": 1, "items": { "enum": ["Normal", "Warning"] }, "description": "Default: both." },
-        "limit": { "type": "integer", "minimum": 1, "description": "Default: none (virtualised); with compact, 5." },
+        "limit": { "type": "integer", "minimum": 1, "description": "Default: none (virtualised); with compact, 5; with kinds the newest 200, at most 500." },
         "compact": { "type": "boolean", "default": false, "description": "A short list for banners." }
       }
     },

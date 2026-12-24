@@ -60,6 +60,29 @@
       ]}
     ]}
   ]},
+  {"role":"region","name":"Events of shop-tls and what it owns","children":[
+    "Events of shop-tls and what it owns",
+    {"role":"list","children":[
+      {"role":"listitem","children":[
+        "Warning PresentError",
+        {"role":"button","name":"Challenge/shop-tls-4-1234567890-1"},
+        "Error presenting challenge: the DNS provider refused the update",
+        {"role":"time","at":"2026-12-20T11:57:00Z"}
+      ]},
+      {"role":"listitem","children":[
+        "Normal Created",
+        {"role":"button","name":"Order/shop-tls-4-1234567890"},
+        "Created Challenge resource \"shop-tls-4-1234567890-1\" for domain \"shop.example.com\"",
+        {"role":"time","at":"2026-12-20T11:40:05Z"}
+      ]},
+      {"role":"listitem","children":[
+        "Normal Issuing",
+        {"role":"button","name":"Certificate/shop-tls"},
+        "Renewing certificate as renewal was scheduled",
+        {"role":"time","at":"2026-12-20T11:40:00Z"}
+      ]}
+    ]}
+  ]},
   {"role":"article","name":"shop-tls-4","children":[
     {"role":"button","name":"Details of shop-tls-4","expanded":true},
     {"role":"heading","name":"shop-tls-4","level":3,"children":[

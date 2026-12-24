@@ -611,10 +611,12 @@ gvr: cert-manager.io.v1.certificates
 data:
   requests:
     lookupAll: {gvr: cert-manager.io.v1.certificaterequests, namespace: metadata.namespace, ownerUid: metadata.uid}
-  # They belong to an Order, whose UID no source can be given: one source cannot read another.
+  orders:
+    lookupAll: {gvr: acme.cert-manager.io.v1.orders, namespace: metadata.namespace, filter: "item.metadata.?ownerReferences.orValue([]).exists(o, o.uid in args.of)"}
+    args: {of: "data.requests.map(r, r.metadata.uid)"}
   challenges:
-    lookupAll: {gvr: acme.cert-manager.io.v1.challenges, namespace: metadata.namespace, filter: "item.spec.dnsName in args.names"}
-    args: {names: "spec.?dnsNames.orValue([]).map(n, n.startsWith('*.') ? n.substring(2) : n)"}
+    lookupAll: {gvr: acme.cert-manager.io.v1.challenges, namespace: metadata.namespace, filter: "item.metadata.?ownerReferences.orValue([]).exists(o, o.uid in args.of)"}
+    args: {of: "data.orders.map(o, o.metadata.uid)"}
   x509: {fn: x509, args: {namespace: metadata.namespace, secret: spec.secretName}}
 blocks:
   - when: "conditionStatus(self, 'Ready') != 'True'"
@@ -651,6 +653,7 @@ blocks:
                   isTrue(item, 'Ready') || item.?status.?state.orValue('') in ['valid', 'ready'] ? 'ok'
                   : item.?status.?state.orValue('') in ['invalid', 'errored', 'expired'] || condition(item, 'Ready').?reason.orValue('') in ['Failed', 'Denied'] ? 'error' : 'info'
             empty: Nothing was requested yet
+  - events: {ownedBy: self, kinds: [cert-manager.io.v1.certificaterequests, acme.cert-manager.io.v1.orders, acme.cert-manager.io.v1.challenges], compact: true, limit: 8}
   - repeat: data.requests
     as: request
     key: request.metadata.name
@@ -685,6 +688,7 @@ blocks:
 detailTab "Issuing"
   section "Chain"
     node "Certificate shop-tls": Ready (ok)
+  events: of shop-tls and what it owns
   empty: No CertificateRequest belongs to this Certificate
   section "What the Secret holds"
     field "Secret": shop-tls
@@ -711,6 +715,7 @@ detailTab "Issuing"
         node "Order shop-tls-4-1234567890": pending (info)
           node "Challenge shop-tls-4-1234567890-1": valid (ok)
           node "Challenge shop-tls-4-1234567890-2": pending (info)
+  events: of shop-tls and what it owns
   card "shop-tls-4": Revision 4
     button "Open": open
     condition "Approved": True, cert-manager.io, Certificate request has been approved by cert-manager.io, 2026-12-20T11:40:00Z
@@ -728,6 +733,7 @@ detailTab "Issuing"
   table: loading
   section "Chain"
     node "Certificate shop-tls": Ready (ok)
+  events: of shop-tls and what it owns
   repeat: loading
   section "What the Secret holds"
     fields: loading
@@ -741,7 +747,7 @@ detailTab "Issuing"
 ```yaml
 # Row 12 of docs/PLUGIN_UI.md, section 12: a Deployment. A rollback puts back the
 # pod template of the ReplicaSet before the present one, as kubectl does.
-schema: ui/1.0
+schema: ui/1.1
 slot: detailTab
 id: deployment
 label: Deployment
@@ -829,7 +835,7 @@ blocks:
         label: Logs
         blocks:
           - logs: {selector: {namespace: metadata.namespace, labels: "spec.selector.?matchLabels.orValue({})"}}
-      - {id: events, label: Events, blocks: [{events: {}}]}
+      - {id: events, label: Events, blocks: [{events: {ownedBy: self, kinds: [apps.v1.replicasets, core.v1.pods]}}]}
       - id: usage
         label: Usage
         blocks:
@@ -976,6 +982,41 @@ detailTab "Deployment"
   dialog "Scale web"
     input "Replicas": number, 4, required, 3 are ready now
     button "Scale": patch
+```
+
+</details>
+
+## core-ui: events
+
+```yaml
+# Row 23 of docs/PLUGIN_UI.md, section 12: a page of what happens in the cluster. It
+# shows events of the kinds that it names, each of which the plugin may list.
+schema: ui/1.1
+slot: page
+id: events
+label: Events
+icon: bell
+blocks:
+  - events:
+      kinds: [core.v1.pods, core.v1.nodes, core.v1.persistentvolumeclaims, apps.v1.deployments, apps.v1.replicasets]
+      namespaces: host.namespaces
+      limit: 500
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/core-ui/events/busy">busy</a></summary>
+
+```text
+page "Events"
+  events: of 5 kinds
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/core-ui/events/loading">loading</a></summary>
+
+```text
+page "Events"
+  events: loading
 ```
 
 </details>

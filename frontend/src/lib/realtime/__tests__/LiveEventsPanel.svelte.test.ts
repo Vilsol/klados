@@ -84,7 +84,7 @@ describe("LiveEventsPanel", () => {
     const {client, session} = await connect();
     render(LiveEventsPanel, {props: {ctxName: "ctx", namespace: "default", uid: "abc-123", client}});
     await session.waitFor("openView");
-    expect(screen.getByText("Loading events...")).toBeTruthy();
+    expect(screen.getByText("Loading events…")).toBeTruthy();
   });
 
   it("renders event rows", async () => {

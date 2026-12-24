@@ -19,6 +19,14 @@ function tsMs(e: EventItem): number {
   return Number.isNaN(t) ? 0 : t;
 }
 
+const RANGES = [15, 60, 6 * 60, 24 * 60].map((minutes) => minutes * 60_000);
+
+/** How far back a timeline of these events goes: the shortest range that has them all. */
+export function reach(newest: readonly EventItem[], now: number): number {
+  const oldest = newest.length > 0 ? tsMs(newest[newest.length - 1]) : now;
+  return RANGES.find((r) => now - oldest < r) ?? RANGES[RANGES.length - 1];
+}
+
 export function newestFirst(events: readonly EventItem[]): EventItem[] {
   return [...events].sort((a, b) => tsMs(b) - tsMs(a));
 }

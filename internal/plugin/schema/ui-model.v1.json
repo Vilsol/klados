@@ -617,8 +617,8 @@
       }
     },
     "BlockEvents": {
-      "type": "object", "description": "The host's events list for an object.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["for"] }, "additionalProperties": false,
-      "properties": { "t": { "type": "string", "const": "events" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" }, "for": { "$ref": "#/$defs/Ref" }, "types": { "type": "array", "items": { "enum": ["Normal", "Warning"] } }, "limit": { "type": "integer" }, "compact": { "type": "boolean" } }
+      "type": "object", "description": "The host's events list: for an object, or what query finds.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "oneOf": [{ "required": ["for"] }, { "required": ["query", "about"] }] }, "additionalProperties": false,
+      "properties": { "t": { "type": "string", "const": "events" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" }, "for": { "$ref": "#/$defs/Ref" }, "query": { "type": "object", "description": "A ViewQuery of core.v1.events in protobuf JSON, newest first: the renderer opens it and shows the newest limit of them. The types are in it already." }, "about": { "type": "string", "description": "query: what the events are about, for a caption after \"Events of\"." }, "types": { "type": "array", "items": { "enum": ["Normal", "Warning"] } }, "limit": { "type": "integer" }, "compact": { "type": "boolean" } }
     },
     "BlockLogs": {
       "type": "object", "description": "The host's log viewer.", "required": ["t", "k"], "additionalProperties": false,

@@ -255,6 +255,13 @@ func (k panelKinds) Served(gvr string) bool {
 	return slices.ContainsFunc(k.served, func(r cluster.APIResource) bool { return r.GVR == gvr }) || !k.info.Discovered(k.context, gvr)
 }
 
+func (k panelKinds) Kind(gvr string) string {
+	if i := slices.IndexFunc(k.served, func(r cluster.APIResource) bool { return r.GVR == gvr }); i >= 0 {
+		return k.served[i].Kind
+	}
+	return ""
+}
+
 func (k panelKinds) ClusterScoped(gvr string) bool {
 	return slices.ContainsFunc(k.served, func(r cluster.APIResource) bool { return r.GVR == gvr && !r.Namespaced })
 }

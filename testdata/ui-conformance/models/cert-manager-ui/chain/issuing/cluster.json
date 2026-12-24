@@ -1,0 +1,110 @@
+{
+  "place": {
+    "context": "chain-issuing",
+    "access": "app"
+  },
+  "objects": {
+    "core.v1.events": [
+      {
+        "apiVersion": "v1",
+        "kind": "Event",
+        "metadata": {
+          "uid": "e-1",
+          "name": "e-1",
+          "namespace": "shop"
+        },
+        "involvedObject": {
+          "apiVersion": "cert-manager.io/v1",
+          "kind": "Certificate",
+          "namespace": "shop",
+          "name": "shop-tls",
+          "uid": "c0000000-0000-4000-8000-000000000001"
+        },
+        "type": "Normal",
+        "reason": "Issuing",
+        "message": "Renewing certificate as renewal was scheduled",
+        "count": 1,
+        "firstTimestamp": "2026-12-20T11:40:00Z",
+        "lastTimestamp": "2026-12-20T11:40:00Z",
+        "source": {
+          "component": "cert-manager"
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Event",
+        "metadata": {
+          "uid": "e-2",
+          "name": "e-2",
+          "namespace": "shop"
+        },
+        "involvedObject": {
+          "apiVersion": "acme.cert-manager.io/v1",
+          "kind": "Order",
+          "namespace": "shop",
+          "name": "shop-tls-4-1234567890",
+          "uid": "c2000000-0000-4000-8000-000000000004"
+        },
+        "type": "Normal",
+        "reason": "Created",
+        "message": "Created Challenge resource \"shop-tls-4-1234567890-1\" for domain \"shop.example.com\"",
+        "count": 1,
+        "firstTimestamp": "2026-12-20T11:40:05Z",
+        "lastTimestamp": "2026-12-20T11:40:05Z",
+        "source": {
+          "component": "cert-manager"
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Event",
+        "metadata": {
+          "uid": "e-3",
+          "name": "e-3",
+          "namespace": "shop"
+        },
+        "involvedObject": {
+          "apiVersion": "acme.cert-manager.io/v1",
+          "kind": "Challenge",
+          "namespace": "shop",
+          "name": "shop-tls-4-1234567890-1",
+          "uid": "c3000000-0000-4000-8000-000000000001"
+        },
+        "type": "Warning",
+        "reason": "PresentError",
+        "message": "Error presenting challenge: the DNS provider refused the update",
+        "count": 6,
+        "firstTimestamp": "2026-12-20T11:57:00Z",
+        "lastTimestamp": "2026-12-20T11:57:00Z",
+        "source": {
+          "component": "cert-manager"
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Event",
+        "metadata": {
+          "uid": "e-4",
+          "name": "e-4",
+          "namespace": "shop"
+        },
+        "involvedObject": {
+          "apiVersion": "acme.cert-manager.io/v1",
+          "kind": "Challenge",
+          "namespace": "shop",
+          "name": "other-1",
+          "uid": "another"
+        },
+        "type": "Warning",
+        "reason": "PresentError",
+        "message": "Of another certificate",
+        "count": 1,
+        "firstTimestamp": "2026-12-20T11:57:00Z",
+        "lastTimestamp": "2026-12-20T11:57:00Z",
+        "source": {
+          "component": "cert-manager"
+        }
+      }
+    ]
+  }
+}

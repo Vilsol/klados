@@ -18,7 +18,8 @@ const (
 	MaxOwnerLists = 128
 	MaxFollowed   = 64
 
-	notReadYet = "Not everything was read yet."
+	// NotReadYet is what a list lacks that is still being read (DataResult.Incomplete).
+	NotReadYet = "Not everything was read yet."
 )
 
 // walked is an object that a walk came to.
@@ -144,7 +145,7 @@ func (w *walk) owned(n *walked, gvr string) {
 	got := w.ev.lookAt(SourceRequest{Kind: "lookupAll", List: ListQuery{Context: w.ev.in.Host.ClusterID, GVR: gvr, Namespace: n.ref.Namespace, OwnerUID: uid, Max: MaxLookupAll}})
 	switch got.State {
 	case DataPending:
-		w.ev.notice(notReadYet)
+		w.ev.notice(NotReadYet)
 	case DataError:
 		w.ev.notice(got.Error)
 	case DataReady:
@@ -199,7 +200,7 @@ func (w *walk) get(ref *Ref) (obj map[string]any, why string) {
 	got := w.ev.lookAt(SourceRequest{Kind: "lookup", Lookup: ObjectRef{Context: w.ev.in.Host.ClusterID, GVR: ref.GVR, Namespace: ref.Namespace, Name: ref.Name}})
 	switch got.State {
 	case DataPending:
-		w.ev.notice(notReadYet)
+		w.ev.notice(NotReadYet)
 		return nil, ""
 	case DataReady:
 		if obj, _ = got.Value.(map[string]any); obj == nil {

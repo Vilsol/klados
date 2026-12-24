@@ -61,7 +61,7 @@ import (
 //     reason. This one is klados' choice and not the toolkit's.
 //   - strings that YAML has to quote are in ' here and in " there: each has the
 //     writer of its app.
-//   - a log and an editor are tools of the app, which the file leaves out.
+//   - a log, an editor and the timeline of events are tools of the app, which the file leaves out.
 //     The hint how to leave an editor is there only with an editor.
 //   - what there is to choose for a shell is the window's own: the container and
 //     the shells are buttons with both in their name, and "Connect" says what it
@@ -385,6 +385,9 @@ func heard(nodes []gui.A11yNode, parent int, tile bool) (out []item) {
 		}
 		if (role == "Image" || role == "StaticText") && n.Label == "" || role == "Button" && n.Label == "Help" || n.Role == gui.AccessRoleScrollBar {
 			continue // decoration; what the description of the field says; the toolkit's own
+		}
+		if n.Role == gui.AccessRoleSlider && strings.HasSuffix(n.Label, "events were") {
+			continue // the timeline, a tool of the app
 		}
 		if role == "StaticText" {
 			switch {

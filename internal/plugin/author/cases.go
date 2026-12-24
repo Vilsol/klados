@@ -233,17 +233,19 @@ func (p *Plugin) panel(ctx context.Context, t *ui.Template, objects []map[string
 		return nil, err
 	}
 	w.absent = in.Objects == nil
-	if in.Wasm {
-		if err := p.compute(ctx, t, w, b, in); err != nil {
-			w.close()
-			return nil, err
+	for range t.SourceLevels() {
+		if in.Wasm {
+			if err := p.compute(ctx, t, w, b, in); err != nil {
+				w.close()
+				return nil, err
+			}
 		}
-	}
-	w.bind(ctx, t, b, ui.ManifestPermissions(p.Manifest))
-	if len(in.Metrics) > 0 {
-		if err := in.answers(ctx, t, b); err != nil {
-			w.close()
-			return nil, err
+		w.bind(ctx, t, b, ui.ManifestPermissions(p.Manifest))
+		if len(in.Metrics) > 0 {
+			if err := in.answers(ctx, t, b); err != nil {
+				w.close()
+				return nil, err
+			}
 		}
 	}
 	panel := &Panel{Template: t, Dialog: in.Dialog, bindings: b, world: w}

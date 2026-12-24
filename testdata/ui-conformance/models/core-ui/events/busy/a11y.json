@@ -1,0 +1,133 @@
+[
+  {"role":"region","name":"Events of 5 kinds","children":[
+    "Events of 5 kinds",
+    "5 events",
+    {"role":"button","name":"Warnings 2","pressed":false},
+    {"role":"table","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","children":[
+          "Type"
+        ]},
+        {"role":"columnheader","children":[
+          "Reason"
+        ]},
+        {"role":"columnheader","children":[
+          "Object"
+        ]},
+        {"role":"columnheader","children":[
+          "Message"
+        ]},
+        {"role":"columnheader","children":[
+          "Count"
+        ]},
+        {"role":"columnheader","children":[
+          "Last seen"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"cell","children":[
+          "Warning"
+        ]},
+        {"role":"cell","children":[
+          "ProvisioningFailed"
+        ]},
+        {"role":"cell","children":[
+          {"role":"button","name":"PersistentVolumeClaim/data"}
+        ]},
+        {"role":"cell","children":[
+          "storageclass.storage.k8s.io \"fast\" not found"
+        ]},
+        {"role":"cell","children":[
+          "31"
+        ]},
+        {"role":"cell","children":[
+          {"role":"time","at":"2026-12-20T11:59:30Z"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"cell","children":[
+          "Warning"
+        ]},
+        {"role":"cell","children":[
+          "BackOff"
+        ]},
+        {"role":"cell","children":[
+          {"role":"button","name":"Pod/web-7d9f-x2x"}
+        ]},
+        {"role":"cell","children":[
+          "Back-off restarting failed container web in pod web-7d9f-x2x"
+        ]},
+        {"role":"cell","children":[
+          "14"
+        ]},
+        {"role":"cell","children":[
+          {"role":"time","at":"2026-12-20T11:58:00Z"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"cell","children":[
+          "Normal"
+        ]},
+        {"role":"cell","children":[
+          "Scheduled"
+        ]},
+        {"role":"cell","children":[
+          {"role":"button","name":"Pod/web-7d9f-x2x"}
+        ]},
+        {"role":"cell","children":[
+          "Successfully assigned shop/web-7d9f-x2x to",
+          {"role":"button","name":"worker-1"}
+        ]},
+        {"role":"cell","children":[
+          "1"
+        ]},
+        {"role":"cell","children":[
+          {"role":"time","at":"2026-12-20T11:41:00Z"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"cell","children":[
+          "Normal"
+        ]},
+        {"role":"cell","children":[
+          "SuccessfulCreate"
+        ]},
+        {"role":"cell","children":[
+          {"role":"button","name":"ReplicaSet/web-7d9f"}
+        ]},
+        {"role":"cell","children":[
+          "Created pod:",
+          {"role":"button","name":"web-7d9f-x2x"}
+        ]},
+        {"role":"cell","children":[
+          "1"
+        ]},
+        {"role":"cell","children":[
+          {"role":"time","at":"2026-12-20T11:40:58Z"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"cell","children":[
+          "Normal"
+        ]},
+        {"role":"cell","children":[
+          "ScalingReplicaSet"
+        ]},
+        {"role":"cell","children":[
+          {"role":"button","name":"Deployment/web"}
+        ]},
+        {"role":"cell","children":[
+          "Scaled up replica set",
+          {"role":"button","name":"web-7d9f"},
+          "from 0 to 1"
+        ]},
+        {"role":"cell","children":[
+          "1"
+        ]},
+        {"role":"cell","children":[
+          {"role":"time","at":"2026-12-20T11:40:57Z"}
+        ]}
+      ]}
+    ]}
+  ]}
+]

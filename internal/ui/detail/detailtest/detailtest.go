@@ -221,11 +221,34 @@ func (l *list) records() []*realtime.Record {
 			return e.InvolvedObject.UID == uid
 		}
 		return !slices.ContainsFunc(l.q.Filter.Terms, func(t realtime.FilterTerm) bool {
+			if t.Field == realtime.FilterCell {
+				return !slices.Contains(t.Values, eventCell(o, t.Key))
+			}
 			return !slices.ContainsFunc(m.OwnerReferences, func(r struct{ UID string }) bool { return r.UID == t.Value })
 		})
 	})
 	slices.SortFunc(out, func(a, b *realtime.Record) int { return cmp.Compare(a.Name, b.Name) })
 	return out
+}
+
+// eventCell are the cells by which the host selects the events of many objects
+// (eval_host.go).
+func eventCell(o []byte, key string) string {
+	var e struct {
+		Type           string
+		InvolvedObject struct{ APIVersion, Kind, UID string }
+	}
+	_ = json.Unmarshal(o, &e)
+	group, _, grouped := strings.Cut(e.InvolvedObject.APIVersion, "/")
+	switch {
+	case key == "cel:self.?type.orValue('')":
+		return e.Type
+	case strings.Contains(key, ".?uid"):
+		return e.InvolvedObject.UID
+	case !grouped:
+		group = ""
+	}
+	return e.InvolvedObject.Kind + "." + group
 }
 
 func (l *list) Status() realtime.Status  { return l.c.status() }

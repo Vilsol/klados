@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 
 	"github.com/Vilsol/klados/internal/cluster"
@@ -164,6 +165,28 @@ type Host struct {
 	of     string               // the uid that Events and Related are of, also when stopped
 	up     []context.CancelFunc // of Owners, those that are watched
 	known  map[string]*Event
+	// ask is what a list of the events of many objects asks for, instead of
+	// following to, and asked that list.
+	ask   *backend.Query
+	asked backend.List
+}
+
+// OpenEvents follows the events of a context that q finds, until ctx ends or Stop.
+func (s *Site) OpenEvents(ctx context.Context, q backend.Query, changed func()) *Host {
+	h := &Host{site: s, block: Events, to: realtime.ObjectRef{Context: s.Object.Context}, changed: changed, ask: &q}
+	h.Start(ctx)
+	return h
+}
+
+// Ask has a Host of OpenEvents look for others. What there is stays until there is
+// an answer.
+func (h *Host) Ask(q backend.Query) {
+	if reflect.DeepEqual(*h.ask, q) {
+		return
+	}
+	if h.ask = &q; h.Running() {
+		h.asked.SetQuery(q)
+	}
 }
 
 // Open follows to for a block of that type until ctx ends or Stop. changed
@@ -180,6 +203,10 @@ func (h *Host) Start(ctx context.Context) {
 		return
 	}
 	h.ctx, h.stop = context.WithCancel(ctx)
+	if h.ask != nil {
+		h.asked = h.follow(h.ctx, gvrEvents, *h.ask, h.readEvents)
+		return
+	}
 	h.site.Reads.WatchObject(h.ctx, h.to, func(o backend.Object) {
 		h.Object.See(o)
 		if o.Record != nil {
@@ -257,7 +284,7 @@ func (h *Host) see(rec *realtime.Record) {
 
 // follow opens a list in the namespace of the object, and has read take it in
 // whenever it changed.
-func (h *Host) follow(ctx context.Context, gvr string, q backend.Query, read func(backend.List)) {
+func (h *Host) follow(ctx context.Context, gvr string, q backend.Query, read func(backend.List)) backend.List {
 	if h.to.Namespace != "" {
 		q.Namespaces = []string{h.to.Namespace}
 	}
@@ -266,6 +293,7 @@ func (h *Host) follow(ctx context.Context, gvr string, q backend.Query, read fun
 		read(l)
 		h.changed()
 	})
+	return l
 }
 
 func (h *Host) readGroup(i int, l backend.List) {

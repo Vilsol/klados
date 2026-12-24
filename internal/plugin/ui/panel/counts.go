@@ -236,13 +236,14 @@ type askedKinds struct {
 	ui.Kinds
 	resolved map[[2]string]string
 	served   map[string]bool
+	kinds    map[string]string
 }
 
 func askKinds(k ui.Kinds) *askedKinds {
 	if k == nil {
 		return nil
 	}
-	return &askedKinds{Kinds: k, resolved: map[[2]string]string{}, served: map[string]bool{}}
+	return &askedKinds{Kinds: k, resolved: map[[2]string]string{}, served: map[string]bool{}, kinds: map[string]string{}}
 }
 
 func (k *askedKinds) Resolve(group, kind string) (string, bool) {
@@ -257,6 +258,11 @@ func (k *askedKinds) Served(gvr string) bool {
 	return ok
 }
 
+func (k *askedKinds) Kind(gvr string) string {
+	k.kinds[gvr] = k.Kinds.Kind(gvr)
+	return k.kinds[gvr]
+}
+
 // changed tells whether now answers what was asked differently.
 func (k *askedKinds) changed(now ui.Kinds) bool {
 	if k == nil || now == nil {
@@ -264,6 +270,11 @@ func (k *askedKinds) changed(now ui.Kinds) bool {
 	}
 	for q, was := range k.resolved {
 		if gvr, _ := now.Resolve(q[0], q[1]); gvr != was {
+			return true
+		}
+	}
+	for gvr, was := range k.kinds {
+		if now.Kind(gvr) != was {
 			return true
 		}
 	}

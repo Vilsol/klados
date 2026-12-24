@@ -9,6 +9,10 @@
       ]}
     ]}
   ]},
+  {"role":"region","name":"Events of shop-tls and what it owns","children":[
+    "Events of shop-tls and what it owns",
+    "Loading events…"
+  ]},
   {"role":"img","name":"Loading","busy":true},
   {"role":"region","name":"What the Secret holds","children":[
     {"role":"heading","name":"What the Secret holds","level":3},

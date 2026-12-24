@@ -82,6 +82,14 @@ export function allowed(place: PanelPlace | undefined, plugin: string | undefine
   return refused ? {refused} : a;
 }
 
+/** The events of many objects, which the host chose by the plugin's permissions; "" when it may read events. */
+export function allowedEvents(place: PanelPlace | undefined, plugin: string | undefined): string {
+  if (!place?.context) {
+    return NO_PLACE;
+  }
+  return denied(place, plugin, EVENTS, "list") || denied(place, plugin, EVENTS, "watch");
+}
+
 /** The pods a logs block selects by label. */
 export function allowedSelector(place: PanelPlace | undefined, plugin: string | undefined, namespace: string): string {
   if (!place?.context) {
