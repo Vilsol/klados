@@ -7,13 +7,21 @@ import (
 	"slices"
 )
 
+// Rules are what a merge has to know of the values.
+type Rules struct {
+	// Keys are the members that tell the objects of a list apart, the first of them
+	// that an object has.
+	Keys []string
+	// Protects are the flags that are on if either one switched them on.
+	Protects []string
+}
+
 // Merge is one JSON value out of two that were both made from base. Value by
 // value, the change of first holds, and the change of second where first has none.
 // What first removed and second changed stays: something may be running by it. Of a
-// list of strings, or of objects with an "id" or a "name", each element is a value
-// of its own; any other list is one value. A flag in protects that either one
-// switched on is on.
-func Merge(base, first, second []byte, protects ...string) ([]byte, error) {
+// list of strings, or of objects that Keys tell apart, each element is a value of
+// its own; any other list is one value.
+func (r Rules) Merge(base, first, second []byte) ([]byte, error) {
 	var trees [3]any
 	for i, data := range [][]byte{base, first, second} {
 		d := json.NewDecoder(bytes.NewReader(data))
@@ -36,35 +44,33 @@ func Merge(base, first, second []byte, protects ...string) ([]byte, error) {
 			s[key] = map[string]any{}
 		}
 	}
-	return json.Marshal(merger(protects).value(trees[0], trees[1], trees[2]))
+	return json.Marshal(r.value(trees[0], trees[1], trees[2]))
 }
 
-type merger []string
-
 // value has nil for a value that is not there.
-func (m merger) value(base, first, second any) any {
+func (r Rules) value(base, first, second any) any {
 	switch {
 	case reflect.DeepEqual(first, base):
 		return second
 	case reflect.DeepEqual(second, base):
 		return first
 	}
-	fk, f := elements(first)
-	sk, s := elements(second)
-	_, b := elements(base)
+	fk, f := r.elements(first)
+	sk, s := r.elements(second)
+	_, b := r.elements(base)
 	switch emptied := len(b) > 0 && (f != nil || s != nil); {
 	case first == nil && !emptied:
 		return second
 	case second == nil && !emptied:
 		return first
 	case first != nil && second != nil && (f == nil || s == nil):
-		return m.members(base, first, second)
+		return r.members(base, first, second)
 	}
 	out := []any{}
 	for _, key := range append(fk, sk...) {
 		v := f[key]
 		if v == nil || b[key] != nil {
-			v = m.value(b[key], f[key], s[key])
+			v = r.value(b[key], f[key], s[key])
 		}
 		if v != nil {
 			out = append(out, v)
@@ -76,7 +82,7 @@ func (m merger) value(base, first, second any) any {
 	return out
 }
 
-func (m merger) members(base, first, second any) any {
+func (r Rules) members(base, first, second any) any {
 	f, ok := first.(map[string]any)
 	s, too := second.(map[string]any)
 	if !ok || !too {
@@ -86,8 +92,8 @@ func (m merger) members(base, first, second any) any {
 	out := map[string]any{}
 	for _, in := range []map[string]any{f, s} {
 		for key := range in {
-			v := m.value(b[key], f[key], s[key])
-			if s[key] == true && b[key] != true && slices.Contains(m, key) {
+			v := r.value(b[key], f[key], s[key])
+			if s[key] == true && b[key] != true && slices.Contains(r.Protects, key) {
 				v = true
 			}
 			if v != nil {
@@ -99,7 +105,7 @@ func (m merger) members(base, first, second any) any {
 }
 
 // elements are those of a list by what tells them apart, nil if nothing does.
-func elements(v any) (keys []string, byKey map[string]any) {
+func (r Rules) elements(v any) (keys []string, byKey map[string]any) {
 	list, ok := v.([]any)
 	if !ok {
 		return nil, nil
@@ -108,8 +114,10 @@ func elements(v any) (keys []string, byKey map[string]any) {
 	for _, e := range list {
 		key, _ := e.(string)
 		if object, ok := e.(map[string]any); ok {
-			if key, _ = object["id"].(string); key == "" {
-				key, _ = object["name"].(string)
+			for _, by := range r.Keys {
+				if key, _ = object[by].(string); key != "" {
+					break
+				}
 			}
 		}
 		if _, twice := byKey[key]; twice || key == "" {

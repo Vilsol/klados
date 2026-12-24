@@ -9,6 +9,7 @@ import (
 )
 
 func TestMerge(t *testing.T) {
+	rules := statefile.Rules{Keys: []string{"id", "name"}, Protects: []string{"safe"}}
 	for name, c := range map[string]struct{ base, first, second, want string }{
 		"nothing changed":                   {`{"a":1}`, `{"a":1}`, `{"a":1}`, `{"a":1}`},
 		"each its own value":                {`{"a":1,"b":1}`, `{"a":2,"b":1}`, `{"a":1,"b":2}`, `{"a":2,"b":2}`},
@@ -23,6 +24,9 @@ func TestMerge(t *testing.T) {
 		"a list of strings":                 {`["a","b"]`, `["b","c"]`, `["a","b","d"]`, `["b","c","d"]`},
 		"a list whose elements have no id":  {`[{"key":"x"}]`, `[{"key":"y"}]`, `[{"key":"x"},{"key":"z"}]`, `[{"key":"y"}]`},
 		"a list with one id twice":          {`[]`, `[{"id":"x"},{"id":"x"}]`, `[{"id":"y"}]`, `[{"id":"x"},{"id":"x"}]`},
+		"protected by second":               {`{}`, `{"safe":false}`, `{"safe":true}`, `{"safe":true}`},
+		"protected by first":                {`{}`, `{"safe":true}`, `{"safe":false}`, `{"safe":true}`},
+		"no longer protected by first":      {`{"safe":true}`, `{"safe":false}`, `{"safe":true}`, `{"safe":false}`},
 		"a list emptied by first":           {`{"l":["a"]}`, `{}`, `{"l":["a","b"]}`, `{"l":["b"]}`},
 		"a list emptied by second":          {`{"l":["a"]}`, `{"l":["a","b"]}`, `{}`, `{"l":["b"]}`},
 		"an object emptied by first":        {`{"o":{"a":1}}`, `{}`, `{"o":{"a":1,"b":1}}`, `{"o":{"b":1}}`},
@@ -33,11 +37,11 @@ func TestMerge(t *testing.T) {
 		"a number longer than a float":      {`{}`, `{"a":9007199254740993}`, `{}`, `{"a":9007199254740993}`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := statefile.Merge([]byte(c.base), []byte(c.first), []byte(c.second))
+			got, err := rules.Merge([]byte(c.base), []byte(c.first), []byte(c.second))
 			testza.AssertNoError(t, err)
 			testza.AssertEqual(t, c.want, string(got))
 		})
 	}
-	_, err := statefile.Merge([]byte(`{}`), []byte(`{`), []byte(`{}`))
+	_, err := rules.Merge([]byte(`{}`), []byte(`{`), []byte(`{}`))
 	testza.AssertNotNil(t, err)
 }

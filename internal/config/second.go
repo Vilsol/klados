@@ -15,6 +15,8 @@ import (
 // LockFile is what a klados that writes config.json holds (services.LoadState).
 func LockFile() string { return filepath.Join(xdg.ConfigHome, "klados", "config.json.lock") }
 
+var merging = statefile.Rules{Keys: []string{"id", "name"}, Protects: []string{"readOnly", "promptBeforeSpawn"}}
+
 // LoadSecond is LoadDetached for a klados that runs beside the one that has the
 // file, until that one ends: Reread takes in what it saves. The saved port-forwards
 // are off, as the other klados has their ports.
@@ -86,7 +88,7 @@ func (c *Config) Reread(own bool) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		merged, err := statefile.Merge(c.theirs, theirs, mine, "readOnly", "promptBeforeSpawn")
+		merged, err := merging.Merge(c.theirs, theirs, mine)
 		if err != nil {
 			return false, err
 		}

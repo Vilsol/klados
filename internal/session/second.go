@@ -44,7 +44,7 @@ func (s *Session) TakeOver() error {
 		if err != nil {
 			return err
 		}
-		merged, err := statefile.Merge(s.theirs, mine, theirs)
+		merged, err := statefile.Rules{Keys: []string{"id"}}.Merge(s.theirs, mine, theirs)
 		if err != nil {
 			return err
 		}
