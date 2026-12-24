@@ -50,7 +50,7 @@ func TestEventsOfMany(t *testing.T) {
 	owned := `ownedBy: self, kinds: [core.v1.pods]`
 	first := block(owned, nil)
 	testza.AssertEqual(t, 1, len(first.Reads))
-	eq(`{"t":"events","k":"0","query":{"context":"k1","filter":{"terms":[{"field":"FIELD_CELL","key":"cel:`+eventUID+`","values":["u-web","u-1"]}]},"gvr":"core.v1.events","namespaces":["shop"],`+sorted+`},"about":"web and what it owns","limit":200}`,
+	eq(`{"t":"events","k":"0","query":{"context":"k1","filter":{"terms":[`+of+`["Deployment.apps","Pod."]},{"field":"FIELD_CELL","key":"cel:`+eventUID+`","values":["u-web","u-1"]}]},"gvr":"core.v1.events","namespaces":["shop"],`+sorted+`},"about":"web and what it owns","limit":200}`,
 		block(owned, func(b *Bindings) {
 			b.Reads = map[string]DataResult{}
 			for key := range first.Reads {
@@ -69,7 +69,9 @@ func TestEventsOfManyNeedPermissions(t *testing.T) {
 		`namespaces: "[]"`:                           "kinds",
 		`ownedBy: self`:                              "kinds",
 		`ownedBy: spec.owner, kinds: [core.v1.pods]`: "must name its kind as a constant",
-		`ownedBy: self, kinds: [core.v1.pods], namespaces: "[]"`: "take namespaces out",
+		// An object that a template makes up would have any uid.
+		`ownedBy: "{'gvr': 'apps.v1.deployments', 'namespace': 'shop', 'name': 'x', 'metadata': {'uid': 'u'}}", kinds: [core.v1.pods]`: "must name its kind as a constant",
+		`ownedBy: self, kinds: [core.v1.pods], namespaces: "[]"`:                                                                       "take namespaces out",
 	} {
 		problems := problemLines(eventsTab(t, spec).Problems)
 		testza.AssertNotEqual(t, "", problems, spec)

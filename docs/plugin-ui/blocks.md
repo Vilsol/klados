@@ -701,7 +701,7 @@ events:
 ```
 
 ```text
-events: of web and what it owns
+events: loading
 ```
 
 ## logs

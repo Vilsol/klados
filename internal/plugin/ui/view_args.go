@@ -21,6 +21,10 @@ import (
 // MaxCompared bounds the texts of a list that a view's filter compares with.
 const MaxCompared = 500
 
+// maxComparisons bounds those of one filter: each has the engine compute a cell for
+// every object of the kind.
+const maxComparisons = 8
+
 // Comparison is one of a view's filter: Row, an expression over the row, is
 // args.<Arg>, or with In one of its items.
 type Comparison struct {
@@ -59,6 +63,10 @@ func (w *tw) compared(view *node, path []string) {
 			return
 		}
 		e.Compared = append(e.Compared, cmp)
+	}
+	if len(e.Compared) > maxComparisons {
+		w.problem(n, -1, path, 4, SeverityError, fmt.Sprintf("a view compares its rows with args at most %d times", maxComparisons), "compare one value with a list: `… in args.<name>`")
+		return
 	}
 	e.Cell = false
 	if e.Rest = strings.Join(rest, " && "); e.Rest != "" {

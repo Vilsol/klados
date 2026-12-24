@@ -2262,8 +2262,8 @@ the permission for the data shown.
   it owns, directly or through each other, up to 4 levels, as an ownership tree walks (what
   is gone already has no events here). The kinds are constants, and each needs `list` and
   `watch`: a plugin has to say of what it shows events, and the user agrees to that. The
-  host makes the query (a View with `FIELD_CELL` terms on the uid, or on kind and API
-  group of the object; at most 500 objects), so neither the template nor a renderer can widen it.
+  host makes the query (a View with `FIELD_CELL` terms on kind and API group of the object, and with `ownedBy` on its
+  uid, too; at most 500 objects), so neither the template nor a renderer can widen it.
   Permissions name no namespaces; which of them the user may read the cluster decides.
   [code: `eventsOfMany` in `ui/eval_host.go`]
 - **Web:** `LiveEventsPanel` (4.15). **go-gui:** the list table.

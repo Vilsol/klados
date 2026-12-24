@@ -149,9 +149,9 @@ const (
 func (ev *ev) eventsOfMany(b *Block, spec *pnode, s *bind, e *el) {
 	kinds := spec.get("kinds").strs
 	q := map[string]any{}
-	var key string
-	var values, names []string
-	if spec.has("ownedBy") {
+	var uids, names []string
+	owned := spec.has("ownedBy")
+	if owned {
 		source := &pnode{f: map[string]*field{"ownership": {node: &pnode{f: map[string]*field{"root": spec.get("ownedBy"), "kinds": spec.get("kinds")}}}}}
 		w, r := ev.walkFrom(source, s, MaxCompared)
 		if !e.take(r) {
@@ -166,11 +166,13 @@ func (ev *ev) eventsOfMany(b *Block, spec *pnode, s *bind, e *el) {
 		if root.Namespace != "" {
 			q["namespaces"] = []string{root.Namespace}
 		}
-		key = eventUID
+		// A template can make up an object with any uid: the kinds hold it to those
+		// that the loader checked.
+		kinds = append([]string{root.GVR}, kinds...)
 		for _, n := range w.nodes {
 			meta, _ := n.obj["metadata"].(map[string]any)
 			if uid, _ := meta["uid"].(string); uid != "" {
-				values = append(values, ev.ident(uid))
+				uids = append(uids, ev.ident(uid))
 			}
 		}
 	} else {
@@ -178,31 +180,37 @@ func (ev *ev) eventsOfMany(b *Block, spec *pnode, s *bind, e *el) {
 		if q, ok = ev.viewQuery(spec, s, e); !ok {
 			return
 		}
-		q["gvr"], key = eventsGVR, eventOf
-		known := false
-		for _, gvr := range kinds {
-			g, _ := resource.ParseGVR(gvr)
-			if kind := ev.kindOf(gvr); kind != "" {
-				values, names = append(values, kind+"."+g.Group), append(names, kind)
-			} else {
-				known = known || ev.in.Kinds != nil && !ev.in.Kinds.Served(gvr)
-			}
+		q["gvr"] = eventsGVR
+	}
+	var of, called []string
+	known := false
+	for _, gvr := range kinds {
+		g, _ := resource.ParseGVR(gvr)
+		if kind := ev.kindOf(gvr); kind != "" {
+			of, called = append(of, kind+"."+g.Group), append(called, kind)
+		} else {
+			known = known || ev.in.Kinds != nil && !ev.in.Kinds.Served(gvr)
 		}
-		if len(values) == 0 {
-			// Until it is known what the cluster serves, there is nothing to ask for.
-			if e.take(res{st: stPending}); known {
-				e.take(res{st: stUnavailable, msg: "The cluster does not serve " + strings.Join(kinds, ", ")})
-			}
-			return
+	}
+	if len(of) == 0 {
+		// Until it is known what the cluster serves, there is nothing to ask for.
+		if e.take(res{st: stPending}); known {
+			e.take(res{st: stUnavailable, msg: "The cluster does not serve " + strings.Join(kinds, ", ")})
 		}
-		if len(names) > 3 {
+		return
+	}
+	if !owned {
+		if names = called; len(names) > 3 {
 			names = []string{strconv.Itoa(len(names)) + " kinds"}
 		}
 	}
 	term := func(cell string, values []string) map[string]any {
 		return map[string]any{"field": "FIELD_CELL", "key": realtime.CELCellID(cell), "values": values}
 	}
-	terms := []any{term(key, values)}
+	terms := []any{term(eventOf, of)}
+	if owned {
+		terms = append(terms, term(eventUID, uids))
+	}
 	if types := spec.get("types").strsOrNil(); len(types) == 1 {
 		b.Types, terms = types, append(terms, term(eventType, types))
 	}

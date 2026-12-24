@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
@@ -50,12 +51,13 @@ func TestArgsOfAViewAreConstants(t *testing.T) {
 		}
 	}
 	for view, problem := range map[string]string{
-		`filter: "spec.a == args.b", args: {a: metadata.name}`:               `args.b is not an argument of this view`,
-		`filter: "spec.a.startsWith(args.a)", args: {a: metadata.name}`:      "a view compares args only as",
-		`filter: "spec.a == args.a || spec.b", args: {a: metadata.name}`:     "a view compares args only as",
-		`filter: "(spec.a == args.a && spec.b) && spec.c", args: {a: "'x'"}`: "a view compares args only as",
-		`filter: "spec.a == args.a + 'x'", args: {a: metadata.name}`:         "a view compares args only as",
-		`filter: "args.b == args.a", args: {a: metadata.name, b: "'x'"}`:     "a view compares args only as",
+		`filter: "spec.a == args.b", args: {a: metadata.name}`:                                                  `args.b is not an argument of this view`,
+		`filter: "spec.a.startsWith(args.a)", args: {a: metadata.name}`:                                         "a view compares args only as",
+		`filter: "spec.a == args.a || spec.b", args: {a: metadata.name}`:                                        "a view compares args only as",
+		`filter: "(spec.a == args.a && spec.b) && spec.c", args: {a: "'x'"}`:                                    "a view compares args only as",
+		`filter: "spec.a == args.a + 'x'", args: {a: metadata.name}`:                                            "a view compares args only as",
+		`filter: "args.b == args.a", args: {a: metadata.name, b: "'x'"}`:                                        "a view compares args only as",
+		`filter: "` + strings.Repeat("spec.a == args.a && ", 8) + `spec.a == args.a", args: {a: metadata.name}`: "at most 8 times",
 	} {
 		testza.AssertContains(t, problemLines(argsPlugin(t, view).Problems), problem, view)
 	}

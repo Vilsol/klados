@@ -43,6 +43,16 @@
           "terms": [
             {
               "field": "FIELD_CELL",
+              "key": "cel:self.?involvedObject.?kind.orValue('') + '.' + (self.?involvedObject.?apiVersion.orValue('').contains('/') ? self.involvedObject.apiVersion.split('/')[0] : '')",
+              "values": [
+                "Certificate.cert-manager.io",
+                "CertificateRequest.cert-manager.io",
+                "Order.acme.cert-manager.io",
+                "Challenge.acme.cert-manager.io"
+              ]
+            },
+            {
+              "field": "FIELD_CELL",
               "key": "cel:self.?involvedObject.?uid.orValue('')",
               "values": [
                 "c0000000-0000-4000-8000-000000000001"
