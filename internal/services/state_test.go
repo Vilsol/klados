@@ -183,21 +183,41 @@ func TestLostState(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("nobody removes an open file there")
 	}
-	stateFolders(t, bare, bare)
-	app := startState(t)
-	testza.AssertFalse(t, app.Second())
 	removeLocks := func() {
 		t.Helper()
 		testza.AssertNoError(t, os.Remove(config.LockFile()))
 		testza.AssertNoError(t, os.Remove(session.LockFile()))
 	}
-	removeLocks()
-	save, kill := startFirst(t)
+	// Either file may be the first that is saved: session.json is, by itself, soon
+	// after the start.
+	for _, first := range []string{"config.json", "session.json"} {
+		t.Run(first, func(t *testing.T) {
+			lostState(t, removeLocks, first == "session.json")
+		})
+	}
+}
+
+func lostState(t *testing.T, removeLocks func(), sessionFirst bool) {
+	stateFolders(t, bare, bare)
+	app := startState(t)
+	testza.AssertFalse(t, app.Second())
+	var save func(string)
+	var kill func()
+	app.config.Read(func(*config.Config) { // or a save makes new locks before the other one comes
+		app.session.Read(func(*session.Session) {
+			removeLocks()
+			save, kill = startFirst(t)
+		})
+	})
+	if sessionFirst {
+		testza.AssertNoError(t, app.session.Save())
+		testenv.Eventually(t, "the config to follow", app.Second)
+	}
 	save("light")
 
 	testza.AssertNoError(t, app.SetReadOnly(t.Context(), true))
 	testza.AssertTrue(t, app.Second())
-	testza.AssertEqual(t, "light", theme(app.config))
+	testenv.Eventually(t, "what the other saved", func() bool { return theme(app.config) == "light" })
 	testza.AssertFalse(t, onFile(t).ReadOnly, "the other one has the settings")
 	app.session.Update(func(s *session.Session) { s.SidebarWidth = 222 })
 	save("system")
