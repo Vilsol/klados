@@ -1,4 +1,9 @@
 import {trackUnsavedEdits} from "@klados/ui";
+import {keymap} from "@codemirror/view";
+import {Prec} from "@codemirror/state";
+
+/** Ctrl+Enter confirms the dialog around the editor, and adds no line to its text. */
+export const confirmKey = Prec.highest(keymap.of([{key: "Mod-Enter", run: () => true}]));
 
 /** An Escape that the editor took, to close its completions, does not close the dialog around it. */
 export function keepEscape(el: HTMLElement) {

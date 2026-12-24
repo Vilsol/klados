@@ -2,8 +2,8 @@
   import {Dialog} from "bits-ui";
   import {cmYamlExtensions} from "@klados/ui";
   import {onDestroy} from "svelte";
-  import {EditorView, keymap} from "@codemirror/view";
-  import {EditorState, Prec} from "@codemirror/state";
+  import {EditorView} from "@codemirror/view";
+  import {EditorState} from "@codemirror/state";
   import {ApplyManifest, TryManifest} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {BrowseManifestFile} from "$api/github.com/Vilsol/klados/internal/services/appservice.js";
   import {capabilitiesStore} from "$lib/stores/capabilities.svelte.js";
@@ -11,7 +11,7 @@
   import {onShortcutAction} from "$lib/stores/shortcutActions";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {serverMessage} from "$lib/utils/errors";
-  import {holdsPage, keepEscape, mayClose} from "$lib/utils/editor-dialog";
+  import {confirmKey, holdsPage, keepEscape, mayClose} from "$lib/utils/editor-dialog";
   import {answered, outcomeText, summary, type ApplyResult, type ManifestAnswer, type Outcome} from "$lib/utils/manifest";
   import ApplyConflicts from "./ApplyConflicts.svelte";
   import FieldConflicts from "./FieldConflicts.svelte";
@@ -43,8 +43,7 @@
       state: EditorState.create({
         doc,
         extensions: [
-          // Ctrl+Enter applies, and adds no line to what is applied.
-          Prec.highest(keymap.of([{key: "Mod-Enter", run: () => true}])),
+          confirmKey,
           ...cmYamlExtensions(),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) {

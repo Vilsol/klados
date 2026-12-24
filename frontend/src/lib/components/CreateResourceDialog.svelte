@@ -22,7 +22,7 @@
   import {onShortcutAction} from "$lib/stores/shortcutActions";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {serverMessage} from "$lib/utils/errors";
-  import {holdsPage, keepEscape, mayClose} from "$lib/utils/editor-dialog";
+  import {confirmKey, holdsPage, keepEscape, mayClose} from "$lib/utils/editor-dialog";
   import {getLogger} from "$lib/logger";
   import {renderer} from "$lib/plugins/panels/renderer.svelte";
   import PluginMark from "$lib/plugins/PluginMark.svelte";
@@ -134,6 +134,7 @@
         doc,
         selection: {anchor: cursorPos},
         extensions: [
+          confirmKey,
           ...cmYamlExtensions({
             lang: schema ? [
               yamlLang(),
