@@ -96,10 +96,10 @@ var (
 // useTestCompilationCache keeps the guests compiled once per test binary.
 // Runtimes never share a cache, so without a directory every test would
 // compile the guest again. It lives in testenv's sandbox, which is resolved
-// by now.
+// by now, where klados has it.
 func useTestCompilationCache() {
 	testCacheOnce.Do(func() {
-		testCacheDir = filepath.Join(xdg.CacheHome, "klados-test-wasm")
+		testCacheDir = filepath.Join(xdg.CacheHome, "klados", "wasm")
 		if err := plugin.SetCompilationCacheDir(testCacheDir); err != nil {
 			panic(err)
 		}
