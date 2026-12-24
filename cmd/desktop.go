@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"log"
 	"os"
+	"runtime"
 	"sync"
 
 	"github.com/Vilsol/slox"
@@ -168,7 +169,8 @@ func desktopMain(assets embed.FS) error {
 	if err != nil {
 		return err
 	}
-	defer deps.Shutdown()
+	shutdown := sync.OnceFunc(deps.Shutdown)
+	defer shutdown()
 
 	staticAssets, err := fs.Sub(assets, "frontend/dist")
 	if err != nil {
@@ -209,6 +211,13 @@ func desktopMain(assets embed.FS) error {
 		return err
 	}
 	defer func() { _ = srv.Stop() }()
+	if runtime.GOOS == "darwin" {
+		// The process ends inside of app.Run: nothing deferred runs.
+		app.OnShutdown(func() {
+			_ = srv.Stop()
+			shutdown()
+		})
+	}
 	desktop.serverURL = fmt.Sprintf("http://127.0.0.1:%d", srv.Port())
 
 	winOpts := application.WebviewWindowOptions{
