@@ -3027,6 +3027,39 @@ async function yamlChecks(browser) {
     });
 
     await configMapYamlChecks(page, server);
+
+    await check("unsaved YAML on the page of an object is asked for before the sidebar, the breadcrumb or Back leaves it", async () => {
+      const list = `http://${server.addr}/#/c/${server.ctx}/${CONFIGMAPS}`;
+      const cm = (await (await fetch(`${server.api}/api/v1/configmaps`)).json()).items[0].metadata;
+      const detail = `#/c/${server.ctx}/${CONFIGMAPS}/${cm.namespace}/${cm.name}`;
+      const hash = () => page.evaluate(() => location.hash);
+      await page.goto(list);
+      await page.evaluate((h) => { location.hash = h; }, detail);
+      const main = page.locator("#main-content");
+      await main.getByRole("button", {name: "YAML", exact: true}).click();
+      await main.getByRole("button", {name: "Edit", exact: true}).click();
+      await main.locator(".cm-line", {hasText: /^\s*version: /}).click();
+      await page.keyboard.press("End");
+      await page.keyboard.type("-typed");
+      let asked = 0;
+      const refuse = (d) => { asked++; void d.dismiss(); };
+      page.on("dialog", refuse);
+      const leaves = [
+        () => page.evaluate(() => history.back()),
+        () => page.locator("[data-breadcrumb-context]").click(),
+        () => page.locator("nav, aside").getByText("Pods", {exact: true}).first().click(),
+      ];
+      for (const [i, leave] of leaves.entries()) {
+        await leave();
+        await until(`question ${i + 1}`, () => asked === i + 1, 5000);
+        assert((await hash()) === detail, `at ${await hash()} after way ${i + 1}`);
+        assert((await main.locator(".cm-content").innerText()).includes("-typed"), `the edit is gone after way ${i + 1}`);
+      }
+      page.off("dialog", refuse);
+      page.once("dialog", (d) => d.accept());
+      await leaves[1]();
+      await until("the cluster's page", async () => (await hash()) === `#/c/${server.ctx}`, 5000);
+    });
   } finally {
     await page.context().close();
     await server.stop();
