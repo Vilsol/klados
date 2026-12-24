@@ -27,7 +27,7 @@ type Hook struct {
 // Get returns the latest-revision virtual unstructured object for the named
 // release in (contextName, namespace). Implements resource.VirtualBackend.Get.
 func (b *Backend) Get(ctx context.Context, contextName, namespace, name string) (map[string]any, error) {
-	items, _, err := b.List(ctx, contextName, namespace)
+	items, _, err := b.list(ctx, contextName, namespace, "name="+name)
 	if err != nil {
 		return nil, err
 	}

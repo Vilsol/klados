@@ -159,6 +159,11 @@ func (a *Actions) ForceDeleteReleaseSecret(ctx context.Context, contextName, ns,
 	if a.deleter == nil {
 		return errors.New("helm: no secret deleter configured")
 	}
+	release, err := a.tryAcquire(lockKey{contextName, ns, releaseName})
+	if err != nil {
+		return err
+	}
+	defer release()
 	secretName := fmt.Sprintf("sh.helm.release.v1.%s.v%d", releaseName, rev)
 	return a.deleter.DeleteSecret(ctx, contextName, ns, secretName)
 }
