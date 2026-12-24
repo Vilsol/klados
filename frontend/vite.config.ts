@@ -5,6 +5,7 @@ import tailwindcss from "@tailwindcss/vite";
 import path from "node:path";
 import type {IncomingMessage, ServerResponse} from "node:http";
 import process from "node:process";
+import {thirdParty} from "./scripts/third-party.mjs";
 
 // Public URL used in the import map — both dev and prod serve Svelte here.
 const SHARED_URL = "/plugin-shared/svelte-runtime.js";
@@ -89,7 +90,7 @@ const startChunk = (): Plugin => ({
 });
 
 export default defineConfig({
-  plugins: [svelte(), tailwindcss(), svelteSharedRuntime(), startChunk()],
+  plugins: [svelte(), tailwindcss(), svelteSharedRuntime(), startChunk(), thirdParty()],
   resolve: {
     alias: {
       $lib: path.resolve("./src/lib"),

@@ -17,20 +17,14 @@ mkdir -p "$out"
 
 # What all three install.
 share=$work/root/usr/share doc=$work/root/usr/share/doc/klados-native
-(cd internal/native && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags '-s -w' -modfile "$(./gogui.sh)" -o "$work/root/usr/bin/klados-native" .)
+modfile=$(cd internal/native && ./gogui.sh)
+go run ./build/notices -modfile "$modfile" klados-native
+(cd internal/native && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags '-s -w' -modfile "$modfile" -o "$work/root/usr/bin/klados-native" .)
 install -Dm644 "$here/klados-native.desktop" -t "$share/applications"
 desktop-file-validate "$share/applications/klados-native.desktop"
 install -Dm644 build/appicon.png "$share/icons/hicolor/512x512/apps/klados-native.png"
 install -Dm644 LICENSE "$doc/copyright"
-install -Dm644 internal/native/fonts/LICENSE-*.txt -t "$doc"
-(cd internal/native && go list -modfile "$(./gogui.sh)" -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' .) | sort -u |
-	while read -r module dir; do
-		[[ $module != github.com/Vilsol/klados* ]] || continue
-		files=$(find "$dir" -maxdepth 1 -type f \( -iname 'licen[cs]e*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'third_party*' \) | sort)
-		[ -n "$files" ] || echo "no licence found: $module" >&2
-		printf '\n==== %s ====\n\n' "$module"
-		[ -z "$files" ] || xargs -d '\n' cat <<<"$files"
-	done >"$doc/THIRD-PARTY-LICENSES.txt"
+install -Dm644 internal/native/notices/text/third-party-notices.txt -t "$doc"
 
 for format in deb rpm; do
 	(cd "$work" && nfpm package -f "$here/nfpm.yaml" -p "$format" -t "$out")
@@ -52,11 +46,24 @@ from libffi libffi.so.8
 from wayland libwayland-client.so.0
 from wayland libwayland-egl.so.1
 from libxkbcommon libxkbcommon.so.0
-for name in libffi wayland libxkbcommon; do
-	printf '\n==== %s (AppImage) ====\n\n' "$name"
-	source=$(out "$name.src")
-	if [ -d "$source" ]; then cat "$source/LICENSE"; else tar -xOf "$source" --wildcards --no-wildcards-match-slash '*/LICENSE' '*/COPYING' 2>/dev/null || true; fi
-done >>"$app/usr/share/doc/klados-native/THIRD-PARTY-LICENSES.txt"
+# Their licences, and those of the runtime at the start of the file, which has
+# klados' part of the image mounted and is linked with the last five.
+notice() { # name, the file with its licence, where its source code is
+	local source=$(out "$1.src")
+	printf '\n%s\n%s, in the AppImage\n%s\n%s\n\n' "$(printf '=%.0s' {1..80})" "$1" "${3:-$(nix eval --inputs-from . --raw "nixpkgs#$1.src.url")}" "$(printf -- '-%.0s' {1..80})"
+	if [ -d "$source" ]; then cat "$source/$2"; else tar -xOf "$source" --wildcards --no-wildcards-match-slash "*/$2"; fi
+}
+{
+	notice libffi LICENSE
+	notice wayland COPYING
+	notice libxkbcommon LICENSE
+	of="the runtime of the AppImage, https://github.com/AppImage/type2-runtime/tree/20251108 (MIT License, Copyright (c) 2004-23 probonopd)"
+	notice musl COPYRIGHT "$of"
+	notice fuse LGPL2.txt "$of"
+	notice squashfuse LICENSE "$of"
+	notice zstd LICENSE "$of"
+	notice zlib LICENSE "$of"
+} >>"$app/usr/share/doc/klados-native/third-party-notices.txt"
 ln -s usr/bin/klados-native "$app/AppRun"
 ln -s usr/share/applications/klados-native.desktop "$app/klados-native.desktop"
 ln -s usr/share/icons/hicolor/512x512/apps/klados-native.png "$app/klados-native.png"

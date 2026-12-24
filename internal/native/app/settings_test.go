@@ -377,3 +377,14 @@ func TestSettings_ReadOnlyForAHeldName(t *testing.T) {
 	u.sees("button", "Settings of: staging")
 	u.misses("group", "It is read-only all the same…")
 }
+
+func TestSettings_Licences(t *testing.T) {
+	m := uitest.New(t, two())
+	u := start(t, m)
+	u.click("button", "Settings")
+	u.click("item", "Open source licences")
+	u.sees("heading", "Open source licences")
+	u.sees("textarea", "Open source licences")
+	u.click("item", "General")
+	u.sees("item", "Keys")
+}

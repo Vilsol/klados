@@ -24,6 +24,8 @@
           pkgs = pkgsFor system;
           # pnpm 10.34.5, pinned via nixpkgs-pnpm above.
           pinnedPnpm = nixpkgs-pnpm.legacyPackages.${system}.pnpm_10;
+          # The Go of mise.toml, not nixpkgs' newest.
+          buildGoModule = pkgs.buildGo126Module;
           # nixpkgs ships the connect-go v1 generator; the code needs v2.
           # Keep the version in step with mise.toml and go.mod.
           protoc-gen-connect-go-v2 = pkgs.buildGoModule (finalAttrs: {
@@ -65,7 +67,7 @@
 
                 src = lib.cleanSource ./.;
 
-                vendorHash = "sha256-dBC4wpchkxkLiGCFZ7xcpg2JUrhJnSKF5tmointLx1k=";
+                vendorHash = "sha256-X8Ab34Emp3d32WrUVlqVULY99TkSFr35gwhK+zA0spA=";
 
                 # Wails' webview2 package has Windows-only `//go:embed`
                 # directives that trip `go mod download`'s embed resolver on
@@ -101,7 +103,7 @@
                 pnpmDeps = fetchPnpmDeps {
                   inherit (finalAttrs) pname version src;
                   inherit pnpm;
-                  hash = "sha256-iJ5t0l6kFCBldEAw333Yfk3hdWhJsJnnInxYMfPS5pI=";
+                  hash = "sha256-hAI0LdC71uoZZpT10ccdbVETmm/71Dk2+HyEdpabuqQ=";
                   fetcherVersion = 3;
                 };
 
@@ -134,6 +136,7 @@
                 preBuild = ''
                   buf generate
                   (cd frontend && pnpm run build)
+                  go run ./build/notices klados
                 '';
 
                 desktopItems = [
@@ -151,6 +154,7 @@
                 postInstall = ''
                   install -Dm644 build/appicon.png \
                     $out/share/icons/hicolor/512x512/apps/klados.png
+                  install -Dm644 LICENSE frontend/dist/third-party-notices.txt -t $out/share/doc/klados
                 '';
 
                 meta = {
@@ -161,7 +165,7 @@
                   platforms = lib.platforms.linux;
                 };
               }))
-            { pnpm = pinnedPnpm; protoc-gen-connect-go = protoc-gen-connect-go-v2; };
+            { inherit buildGoModule; pnpm = pinnedPnpm; protoc-gen-connect-go = protoc-gen-connect-go-v2; };
 
           # The native client (CLAUDE.md, "Native client"), a Go module of its
           # own. After a change of its go.mod: vendorHash = lib.fakeHash, build,
@@ -216,11 +220,13 @@
                     ./spikes/nativeui/gogui/patches
                     ./spikes/nativeui/shell/patches
                     ./build/appicon.png
+                    ./build/notices
+                    ./LICENSE
                   ];
                 };
                 modRoot = "internal/native";
 
-                vendorHash = "sha256-lVKCFhL7DIsJ4dq1XkX23kTlT/Z/cX1jFhP1X6/gOq0=";
+                vendorHash = "sha256-k1wR2zfWpwRu5acYoS5Y9Tx2/HbcOAY9TkorUXGbuDE=";
                 # gogui.sh takes go-gui and go-glyph from the module cache to patch them.
                 proxyVendor = true;
                 overrideModAttrs = _: { preBuild = ""; };
@@ -245,7 +251,9 @@
 
                 preBuild = ''
                   (cd ../.. && HOME=$TMPDIR buf generate)
-                  export GOFLAGS="$GOFLAGS -modfile=$(bash ./gogui.sh)"
+                  modfile=$(bash ./gogui.sh)
+                  (cd ../.. && go run ./build/notices -modfile "$modfile" klados-native)
+                  export GOFLAGS="$GOFLAGS -modfile=$modfile"
                 '';
 
                 desktopItems = [
@@ -273,6 +281,7 @@
                     --prefix PATH : $out/libexec/klados-native
                   install -Dm644 ../../build/appicon.png \
                     $out/share/icons/hicolor/512x512/apps/klados-native.png
+                  install -Dm644 ../../LICENSE notices/text/third-party-notices.txt -t $out/share/doc/klados-native
                 '';
 
                 meta = {
@@ -283,7 +292,7 @@
                   platforms = lib.platforms.linux;
                 };
               })
-            { protoc-gen-connect-go = protoc-gen-connect-go-v2; };
+            { inherit buildGoModule; protoc-gen-connect-go = protoc-gen-connect-go-v2; };
 
           default = klados;
         });

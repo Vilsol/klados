@@ -23,6 +23,10 @@ contents:
     dst: "/usr/share/icons/hicolor/128x128/apps/klados.png"
   - src: "./build/linux/klados.desktop"
     dst: "/usr/share/applications/klados.desktop"
+  - src: "./LICENSE"
+    dst: "/usr/share/doc/klados/copyright"
+  - src: "./frontend/dist/third-party-notices.txt"
+    dst: "/usr/share/doc/klados/third-party-notices.txt"
 
 # Default dependencies for Debian 12/Ubuntu 22.04+ with WebKit 4.1
 depends:
