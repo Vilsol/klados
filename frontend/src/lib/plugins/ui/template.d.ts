@@ -18,13 +18,13 @@ export type SchemaVersion = string;
  * This interface was referenced by `CelArgs`'s JSON-Schema definition
  * via the `patternProperty` "^[A-Za-z_][A-Za-z0-9_]{0,62}$".
  *
+ * This interface was referenced by `CelArgs1`'s JSON-Schema definition
+ * via the `patternProperty` "^[A-Za-z_][A-Za-z0-9_]{0,62}$".
+ *
  * This interface was referenced by `undefined`'s JSON-Schema definition
  * via the `patternProperty` "^[A-Za-z_][A-Za-z0-9_]{0,62}$".
  *
  * This interface was referenced by `Let1`'s JSON-Schema definition
- * via the `patternProperty` "^[A-Za-z_][A-Za-z0-9_]{0,62}$".
- *
- * This interface was referenced by `CelArgs1`'s JSON-Schema definition
  * via the `patternProperty` "^[A-Za-z_][A-Za-z0-9_]{0,62}$".
  *
  * This interface was referenced by `CelArgs2`'s JSON-Schema definition
@@ -36,10 +36,13 @@ export type SchemaVersion = string;
  * This interface was referenced by `CelArgs4`'s JSON-Schema definition
  * via the `patternProperty` "^[A-Za-z_][A-Za-z0-9_]{0,62}$".
  *
+ * This interface was referenced by `CelArgs5`'s JSON-Schema definition
+ * via the `patternProperty` "^[A-Za-z_][A-Za-z0-9_]{0,62}$".
+ *
  * This interface was referenced by `Let2`'s JSON-Schema definition
  * via the `patternProperty` "^[A-Za-z_][A-Za-z0-9_]{0,62}$".
  *
- * This interface was referenced by `CelArgs5`'s JSON-Schema definition
+ * This interface was referenced by `CelArgs6`'s JSON-Schema definition
  * via the `patternProperty` "^[A-Za-z_][A-Za-z0-9_]{0,62}$".
  */
 export type Cel = string;
@@ -87,7 +90,7 @@ export type DataSource = {
  */
 export type Metric = {
   /**
-   * PromQL. ${...} may stand for a label's value in double quotes (of =~ and !~ too, where it is quoted), for a duration in [...] or after offset, and for a number; the host writes it so that it cannot change the query.
+   * PromQL. ${...} may stand for a label's value in double quotes (of =~ and !~ too, where it is quoted, and a list of texts is any of them), for a duration in [...] or after offset, and for a number; the host writes it so that it cannot change the query.
    */
   query?: string;
   /**
@@ -119,9 +122,6 @@ export type DataSource1 = {
 };
 /**
  * One CEL expression yielding a Kubernetes quantity or its string.
- *
- * This interface was referenced by `undefined`'s JSON-Schema definition
- * via the `patternProperty` "^[A-Za-z_][A-Za-z0-9_]{0,62}$".
  */
 export type CelQuantity = string;
 /**
@@ -294,7 +294,7 @@ export type Block = {
    * include: a fragment.
    */
   include?: string;
-  params?: CelArgs5;
+  params?: CelArgs6;
   /**
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
@@ -474,7 +474,7 @@ export type Block1 = {
    * include: a fragment.
    */
   include?: string;
-  params?: CelArgs5;
+  params?: CelArgs6;
   /**
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
@@ -712,7 +712,7 @@ export type Action = {
    * dialog: a dialog of this template.
    */
   dialog?: string;
-  params?: CelArgs2;
+  params?: CelArgs3;
   /**
    * openPanel: the host panel.
    */
@@ -729,7 +729,7 @@ export type Action = {
    * command: the Wasm command.
    */
   command?: string;
-  args?: CelArgs3;
+  args?: CelArgs4;
   undo?: CommandUndo;
   patch?: PatchSpec;
   apply?: ApplySpec;
@@ -1009,7 +1009,7 @@ export type Action1 = {
    * dialog: a dialog of this template.
    */
   dialog?: string;
-  params?: CelArgs2;
+  params?: CelArgs3;
   /**
    * openPanel: the host panel.
    */
@@ -1026,7 +1026,7 @@ export type Action1 = {
    * command: the Wasm command.
    */
   command?: string;
-  args?: CelArgs3;
+  args?: CelArgs4;
   undo?: CommandUndo;
   patch?: PatchSpec;
   apply?: ApplySpec;
@@ -1339,7 +1339,7 @@ export type Action3 = {
    * dialog: a dialog of this template.
    */
   dialog?: string;
-  params?: CelArgs2;
+  params?: CelArgs3;
   /**
    * openPanel: the host panel.
    */
@@ -1356,7 +1356,7 @@ export type Action3 = {
    * command: the Wasm command.
    */
   command?: string;
-  args?: CelArgs3;
+  args?: CelArgs4;
   undo?: CommandUndo;
   patch?: PatchSpec;
   apply?: ApplySpec;
@@ -1941,7 +1941,7 @@ export type Action4 = {
    * dialog: a dialog of this template.
    */
   dialog?: string;
-  params?: CelArgs2;
+  params?: CelArgs3;
   /**
    * openPanel: the host panel.
    */
@@ -1958,7 +1958,7 @@ export type Action4 = {
    * command: the Wasm command.
    */
   command?: string;
-  args?: CelArgs3;
+  args?: CelArgs4;
   undo?: CommandUndo;
   patch?: PatchSpec;
   apply?: ApplySpec;
@@ -2263,7 +2263,7 @@ export type Action5 = {
    * dialog: a dialog of this template.
    */
   dialog?: string;
-  params?: CelArgs2;
+  params?: CelArgs3;
   /**
    * openPanel: the host panel.
    */
@@ -2280,7 +2280,7 @@ export type Action5 = {
    * command: the Wasm command.
    */
   command?: string;
-  args?: CelArgs3;
+  args?: CelArgs4;
   undo?: CommandUndo;
   patch?: PatchSpec;
   apply?: ApplySpec;
@@ -2596,7 +2596,7 @@ export type Action6 = {
    * dialog: a dialog of this template.
    */
   dialog?: string;
-  params?: CelArgs2;
+  params?: CelArgs3;
   /**
    * openPanel: the host panel.
    */
@@ -2613,7 +2613,7 @@ export type Action6 = {
    * command: the Wasm command.
    */
   command?: string;
-  args?: CelArgs3;
+  args?: CelArgs4;
   undo?: CommandUndo;
   patch?: PatchSpec;
   apply?: ApplySpec;
@@ -2949,7 +2949,7 @@ export type Action7 = {
    * dialog: a dialog of this template.
    */
   dialog?: string;
-  params?: CelArgs2;
+  params?: CelArgs3;
   /**
    * openPanel: the host panel.
    */
@@ -2966,7 +2966,7 @@ export type Action7 = {
    * command: the Wasm command.
    */
   command?: string;
-  args?: CelArgs3;
+  args?: CelArgs4;
   undo?: CommandUndo;
   patch?: PatchSpec;
   apply?: ApplySpec;
@@ -3418,7 +3418,7 @@ export type Action8 = {
    * dialog: a dialog of this template.
    */
   dialog?: string;
-  params?: CelArgs2;
+  params?: CelArgs3;
   /**
    * openPanel: the host panel.
    */
@@ -3435,7 +3435,7 @@ export type Action8 = {
    * command: the Wasm command.
    */
   command?: string;
-  args?: CelArgs3;
+  args?: CelArgs4;
   undo?: CommandUndo;
   patch?: PatchSpec;
   apply?: ApplySpec;
@@ -3763,7 +3763,7 @@ export type Action9 = {
    * dialog: a dialog of this template.
    */
   dialog?: string;
-  params?: CelArgs2;
+  params?: CelArgs3;
   /**
    * openPanel: the host panel.
    */
@@ -3780,7 +3780,7 @@ export type Action9 = {
    * command: the Wasm command.
    */
   command?: string;
-  args?: CelArgs3;
+  args?: CelArgs4;
   undo?: CommandUndo;
   patch?: PatchSpec;
   apply?: ApplySpec;
@@ -4507,7 +4507,7 @@ export type Action10 = {
    * dialog: a dialog of this template.
    */
   dialog?: string;
-  params?: CelArgs2;
+  params?: CelArgs3;
   /**
    * openPanel: the host panel.
    */
@@ -4524,7 +4524,7 @@ export type Action10 = {
    * command: the Wasm command.
    */
   command?: string;
-  args?: CelArgs3;
+  args?: CelArgs4;
   undo?: CommandUndo;
   patch?: PatchSpec;
   apply?: ApplySpec;
@@ -4817,7 +4817,7 @@ export type Action11 = {
    * dialog: a dialog of this template.
    */
   dialog?: string;
-  params?: CelArgs2;
+  params?: CelArgs3;
   /**
    * openPanel: the host panel.
    */
@@ -4834,7 +4834,7 @@ export type Action11 = {
    * command: the Wasm command.
    */
   command?: string;
-  args?: CelArgs3;
+  args?: CelArgs4;
   undo?: CommandUndo;
   patch?: PatchSpec;
   apply?: ApplySpec;
@@ -5116,7 +5116,7 @@ export type Action12 = {
    * dialog: a dialog of this template.
    */
   dialog?: string;
-  params?: CelArgs2;
+  params?: CelArgs3;
   /**
    * openPanel: the host panel.
    */
@@ -5133,7 +5133,7 @@ export type Action12 = {
    * command: the Wasm command.
    */
   command?: string;
-  args?: CelArgs3;
+  args?: CelArgs4;
   undo?: CommandUndo;
   patch?: PatchSpec;
   apply?: ApplySpec;
@@ -5415,7 +5415,7 @@ export type Action13 = {
    * dialog: a dialog of this template.
    */
   dialog?: string;
-  params?: CelArgs2;
+  params?: CelArgs3;
   /**
    * openPanel: the host panel.
    */
@@ -5432,7 +5432,7 @@ export type Action13 = {
    * command: the Wasm command.
    */
   command?: string;
-  args?: CelArgs3;
+  args?: CelArgs4;
   undo?: CommandUndo;
   patch?: PatchSpec;
   apply?: ApplySpec;
@@ -5710,7 +5710,7 @@ export type Action14 = {
    * dialog: a dialog of this template.
    */
   dialog?: string;
-  params?: CelArgs2;
+  params?: CelArgs3;
   /**
    * openPanel: the host panel.
    */
@@ -5727,7 +5727,7 @@ export type Action14 = {
    * command: the Wasm command.
    */
   command?: string;
-  args?: CelArgs3;
+  args?: CelArgs4;
   undo?: CommandUndo;
   patch?: PatchSpec;
   apply?: ApplySpec;
@@ -6157,23 +6157,52 @@ export interface View {
    */
   fieldSelector?: string;
   /**
-   * Rows to keep; reads the row only.
+   * Rows to keep; reads the row only, and args in comparisons joined with &&: <value of the row> == args.x, or <value of the row> in args.x for a list.
    */
   filter?: string;
+  args?: CelArgs1;
   /**
-   * Counts by value: views.<v>.facets.<name> is a map of value to count (top 50); views.<v>.missing.<name> is how many rows it leaves out.
+   * Counts by value: views.<v>.facets.<name> is a map of value to count (top 50); views.<v>.missing.<name> is how many rows it leaves out. A list counts under each of its items, as often as it has it.
    */
   facets?: {
     [k: string]: Cel;
   };
   /**
-   * Sums over the rows of a number or a quantity: views.<v>.sums.<name>, exact, a quantity when one of them is; views.<v>.missing.<name> is how many rows it leaves out.
+   * Sums over the rows of a number or a quantity: views.<v>.sums.<name>, exact, a quantity when one of them is; views.<v>.missing.<name> is how many rows it leaves out. With by, a map of value to sum.
    */
   sums?: {
-    [k: string]: CelQuantity;
+    /**
+     * This interface was referenced by `undefined`'s JSON-Schema definition
+     * via the `patternProperty` "^[A-Za-z_][A-Za-z0-9_]{0,62}$".
+     */
+    [k: string]: CelQuantity | SumBy;
   };
   /**
    * This interface was referenced by `View`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   */
+  [k: string]: unknown;
+}
+/**
+ * Constants for the filter; they may read the panel's object.
+ */
+export interface CelArgs1 {
+  [k: string]: Cel;
+}
+/**
+ * A sum for each value of another cell, the 50 largest.
+ */
+export interface SumBy {
+  /**
+   * One CEL expression yielding a Kubernetes quantity or its string.
+   */
+  of: string;
+  /**
+   * One CEL expression.
+   */
+  by: string;
+  /**
+   * This interface was referenced by `SumBy`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
    */
   [k: string]: unknown;
@@ -6455,9 +6484,9 @@ export interface NavigateSpec {
    * page: this plugin's page.
    */
   page?: string;
-  params?: CelArgs1;
+  params?: CelArgs2;
   /**
-   * tab: the tab id.
+   * tab: the tab id. page: the tab of a tabs block to open it at (1.1).
    */
   tab?: string;
   /**
@@ -6469,19 +6498,19 @@ export interface NavigateSpec {
 /**
  * page: its params.
  */
-export interface CelArgs1 {
+export interface CelArgs2 {
   [k: string]: Cel;
 }
 /**
  * dialog: its params.
  */
-export interface CelArgs2 {
+export interface CelArgs3 {
   [k: string]: Cel;
 }
 /**
  * command: its arguments.
  */
-export interface CelArgs3 {
+export interface CelArgs4 {
   [k: string]: Cel;
 }
 /**
@@ -6492,7 +6521,7 @@ export interface CommandUndo {
    * The command.
    */
   command: string;
-  args?: CelArgs4;
+  args?: CelArgs5;
   /**
    * This interface was referenced by `CommandUndo`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
@@ -6502,7 +6531,7 @@ export interface CommandUndo {
 /**
  * Its arguments.
  */
-export interface CelArgs4 {
+export interface CelArgs5 {
   [k: string]: Cel;
 }
 /**
@@ -7665,6 +7694,12 @@ export interface TreeNode {
    */
   value?: string | ValueObject;
   /**
+   * More values, after value.
+   *
+   * @maxItems 4
+   */
+  accessories?: [] | [Value] | [Value, Value] | [Value, Value, Value] | [Value, Value, Value, Value];
+  /**
    * Its icon.
    */
   icon?:
@@ -8022,13 +8057,44 @@ export interface EventsSpec {
    */
   for?: string;
   /**
+   * Instead of for: the events of all objects of these kinds, with a timeline. Each needs list and watch, as core.v1.events does.
+   *
+   * @minItems 1
+   * @maxItems 16
+   */
+  kinds?:
+    | [Gvr]
+    | [Gvr, Gvr]
+    | [Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr];
+  /**
+   * kinds: only these namespaces; [] is all.
+   */
+  namespaces?: string;
+  /**
+   * kinds: only of this object and of what it owns, by metadata.ownerReferences, up to 4 levels deep. Another object than self needs get on its kind, which has to be a constant.
+   */
+  ownedBy?: string;
+  /**
    * Default: both.
    *
    * @minItems 1
    */
   types?: ["Normal" | "Warning", ...("Normal" | "Warning")[]];
   /**
-   * Default: none (virtualised); with compact, 5.
+   * Default: none (virtualised); with compact, 5; with kinds the newest 200, at most 500.
    */
   limit?: number;
   /**
@@ -8641,7 +8707,7 @@ export interface ValidateRule {
 /**
  * include: the fragment's parameters.
  */
-export interface CelArgs5 {
+export interface CelArgs6 {
   [k: string]: Cel;
 }
 /**

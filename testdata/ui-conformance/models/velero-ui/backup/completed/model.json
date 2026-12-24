@@ -158,89 +158,162 @@
       ]
     },
     {
-      "t": "table",
+      "t": "text",
       "k": "4",
-      "source": "rows",
+      "text": "The address of the log expires in 10 minutes."
+    },
+    {
+      "t": "table",
+      "k": "5",
+      "source": "view",
       "title": "Restores",
-      "total": 1,
       "columns": [
         {
           "id": "name",
           "label": "Name",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "ref",
+            "main": "ref",
+            "parts": {
+              "ref": "cel:ref('velero.io.v1.restores', metadata.namespace, metadata.name)"
+            },
+            "options": {
+              "empty": "—"
+            }
+          },
+          "sort": "cel:metadata.name"
         },
         {
           "id": "phase",
           "label": "Phase",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "badge",
+            "main": "badge",
+            "parts": {
+              "badge": "cel:status.?phase.orValue('New')",
+              "tone": "cel:toneOf(status.?phase.orValue('New'))"
+            },
+            "options": {
+              "empty": "—",
+              "variant": "pill"
+            }
+          },
+          "sort": "cel:status.?phase.orValue('New')"
         },
         {
           "id": "started",
           "label": "Started",
           "align": "end",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "time",
+            "main": "time",
+            "parts": {
+              "time": "cel:status.?startTimestamp.orValue('')"
+            },
+            "options": {
+              "empty": "—",
+              "format": "relative"
+            }
+          },
+          "sort": "cel:status.?startTimestamp.orValue('')"
         },
         {
           "id": "errors",
           "label": "Errors",
           "align": "end",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "number",
+            "main": "number",
+            "parts": {
+              "number": "cel:status.?errors.orValue(0)"
+            },
+            "options": {
+              "empty": "—"
+            }
+          },
+          "sort": "cel:status.?errors.orValue(0)"
         },
         {
           "id": "warnings",
           "label": "Warnings",
           "align": "end",
-          "width": "auto"
-        }
-      ],
-      "rows": [
-        {
-          "k": "be000000-0000-4000-8000-000000000002",
-          "cells": [
-            {
-              "t": "ref",
-              "text": "nightly-20261220-restore",
-              "ref": {
-                "gvr": "velero.io.v1.restores",
-                "namespace": "velero",
-                "name": "nightly-20261220-restore",
-                "text": "nightly-20261220-restore",
-                "served": true
-              },
-              "sort": "nightly-20261220-restore"
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "number",
+            "main": "number",
+            "parts": {
+              "number": "cel:status.?warnings.orValue(0)"
             },
-            {
-              "t": "badge",
-              "text": "PartiallyFailed",
-              "tone": "warn",
-              "sort": "PartiallyFailed"
-            },
-            {
-              "t": "time",
-              "at": "2026-12-20T09:00:00Z",
-              "format": "relative",
-              "sort": "2026-12-20T09:00:00Z"
-            },
-            {
-              "t": "number",
-              "text": "2",
-              "value": 2,
-              "sort": 2
-            },
-            {
-              "t": "number",
-              "text": "5",
-              "value": 5,
-              "sort": 5
+            "options": {
+              "empty": "—"
             }
-          ]
+          },
+          "sort": "cel:status.?warnings.orValue(0)"
         }
       ],
-      "search": false,
+      "view": {
+        "query": {
+          "columnIds": [
+            "cel:ref('velero.io.v1.restores', metadata.namespace, metadata.name)",
+            "cel:metadata.name",
+            "cel:status.?phase.orValue('New')",
+            "cel:toneOf(status.?phase.orValue('New'))",
+            "cel:status.?startTimestamp.orValue('')",
+            "cel:status.?errors.orValue(0)",
+            "cel:status.?warnings.orValue(0)"
+          ],
+          "context": "k0a1b2c3d4e",
+          "filter": {
+            "terms": [
+              {
+                "field": "FIELD_CELL",
+                "key": "cel:spec.?backupName.orValue('')",
+                "values": [
+                  "nightly-20261220"
+                ]
+              }
+            ]
+          },
+          "gvr": "velero.io.v1.restores",
+          "namespaces": [
+            "velero"
+          ]
+        },
+        "columnIds": [
+          "cel:ref('velero.io.v1.restores', metadata.namespace, metadata.name)",
+          "cel:metadata.name",
+          "cel:status.?phase.orValue('New')",
+          "cel:toneOf(status.?phase.orValue('New'))",
+          "cel:status.?startTimestamp.orValue('')",
+          "cel:status.?errors.orValue(0)",
+          "cel:status.?warnings.orValue(0)"
+        ]
+      },
+      "defaultSort": {
+        "column": "name"
+      },
+      "search": true,
       "select": "none",
-      "empty": "Nobody restored it"
+      "empty": "Nobody restored it",
+      "onRowClick": {
+        "t": "action",
+        "k": "5:onRowClick",
+        "id": "open",
+        "label": "Open",
+        "kind": "open",
+        "mutates": false
+      }
     }
   ]
 }

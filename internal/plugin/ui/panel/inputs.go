@@ -577,6 +577,17 @@ func (in *inputs) trim() {
 // binds their results; false when there was no time to find out. Decoding what
 // they read may take long, and holds up no other plugin.
 func (in *inputs) readData(ctx context.Context, b *ui.Bindings, left *time.Duration) bool {
+	for level := in.tmpl.SourceLevels(); level > 0; level-- {
+		if !in.readLevel(ctx, b, left, level == 1) {
+			return false
+		}
+	}
+	return true
+}
+
+// readLevel does it for the sources that read no others, or those whose results
+// are in b. Those that still wait have no request; at the last level all are known.
+func (in *inputs) readLevel(ctx context.Context, b *ui.Bindings, left *time.Duration, last bool) bool {
 	var reqs []ui.SourceRequest
 	if !in.m.compute(ctx, left, func(ctx context.Context) { reqs = ui.Sources(ctx, in.tmpl, b) }) {
 		return false
@@ -589,14 +600,16 @@ func (in *inputs) readData(ctx context.Context, b *ui.Bindings, left *time.Durat
 			in.read(r)
 		}
 	}
-	in.followFunctions(reqs)
+	in.followFunctions(reqs, last)
 	in.metricFor = map[string]string{}
 	out := ui.ResolveSources(ctx, reqs, readings(in.data), in.plugin.Allows)
 	for _, r := range reqs {
 		if r.Kind == "fn" || r.Kind == "metric" {
 			switch f := in.fns[r.Key]; {
 			case r.Failed != nil:
-				out[r.Name] = *r.Failed
+				if r.Failed.State != ui.DataPending {
+					out[r.Name] = *r.Failed
+				}
 			case r.Skip:
 				out[r.Name] = ui.DataResult{State: ui.DataReady}
 			case r.Kind == "fn" && f != nil:

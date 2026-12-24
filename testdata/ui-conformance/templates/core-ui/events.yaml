@@ -1,0 +1,12 @@
+# Row 23 of docs/PLUGIN_UI.md, section 12: a page of what happens in the cluster. It
+# shows events of the kinds that it names, each of which the plugin may list.
+schema: ui/1.1
+slot: page
+id: events
+label: Events
+icon: bell
+blocks:
+  - events:
+      kinds: [core.v1.pods, core.v1.nodes, core.v1.persistentvolumeclaims, apps.v1.deployments, apps.v1.replicasets]
+      namespaces: host.namespaces
+      limit: 500

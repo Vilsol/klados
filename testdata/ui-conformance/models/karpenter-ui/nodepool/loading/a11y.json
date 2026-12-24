@@ -35,10 +35,10 @@
           "cpu"
         ]},
         {"role":"gridcell","children":[
-          "188"
+          "188 cores"
         ]},
         {"role":"gridcell","children":[
-          "200"
+          "200 cores"
         ]},
         {"role":"gridcell","children":[
           {"role":"meter","name":"Share","value":188}
@@ -60,6 +60,7 @@
       ]}
     ]}
   ]},
+  {"role":"img","name":"Loading","busy":true},
   {"role":"region","name":"Disruption","children":[
     {"role":"heading","name":"Disruption","level":3},
     {"role":"field","name":"Consolidates","children":[

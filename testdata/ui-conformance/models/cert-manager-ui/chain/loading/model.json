@@ -43,18 +43,57 @@
       ]
     },
     {
-      "t": "repeat",
+      "t": "events",
       "k": "3",
+      "query": {
+        "context": "k0a1b2c3d4e",
+        "filter": {
+          "terms": [
+            {
+              "field": "FIELD_CELL",
+              "key": "cel:self.?involvedObject.?kind.orValue('') + '.' + (self.?involvedObject.?apiVersion.orValue('').contains('/') ? self.involvedObject.apiVersion.split('/')[0] : '')",
+              "values": [
+                "Certificate.cert-manager.io",
+                "CertificateRequest.cert-manager.io",
+                "Order.acme.cert-manager.io",
+                "Challenge.acme.cert-manager.io"
+              ]
+            },
+            {
+              "field": "FIELD_CELL",
+              "key": "cel:self.?involvedObject.?uid.orValue('')",
+              "values": [
+                "c0000000-0000-4000-8000-000000000001"
+              ]
+            }
+          ]
+        },
+        "gvr": "core.v1.events",
+        "namespaces": [
+          "shop"
+        ],
+        "sort": {
+          "columnId": "Last seen",
+          "descending": true
+        }
+      },
+      "about": "shop-tls and what it owns",
+      "limit": 8,
+      "compact": true
+    },
+    {
+      "t": "repeat",
+      "k": "4",
       "state": "pending"
     },
     {
       "t": "section",
-      "k": "4",
+      "k": "5",
       "title": "What the Secret holds",
       "blocks": [
         {
           "t": "fields",
-          "k": "4.1",
+          "k": "5.1",
           "state": "pending"
         }
       ]

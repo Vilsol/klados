@@ -57,6 +57,7 @@ func specFences(t *testing.T) []fence {
 var specExampleKinds = map[string]string{
 	"3.4.1#1":  "templateBody",
 	"3.4.2#1":  "templateBody",
+	"3.4.3#1":  "templateBody",
 	"4.3.1#1":  "fieldItems",
 	"4.3.2#1":  "values",
 	"4.3.3#1":  "values",
@@ -114,8 +115,8 @@ func TestSpecYAMLExamplesValidate(t *testing.T) {
 			t.Errorf("specExampleKinds lists %s, which the spec no longer has", name)
 		}
 	}
-	if count != 30 {
-		t.Errorf("the spec has %d YAML examples; this test was written for 30, update specExampleKinds", count)
+	if count != 31 {
+		t.Errorf("the spec has %d YAML examples; this test was written for 31, update specExampleKinds", count)
 	}
 }
 

@@ -46,6 +46,11 @@ type Expr struct {
 	// expression names the object a feature reads or an action changes: the
 	// evaluator and RunAction accept no other kind (CheckTarget, CheckObject).
 	Target string `json:"target,omitempty"`
+	// Compared, for the filter of a view with args, are its comparisons with them,
+	// and Rest is what else has to be true, "" for nothing: only that is one of the
+	// kind's cells, and never the filter as a whole.
+	Compared []Comparison `json:"compared,omitempty"`
+	Rest     string       `json:"rest,omitempty"`
 	// Data, Lets and Views name the data sources, let names and views the
 	// expression reads (data.<name>, let.<name>, views.<name>); "" means
 	// one chosen at run time (data[x]), that is any of them.
@@ -53,8 +58,10 @@ type Expr struct {
 	// Sources names those it reads something about (sources.<name>), which
 	// their state does not keep from evaluating.
 	Sources []string `json:"sources,omitempty"`
-	Lets    []string `json:"lets,omitempty"`
-	Views   []string `json:"views,omitempty"`
+	// Failed names those of Sources of which it reads whether they failed.
+	Failed []string `json:"failed,omitempty"`
+	Lets   []string `json:"lets,omitempty"`
+	Views  []string `json:"views,omitempty"`
 	// Tallies names the facets and sums of views it reads
 	// ("nodes.facets.ready"); with "" for a part chosen at run time, or not at
 	// all because the whole map is read.
@@ -574,6 +581,8 @@ func authorNames(free []string) []string {
 			f = nLet
 		case celenv.StringsVariable:
 			f = nStrings
+		case celenv.NowVariable:
+			f = nTime
 		}
 		out[i] = f
 	}

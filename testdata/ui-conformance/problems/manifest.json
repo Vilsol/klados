@@ -16,6 +16,15 @@
           "watch",
           "patch"
         ]
+      },
+      {
+        "group": "",
+        "version": "v1",
+        "resource": "events",
+        "verbs": [
+          "list",
+          "watch"
+        ]
       }
     ]
   },

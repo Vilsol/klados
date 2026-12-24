@@ -1,6 +1,6 @@
 # Row 12 of docs/PLUGIN_UI.md, section 12: a Deployment. A rollback puts back the
 # pod template of the ReplicaSet before the present one, as kubectl does.
-schema: ui/1.0
+schema: ui/1.1
 slot: detailTab
 id: deployment
 label: Deployment
@@ -88,7 +88,7 @@ blocks:
         label: Logs
         blocks:
           - logs: {selector: {namespace: metadata.namespace, labels: "spec.selector.?matchLabels.orValue({})"}}
-      - {id: events, label: Events, blocks: [{events: {}}]}
+      - {id: events, label: Events, blocks: [{events: {ownedBy: self, kinds: [apps.v1.replicasets, core.v1.pods]}}]}
       - id: usage
         label: Usage
         blocks:

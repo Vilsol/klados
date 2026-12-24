@@ -409,6 +409,11 @@ func (at Place) tabs(k string, d *model.BlockTabs) gui.View {
 	}
 	m, c := at.Memory(), at.Colors
 	id := at.ID(k)
+	if want := m.WantedTab(func(id string) bool {
+		return slices.ContainsFunc(d.Tabs, func(t model.BlockTabsTabsElem) bool { return t.Id == id })
+	}); want != "" {
+		m.SetTab(k, want)
+	}
 	// The user's choice while there is that tab, else the first, as the host
 	// does.
 	active := max(slices.IndexFunc(d.Tabs, func(t model.BlockTabsTabsElem) bool { return t.Id == m.Tab(k) }), 0)

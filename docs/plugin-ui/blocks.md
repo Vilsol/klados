@@ -550,6 +550,7 @@ A tree from an expression: roots, and children per node; or of what klados finds
 | `tree.node` | object |  | How each node draws, item bound. Of ownership and references, item is the object; without a node its kind and name are drawn, and it opens the object. |
 | `tree.node.label` | text |  | Required. Its label. |
 | `tree.node.value` | [value](values.md) |  | A value after the label. |
+| `tree.node.accessories` | list of [value](values.md) |  | More values, after value. Since 1.1. |
 | `tree.node.icon` | icon name |  | Its icon. |
 | `tree.node.ref` | CEL → ref |  | An object it opens. |
 | `tree.node.tone` | `neutral` \| `ok` \| `warn` \| `error` \| `info` or CEL → string |  | Its tone. |
@@ -659,14 +660,17 @@ step "has(item.setWeight) ? 'Weight ' + string(item.setWeight) + '%' : 'Pause'":
 
 ## events
 
-The host's events list, from a View of core.v1.events. Another object's events need list and watch on core.v1.events. Object form. Web: LiveEventsPanel. Since ui/1.0.
+The host's events list, from a View of core.v1.events. Another object's events need list and watch on core.v1.events. With kinds, the events of many objects, newest first, under a timeline. Object form. Web: LiveEventsPanel. Since ui/1.0.
 
 | Field | Type | Default | |
 |---|---|---|---|
 | `events` | object |  | The events list. |
 | `events.for` | CEL → ref | `self` | The object. |
+| `events.kinds` | list of [Gvr](shapes.md#gvr) |  | Instead of for: the events of all objects of these kinds, with a timeline. Each needs list and watch, as core.v1.events does. Since 1.1. |
+| `events.namespaces` | CEL → list | `host.namespaces` | kinds: only these namespaces; [] is all. Since 1.1. |
+| `events.ownedBy` | CEL → ref |  | kinds: only of this object and of what it owns, by metadata.ownerReferences, up to 4 levels deep. Another object than self needs get on its kind, which has to be a constant. Since 1.1. |
 | `events.types` | list of `Normal` \| `Warning` |  | Default: both. |
-| `events.limit` | integer |  | Default: none (virtualised); with compact, 5. |
+| `events.limit` | integer |  | Default: none (virtualised); with compact, 5; with kinds the newest 200, at most 500. |
 | `events.compact` | boolean | `false` | A short list for banners. |
 
 ```yaml
@@ -686,6 +690,18 @@ events:
 
 ```text
 events: of Widget shop/web
+```
+
+```yaml
+events:
+  ownedBy: self
+  kinds:
+    - apps.v1.replicasets
+    - core.v1.pods
+```
+
+```text
+events: loading
 ```
 
 ## logs

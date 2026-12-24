@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"golang.org/x/text/language"
@@ -34,6 +36,9 @@ func CellQuantity(v any, unit, base string) (text string, amount float64, err er
 	q, err := readQuantity(v)
 	if err != nil {
 		return "", 0, err
+	}
+	if unit != "" && !slices.Contains(units, unit) {
+		return "", 0, fmt.Errorf("%s is not a unit", unit)
 	}
 	return quantityText(q, unit, base), q.AsApproximateFloat64(), nil
 }

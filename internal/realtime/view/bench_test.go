@@ -191,10 +191,10 @@ func BenchmarkFacets(b *testing.B) {
 func BenchmarkCellTallies(b *testing.B) {
 	n := benchSizes[0]
 	recs := benchRecords(n)
-	cpu := realtime.NewColumnSet(2, []string{"name", "n", "cpu"})
+	cpu := realtime.NewColumnSet(2, []string{"name", "n", "cpu", "list"})
 	for i, r := range recs {
 		r.Columns = cpu
-		r.Cells = append(r.Cells, realtime.StringCell(fmt.Sprintf("%dm", 50*(i%40))))
+		r.Cells = append(r.Cells, realtime.StringCell(fmt.Sprintf("%dm", 50*(i%40))), realtime.JSONCell(fmt.Appendf(nil, `["p%d","p%d"]`, i%7, i%11)))
 	}
 	f := benchFamily(recs, realtime.Sort{})
 	f.lastCols = cpu
@@ -206,15 +206,17 @@ func BenchmarkCellTallies(b *testing.B) {
 		read func()
 	}{
 		{"facet", func() { m.Facets(facet) }},
-		{"sum-ints", func() { m.Sums([]string{"n"}) }},
-		{"sum-quantities", func() { m.Sums([]string{"cpu"}) }},
+		{"sum-ints", func() { m.Sums([]realtime.SumRequest{{Key: "n"}}) }},
+		{"sum-quantities", func() { m.Sums([]realtime.SumRequest{{Key: "cpu"}}) }},
+		{"sum-by", func() { m.Sums([]realtime.SumRequest{{Key: "cpu", By: "n", Limit: 50}}) }},
+		{"facet-items", func() { m.Facets([]realtime.FacetRequest{{Kind: realtime.FacetItems, Key: "list", Limit: 50}}) }},
 	}
 	change := func(b *testing.B) {
 		rng := rand.New(rand.NewPCG(9, 9))
 		for b.Loop() {
 			cur := f.scoped[recs[rng.IntN(n)].UID]
 			nw := *cur
-			nw.Cells = []realtime.Cell{cur.Cells[0], realtime.IntCell(int64(rng.IntN(20))), realtime.StringCell("250m")}
+			nw.Cells = []realtime.Cell{cur.Cells[0], realtime.IntCell(int64(rng.IntN(20))), realtime.StringCell("250m"), realtime.JSONCell(fmt.Appendf(nil, `["p%d"]`, rng.IntN(20)))}
 			f.move(cur, &nw, members)
 		}
 	}

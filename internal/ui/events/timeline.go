@@ -94,6 +94,42 @@ func (t *Timeline) same(o *Timeline) bool {
 	return o != nil && t.From.Equal(o.From) && t.To.Equal(o.To) && t.Oldest.Equal(o.Oldest) && t.Earlier == o.Earlier && slices.Equal(t.Bins, o.Bins)
 }
 
+// TimelineOf is when n events were. It is before while nothing is another.
+func TimelineOf(n int, event func(i int) (last time.Time, warning bool), now time.Time, before *Timeline) *Timeline {
+	times := make([]int64, 0, n)
+	for i := range n {
+		if last, _ := event(i); !last.IsZero() {
+			times = append(times, last.UnixNano())
+		}
+	}
+	t := newTimeline(times, now)
+	for i := range n {
+		last, warning := event(i)
+		if last.IsZero() {
+			continue
+		}
+		at := t.at(last.UnixNano())
+		if at < 0 {
+			t.Earlier++
+			continue
+		}
+		bin := &t.Bins[at]
+		if bin.All++; warning {
+			bin.Warnings++
+		} else {
+			bin.Normal++
+		}
+		t.Most = max(t.Most, bin.All)
+	}
+	if t.same(before) {
+		return before
+	}
+	return t
+}
+
+// Has says whether the range has a time of t.
+func (r Range) Has(at time.Time, t *Timeline) bool { return r.in(at.UnixNano(), t) }
+
 // Range is a part of the time, from From to just before To. The zero Range is
 // all of it.
 type Range struct{ From, To time.Time }
@@ -216,6 +252,14 @@ func (t *Timeline) Ticks(apart float64, loc *time.Location) (out []Tick) {
 		out = append(out, Tick{float64(at.Sub(t.From)) / float64(t.Step), label})
 	}
 	return out
+}
+
+// Back says how far back some of the events go, the newest.
+func (t *Timeline) Back(now time.Time) string {
+	if t.Oldest.IsZero() {
+		return ""
+	}
+	return "Back to " + Moment(t.Oldest.Truncate(time.Second), now)
 }
 
 // Since says how far back the events go, as far as that is known.

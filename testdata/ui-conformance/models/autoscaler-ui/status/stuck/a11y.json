@@ -2,7 +2,7 @@
   {"role":"note","name":"It has not looked at the cluster for a while","children":[
     {"role":"img","name":"Warning"},
     "It has not looked at the cluster for a while",
-    "It writes its status every few seconds; the last one is 2h old."
+    "It writes its status every few seconds; the last one is from 2 hours ago."
   ]},
   {"role":"group","children":[
     {"role":"group","name":"Health Healthy","children":[

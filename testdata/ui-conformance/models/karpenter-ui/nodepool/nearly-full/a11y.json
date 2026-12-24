@@ -35,10 +35,10 @@
           "cpu"
         ]},
         {"role":"gridcell","children":[
-          "188"
+          "188 cores"
         ]},
         {"role":"gridcell","children":[
-          "200"
+          "200 cores"
         ]},
         {"role":"gridcell","children":[
           {"role":"meter","name":"Share","value":188}
@@ -57,6 +57,41 @@
         {"role":"gridcell","children":[
           {"role":"meter","name":"Share","value":549755813888}
         ]}
+      ]}
+    ]}
+  ]},
+  "Capacity by instance type",
+  {"role":"grid","name":"Capacity by instance type","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Instance type"}
+      ]},
+      {"role":"columnheader","sort":"descending","children":[
+        {"role":"button","name":"CPU"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "m7i.2xlarge"
+      ]},
+      {"role":"gridcell","children":[
+        "64 cores"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "c7g.4xlarge"
+      ]},
+      {"role":"gridcell","children":[
+        "32 cores"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "unknown"
+      ]},
+      {"role":"gridcell","children":[
+        "0"
       ]}
     ]}
   ]},

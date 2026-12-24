@@ -24,7 +24,7 @@ Expressions are [CEL](https://cel.dev). They have its standard library, optional
 | `byteCount(dyn) -> int` | `byteCount('1Gi')` | `1073741824` |  |
 | `ratio(a, b) -> double` | `ratio(status.used.cpu, status.hard.cpu)` | `0.25` | quantities or numbers; 0 when b is 0 |
 | `percent(a, b) -> int` | `percent(3, 4)` | `75` |  |
-| `formatQuantity(dyn, string unit = 'auto') -> string` | `formatQuantity('1536Mi')` | `"1.5 GiB"` | the unit is `auto`, `binary`, `decimal` or `cores` |
+| `formatQuantity(dyn, string unit = 'auto') -> string` | `formatQuantity('1536Mi')` | `"1.5 GiB"` | the unit is `auto`, `bytes` (or `binary`), `decimal`, `cpu` (or `cores`) or `count` |
 
 ## Conditions
 
@@ -45,6 +45,7 @@ Expressions are [CEL](https://cel.dev). They have its standard library, optional
 | `plural(int n, string one, string many = one + 's') -> string` | `plural(3, 'node')` | `"3 nodes"` |  |
 | `truncate(string, int) -> string` | `truncate(msg, 80)` | `"a message"` | ends in "…" |
 | `humanize(number) -> string` | `humanize(12345)` | `"12.3k"` |  |
+| `time(dyn) -> string` **(1.1)** | `"expires ${time(status.notAfter)}"` | `"expires ${time(status.notAfter)}"` | `in 5 minutes`, `3 hours ago`, `just now`: a time in prose, to the minute, `''` without one. The host evaluates the panel again every minute while it is shown, so it needs no `tick`; not in a cell, which is computed when its object changes. A value of its own is better a `time` |
 | `t(string key, dyn args) -> string` **(1.1)** | `t('pods.ready', {'n': 3})` | `"3 pods are ready"` | a message of `strings/` in the user's language (11.3) |
 
 | Tone | Words |

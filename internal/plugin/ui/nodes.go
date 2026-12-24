@@ -196,6 +196,8 @@ type Block struct {
 	Layout      string        `json:"layout,omitzero"`
 	MinWidth    string        `json:"minWidth,omitzero"`
 	For         *Ref          `json:"for,omitzero"`
+	Query       any           `json:"query,omitzero"`
+	About       string        `json:"about,omitzero"`
 	Owner       *Ref          `json:"owner,omitzero"`
 	Pod         *Ref          `json:"pod,omitzero"`
 	Selector    *Selector     `json:"selector,omitzero"`
@@ -451,15 +453,16 @@ type ListItem struct {
 }
 
 type TreeNode struct {
-	K        string      `json:"k"`
-	Label    string      `json:"label"`
-	Value    *Value      `json:"value,omitzero"`
-	Icon     string      `json:"icon,omitzero"`
-	Ref      *Ref        `json:"ref,omitzero"`
-	Tone     string      `json:"tone,omitzero"`
-	Detail   string      `json:"detail,omitzero"`
-	Children []*TreeNode `json:"children,omitzero"`
-	More     int         `json:"more,omitzero"`
+	K           string      `json:"k"`
+	Label       string      `json:"label"`
+	Value       *Value      `json:"value,omitzero"`
+	Accessories []*Value    `json:"accessories,omitzero"`
+	Icon        string      `json:"icon,omitzero"`
+	Ref         *Ref        `json:"ref,omitzero"`
+	Tone        string      `json:"tone,omitzero"`
+	Detail      string      `json:"detail,omitzero"`
+	Children    []*TreeNode `json:"children,omitzero"`
+	More        int         `json:"more,omitzero"`
 }
 
 type ConditionRow struct {

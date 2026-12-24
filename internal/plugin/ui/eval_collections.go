@@ -276,7 +276,7 @@ func (ev *ev) viewTable(b *Block, t *pnode, columns []TableColumn, s *bind, e *e
 	b.View = &ViewRef{Query: q, ColumnIDs: ids.list}
 }
 
-// viewQuery evaluates a view's scope (namespaces, labelSelector, ownerUid)
+// viewQuery evaluates a view's scope (namespaces, labelSelector, ownerUid, args)
 // to a realtime ViewQuery in protobuf JSON.
 func (ev *ev) viewQuery(vn *pnode, s *bind, e *el) (map[string]any, bool) {
 	q := map[string]any{"context": ev.in.Host.ClusterID, "gvr": vn.litString("gvr")}
@@ -343,11 +343,21 @@ func (ev *ev) viewQuery(vn *pnode, s *bind, e *el) (map[string]any, bool) {
 		return nil, false
 	}
 	filter := map[string]any{}
+	if f := vn.get("filter"); f != nil && f.expr != nil {
+		cel := f.expr.Source
+		if len(f.expr.Compared) > 0 {
+			more, ok := ev.comparedTerms(vn.child("args"), f.expr, s, e)
+			if !ok {
+				return nil, false
+			}
+			terms, cel = append(terms, more...), f.expr.Rest
+		}
+		if cel != "" {
+			filter["cel"] = ev.ident(cel)
+		}
+	}
 	if len(terms) > 0 {
 		filter["terms"] = terms
-	}
-	if f := vn.get("filter"); f != nil && f.expr != nil {
-		filter["cel"] = ev.ident(f.expr.Source)
 	}
 	if len(filter) > 0 {
 		q["filter"] = filter
@@ -534,6 +544,7 @@ func (ev *ev) tree(t *pnode, s *bind, k string) *Block {
 				return out
 			}
 			tn.Value = ev.value(nodeN.get("value"), is, valueCtx{key: k + "[" + tn.K + "]"})
+			tn.Accessories = ev.accessories(nodeN, is, k+"["+tn.K+"]")
 			if cf := t.get("children"); cf != nil && cf.expr != nil {
 				cr := ev.eval(cf.expr, is)
 				if !e.take(cr) {

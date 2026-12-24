@@ -66,44 +66,8 @@
           "tone": "error"
         },
         {
-          "t": "section",
-          "k": "1.2",
-          "title": "Changes since revision 2",
-          "blocks": [
-            {
-              "t": "diff",
-              "k": "1.2.0",
-              "language": "yaml",
-              "left": "apiVersion: v1\nkind: Service\nmetadata:\n  name: web\nspec:\n  ports:\n    - port: 80\n",
-              "right": "apiVersion: v1\nkind: Service\nmetadata:\n  name: web\nspec:\n  ports:\n    - port: 8080\n",
-              "leftLabel": "Revision 2",
-              "rightLabel": "Revision 3",
-              "mode": "unified"
-            }
-          ],
-          "actions": [
-            {
-              "t": "action",
-              "k": "1.2:close",
-              "id": "close",
-              "label": "Close",
-              "kind": "navigate",
-              "intent": "default",
-              "mutates": false,
-              "navigate": {
-                "to": "page",
-                "page": "release",
-                "params": {
-                  "name": "web",
-                  "namespace": "shop"
-                }
-              }
-            }
-          ]
-        },
-        {
           "t": "tabs",
-          "k": "1.3",
+          "k": "1.2",
           "tabs": [
             {
               "id": "history",
@@ -111,7 +75,7 @@
               "blocks": [
                 {
                   "t": "table",
-                  "k": "1.3/history.0",
+                  "k": "1.2/history.0",
                   "source": "rows",
                   "total": 3,
                   "columns": [
@@ -184,7 +148,7 @@
                       "actions": [
                         {
                           "t": "action",
-                          "k": "1.3/history.0[1]:show",
+                          "k": "1.2/history.0[1]:show",
                           "id": "show",
                           "label": "Show",
                           "kind": "navigate",
@@ -202,7 +166,7 @@
                         },
                         {
                           "t": "action",
-                          "k": "1.3/history.0[1]:compare",
+                          "k": "1.2/history.0[1]:compare",
                           "id": "compare",
                           "label": "Compare",
                           "kind": "navigate",
@@ -216,7 +180,8 @@
                               "name": "web",
                               "namespace": "shop",
                               "revision": ""
-                            }
+                            },
+                            "tab": "changes"
                           }
                         }
                       ]
@@ -258,7 +223,7 @@
                       "actions": [
                         {
                           "t": "action",
-                          "k": "1.3/history.0[2]:show",
+                          "k": "1.2/history.0[2]:show",
                           "id": "show",
                           "label": "Show",
                           "kind": "navigate",
@@ -276,7 +241,7 @@
                         },
                         {
                           "t": "action",
-                          "k": "1.3/history.0[2]:compare",
+                          "k": "1.2/history.0[2]:compare",
                           "id": "compare",
                           "label": "Compare",
                           "kind": "navigate",
@@ -290,7 +255,8 @@
                               "name": "web",
                               "namespace": "shop",
                               "revision": ""
-                            }
+                            },
+                            "tab": "changes"
                           }
                         }
                       ]
@@ -332,7 +298,7 @@
                       "actions": [
                         {
                           "t": "action",
-                          "k": "1.3/history.0[3]:show",
+                          "k": "1.2/history.0[3]:show",
                           "id": "show",
                           "label": "Show",
                           "kind": "navigate",
@@ -350,7 +316,7 @@
                         },
                         {
                           "t": "action",
-                          "k": "1.3/history.0[3]:compare",
+                          "k": "1.2/history.0[3]:compare",
                           "id": "compare",
                           "label": "Compare",
                           "kind": "navigate",
@@ -364,7 +330,8 @@
                               "name": "web",
                               "namespace": "shop",
                               "revision": ""
-                            }
+                            },
+                            "tab": "changes"
                           }
                         }
                       ]
@@ -379,6 +346,11 @@
                   "empty": "No revisions"
                 }
               ]
+            },
+            {
+              "id": "changes",
+              "label": "Changes since revision 2",
+              "state": "pending"
             },
             {
               "id": "values",

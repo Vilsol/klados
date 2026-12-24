@@ -7,8 +7,9 @@
     {
       "t": "callout",
       "k": "1",
-      "state": "error",
-      "error": "ui/pvc.yaml:20:48: formatQuantity: unknown unit \"bytes\" (auto, binary, decimal or cores)"
+      "title": "Growing to 40 GiB",
+      "body": "Waiting for user to (re-)start a pod to finish file system resize of volume on node.",
+      "tone": "info"
     },
     {
       "t": "fields",

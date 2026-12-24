@@ -693,11 +693,16 @@ func (a *App) pluginFocus() string {
 	return "plugin:page"
 }
 
-// openPage goes to a page of a plugin.
-func (a *App) openPage(name, id string, params any) {
+// openPage goes to a page of a plugin, and there to the tab, if not "".
+func (a *App) openPage(name, id, tab string, params any) {
 	to := shell.PluginPage{Plugin: name, ID: id}
 	if data, err := json.Marshal(params); err == nil && string(data) != "null" && string(data) != "{}" {
 		to.Params = string(data)
+	}
+	if tab != "" {
+		at := plugins.Entry{Plugin: name}
+		at.Slot.Slot, at.ID = plugins.Page, id
+		a.panels.WantTab(at.Key(), tab)
 	}
 	a.sh.OpenPlugin(to)
 }

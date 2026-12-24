@@ -55,9 +55,9 @@
   {"role":"region","name":"Composed resources","children":[
     {"role":"heading","name":"Composed resources","level":3},
     {"role":"tree","name":"Tree","children":[
-      {"role":"treeitem","name":"XDatabase/orders-7k2pq","description":"Creating","expanded":true,"selected":false,"children":[
+      {"role":"treeitem","name":"XDatabase/orders-7k2pq","description":"Creating Unready resources: db","expanded":true,"selected":false,"children":[
         {"role":"link","name":"XDatabase/orders-7k2pq"},
-        "Creating"
+        "Creating Unready resources: db"
       ]},
       {"role":"treeitem","name":"XNetwork/orders-7k2pq-net","description":"Ready","expanded":true,"selected":false,"children":[
         {"role":"link","name":"XNetwork/orders-7k2pq-net"},
@@ -128,7 +128,7 @@
         "Role"
       ]},
       {"role":"gridcell","children":[
-        {"role":"img","name":"Error","description":"ui/trace.yaml:25:38: refOf: a reference needs a kind and a name"}
+        {"role":"img","name":"Error","description":"ui/trace.yaml:28:38: refOf: a reference needs a kind and a name"}
       ]}
     ]}
   ]},

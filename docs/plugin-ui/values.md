@@ -145,8 +145,8 @@ A Kubernetes quantity: CPU below a core reads 250m, above 1.5 cores; bytes read 
 | Field | Type | Default | |
 |---|---|---|---|
 | `quantity` | CEL → quantity |  | The quantity. |
-| `unit` | `cpu` \| `bytes` \| `count` \| `auto` | `auto` | cpu, bytes, count or auto. |
-| `base` | `binary` \| `decimal` | `binary` | For bytes: KiB or kB. |
+| `unit` | `cpu` \| `bytes` \| `count` \| `auto` or CEL → string | `auto` | cpu, bytes, count or auto, or an expression that gives one of them. |
+| `base` | `binary` \| `decimal` or CEL → string | `binary` | For bytes: KiB (binary) or kB (decimal), or an expression that gives one of them. |
 | `of` | CEL → quantity |  | A total; draws "1.5 / 4 GiB". |
 
 ```yaml
@@ -217,7 +217,7 @@ A level against a capacity, with thresholds and markers: quota used against hard
 | `markers[].at` | CEL |  | Required. Where, in the meter's units. |
 | `markers[].label` | text |  | Required. What it marks. |
 | `label` | text |  | Default: "<value> / <max>" formatted by unit. |
-| `unit` | `cpu` \| `bytes` \| `count` \| `auto` | `auto` | As quantity.unit. |
+| `unit` | `cpu` \| `bytes` \| `count` \| `auto` or CEL → string | `auto` | As quantity.unit. |
 
 ```yaml
 meter:

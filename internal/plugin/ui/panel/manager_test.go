@@ -139,6 +139,15 @@ func (k fakeKinds) Served(gvr string) bool {
 	return false
 }
 
+func (k fakeKinds) Kind(gvr string) string {
+	for name, g := range k {
+		if g == gvr {
+			return name[strings.LastIndexByte(name, '/')+1:]
+		}
+	}
+	return ""
+}
+
 func (k fakeKinds) ClusterScoped(string) bool { return false }
 
 // Each input causes an evaluation of the panels that can see it, and of no
@@ -667,6 +676,31 @@ blocks:
 		win.expect("live: 2 | 2 up, 0 unknown | 2250m without 0")
 		testza.AssertEqual(t, 1, len(w.views.Queries()))
 		testza.AssertEqual(t, []string{"cel:spec.cpu", "cel:status.phase"}, view.Asked(), "what no expression reads is not counted")
+	})
+}
+
+func TestSumsByAValueAndFacetsOfLists(t *testing.T) {
+	cols := realtime.NewColumnSet(1, []string{"cel:spec.fail", "cel:metadata.namespace", "cel:spec.policies"})
+	rec := func(uid, ns string, fail int64, policies string) *realtime.Record {
+		return &realtime.Record{UID: uid, Namespace: ns, Name: uid, Columns: cols, Cells: []realtime.Cell{realtime.IntCell(fail), realtime.StringCell(ns), realtime.JSONCell([]byte(policies))}}
+	}
+	scene(t, map[string]string{"t": `views:
+  own:
+    gvr: apps.v1.deployments
+    facets: {policy: spec.policies}
+    sums: {fail: {of: spec.fail, by: metadata.namespace}}
+blocks:
+  - text: "${views.own.sums.fail.map(n, n + ' ' + string(views.own.sums.fail[n])).sort()}, ${views.own.missing.fail}"
+  - text: "${views.own.facets.policy.map(p, p + ' ' + string(views.own.facets.policy[p])).sort()}, ${views.own.missing.policy}"
+`}, func(t *testing.T, w *world) {
+		w.put(pod("web"), "u1", nil)
+		view := w.views.View("apps.v1.deployments")
+		view.SetStatus(realtime.Status{State: realtime.StateLive})
+		win := w.open(tab("t", "web"))
+		view.Set(rec("a", "shop", 2, `["tags","root","tags"]`), rec("b", "web", 1, `["root"]`), rec("c", "shop", 3, `[]`))
+		time.Sleep(Interval)
+		win.expect("live: shop 5, web 1, 0 | root 2, tags 2, 0")
+		testza.AssertEqual(t, []string{"cel:metadata.namespace", "cel:spec.fail", "cel:spec.policies"}, view.Asked())
 	})
 }
 

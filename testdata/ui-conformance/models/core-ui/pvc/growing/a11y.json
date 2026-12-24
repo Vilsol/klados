@@ -1,8 +1,8 @@
 [
-  {"role":"note","name":"This part could not be shown","description":"ui/pvc.yaml:20:48: formatQuantity: unknown unit \"bytes\" (auto, binary, decimal or cores)","children":[
-    "This part could not be shown",
-    "ui/pvc.yaml:20:48: formatQuantity: unknown unit \"bytes\" (auto, binary, decimal or cores)",
-    "Plugin example"
+  {"role":"note","name":"Growing to 40 GiB","children":[
+    {"role":"img","name":"Information"},
+    "Growing to 40 GiB",
+    "Waiting for user to (re-)start a pod to finish file system resize of volume on node."
   ]},
   {"role":"field","name":"Phase","children":[
     "Bound",

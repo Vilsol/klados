@@ -195,6 +195,8 @@ var (
 //   - cores: a count with milli below 1, "250m", "1.5", "4"
 //   - auto: binary for a binary-suffixed quantity (Ki, Mi, ...), decimal for
 //     a decimal-suffixed one (k, M, G, ...), cores for the rest
+//   - cpu, bytes, count: the units of a quantity in a template; cores, binary,
+//     and a number as humanize writes it
 //
 // One decimal at most for bytes, two for cores; trailing zeros dropped.
 func formatQuantity(v, unit ref.Val) ref.Val {
@@ -208,14 +210,16 @@ func formatQuantity(v, unit ref.Val) ref.Val {
 	}
 	f := q.AsApproximateFloat64()
 	switch u {
-	case "binary":
+	case "binary", "bytes":
 		return types.String(scaled(f, 1024, binaryUnits, " "))
 	case "decimal":
 		return types.String(scaled(f, 1000, decimalUnits, " "))
-	case "cores":
+	case "cores", "cpu":
 		return types.String(coresText(f))
+	case "count":
+		return humanize(types.Double(f))
 	}
-	return errorf("formatQuantity: unknown unit %q (auto, binary, decimal or cores)", u)
+	return errorf("formatQuantity: unknown unit %q (auto, bytes or binary, decimal, cpu or cores, count)", u)
 }
 
 func autoUnit(q resource.Quantity) string {

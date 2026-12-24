@@ -17,14 +17,49 @@
       "Failures of cluster-wide objects"
     ]}
   ]},
-  "Namespaces with objects that fail",
-  {"role":"grid","name":"Namespaces with objects that fail","children":[
+  "Failures by policy",
+  {"role":"grid","name":"Failures by policy","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Policy"}
+      ]},
+      {"role":"columnheader","sort":"descending","children":[
+        {"role":"button","name":"Failures"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "disallow-latest-tag"
+      ]},
+      {"role":"gridcell","children":[
+        "201"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "require-limits"
+      ]},
+      {"role":"gridcell","children":[
+        "98"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "require-run-as-nonroot"
+      ]},
+      {"role":"gridcell","children":[
+        "43"
+      ]}
+    ]}
+  ]},
+  "Failures by namespace",
+  {"role":"grid","name":"Failures by namespace","children":[
     {"role":"row","children":[
       {"role":"columnheader","sort":"none","children":[
         {"role":"button","name":"Namespace"}
       ]},
       {"role":"columnheader","sort":"descending","children":[
-        {"role":"button","name":"Objects"}
+        {"role":"button","name":"Failures"}
       ]}
     ]},
     {"role":"row","children":[
@@ -32,7 +67,7 @@
         "shop"
       ]},
       {"role":"gridcell","children":[
-        "120"
+        "251"
       ]}
     ]},
     {"role":"row","children":[
@@ -40,7 +75,7 @@
         "billing"
       ]},
       {"role":"gridcell","children":[
-        "38"
+        "90"
       ]}
     ]},
     {"role":"row","children":[

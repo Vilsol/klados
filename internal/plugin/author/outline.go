@@ -285,7 +285,11 @@ func (o *outline) block(b node) {
 		if of == nil {
 			of = obj(b, "pod")
 		}
-		o.line(t, title, "of "+ref(of), str(b, "container"))
+		about := ref(of)
+		if of == nil {
+			about = str(b, "about")
+		}
+		o.line(t, title, "of "+about, str(b, "container"))
 	}
 }
 
@@ -367,7 +371,7 @@ func (o *outline) tree(items []node) {
 		if v := obj(n, "value"); v != nil {
 			value = o.value(v)
 		}
-		o.line("node", str(n, "label"), value, str(n, "detail"), tone(n))
+		o.line("node", str(n, "label"), value, o.each(n, "accessories"), str(n, "detail"), tone(n))
 		o.in(func() { o.tree(nodes(n, "children")) })
 	}
 }

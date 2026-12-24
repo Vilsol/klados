@@ -60,10 +60,12 @@
   ]},
   {"role":"button","name":"Restore"},
   {"role":"button","name":"Download the log"},
+  "The address of the log expires in 10 minutes.",
   "Restores",
-  {"role":"grid","name":"Restores","children":[
+  {"role":"searchbox","name":"Search Restores"},
+  {"role":"grid","name":"Restores","busy":true,"children":[
     {"role":"row","children":[
-      {"role":"columnheader","sort":"none","children":[
+      {"role":"columnheader","sort":"ascending","children":[
         {"role":"button","name":"Name"}
       ]},
       {"role":"columnheader","sort":"none","children":[
@@ -77,23 +79,6 @@
       ]},
       {"role":"columnheader","sort":"none","children":[
         {"role":"button","name":"Warnings"}
-      ]}
-    ]},
-    {"role":"row","children":[
-      {"role":"gridcell","children":[
-        {"role":"link","name":"nightly-20261220-restore"}
-      ]},
-      {"role":"gridcell","children":[
-        "PartiallyFailed"
-      ]},
-      {"role":"gridcell","children":[
-        {"role":"time","at":"2026-12-20T09:00:00Z"}
-      ]},
-      {"role":"gridcell","children":[
-        "2"
-      ]},
-      {"role":"gridcell","children":[
-        "5"
       ]}
     ]}
   ]}

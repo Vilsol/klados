@@ -20,7 +20,8 @@ const (
 	nData    = "data"
 	nViews   = "views"
 	nSources = "sources"
-	nTallies = "views.tallies" // no name of a template's: Expr.Tallies
+	nTallies = "views.tallies"  // no name of a template's: Expr.Tallies
+	nFailed  = "sources.failed" // nor this: Expr.Failed
 	nHost    = "host"
 	nInput   = "input"
 	nParams  = "params"
@@ -34,9 +35,11 @@ const (
 	nArgs = "args"
 	// nStrings stands for the CEL variable that t() reads the messages from.
 	nStrings = "t()"
+	// nTime stands for the one that time() reads the present from.
+	nTime = "time()"
 )
 
-var reservedNames = []string{nSelf, nPlugins, nLet, nData, nSources, nViews, nHost, nInput, nParams, nRow, nItem, nIndex, nTotal, nResult, nStrings}
+var reservedNames = []string{nSelf, nPlugins, nLet, nData, nSources, nViews, nHost, nInput, nParams, nRow, nItem, nIndex, nTotal, nResult, nStrings, nTime}
 
 // Slots by scope (section 4.11).
 var (
@@ -153,6 +156,12 @@ func (s scope) binds(name string, own string) (ok bool, msg, fix string) {
 		}
 		return false, fmt.Sprintf("%s has no t(): it is computed once for all windows, whatever their language", s.where), "write plain text there; the text of a label, a block or an action can be a message"
 	}
+	if name == nTime {
+		if s.host {
+			return true, "", ""
+		}
+		return false, fmt.Sprintf("%s has no time(): it is computed when an object changes, and not as time passes", s.where), "show a value {time: …}, whose words the renderer keeps up to date"
+	}
 	if s.filter {
 		return false, fmt.Sprintf("%s is not bound in %s, which reads only the object, as item, and args", name, s.where), "write item." + name + " for a field of the object, and give what the panel knows in args: beside lookupAll"
 	}
@@ -199,7 +208,7 @@ func (s scope) binds(name string, own string) (ok bool, msg, fix string) {
 		if s.data {
 			return true, "", ""
 		}
-		return false, fmt.Sprintf("%s is not bound in %s", name, s.where), "data sources are read in the template's blocks, values and actions, not by other data sources, views or the template's when"
+		return false, fmt.Sprintf("%s is not bound in %s", name, s.where), "data sources are read in the template's blocks, values and actions, and by other data sources, not by views or the template's when"
 	case nViews:
 		if s.views {
 			return true, "", ""

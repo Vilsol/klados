@@ -143,6 +143,11 @@
     "SizeSML": { "enum": ["s", "m", "l"], "description": "A size word; the host maps it." },
     "ColumnWidth": { "enum": ["xs", "s", "m", "l", "xl", "auto"], "default": "auto", "description": "A column width word; the host maps it." },
     "Align": { "enum": ["start", "end", "center"], "description": "Horizontal alignment." },
+    "RowUnit": {
+      "type": "string", "minLength": 1, "x-cel": "string", "x-cel-since": "1.1", "x-words": ["cpu", "bytes", "count", "auto"],
+      "description": "How a quantity is formatted: cpu, bytes, count or auto as the bare word, where auto decides from the suffix (m is cpu, Ki, M and so on are bytes); anything else is a CEL expression yielding one of them.",
+      "examples": ["bytes", "row.name == 'cpu' ? 'cpu' : 'bytes'"]
+    },
     "QuantityUnit": { "enum": ["cpu", "bytes", "count", "auto"], "default": "auto", "description": "How a quantity is formatted; auto decides from the suffix (m is cpu, Ki, M and so on are bytes)." },
     "CodeLanguage": { "enum": ["yaml", "json", "toml", "shell", "ini", "text", "log"], "description": "Syntax for highlighting." },
     "CodeBlockLanguage": { "enum": ["yaml", "json", "toml", "shell", "ini", "text", "log", "auto"], "description": "Syntax for highlighting, auto to find it out." },
@@ -288,7 +293,7 @@
     "Metric": {
       "type": "object", "description": "A PromQL template, or metrics-server usage of the panel's object.", "additionalProperties": false, "patternProperties": { "^x-": {} },
       "properties": {
-        "query": { "type": "string", "x-promql": true, "description": "PromQL. ${...} may stand for a label's value in double quotes (of =~ and !~ too, where it is quoted), for a duration in [...] or after offset, and for a number; the host writes it so that it cannot change the query." },
+        "query": { "type": "string", "x-promql": true, "description": "PromQL. ${...} may stand for a label's value in double quotes (of =~ and !~ too, where it is quoted, and a list of texts is any of them), for a duration in [...] or after offset, and for a number; the host writes it so that it cannot change the query." },
         "type": { "enum": ["instant", "range"], "default": "instant", "description": "instant: a list of {labels, t, v}. range: a list of {labels, points: [{t, v}]}." },
         "range": { "enum": ["15m", "1h", "6h", "24h", "7d"], "default": "1h", "description": "range: the window." },
         "usage": { "enum": ["cpu", "memory"], "description": "What the panel's object uses in all, from Prometheus or metrics-server, instead of a query." },
@@ -310,11 +315,17 @@
         "ownerUid": { "$ref": "#/$defs/CelString", "description": "Only objects this UID owns." },
         "names": { "$ref": "#/$defs/CelList", "description": "Only these names." },
         "fieldSelector": { "$ref": "#/$defs/Text", "description": "Only selectors the engine allow-lists, such as involvedObject.uid=${metadata.uid} for Events." },
-        "filter": { "$ref": "#/$defs/CelBool", "description": "Rows to keep; reads the row only." },
-        "facets": { "type": "object", "description": "Counts by value: views.<v>.facets.<name> is a map of value to count (top 50); views.<v>.missing.<name> is how many rows it leaves out.", "patternProperties": { "^[A-Za-z_][A-Za-z0-9_]{0,62}$": { "$ref": "#/$defs/Cel" } }, "additionalProperties": false, "goJSONSchema": { "type": "map[string]Cel" } },
-        "sums": { "type": "object", "description": "Sums over the rows of a number or a quantity: views.<v>.sums.<name>, exact, a quantity when one of them is; views.<v>.missing.<name> is how many rows it leaves out.", "patternProperties": { "^[A-Za-z_][A-Za-z0-9_]{0,62}$": { "$ref": "#/$defs/CelQuantity" } }, "additionalProperties": false, "goJSONSchema": { "type": "map[string]CelQuantity" } }
+        "filter": { "$ref": "#/$defs/CelBool", "description": "Rows to keep; reads the row only, and args in comparisons joined with &&: <value of the row> == args.x, or <value of the row> in args.x for a list.", "examples": ["spec.nodeName == args.node"] },
+        "args": { "$ref": "#/$defs/CelArgs", "x-since": "1.1", "description": "Constants for the filter; they may read the panel's object." },
+        "facets": { "type": "object", "description": "Counts by value: views.<v>.facets.<name> is a map of value to count (top 50); views.<v>.missing.<name> is how many rows it leaves out. A list counts under each of its items, as often as it has it.", "patternProperties": { "^[A-Za-z_][A-Za-z0-9_]{0,62}$": { "$ref": "#/$defs/Cel" } }, "additionalProperties": false, "goJSONSchema": { "type": "map[string]Cel" } },
+        "sums": { "type": "object", "description": "Sums over the rows of a number or a quantity: views.<v>.sums.<name>, exact, a quantity when one of them is; views.<v>.missing.<name> is how many rows it leaves out. With by, a map of value to sum.", "patternProperties": { "^[A-Za-z_][A-Za-z0-9_]{0,62}$": { "oneOf": [{ "$ref": "#/$defs/CelQuantity" }, { "$ref": "#/$defs/SumBy" }] } }, "additionalProperties": false, "goJSONSchema": { "type": "map[string]interface{}" } }
       },
       "examples": [{ "gvr": "core.v1.nodes", "facets": { "ready": "conditionStatus(self, 'Ready')" } }]
+    },
+    "SumBy": {
+      "x-since": "1.1", "type": "object", "description": "A sum for each value of another cell, the 50 largest.", "required": ["of", "by"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": { "of": { "$ref": "#/$defs/CelQuantity", "description": "What to add up; reads the row only." }, "by": { "$ref": "#/$defs/Cel", "description": "The value that the rows of a sum share; reads the row only." } },
+      "examples": [{ "of": "summary.fail", "by": "metadata.namespace" }]
     },
 
     "Value": {
@@ -500,8 +511,8 @@
       "$ref": "#/$defs/ValueShared", "required": ["quantity"], "unevaluatedProperties": false,
       "properties": {
         "quantity": { "$ref": "#/$defs/CelQuantity", "description": "The quantity." },
-        "unit": { "$ref": "#/$defs/QuantityUnit", "description": "cpu, bytes, count or auto." },
-        "base": { "enum": ["binary", "decimal"], "default": "binary", "description": "For bytes: KiB or kB." },
+        "unit": { "$ref": "#/$defs/RowUnit", "default": "auto", "description": "cpu, bytes, count or auto, or an expression that gives one of them." },
+        "base": { "type": "string", "minLength": 1, "x-cel": "string", "x-cel-since": "1.1", "x-words": ["binary", "decimal"], "default": "binary", "description": "For bytes: KiB (binary) or kB (decimal), or an expression that gives one of them." },
         "of": { "$ref": "#/$defs/CelQuantity", "description": "A total; draws \"1.5 / 4 GiB\"." }
       },
       "examples": [{ "quantity": "status.allocatable.memory" }]
@@ -545,7 +556,7 @@
         "thresholds": { "type": "array", "items": { "$ref": "#/$defs/Threshold" }, "default": [{ "at": 0.7, "tone": "warn" }, { "at": 0.9, "tone": "error" }], "description": "The tone from each fraction on." },
         "markers": { "type": "array", "items": { "$ref": "#/$defs/MeterMarker" }, "description": "Marks such as requests or desired replicas." },
         "label": { "$ref": "#/$defs/Text", "description": "Default: \"<value> / <max>\" formatted by unit." },
-        "unit": { "$ref": "#/$defs/QuantityUnit", "description": "As quantity.unit." }
+        "unit": { "$ref": "#/$defs/RowUnit", "default": "auto", "description": "As quantity.unit." }
       },
       "examples": [{ "meter": { "value": "status.currentReplicas", "min": "spec.minReplicas", "max": "spec.maxReplicas" }, "markers": [{ "at": "status.desiredReplicas", "label": "desired" }] }]
     },
@@ -1196,6 +1207,7 @@
       "properties": {
         "label": { "$ref": "#/$defs/Text", "description": "Its label." },
         "value": { "$ref": "#/$defs/Value", "description": "A value after the label." },
+        "accessories": { "x-since": "1.1", "type": "array", "maxItems": 4, "items": { "$ref": "#/$defs/Value" }, "description": "More values, after value." },
         "icon": { "$ref": "#/$defs/Icon", "description": "Its icon." },
         "ref": { "$ref": "#/$defs/CelRef", "description": "An object it opens." },
         "tone": { "$ref": "#/$defs/Tone", "description": "Its tone." }
@@ -1267,17 +1279,21 @@
     },
     "BlockEvents": {
       "x-element": "events", "x-since": "1.0",
-      "description": "The host's events list, from a View of core.v1.events. Another object's events need list and watch on core.v1.events. Object form. Web: LiveEventsPanel.",
+      "description": "The host's events list, from a View of core.v1.events. Another object's events need list and watch on core.v1.events. With kinds, the events of many objects, newest first, under a timeline. Object form. Web: LiveEventsPanel.",
       "$ref": "#/$defs/BlockShared", "required": ["events"], "unevaluatedProperties": false,
       "properties": { "events": { "$ref": "#/$defs/EventsSpec", "description": "The events list." } },
-      "examples": [{ "events": {} }, { "events": { "types": ["Warning"], "compact": true } }]
+      "examples": [{ "events": {} }, { "events": { "types": ["Warning"], "compact": true } }, { "events": { "ownedBy": "self", "kinds": ["apps.v1.replicasets", "core.v1.pods"] } }]
     },
     "EventsSpec": {
-      "type": "object", "description": "Events of an object.", "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "type": "object", "description": "Events of an object, or with kinds of many.", "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "dependentRequired": { "namespaces": ["kinds"], "ownedBy": ["kinds"] },
       "properties": {
         "for": { "$ref": "#/$defs/CelRef", "default": "self", "description": "The object." },
+        "kinds": { "x-since": "1.1", "type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": { "$ref": "#/$defs/Gvr" }, "description": "Instead of for: the events of all objects of these kinds, with a timeline. Each needs list and watch, as core.v1.events does." },
+        "namespaces": { "x-since": "1.1", "$ref": "#/$defs/CelList", "default": "host.namespaces", "description": "kinds: only these namespaces; [] is all." },
+        "ownedBy": { "x-since": "1.1", "$ref": "#/$defs/CelRef", "description": "kinds: only of this object and of what it owns, by metadata.ownerReferences, up to 4 levels deep. Another object than self needs get on its kind, which has to be a constant." },
         "types": { "type": "array", "uniqueItems": true, "minItems": 1, "items": { "enum": ["Normal", "Warning"] }, "description": "Default: both." },
-        "limit": { "type": "integer", "minimum": 1, "description": "Default: none (virtualised); with compact, 5." },
+        "limit": { "type": "integer", "minimum": 1, "description": "Default: none (virtualised); with compact, 5; with kinds the newest 200, at most 500." },
         "compact": { "type": "boolean", "default": false, "description": "A short list for banners." }
       }
     },
@@ -1597,7 +1613,7 @@
         "types": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["Normal", "Warning"] }, "description": "events: only those." },
         "page": { "$ref": "#/$defs/TemplateId", "description": "page: this plugin's page." },
         "params": { "$ref": "#/$defs/CelArgs", "description": "page: its params." },
-        "tab": { "$ref": "#/$defs/Id", "description": "tab: the tab id." }
+        "tab": { "$ref": "#/$defs/Id", "description": "tab: the tab id. page: the tab of a tabs block to open it at (1.1)." }
       }
     },
     "NavigateRules": {

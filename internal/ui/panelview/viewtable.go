@@ -38,6 +38,27 @@ var viewFields = map[string]realtime.FilterField{
 // know is an error: it would show other objects than the template means.
 func NewViewTable(t *model.BlockTable) (*ViewTable, error) {
 	v := &ViewTable{Table: t, Cells: map[string]*ViewCell{}, sorts: map[string]string{}}
+	if t.View == nil {
+		return nil, fmt.Errorf("it does not say what to list")
+	}
+	var err error
+	if v.GVR, v.Query, err = ReadQuery(t.View.Query); err != nil {
+		return nil, err
+	}
+	v.columns = Names(len(t.Columns), func(i int) string { return t.Columns[i].Id })
+	for i := range t.Columns {
+		c, name := &t.Columns[i], v.columns[i]
+		v.Cells[name] = newViewCell(c.Cell)
+		if sort := Or(c.Sort, ""); sort != "" {
+			v.sorts[name] = sort
+		}
+	}
+	return v, nil
+}
+
+// ReadQuery reads what a model says to list: a ViewQuery in protobuf JSON, but for
+// its context, which is the panel's.
+func ReadQuery(query any) (gvr string, out backend.Query, err error) {
 	var q struct {
 		GVR, FieldSelector string
 		Namespaces         []string
@@ -49,35 +70,24 @@ func NewViewTable(t *model.BlockTable) (*ViewTable, error) {
 				Negated           bool
 			}
 		}
+		Sort realtime.Sort
 	}
-	if t.View == nil {
-		return nil, fmt.Errorf("it does not say what to list")
-	}
-	data, err := json.Marshal(t.View.Query)
+	data, err := json.Marshal(query)
 	if err == nil {
 		err = json.Unmarshal(data, &q)
 	}
 	if err != nil {
-		return nil, err
+		return "", out, err
 	}
-	v.GVR = q.GVR
-	v.Query = backend.Query{Namespaces: q.Namespaces, FieldSelector: q.FieldSelector, Filter: realtime.Filter{CEL: q.Filter.CEL}}
+	out = backend.Query{Namespaces: q.Namespaces, FieldSelector: q.FieldSelector, Filter: realtime.Filter{CEL: q.Filter.CEL}, Sort: q.Sort}
 	for _, t := range q.Filter.Terms {
 		field, ok := viewFields[t.Field]
 		if !ok {
-			return nil, fmt.Errorf("it selects by %s, which needs a newer version of this klados window", Plain(Head(t.Field, 40)))
+			return "", out, fmt.Errorf("it selects by %s, which needs a newer version of this klados window", Plain(Head(t.Field, 40)))
 		}
-		v.Query.Filter.Terms = append(v.Query.Filter.Terms, realtime.FilterTerm{Field: field, Value: t.Value, Key: t.Key, Values: t.Values, Negated: t.Negated})
+		out.Filter.Terms = append(out.Filter.Terms, realtime.FilterTerm{Field: field, Value: t.Value, Key: t.Key, Values: t.Values, Negated: t.Negated})
 	}
-	v.columns = Names(len(t.Columns), func(i int) string { return t.Columns[i].Id })
-	for i := range t.Columns {
-		c, name := &t.Columns[i], v.columns[i]
-		v.Cells[name] = newViewCell(c.Cell)
-		if sort := Or(c.Sort, ""); sort != "" {
-			v.sorts[name] = sort
-		}
-	}
-	return v, nil
+	return q.GVR, out, nil
 }
 
 // Columns are the names of the columns in a Table, in the template's order.

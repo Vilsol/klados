@@ -1,0 +1,1 @@
+ui/tab.yaml:7:37: /blocks/0/events/kinds/0: core.v1.pods is not in permissions.resources (the events of a kind needs list and watch); add {"group": "", "version": "v1", "resource": "pods", "verbs": ["list", "watch"]} to permissions.resources

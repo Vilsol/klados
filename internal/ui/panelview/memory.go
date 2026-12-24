@@ -64,6 +64,21 @@ func (m Memory) Tab(k string) string {
 // SetTab chooses one.
 func (m Memory) SetTab(k, id string) { m.s.chosen[m.of("tab", k)] = id }
 
+// WantTab has the panels of a kind (Scope) open the tab id, whatever was chosen
+// there before.
+func (s *Session) WantTab(kind, id string) { s.chosen[choice{"want", kind, "", ""}] = id }
+
+// WantedTab is that tab, for the first block that has it: which says so by has.
+func (m Memory) WantedTab(has func(id string) bool) string {
+	key := choice{"want", m.scope.Kind, "", ""}
+	id, _ := m.s.chosen[key].(string)
+	if id == "" || !has(id) {
+		return ""
+	}
+	delete(m.s.chosen, key)
+	return id
+}
+
 // ShowAll says whether block k shows all of a long text.
 func (m Memory) ShowAll(k string) bool {
 	all, _ := m.s.chosen[m.of("all", k)].(bool)

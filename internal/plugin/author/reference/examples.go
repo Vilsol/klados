@@ -69,6 +69,9 @@ const manifest = `{"schemaVersion": 1, "name": "example", "version": "0.1.0", "d
   {"group": "example.com", "version": "v1", "resource": "widgets", "verbs": ["get", "list", "watch", "patch", "update", "delete"]},
   {"group": "velero.io", "version": "v1", "resource": "backups", "verbs": ["create"]},
   {"group": "cert-manager.io", "version": "v1", "resource": "clusterissuers", "verbs": ["get", "list", "watch"]},
+  {"group": "", "version": "v1", "resource": "events", "verbs": ["list", "watch"]},
+  {"group": "", "version": "v1", "resource": "pods", "verbs": ["list", "watch"]},
+  {"group": "apps", "version": "v1", "resource": "replicasets", "verbs": ["list", "watch"]},
   {"group": "", "version": "v1", "resource": "secrets", "verbs": ["get"]}]},
 "extensions": {"ui": ["ui/"], "enrichers": {"gvrs": [], "wasm": "plugin.wasm"}, "data": [{"name": "health"}], "commands": [{"id": "renew", "label": "Renew"}]}}`
 

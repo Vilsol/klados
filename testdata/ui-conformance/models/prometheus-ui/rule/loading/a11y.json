@@ -1,4 +1,5 @@
 [
+  {"role":"img","name":"Loading","busy":true},
   {"role":"region","name":"shop.rules","description":"Every 1m","children":[
     {"role":"heading","name":"shop.rules","level":3,"children":[
       {"role":"button","name":"shop.rules","expanded":true}
@@ -12,8 +13,8 @@
         {"role":"columnheader","sort":"none","children":[
           {"role":"button","name":"Rule"}
         ]},
-        {"role":"columnheader","sort":"none","children":[
-          {"role":"button","name":"State"}
+        {"role":"columnheader","children":[
+          "State"
         ]},
         {"role":"columnheader","sort":"none","children":[
           {"role":"button","name":"Severity"}
@@ -30,7 +31,7 @@
           "ShopErrorRateHigh"
         ]},
         {"role":"gridcell","children":[
-          "Unknown"
+          {"role":"img","name":"Loading","busy":true}
         ]},
         {"role":"gridcell","children":[
           "critical"
@@ -47,7 +48,7 @@
           "ShopQueueLong"
         ]},
         {"role":"gridcell","children":[
-          "Unknown"
+          {"role":"img","name":"Loading","busy":true}
         ]},
         {"role":"gridcell","children":[
           "warning"
@@ -64,7 +65,7 @@
           "job:http_requests:rate5m"
         ]},
         {"role":"gridcell","children":[
-          "—"
+          {"role":"img","name":"Loading","busy":true}
         ]},
         {"role":"gridcell","children":[
           "—"

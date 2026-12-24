@@ -58,12 +58,12 @@
     },
     {
       "t": "section",
-      "k": "3",
+      "k": "4",
       "title": "Disruption",
       "blocks": [
         {
           "t": "fields",
-          "k": "3.0",
+          "k": "4.0",
           "layout": "inline",
           "items": [
             {
@@ -95,7 +95,7 @@
         },
         {
           "t": "table",
-          "k": "3.1",
+          "k": "4.1",
           "source": "rows",
           "title": "Budgets",
           "total": 1,
@@ -165,7 +165,7 @@
     },
     {
       "t": "table",
-      "k": "4",
+      "k": "5",
       "source": "rows",
       "title": "Requirements",
       "total": 3,
@@ -278,7 +278,7 @@
     },
     {
       "t": "table",
-      "k": "5",
+      "k": "6",
       "source": "view",
       "columns": [
         {
@@ -438,7 +438,7 @@
       "empty": "This pool has no nodes now",
       "onRowClick": {
         "t": "action",
-        "k": "5:onRowClick",
+        "k": "6:onRowClick",
         "id": "open",
         "label": "Open",
         "kind": "open",
@@ -447,7 +447,7 @@
     },
     {
       "t": "conditions",
-      "k": "6",
+      "k": "7",
       "columns": [
         "type",
         "status",

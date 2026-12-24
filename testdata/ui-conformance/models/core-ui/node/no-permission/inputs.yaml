@@ -1,3 +1,3 @@
 object: klados/node.json
 patch: {status: {capacity: {cpu: "4", memory: 32Gi, ephemeral-storage: 100Gi, pods: "110"}, allocatable: {cpu: 3920m, memory: 30Gi, ephemeral-storage: "92346123456", pods: "110"}}}
-data: {pods: {state: error, error: 'pods is forbidden: User "dev" cannot list resource "pods" in API group "" at the cluster scope'}}
+views: {pods: {state: forbidden}}

@@ -162,6 +162,8 @@ func resolve(kinds map[string]kindOf, group, kind string) (string, bool) {
 
 func (w *world) Served(gvr string) bool { _, ok := w.kinds[gvr]; return ok || !w.known }
 
+func (w *world) Kind(gvr string) string { return w.kinds[gvr].Kind }
+
 func (w *world) ClusterScoped(gvr string) bool {
 	k, ok := w.kinds[gvr]
 	return ok && !k.Namespaced

@@ -1,8 +1,11 @@
 package view
 
 import (
+	"cmp"
 	"container/heap"
+	"maps"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,14 +27,17 @@ var (
 )
 
 // tallySum is a tally's kind for View.Sums, beside the FacetKinds.
-const tallySum realtime.FacetKind = -1
+const tallySum realtime.FacetKind = -2
 
 type tallyKey struct {
 	kind realtime.FacetKind
 	key  string
+	by   string // of a sum for each value of another cell, its id
 }
 
-func (k tallyKey) ofCell() bool { return k.kind == realtime.FacetCell || k.kind == tallySum }
+func (k tallyKey) ofCell() bool {
+	return k.kind == realtime.FacetCell || k.kind == realtime.FacetItems || k.kind == tallySum
+}
 
 // tally counts one facet, or sums one cell. It is built by one scan on the
 // first request and kept current by every change after, so a request (one per
@@ -40,9 +46,11 @@ type tally struct {
 	k      tallyKey
 	counts map[string]*facetCount
 	sum    exactSum
-	// Of a cell: the rows, those without a value, and the set that says
-	// which cells are out of date.
+	groups map[string]*group
+	// Of a cell: the rows, those in counts or groups, those without a value,
+	// and the set that says which cells are out of date.
 	rows    int
+	valued  int
 	rest    realtime.FacetRest
 	cols    *realtime.ColumnSet
 	tooMany bool
@@ -56,8 +64,14 @@ type facetCount struct {
 	lower string
 }
 
+// group is the sum of n rows.
+type group struct {
+	n   int
+	sum exactSum
+}
+
 func newTally(k tallyKey, cols *realtime.ColumnSet) *tally {
-	return &tally{k: k, counts: map[string]*facetCount{}, cols: cols}
+	return &tally{k: k, counts: map[string]*facetCount{}, groups: map[string]*group{}, cols: cols}
 }
 
 // add counts r (d is 1) or takes it back (-1).
@@ -81,7 +95,7 @@ func (t *tally) add(r *realtime.Record, d int) {
 		if v, ok := r.Annotations[t.k.key]; ok {
 			t.count(v, d)
 		}
-	case realtime.FacetCell, tallySum:
+	case realtime.FacetCell, realtime.FacetItems, tallySum:
 		t.addCell(r, d)
 	}
 }
@@ -89,8 +103,12 @@ func (t *tally) add(r *realtime.Record, d int) {
 // replace counts nw instead of old; nil is none.
 func (t *tally) replace(old, nw *realtime.Record) {
 	if old != nil && nw != nil && t.k.ofCell() {
-		a, hasA := old.CellIn(t.cols, t.k.key)
-		if b, hasB := nw.CellIn(t.cols, t.k.key); a == b && hasA == hasB {
+		same := func(id string) bool {
+			a, hasA := old.CellIn(t.cols, id)
+			b, hasB := nw.CellIn(t.cols, id)
+			return a == b && hasA == hasB
+		}
+		if same(t.k.key) && (t.k.by == "" || same(t.k.by)) {
 			return
 		}
 	}
@@ -105,16 +123,28 @@ func (t *tally) replace(old, nw *realtime.Record) {
 func (t *tally) addCell(r *realtime.Record, d int) {
 	t.rows += d
 	c, ok := r.CellIn(t.cols, t.k.key)
-	switch {
-	case !ok || c.Kind() == realtime.CellUnavailable:
-		t.rest.Unavailable += d
-	case c.Kind() == realtime.CellPending:
-		t.rest.Pending += d
-	case c.Kind() == realtime.CellError:
-		t.rest.Error += d
-	case t.k.kind == tallySum:
-		if !t.sum.add(c, d) {
+	if t.left(c, ok, d) {
+		return
+	}
+	switch t.k.kind {
+	case tallySum:
+		if t.k.by != "" {
+			t.addGroup(r, c, d)
+		} else if !t.sum.add(c, d) {
 			t.rest.Other += d
+		}
+		return
+	case realtime.FacetItems:
+		vs, ok := c.FacetItems()
+		switch {
+		case ok && len(vs) == 0:
+			return
+		case !ok || t.tooMany:
+			t.rest.Other += d
+			return
+		}
+		for _, v := range vs {
+			t.count(v, d)
 		}
 	default:
 		v, ok := c.FacetValue()
@@ -123,20 +153,64 @@ func (t *tally) addCell(r *realtime.Record, d int) {
 			return
 		}
 		t.count(v, d)
-		t.bound()
 	}
+	t.valued += d
+	t.bound()
+}
+
+// left counts c, if it has no value, among those left out.
+func (t *tally) left(c realtime.Cell, ok bool, d int) bool {
+	switch {
+	case !ok || c.Kind() == realtime.CellUnavailable:
+		t.rest.Unavailable += d
+	case c.Kind() == realtime.CellPending:
+		t.rest.Pending += d
+	case c.Kind() == realtime.CellError:
+		t.rest.Error += d
+	default:
+		return false
+	}
+	return true
+}
+
+// addGroup adds c to the sum of those rows that r is with.
+func (t *tally) addGroup(r *realtime.Record, c realtime.Cell, d int) {
+	by, ok := r.CellIn(t.cols, t.k.by)
+	if t.left(by, ok, d) {
+		return
+	}
+	v, ok := by.FacetValue()
+	if !ok || t.tooMany {
+		t.rest.Other += d
+		return
+	}
+	g := t.groups[v]
+	if g == nil {
+		g = &group{}
+	}
+	if !g.sum.add(c, d) {
+		t.rest.Other += d
+		return
+	}
+	t.groups[v] = g
+	if g.n += d; g.n <= 0 {
+		delete(t.groups, v)
+	}
+	t.valued += d
+	t.bound()
 }
 
 // bound gives up the values of a cell that has too many. They are not counted
 // again before the tally is built anew.
 func (t *tally) bound() {
-	if len(t.counts) <= realtime.MaxFacetValues {
-		return
+	if max(len(t.counts), len(t.groups)) > realtime.MaxFacetValues {
+		t.giveUp()
 	}
-	for _, c := range t.counts {
-		t.rest.Other += c.n
-	}
-	t.counts, t.tooMany = nil, true
+}
+
+func (t *tally) giveUp() {
+	t.rest.Other += t.valued
+	t.valued, t.counts, t.groups, t.tooMany = 0, nil, nil, true
 }
 
 func (t *tally) count(v string, d int) {
@@ -161,23 +235,27 @@ func (t *tally) merge(o *tally) {
 	t.rest.Error += o.rest.Error
 	t.rest.Other += o.rest.Other
 	t.sum.merge(&o.sum)
-	if o.tooMany && !t.tooMany {
-		for _, c := range t.counts {
-			t.rest.Other += c.n
-		}
-		t.counts, t.tooMany = nil, true
+	t.valued += o.valued
+	if t.tooMany || o.tooMany {
+		t.giveUp()
+		return
 	}
 	for v, c := range o.counts {
-		switch have := t.counts[v]; {
-		case t.tooMany:
-			t.rest.Other += c.n
-		case have != nil:
+		if have := t.counts[v]; have != nil {
 			have.n += c.n
-		default:
+		} else {
 			t.counts[v] = c
 		}
 	}
-	if t.k.ofCell() && !t.tooMany {
+	for v, g := range o.groups {
+		if have := t.groups[v]; have != nil {
+			have.n += g.n
+			have.sum.merge(&g.sum)
+		} else {
+			t.groups[v] = g
+		}
+	}
+	if t.k.ofCell() {
 		t.bound()
 	}
 }
@@ -261,7 +339,7 @@ func (ts tallies) expire(now time.Time) {
 // were counted by.
 func (ts tallies) recolumn(cols *realtime.ColumnSet) {
 	for k, t := range ts {
-		if k.ofCell() && defOf(cols, k.key) != defOf(t.cols, k.key) {
+		if k.ofCell() && (defOf(cols, k.key) != defOf(t.cols, k.key) || defOf(cols, k.by) != defOf(t.cols, k.by)) {
 			delete(ts, k)
 		}
 	}
@@ -296,12 +374,13 @@ func (t *tally) result(req realtime.FacetRequest) realtime.FacetResult {
 	prefix := strings.ToLower(req.Prefix)
 	limit := max(req.Limit, 0)
 	h := make(worstFirst, 0, min(limit, len(t.counts)))
-	matched := 0
+	matched, counted := 0, 0
 	for v, c := range t.counts {
 		if !strings.HasPrefix(c.lower, prefix) {
 			continue
 		}
 		matched++
+		counted += c.n
 		fv := facetValue{value: v, n: c.n}
 		switch {
 		case len(h) < limit:
@@ -316,7 +395,23 @@ func (t *tally) result(req realtime.FacetRequest) realtime.FacetResult {
 		fv := heap.Pop(&h).(facetValue)
 		values[i] = realtime.FacetValue{Value: fv.value, Count: fv.n}
 	}
-	return realtime.FacetResult{Kind: req.Kind, Key: req.Key, Values: values, Truncated: t.tooMany || matched > limit, Rows: t.rows, Rest: t.rest}
+	return realtime.FacetResult{Kind: req.Kind, Key: req.Key, Values: values, Truncated: t.tooMany || matched > limit, Rows: t.rows, Rest: t.rest, Counted: counted}
+}
+
+func (t *tally) sums(req realtime.SumRequest) realtime.SumResult {
+	out := realtime.SumResult{Rows: t.rows, Rest: t.rest}
+	if req.By == "" {
+		out.Value = t.sum.value()
+		return out
+	}
+	all := slices.SortedFunc(maps.Keys(t.groups), func(a, b string) int {
+		return cmp.Or(t.groups[b].sum.compare(&t.groups[a].sum), cmp.Compare(a, b))
+	})
+	out.Truncated = t.tooMany || len(all) > req.Limit
+	for _, v := range all[:min(len(all), max(req.Limit, 0))] {
+		out.Groups = append(out.Groups, realtime.SumGroup{Value: v, Sum: t.groups[v].sum.value()})
+	}
+	return out
 }
 
 func better(a, b facetValue) bool {

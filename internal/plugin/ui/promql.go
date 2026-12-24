@@ -249,18 +249,36 @@ var (
 	promDuration = regexp.MustCompile(`^([0-9]+y)?([0-9]+w)?([0-9]+d)?([0-9]+h)?([0-9]+m)?([0-9]+s)?([0-9]+ms)?$`)
 )
 
+// noText is a regular expression that matches nothing.
+const noText = `[^\x00-\x{10FFFF}]`
+
 // write is v as it stands in place p.
 func (p place) write(v any) (string, error) {
 	switch p {
-	case labelPlace, regexPlace:
+	case regexPlace:
+		texts, isList := v.([]any)
+		if !isList {
+			texts = []any{v}
+		}
+		if len(texts) > MaxCompared {
+			return "", fmt.Errorf("a query takes at most %d texts of a list, not %d", MaxCompared, len(texts))
+		}
+		quoted := make([]string, len(texts))
+		for i, t := range texts {
+			s, err := matchedText(t)
+			if err != nil {
+				return "", err
+			}
+			quoted[i] = regexp.QuoteMeta(s)
+		}
+		if len(quoted) == 0 {
+			// None of no texts: an empty group would match what lacks the label.
+			quoted = []string{noText}
+		}
+		return labelEscaper.Replace("(?:" + strings.Join(quoted, "|") + ")"), nil
+	case labelPlace:
 		s, err := matchedText(v)
-		if err != nil {
-			return "", err
-		}
-		if p == regexPlace {
-			s = "(?:" + regexp.QuoteMeta(s) + ")"
-		}
-		return labelEscaper.Replace(s), nil
+		return labelEscaper.Replace(s), err
 	case durationPlace:
 		return durationValue(v)
 	}

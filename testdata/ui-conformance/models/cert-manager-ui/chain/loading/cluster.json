@@ -1,0 +1,8 @@
+{
+  "place": {
+    "context": "chain-loading",
+    "access": "app"
+  },
+  "state": "syncing",
+  "objects": {}
+}

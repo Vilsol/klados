@@ -118,7 +118,9 @@ func (ev *ev) columnOptions(n *pnode, t, gvr string) *ColumnOptions {
 			o.Precision = intOption("precision", 0)
 		}
 	case "quantity":
-		o.Unit, o.Base = unit(), str("base")
+		if o.Base = str("base"); !cellField(n, "unit") {
+			o.Unit = unit()
+		}
 	case "bool":
 		o.Labels = []string{"Yes", "No"}
 		if f := n.get("labels"); f != nil && len(f.scalars) == 2 {
@@ -130,7 +132,9 @@ func (ev *ev) columnOptions(n *pnode, t, gvr string) *ColumnOptions {
 	case "progress":
 		o.Label = str("label")
 	case "meter":
-		o.Unit, o.Label = unit(), str("label")
+		if o.Label = str("label"); !cellField(n, "unit") {
+			o.Unit = unit()
+		}
 		o.Thresholds = thresholds(n)
 		for _, m := range n.list("markers") {
 			o.Markers = append(o.Markers, ColumnMarker{Label: ev.out(m.litString("label"))})
