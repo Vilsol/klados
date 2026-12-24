@@ -240,6 +240,14 @@ func (m *Manager) OpenSession(ctxName, ns, podName, container, shell string) (st
 	if err != nil {
 		return "", err
 	}
+	time.AfterFunc(attachTime, func() {
+		m.mu.Lock()
+		attached := session.attached
+		m.mu.Unlock()
+		if !attached {
+			m.CloseSession(session.id)
+		}
+	})
 	return session.id, nil
 }
 
@@ -268,14 +276,6 @@ func (m *Manager) newSession(ctx context.Context, ctxName, ns, podName, containe
 	m.mu.Lock()
 	m.sessions[id] = session
 	m.mu.Unlock()
-	time.AfterFunc(attachTime, func() {
-		m.mu.Lock()
-		attached := session.attached
-		m.mu.Unlock()
-		if !attached {
-			m.CloseSession(id)
-		}
-	})
 
 	slox.Info(m.ctx, "exec session opened", "id", id, "pod", podName, "container", container)
 	return session, nil
@@ -307,7 +307,7 @@ func (m *Manager) HandleConn(sessionID string, conn Conn) {
 
 	if !ok {
 		slox.Warn(m.ctx, "exec session not found", "id", sessionID)
-		_ = conn.WriteMessage(textMessage, []byte(`{"type":"error","message":"session not found"}`))
+		m.sendError(conn, errors.New("session not found"))
 		return
 	}
 
@@ -320,6 +320,7 @@ func (m *Manager) HandleConn(sessionID string, conn Conn) {
 	}
 	if err != nil {
 		slox.Warn(m.ctx, "exec session failed to start", "id", sessionID, "error", err)
+		m.sendError(conn, err)
 		return
 	}
 
@@ -374,7 +375,17 @@ func (m *Manager) HandleConn(sessionID string, conn Conn) {
 	if reason := session.endReason(); reason != "" {
 		slox.Info(m.ctx, "exec session ended by its guard", "id", sessionID, "reason", reason)
 		closeWithReason(conn, reason)
+	} else if shell.err != nil && shell.ctx.Err() == nil {
+		m.sendError(conn, shell.err)
 	}
+}
+
+// sendError tells the terminal why its shell ended, or never began. Not a close
+// frame: what a runtime says is longer than one can hold.
+func (m *Manager) sendError(conn Conn, err error) {
+	msg, _ := json.Marshal(map[string]string{"type": "error", "message": err.Error()})
+	_ = conn.SetWriteDeadline(time.Now().Add(m.writeTimeout))
+	_ = conn.WriteMessage(textMessage, msg)
 }
 
 // heardWriter tells the connection that its cluster is alive: a shell has a

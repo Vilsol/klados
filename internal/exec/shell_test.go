@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/MarvinJWendt/testza"
@@ -158,4 +159,24 @@ func TestShell_AnswersThatNobodyReads(t *testing.T) {
 	sh.stdin.Close()
 	n := <-got
 	testza.AssertTrue(t, n > 1<<20 && n <= 1<<20+maxAnswers+len(answer), n)
+}
+
+// Nobody attaches to a shell in process: it is the user's from the start.
+func TestShell_StaysOpen(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newTestManager(&fakeProvider{conn: fakeConn()})
+		m.newExecutor = func(*cluster.Connection, *execSession) (remotecommand.Executor, error) {
+			return &fakeExecutor{finished: make(chan struct{}), stream: func(ctx context.Context, _ remotecommand.StreamOptions) error {
+				<-ctx.Done()
+				return nil
+			}}, nil
+		}
+		sh, err := m.Open(t.Context(), "ctx", "ns", "pod", "c", "sh")
+		testza.AssertNoError(t, err)
+		time.Sleep(2 * attachTime)
+		testza.AssertNoError(t, sh.ctx.Err())
+		_, err = sh.Write([]byte("x"))
+		testza.AssertNoError(t, err)
+		sh.Close()
+	})
 }

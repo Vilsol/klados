@@ -168,7 +168,12 @@
     }
 
     let receivedData = false
+    let failure = ''
     ws.onmessage = (e) => {
+      if (typeof e.data === 'string') {
+        failure = JSON.parse(e.data).message
+        return
+      }
       if (e.data instanceof ArrayBuffer) {
         receivedData = true
         const chunk = new Uint8Array(e.data)
@@ -189,7 +194,7 @@
 
     ws.onclose = (e) => {
       term.writeln('\r\n[session closed]')
-      ondisconnect?.({ code: e.code, reason: e.reason, receivedData })
+      ondisconnect?.({ code: e.code, reason: failure || e.reason, receivedData })
     }
 
     ws.onerror = () => term.writeln('\r\n[connection error]')
