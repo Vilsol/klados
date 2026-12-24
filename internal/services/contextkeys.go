@@ -84,7 +84,9 @@ func (m configMemory) StoredIDs() map[cluster.ContextID]bool {
 		// included, so that removing the file that defined it ends the
 		// hold (Manager.FirstKnownDefiner).
 		for _, k := range c.KnownContexts {
-			if slices.Contains(c.HeldContextNames, k.Name) {
+			// And while the one switch for TLS verification is on, it is a
+			// setting of each of them (splitSkipTLSVerify).
+			if c.InsecureSkipTLSVerify || slices.Contains(c.HeldContextNames, k.Name) {
 				add(k.ID)
 			}
 		}

@@ -27,7 +27,7 @@ var keyed = map[string]string{
 }
 
 // forItself are what klados keeps there for itself: one row each.
-var forItself = []string{"schemaVersion", "knownContexts", "heldContextNames", "heldContexts", "parkedOutcomes", "legacyContexts"}
+var forItself = []string{"schemaVersion", "knownContexts", "heldContextNames", "heldContexts", "parkedOutcomes", "legacyContexts", "tlsNotice"}
 
 // configKeys is every key of config.json with its type, each struct where it
 // comes first; where it comes again its key is an "object" or a "list".

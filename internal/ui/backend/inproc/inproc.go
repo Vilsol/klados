@@ -445,12 +445,21 @@ func (b *Backend) SaveSetting(id cluster.ContextID, path string, value any) erro
 		text = []byte("null")
 	}
 	b.keep(id, func(s *session.Session, key string) { s.KeepSetting(key, path, text) })
+	b.followTLSVerify(path)
 	return nil
+}
+
+// followTLSVerify applies the setting, once the session has it.
+func (b *Backend) followTLSVerify(path string) {
+	if path == "insecureSkipTLSVerify" {
+		b.saves.add(b.app.FollowTLSVerify)
+	}
 }
 
 func (b *Backend) ResetSetting(id cluster.ContextID, path string) {
 	if err := b.layers.Reset(string(id), path); err == nil {
 		b.keep(id, func(s *session.Session, key string) { s.KeepSetting(key, path, nil) })
+		b.followTLSVerify(path)
 	}
 }
 

@@ -24,6 +24,10 @@ type Overlay map[string]map[string]json.RawMessage
 // Overlay can switch them on, and off only where config.json does not have them on.
 var protects = []string{"readOnly", "volumeBrowser/readOnly", "volumeBrowser/promptBeforeSpawn"}
 
+// exposes are paths of settings that take protection away: an Overlay can switch
+// them off, and on only where config.json has them on.
+var exposes = []string{"insecureSkipTLSVerify"}
+
 // kept are the parts of config.json that hold what protects a context, or
 // contexts of a name; an Overlay has no values there.
 var kept = []string{"clusters", "legacyContexts", "heldContextNames", "heldContexts", "parkedOutcomes"}
@@ -32,7 +36,7 @@ var kept = []string{"clusters", "legacyContexts", "heldContextNames", "heldConte
 // in another spelling, as config.json is read in any.
 func around(id, path string) bool {
 	is := func(s string) bool { return strings.EqualFold(s, path) || len(path) > len(s) && strings.EqualFold(s+"/", path[:len(s)+1]) }
-	return id == "" && slices.ContainsFunc(kept, is) || slices.ContainsFunc(protects, func(p string) bool {
+	return id == "" && slices.ContainsFunc(kept, is) || slices.ContainsFunc(slices.Concat(protects, exposes), func(p string) bool {
 		return p != path && (is(p) || len(p) > len(path) && strings.EqualFold(p[:len(path)+1], path+"/"))
 	})
 }
@@ -98,7 +102,8 @@ type Value struct {
 	Now, File json.RawMessage
 	// Own: the Overlay has one.
 	Own bool
-	// Locked: config.json protects with it, which the Overlay cannot undo.
+	// Locked: config.json protects with it (protects, exposes), which the Overlay
+	// cannot undo.
 	Locked bool
 }
 
@@ -130,8 +135,13 @@ func (l *Layered) Set(id, path string, value any) error {
 	if around(id, path) {
 		return fmt.Errorf("%s is no setting of its own", path)
 	}
-	if l.locked(id, path) && string(text) != "true" {
-		return fmt.Errorf("config.json has %s on", path)
+	if l.locked(id, path) {
+		switch exposing := slices.Contains(exposes, path); {
+		case exposing && string(text) != "false" && string(text) != "null":
+			return fmt.Errorf("config.json does not have %s on", path)
+		case !exposing && string(text) != "true":
+			return fmt.Errorf("config.json has %s on", path)
+		}
 	}
 	if err := l.put(id, path, text); err != nil {
 		return err
@@ -179,6 +189,9 @@ func (l *Layered) Paths(id, below string) []string {
 // locked says whether config.json has a protection on: its own value for the
 // context, or else that for all.
 func (l *Layered) locked(id, path string) bool {
+	if slices.Contains(exposes, path) {
+		return find(l.file, at(id, path)) != true
+	}
 	if !slices.Contains(protects, path) {
 		return false
 	}

@@ -46,6 +46,11 @@ func (b *Backend) DecideKept(ctx context.Context, name string, into cluster.Cont
 	}, fn)
 }
 
+func (b *Backend) DismissTLSNotice() {
+	_ = b.SaveSetting("", "tlsNotice", nil)
+	b.connections.changed.poke()
+}
+
 func (b *Backend) forwardsOf(id cluster.ContextID) (out []config.SavedPortForward) {
 	b.settings.Read(func(c *config.Config) { out = slices.Clone(c.PortForwards[string(id)]) })
 	return out

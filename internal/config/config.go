@@ -94,6 +94,9 @@ type ClusterPrefs struct {
 	VolumeBrowser *VolumeBrowserConfig       `json:"volumeBrowser,omitempty"`
 	// Overrides of RealtimeConfig for this cluster; nil inherits.
 	Realtime *ClusterRealtimeConfig `json:"realtime,omitempty"`
+	// InsecureSkipTLSVerify has klados not check the certificate of this
+	// cluster's API server. No other setting stands in for it: nil is false.
+	InsecureSkipTLSVerify *bool `json:"insecureSkipTLSVerify,omitempty"`
 }
 
 // ClusterRealtimeConfig is clusters.<context>.realtime.
@@ -309,8 +312,11 @@ type Config struct {
 	InsecureRegistries []string `json:"insecureRegistries,omitempty"`
 	// KladosColumns are the kinds whose lists show klados' own columns and not
 	// those of a plugin's descriptor.
-	KladosColumns         []string                      `json:"kladosColumns,omitempty"`
+	KladosColumns []string `json:"kladosColumns,omitempty"`
+	// InsecureSkipTLSVerify was one switch for every cluster once. Nothing but
+	// SplitSkipTLSVerify reads it, which takes it out of the file.
 	InsecureSkipTLSVerify bool                          `json:"insecureSkipTLSVerify,omitempty"`
+	TLSNotice             *TLSNotice                    `json:"tlsNotice,omitempty"`
 	Metrics               map[string]*MetricsConfig     `json:"metrics,omitempty"`
 	ColumnPrefs           map[string]*GVRColumnPrefs    `json:"columnPrefs,omitempty"`
 	CompactRows           bool                          `json:"compactRows,omitempty"`

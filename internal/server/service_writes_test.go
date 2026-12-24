@@ -196,12 +196,12 @@ var (
 		"AppService": "Startup Shutdown Second Serve Admit ContextID StateContextID ReadOnly CheckWritable ForceReadOnly DisablePortForwarding ForwardOnlyWhenAsked ImportInto Imported Emit On Ctx " +
 			"Config ClusterManager LogStreamer ExecManager PortForwardManager VolumeBrowserManager PluginService SetPluginService " +
 			"SetVolumeBrowserService GetSession SaveUIState LogFrontend SetReadOnly SetLastActiveContext " +
-			"ApplyParked DiscardParked PreviewParked",
+			"ApplyParked DiscardParked PreviewParked FollowTLSVerify",
 		"ClusterService": "Startup Shutdown For SetVolumeBrowserService SetHelmService ListContexts Connect Disconnect Activate Deactivate " +
 			"SwitchNamespace GetActiveNamespace GetStatus AddKubeconfigPath ImportKubeconfigContent RemoveKubeconfigPath ListKubeconfigIssues " +
-			"ApplyParkedState DiscardParkedState PreviewParkedState",
-		"ConfigService": "Startup Shutdown SetAppService GetTheme SetTheme GetTerminalWebGL SetTerminalWebGL GetInsecureSkipTLSVerify " +
-			"SetInsecureSkipTLSVerify GetColumnPrefs SetColumnPrefs DeleteColumnPrefs GetCompactRows SetCompactRows SetRealtimeLoading GetConfig " +
+			"ApplyParkedState DiscardParkedState PreviewParkedState DismissTLSNotice",
+		"ConfigService": "Startup Shutdown SetAppService GetTheme SetTheme GetTerminalWebGL SetTerminalWebGL " +
+			"GetColumnPrefs SetColumnPrefs DeleteColumnPrefs GetCompactRows SetCompactRows SetRealtimeLoading GetConfig " +
 			"GetResolvedPrefs SetAccentColor SetContainerStateColors SetFontSize SetStartupBehavior SetKeybinding ResetKeybindings GetClusterPrefs " +
 			"SetClusterPrefs UpdateClusterSettings DeleteClusterPrefs GetSavedFilters SetSavedFilters SetVolumeBrowser SetClusterSavedFilters",
 		"DrainService":   "Startup Shutdown OnChange OnReport Report CancelDrain IsActive ListActive",

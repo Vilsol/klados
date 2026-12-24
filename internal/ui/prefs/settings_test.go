@@ -65,7 +65,7 @@ func TestAll_FitsTheConfig(t *testing.T) {
 		"containerStateColors/creating": {"#010203", "#01020"}, "containerStateColors/starting": {"#010203", "1"}, "containerStateColors/healthy": {"#010203", "g"},
 	}
 	for _, of := range []cluster.ContextID{"", "k1"} {
-		m, cfg, _ := page(t, `{"schemaVersion":1,"startupBehavior":"specific"}`)
+		m, cfg, _ := page(t, `{"schemaVersion":1,"startupBehavior":"specific","clusters":{"k1":{"insecureSkipTLSVerify":true}}}`)
 		m.For(of)
 		for _, p := range Pages(of != "") {
 			for _, l := range m.Lines(p) {
@@ -156,6 +156,26 @@ func TestModel_SaysWhereAValueComesFrom(t *testing.T) {
 	testza.AssertNotEqual(t, "", l.Locked)
 	testza.AssertNotNil(t, m.Choose(l.Setting, 1))
 	testza.AssertTrue(t, cfg.ResolveForCluster("k2").ReadOnly)
+}
+
+// The check is on for a cluster that nobody said anything of, and this client can
+// only switch it on.
+func TestModel_TLSVerification(t *testing.T) {
+	m, cfg, _ := page(t, `{"schemaVersion":1,"clusters":{"k1":{"insecureSkipTLSVerify":true}}}`)
+	m.For("k2")
+	l := m.named(t, "TLS verification")
+	testza.AssertEqual(t, []any{"On", "Klados’ own", ""}, []any{l.Choices[l.On].Label, l.From, l.Else})
+	testza.AssertContains(t, l.Locked, "Only the desktop app can switch it off")
+	testza.AssertNotNil(t, m.Choose(l.Setting, 1))
+	testza.AssertEqual(t, map[string]bool{"k1": true}, cfg.SkipsTLSVerify())
+
+	m.For("k1")
+	l = m.named(t, "TLS verification")
+	testza.AssertEqual(t, []any{"Off", "From config.json", ""}, []any{l.Choices[l.On].Label, l.From, l.Locked})
+	testza.AssertNoError(t, m.Choose(l.Setting, 0))
+	l = m.named(t, "TLS verification")
+	testza.AssertEqual(t, []any{"On", "Changed here", "Off"}, []any{l.Choices[l.On].Label, l.From, l.Back})
+	testza.AssertEqual(t, map[string]bool{}, cfg.SkipsTLSVerify())
 }
 
 func TestModel_Search(t *testing.T) {

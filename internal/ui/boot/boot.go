@@ -156,6 +156,9 @@ func Start(ctx context.Context, opt Options) (*Services, error) {
 		cancel()
 		return nil, fmt.Errorf("reading the settings: %w", err)
 	}
+	// What this client has checked is checked from here on (AppService has seen to
+	// it for the connection that was made meanwhile).
+	deps.App.FollowTLSVerify()
 	var theirs map[string][]config.SavedPortForward
 	_ = cfg.Update(func(c *config.Config) { theirs, c.PortForwards = c.PortForwards, forwards })
 	return &Services{Deps: deps, Hub: hub, Settings: cfg, Layers: layers, TheirForwards: theirs, TheirPaths: theirPaths, Session: sess, AllowsWrites: opt.AllowWrites, LoadsPlugins: opt.Plugins, cancel: cancel}, nil

@@ -36,14 +36,6 @@ func (h *ConfigHandler) SetTerminalWebGL(ctx context.Context, req *kladosv1.Conf
 	return emptyResponse(h.svc.SetTerminalWebGL(req.GetEnabled()))
 }
 
-func (h *ConfigHandler) GetInsecureSkipTLSVerify(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.ConfigBoolResponse, error) {
-	return &kladosv1.ConfigBoolResponse{Value: h.svc.GetInsecureSkipTLSVerify()}, nil
-}
-
-func (h *ConfigHandler) SetInsecureSkipTLSVerify(ctx context.Context, req *kladosv1.ConfigSetBoolRequest) (*kladosv1.EmptyResponse, error) {
-	return emptyResponse(h.svc.SetInsecureSkipTLSVerify(req.GetEnabled()))
-}
-
 func (h *ConfigHandler) GetCompactRows(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.ConfigBoolResponse, error) {
 	return &kladosv1.ConfigBoolResponse{Value: h.svc.GetCompactRows()}, nil
 }

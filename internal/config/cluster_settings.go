@@ -42,6 +42,8 @@ type ClusterSettingsPatch struct {
 	// realtime.loading.metadataFirst and realtime.loading.fullSweep.
 	MetadataFirst Optional[bool]   `json:"metadataFirst"`
 	FullSweep     Optional[string] `json:"fullSweep"`
+
+	InsecureSkipTLSVerify Optional[bool] `json:"insecureSkipTLSVerify"`
 }
 
 // UpdateClusterSettings applies p to contextName's entry under the lock, so
@@ -91,6 +93,9 @@ func (p ClusterSettingsPatch) apply(cp *ClusterPrefs) {
 	}
 	if p.CompactRows.Set {
 		cp.CompactRows = cloneBoolPtr(p.CompactRows.Value)
+	}
+	if p.InsecureSkipTLSVerify.Set {
+		cp.InsecureSkipTLSVerify = cloneBoolPtr(p.InsecureSkipTLSVerify.Value)
 	}
 	if p.FavoriteNS.Set {
 		cp.FavoriteNS = nil

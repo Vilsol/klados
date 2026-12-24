@@ -109,6 +109,8 @@ func (a *AppService) rereadState(own bool) error {
 		a.Emit("kubeconfigs:updated", a.clusterMgr.ListContexts())
 		a.reconnectChangedContexts(stale)
 	}
+	a.splitSkipTLSVerify() // there again, or the first one ended before it came to it
+	a.FollowTLSVerify()
 	if a.portForwardManager != nil {
 		for _, kc := range a.clusterMgr.ListContexts() {
 			if _, err := a.clusterMgr.GetConnection(string(kc.ID)); err == nil {

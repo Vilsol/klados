@@ -171,6 +171,9 @@ type Config struct {
 	// Twin(), so klados lists two contexts of one name that serve different
 	// objects (WriteTwinKubeconfig).
 	TwinKubeconfig bool
+	// TLS is for the launcher too: it serves over TLS, with a certificate that
+	// nobody vouches for, the kubeconfig neither.
+	TLS bool
 	// HoldFull names a resource whose full lists and watches over HTTP wait
 	// until ReleaseFull, while its metadata requests and single-object
 	// requests are answered at once: a metadata-first list's details stay
@@ -190,7 +193,7 @@ type Config struct {
 // ignore metadata requests), fail_full (a resource whose full lists and
 // watches fail), hold_full (a resource whose full lists and watches wait for
 // ReleaseFull), twin_kubeconfig (true: a second kubeconfig, see
-// TwinKubeconfig), bare_kinds (objects of each kind of BareKinds), churn,
+// TwinKubeconfig), tls (true: see TLS), bare_kinds (objects of each kind of BareKinds), churn,
 // history, ttfb_ms, bytes_per_s, link_bytes_per_s. Kinds not named default to sizes derived from pods;
 // Secrets default to none. Lists are gzip-compressed.
 func ParseSpec(spec string) (Config, error) {
@@ -218,6 +221,14 @@ func ParseSpec(spec string) (Config, error) {
 				return Config{}, fmt.Errorf("fake cluster spec %q: want twin_kubeconfig=true or twin_kubeconfig=false", part)
 			}
 			cfg.TwinKubeconfig = twin
+			continue
+		}
+		if key == "tls" {
+			on, err := strconv.ParseBool(val)
+			if !ok || err != nil {
+				return Config{}, fmt.Errorf("fake cluster spec %q: want tls=true or tls=false", part)
+			}
+			cfg.TLS = on
 			continue
 		}
 		if key == "fail_full" || key == "hold_full" {
@@ -315,6 +326,9 @@ func (c Config) String() string {
 	}
 	if c.TwinKubeconfig {
 		parts = append(parts, "twin_kubeconfig=true")
+	}
+	if c.TLS {
+		parts = append(parts, "tls=true")
 	}
 	if c.HoldFull != "" {
 		parts = append(parts, "hold_full="+c.HoldFull)

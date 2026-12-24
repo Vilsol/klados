@@ -461,6 +461,14 @@ export class KubeContext {
              */
             this["forForwards"] = undefined;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * Set when nobody checks the certificate of its API server: by whose word.
+             * @member
+             * @type {"kubeconfig" | "settings" | undefined}
+             */
+            this["unverified"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }

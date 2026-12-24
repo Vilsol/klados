@@ -432,6 +432,17 @@ func (m *Manager) CloseSession(sessionID string) {
 	}
 }
 
+// EndContext ends the shells of a context, for a reason that their terminals show.
+func (m *Manager) EndContext(ctxName, reason string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, session := range m.sessions {
+		if session.ctxName == ctxName {
+			session.end(reason)
+		}
+	}
+}
+
 func (m *Manager) StopAll() {
 	m.mu.Lock()
 	defer m.mu.Unlock()

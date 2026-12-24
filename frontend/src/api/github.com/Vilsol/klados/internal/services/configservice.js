@@ -19,14 +19,6 @@ export function SetTerminalWebGL(enabled) {
     return configSvc.setTerminalWebGL({ enabled }).then(() => undefined);
 }
 
-export function GetInsecureSkipTLSVerify() {
-    return configSvc.getInsecureSkipTLSVerify({}).then((r) => r.value);
-}
-
-export function SetInsecureSkipTLSVerify(skip) {
-    return configSvc.setInsecureSkipTLSVerify({ enabled: skip }).then(() => undefined);
-}
-
 export function GetCompactRows() {
     return configSvc.getCompactRows({}).then((r) => r.value);
 }

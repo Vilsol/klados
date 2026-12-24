@@ -83,6 +83,9 @@ type KubeContext struct {
 	// ForForwards: klados connected it when it started, for its port-forwards
 	// alone, and nobody has opened it yet. Set by services.ClusterService.
 	ForForwards bool `json:"forForwards,omitempty"`
+	// Unverified: nobody checks the certificate of its API server, by whose word;
+	// empty when it is checked.
+	Unverified Unverified `json:"unverified,omitempty"`
 }
 
 // nameDot is between what a context is called and what tells it from another.
@@ -202,6 +205,8 @@ type Manager struct {
 	// entry it was made from. reloadLocked connects them again once they are
 	// defined by the same files; Connect and Disconnect settle it before.
 	interrupted map[ContextID]*contextEntry
+	// skipTLS has the contexts that klados' settings exempt from TLS verification.
+	skipTLS map[string]bool
 }
 
 func NewManager(emitEvent func(string, any), cfg *config.Config, ctx context.Context) *Manager {
@@ -765,6 +770,7 @@ func (m *Manager) ListContexts() []KubeContext {
 	copy(out, m.contexts)
 
 	for i := range out {
+		out[i].Unverified = m.unverifiedLocked(out[i].ID)
 		if conn, ok := m.connections[out[i].ID]; ok {
 			out[i].Status, out[i].Problem = conn.Status, conn.Problem
 			out[i].ServerVersion = conn.ServerVersion
@@ -811,8 +817,8 @@ func (m *Manager) Connect(ctx context.Context, contextRef string) error {
 	defer close(call.done)
 	m.emitStatus(id, StatusConnecting)
 
-	// A kubeconfig reload while dialling can replace what the connection was
-	// made from; it is made again.
+	// A kubeconfig reload or a change of the settings while dialling can replace
+	// what the connection was made from; it is made again.
 	conn, err := m.dial(ctx, id)
 	if m.afterDial != nil {
 		m.afterDial()
@@ -932,6 +938,9 @@ func (m *Manager) ConnectionState(contextRef string) (ConnectionStatus, *Problem
 
 // dialedCurrentLocked reports whether conn was made from what id is now.
 func (m *Manager) dialedCurrentLocked(id ContextID, conn *Connection) bool {
+	if conn.Unverified != m.unverifiedLocked(id) {
+		return false
+	}
 	if conn.entry == nil {
 		return m.isInClusterLocked(id)
 	}
@@ -964,6 +973,7 @@ func (m *Manager) dial(ctx context.Context, id ContextID) (*Connection, error) {
 	}
 	label := m.displayNameLocked(string(id))
 	qps, burst, readsOnly := m.qps, m.burst, m.readsOnly
+	unverified := m.unverifiedLocked(id)
 	m.mu.Unlock()
 
 	var restCfg *rest.Config
@@ -984,11 +994,7 @@ func (m *Manager) dial(ctx context.Context, id ContextID) (*Connection, error) {
 	if restCfg.Burst == 0 {
 		restCfg.Burst = burst
 	}
-	var insecure bool
-	if m.config != nil {
-		m.config.Read(func(c *config.Config) { insecure = c.InsecureSkipTLSVerify })
-	}
-	if insecure {
+	if unverified == UnverifiedBySettings {
 		restCfg.TLSClientConfig.Insecure = true
 		restCfg.TLSClientConfig.CAFile = ""
 		restCfg.TLSClientConfig.CAData = nil
@@ -1004,6 +1010,8 @@ func (m *Manager) dial(ctx context.Context, id ContextID) (*Connection, error) {
 		Cluster:   rawCtx.Cluster,
 		User:      rawCtx.AuthInfo,
 		Namespace: ns,
+
+		Unverified: unverified,
 	}, func() string { return m.DisplayName(string(id)) })
 	if err != nil {
 		return nil, fmt.Errorf("connecting to %q: %w", label, err)

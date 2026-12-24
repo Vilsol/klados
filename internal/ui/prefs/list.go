@@ -50,6 +50,7 @@ var All = []Setting{
 
 	{Path: "readOnly", Page: Cluster, Title: "Read-only", Help: "Refuses whatever changes this cluster.", Words: "protect safe writes", For: OneCluster, Default: false, Choices: onOff},
 	{Path: "displayName", Page: Cluster, Title: "Name", Help: "What klados calls it, in place of its name in the kubeconfig.", Words: "display rename title", For: OneCluster, Default: "", Parse: anything, Hint: "Production"},
+	{Path: "insecureSkipTLSVerify", Page: Cluster, Title: "TLS verification", Help: "Checks that the certificate of the API server is the one that the kubeconfig vouches for. Without that, whoever is between you and the cluster can read and change everything, your credentials too. The cure for a certificate that is refused is its CA in the kubeconfig (certificate-authority).", Words: "certificate insecure skip ca https", For: OneCluster, Default: false, Choices: []Choice{{false, "On", ""}, {true, "Off", ""}}},
 	{Path: "favoriteNamespaces", Page: Cluster, Title: "Favourite namespaces", Help: "At the top where namespaces are chosen. With a comma in between.", For: OneCluster, Default: "", Parse: names, Hint: "default, monitoring"},
 	{Path: "metrics/prometheusUrl", Page: Cluster, Title: "Prometheus", Help: "Where it is, if klados does not find it in the cluster by itself.", Words: "metrics url", For: OneCluster, Default: "", Parse: address, Hint: "https://prometheus.example"},
 

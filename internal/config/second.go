@@ -2,10 +2,12 @@ package config
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/adrg/xdg"
 
@@ -42,8 +44,8 @@ func (c *Config) Second() bool {
 
 // Reread takes in what the other klados saved since the last time, and says whether
 // that was anything. A value that it changed holds; what was changed here holds
-// otherwise. With own the other one has ended: the file is this klados' from now on,
-// and gets what was changed here.
+// otherwise, or if it protects more (keepProtection). With own the other one has
+// ended: the file is this klados' from now on, and gets what was changed here.
 func (c *Config) Reread(own bool) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -78,6 +80,9 @@ func (c *Config) Reread(own bool) (bool, error) {
 		if err != nil {
 			return false, err
 		}
+		if merged, err = keepProtection(merged, c.theirs, theirs, mine); err != nil {
+			return false, err
+		}
 		if err := c.replaceLocked(merged); err != nil {
 			return false, err
 		}
@@ -94,4 +99,45 @@ func (c *Config) Reread(own bool) (bool, error) {
 		c.emit("config:updated", nil)
 	}
 	return true, nil
+}
+
+// keepProtection has merged, which statefile.Merge made of base and what the two
+// klados made of it, protect at least as either of them does: of two changes of one
+// value the one that protects holds, and nothing that one of them took out comes
+// back without its protection because the other changed something beside it.
+func keepProtection(merged, base, first, second []byte) ([]byte, error) {
+	var trees [4]map[string]any
+	for i, data := range [][]byte{merged, base, first, second} {
+		if err := decode(data, &trees[i]); err != nil {
+			return nil, err
+		}
+	}
+	out := trees[0]
+	// The first one gave the one switch to the clusters it applied to. The second one
+	// had done so as well, and may have seen others.
+	split := find(trees[1], at("", skipTLSVerify)) == true && find(trees[2], at("", skipTLSVerify)) != true
+	ids := map[string]bool{"": true}
+	for _, tree := range trees[1:] {
+		clusters, _ := tree["clusters"].(map[string]any)
+		for id := range clusters {
+			ids[id] = true
+		}
+	}
+	for id := range ids {
+		for _, path := range slices.Concat(protects, exposes) {
+			if id == "" && slices.Contains(exposes, path) {
+				continue
+			}
+			safe := func(v any) bool { return (v == true) == slices.Contains(protects, path) }
+			b, f, s := find(trees[1], at(id, path)), find(trees[2], at(id, path)), find(trees[3], at(id, path))
+			want := f
+			if f == b && !(split && safe(f)) || f != b && s != b && safe(s) {
+				want = s
+			}
+			if safe(want) && !safe(find(out, at(id, path))) {
+				place(out, at(id, path), want)
+			}
+		}
+	}
+	return json.Marshal(out)
 }

@@ -708,6 +708,7 @@ func TestConnectionOf(t *testing.T) {
 		{cluster.StatusConnected, nil, Connection{Label: "connected", Tone: list.OK, Up: true}},
 		{cluster.StatusConnected, problem(cluster.ProblemUnauthorized), Connection{Label: "connected, unauthorized", Message: "why", Tone: list.Warn, Up: true}},
 		{cluster.StatusError, problem(cluster.ProblemUnreachable), Connection{Label: "unreachable", Message: "why", Tone: list.Bad, Up: true, Retry: true}},
+		{cluster.StatusError, problem(cluster.ProblemCertificate), Connection{Label: "certificate refused", Message: "why", Tone: list.Bad, Up: true, Retry: true}},
 		{cluster.StatusConnecting, problem(cluster.ProblemCredentials), Connection{Label: "waiting for credentials", Message: "why", Tone: list.Info, Up: true}},
 		{cluster.StatusError, problem(backend.ProblemKubeconfig), Connection{Label: "cannot connect", Message: "why", Tone: list.Bad, Retry: true}},
 	} {

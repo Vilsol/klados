@@ -8,5 +8,8 @@ export function connectionLabel(status: ConnectionStatusType, problem: Connectio
   if (status === "error" && problem?.kind === "unreachable") {
     return "unreachable";
   }
+  if (status === "error" && problem?.kind === "certificate") {
+    return "certificate refused";
+  }
   return status;
 }

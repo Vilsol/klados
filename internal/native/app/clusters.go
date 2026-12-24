@@ -224,12 +224,24 @@ func (a *App) clusterRow(w *gui.Window, c *look.Colors, kc cluster.KubeContext, 
 			under = append(under, strings.ToLower(column)+" "+text)
 		}
 	}
+	unverified := shell.Unverified(kc)
+	if unverified != "" {
+		about += " · " + unverified
+	}
 	content := []gui.View{look.Dot(dotOf(c, conn.Tone), clusterDot)}
 	for i, col := range cols {
 		room, lines := widths[i]-8, []gui.View{}
 		switch text := shell.ClusterCell(kc, col.ID); {
 		case col.ID == core.NameID:
-			lines = append(lines, look.Strong(look.CutMiddle(w, text, 14, true, room), c.Fg, 14))
+			if unverified == "" {
+				lines = append(lines, look.Strong(look.CutMiddle(w, text, 14, true, room), c.Fg, 14))
+			} else {
+				const sign = "unverified"
+				lines = append(lines, gui.Row(gui.ContainerCfg{
+					Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle,
+					Content: []gui.View{look.Strong(look.CutMiddle(w, text, 14, true, room-look.Width(w, sign)-22), c.Fg, 14), look.Badge(sign, c.Tones[core.Warn])},
+				}))
+			}
 			if len(under) > 0 {
 				lines = append(lines, look.Text(look.Cut(w, strings.Join(under, " · "), 11, false, room), c.Muted, 11))
 			}

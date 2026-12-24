@@ -37,14 +37,17 @@ import (
 // outcome for session.json, so a crash never splits an entry.
 
 // wireContextState is the context-id part of Startup: the id memory before
-// the first kubeconfig load, then the migration of files from before ids,
-// and after every later load the settling of parked state.
+// the first kubeconfig load, then the migration of files from before ids and
+// of the one switch for TLS verification, and after every later load the
+// settling of parked state.
 func (a *AppService) wireContextState(extraPaths []string) {
 	a.clusterMgr.SetContextMemory(configMemory{cfg: a.config, sess: a.session})
 	if err := a.clusterMgr.LoadKubeconfigs(extraPaths); err != nil {
 		slox.Warn(a.ctx, "failed to load kubeconfigs", "error", err)
 	}
 	a.migrateContextState()
+	a.splitSkipTLSVerify()
+	a.FollowTLSVerify()
 	a.clusterMgr.RefreshNames() // those that the settings had under names
 	a.clusterMgr.OnLoad(func() { a.settleContextState(false) })
 }
@@ -533,6 +536,8 @@ var settingLabels = map[string]string{
 	"volumeBrowser":      "volume browser settings",
 	"realtime":           "loading settings",
 	"readOnly":           "read-only",
+
+	"insecureSkipTLSVerify": "skipped TLS verification",
 }
 
 func settingLabel(key string) string {
@@ -608,6 +613,9 @@ func (a *AppService) summarize(name, id string) MergeSummary {
 		}
 		if pv.StartupCluster {
 			sum.Gone = append(sum.Gone, "startup cluster")
+		}
+		if slices.Contains(kept.Settings, "insecureSkipTLSVerify") {
+			sum.Gone = append(sum.Gone, settingLabel("insecureSkipTLSVerify"))
 		}
 		if sess.Connected {
 			sum.Gone = append(sum.Gone, "connection")

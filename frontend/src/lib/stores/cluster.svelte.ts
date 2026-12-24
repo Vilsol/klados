@@ -11,6 +11,7 @@ import {
   SwitchNamespace,
   GetActiveNamespace,
   ListKubeconfigIssues,
+  DismissTLSNotice,
 } from "$api/github.com/Vilsol/klados/internal/services/clusterservice.js";
 import {SetReadOnly, SetLastActiveContext} from "$api/github.com/Vilsol/klados/internal/services/appservice.js";
 import {GetConfig} from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
@@ -78,6 +79,9 @@ export interface KubeconfigIssues {
   parked?: ParkedContext[];
   // Kept settings merged with nobody choosing, in this run.
   merged?: MergeSummary[];
+  // Which clusters still skip TLS verification since that is a setting of
+  // each, until it was read.
+  tlsNotice?: string;
 }
 
 export type ConnectionStatusType = "disconnected" | "connecting" | "connected" | "error";
@@ -85,7 +89,7 @@ export type ConnectionStatusType = "disconnected" | "connecting" | "connected" |
 // What is wrong with a connection (cluster.Problem). A connected cluster can
 // have one: it answers, but rejects the credentials, for one.
 export interface ConnectionProblem {
-  kind: "unreachable" | "credentials" | "unauthorized" | "forbidden" | "server" | "kubeconfig";
+  kind: "unreachable" | "certificate" | "credentials" | "unauthorized" | "forbidden" | "server" | "kubeconfig";
   message: string;
 }
 
@@ -364,6 +368,15 @@ class ClusterStore {
     } catch (e) {
       log.warn("ListKubeconfigIssues failed", {error: String(e)});
     }
+  }
+
+  async dismissTLSNotice() {
+    try {
+      await DismissTLSNotice();
+    } catch (e) {
+      notificationStore.error("Klados will say this again: config.json was not written", serverMessage(e));
+    }
+    await this.loadKubeconfigIssues();
   }
 
   /** Makes this window a pop-out: no context ever becomes the viewed one by itself. */

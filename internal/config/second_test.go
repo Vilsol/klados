@@ -1,6 +1,8 @@
 package config
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"testing"
 
@@ -140,4 +142,88 @@ func TestSecond_CorruptOrMissingFile(t *testing.T) {
 	testza.AssertEqual(t, "light", c.Theme)
 	testza.AssertNotNil(t, c.Update(func(c *Config) { c.Theme = "dark" }))
 	unchanged()
+}
+
+// Value by value, the change of one klados holds. Of two changes that one holds that
+// protects, and what one of them took out does not come back without it.
+func TestSecond_NeverProtectsLess(t *testing.T) {
+	const skip, readOnly = `"insecureSkipTLSVerify":`, `"readOnly":`
+	cases := []struct {
+		name, base, first, second string // of the cluster k1
+		want                      string
+	}{
+		{"the first turned the check on", skip + "true", skip + "false", skip + "true", skip + "false"},
+		{"the second did", skip + "true", skip + "true", skip + "false", skip + "false"},
+		{"the first turned it off, and the second did nothing", "", skip + "true", "", skip + "true"},
+		{"the second turned it off, and the first did nothing", "", "", skip + "true", skip + "true"},
+		{"both changed it, the second to on", "", skip + "true", skip + "false", skip + "false"},
+		{"both changed it, the first to on", "", skip + "false", skip + "true", skip + "false"},
+		{"both turned it off", "", skip + "true", skip + "true", skip + "true"},
+		{"the first forgot the cluster, the second changed something else of it", skip + "true", "", skip + `true,"accentColor":"#112233"`, `"accentColor":"#112233"`},
+		{"the second forgot it, the first changed something else", skip + "true", skip + `true,"accentColor":"#112233"`, "", `"accentColor":"#112233"`},
+		{"read-only, both changed it, the second to on", "", readOnly + "false", readOnly + "true", readOnly + "true"},
+		{"read-only, both changed it, the first to on", "", readOnly + "true", readOnly + "false", readOnly + "true"},
+		{"read-only, the first turned it off", readOnly + "true", readOnly + "false", readOnly + "true", readOnly + "false"},
+	}
+	of := func(entry string) string {
+		if entry == "" {
+			return `{"schemaVersion":1}`
+		}
+		return `{"schemaVersion":1,"clusters":{"k1":{` + entry + `}}}`
+	}
+	for _, c := range cases {
+		for _, own := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, taking over: %v", c.name, own), func(t *testing.T) {
+				writeConfig(t, of(c.base))
+				second, err := LoadSecond()
+				testza.AssertNoError(t, err)
+				second.mu.Lock()
+				testza.AssertNoError(t, second.replaceLocked([]byte(of(c.second))))
+				second.mu.Unlock()
+				testza.AssertNoError(t, os.WriteFile(second.path, []byte(of(c.first)), 0o600))
+				_, err = second.Reread(own)
+				testza.AssertNoError(t, err)
+				got, err := json.Marshal(second.Clusters["k1"])
+				testza.AssertNoError(t, err)
+				sameJSON(t, json.RawMessage("{"+c.want+"}"), got)
+				if own {
+					saved, err := json.Marshal(owns(t).Clusters["k1"])
+					testza.AssertNoError(t, err)
+					sameJSON(t, got, saved)
+				}
+			})
+		}
+	}
+}
+
+// Two klados that start at once both give the one switch to the clusters there are.
+func TestSecond_SplitsTheSameSwitch(t *testing.T) {
+	unchanged := writeConfig(t, `{"schemaVersion":1,"insecureSkipTLSVerify":true}`)
+	second, err := LoadSecond()
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, second.SplitSkipTLSVerify(TLSNotice{Kept: []string{"k1", "k3"}}))
+	unchanged()
+
+	first := owns(t)
+	testza.AssertNoError(t, first.SplitSkipTLSVerify(TLSNotice{Kept: []string{"k1", "k2"}}))
+	want := map[string]bool{"k1": true, "k2": true}
+	for _, own := range []bool{false, true} {
+		_, err = second.Reread(own)
+		testza.AssertNoError(t, err)
+		testza.AssertFalse(t, second.InsecureSkipTLSVerify)
+		testza.AssertEqual(t, want, second.SkipsTLSVerify(), "as the first one, which has the file, did")
+	}
+	testza.AssertEqual(t, want, owns(t).SkipsTLSVerify())
+
+	// The other klados ended before it came to it.
+	writeConfig(t, `{"schemaVersion":1,"insecureSkipTLSVerify":true}`)
+	second, err = LoadSecond()
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, second.SplitSkipTLSVerify(TLSNotice{Kept: []string{"k1"}}))
+	_, err = second.Reread(true)
+	testza.AssertNoError(t, err)
+	saved := owns(t)
+	testza.AssertFalse(t, saved.InsecureSkipTLSVerify)
+	testza.AssertEqual(t, map[string]bool{"k1": true}, saved.SkipsTLSVerify())
+	testza.AssertEqual(t, []string{"k1"}, saved.TLSNotice.Kept)
 }

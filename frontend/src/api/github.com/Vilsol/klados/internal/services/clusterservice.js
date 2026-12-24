@@ -71,6 +71,10 @@ export function DiscardParkedState(name) {
     return cluster.discardParkedState({ name }).then(() => undefined);
 }
 
+export function DismissTLSNotice() {
+    return cluster.dismissTLSNotice({}).then(() => undefined);
+}
+
 export function PreviewParkedState(name, context) {
     return cluster.previewParkedState({ name, context: context ?? "" }).then((r) => fromJsonBytes(r.resultJson));
 }

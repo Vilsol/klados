@@ -77,8 +77,9 @@ not used: klados puts it aside and lists it with the kubeconfig problems, on the
 |---|---|---|---|---|
 | `kubeconfigPaths` | list | empty | Kubeconfig files besides those of `$KUBECONFIG` or `~/.kube/config` | Clusters, Import Kubeconfig |
 | `readOnly` | boolean | `false` | klados refuses to change any cluster, but for those with a setting of their own | The lock in the header |
-| `insecureSkipTLSVerify` | boolean | `false` | klados checks the certificate of no cluster. Whoever is on the way can then read and change everything, your credentials too | Nowhere |
+| `insecureSkipTLSVerify` | boolean | `false` | What it was once, for every cluster. At the next start klados gives it to each cluster that there is then, and takes it out of here | Nowhere |
 | `clusters.<id>.readOnly` | boolean | as `readOnly` | The same for this cluster | Settings, Clusters |
+| `clusters.<id>.insecureSkipTLSVerify` | boolean | `false` | klados does not check the certificate of this cluster's API server. Whoever is on the way can then read and change everything, your credentials too. If a certificate is refused, the cure is its CA in the kubeconfig (`certificate-authority`). `insecure-skip-tls-verify` in the kubeconfig does the same | Settings, Clusters |
 | `clusters.<id>.displayName` | string | none | What klados calls this cluster, instead of the name of its context | Settings, Clusters |
 | `clusters.<id>.accentColor` | string | as `accentColor` | The same for this cluster | Settings, Clusters |
 | `clusters.<id>.compactRows` | boolean | as `compactRows` | The same for this cluster | Settings, Clusters |
@@ -167,6 +168,7 @@ under a name ([KUBECONFIG_IDENTITY.md](KUBECONFIG_IDENTITY.md)).
 | `heldContextNames` | list |
 | `heldContexts` | object |
 | `parkedOutcomes` | object |
+| `tlsNotice` | object |
 | `legacyContexts` | object |
 
 Which clusters are connected, the namespaces chosen and the window are not in this file but in `session.json`

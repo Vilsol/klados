@@ -861,6 +861,26 @@ its tabs and has none since 2026-12-24: `openTabs` of a `session.json` that an
 older build wrote stay in it as they are, and those of `session-native.json`
 are the native client's.
 
+**TLS verification.** `insecureSkipTLSVerify` was one switch for every cluster
+and is a setting of each context (`clusters.<id>.insecureSkipTLSVerify`), off by
+default. `Config.SplitSkipTLSVerify` takes the switch out of the file at the
+first start that finds it (no new `schemaVersion`: the switch itself is the
+mark), in one write that gives it to the contexts it applies to now
+(`Manager.VerifiedContexts`): the loaded ones, but those that their kubeconfig
+exempts and those without TLS, and those remembered of a listed kubeconfig that
+did not load (so while the switch is on, every remembered context counts as having
+stored state). Whatever comes later is checked, and in doubt so is what a
+kubeconfig defines that did not load and that the memory knows nothing of. The
+user is told until they say that they read it (`tlsNotice`). An older klados
+that reads the file afterwards finds no switch and checks every cluster; if it
+or the user writes the switch again, the next start does the same again, and a
+context with a value of its own keeps that, `false` too. A merge of parked state
+never brings it to a context. The connections follow the setting at once
+(`AppService.FollowTLSVerify`, to be called by whatever may change it).
+A second klados, which does not have the files, does the same in memory and
+follows what the first one saves; of two changes the check wins, and the word of
+the first one on which contexts keep the switch (`config.keepProtection`).
+
 ### Plugins (task 7)
 
 Code: `internal/plugin/contexts.go` (the `plugin.Contexts` directory, name

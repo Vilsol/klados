@@ -104,7 +104,7 @@ type Line struct {
 	// Text what is in the field.
 	On   int
 	Text string
-	// Else is what holds for all contexts, for a setting of one.
+	// Else is what holds for all contexts, for a setting of one that has that, too.
 	Else string
 	// From says where the value comes from, and Back what it would be in
 	// config.json, "" if it is that already.
@@ -164,7 +164,7 @@ func (m *Model) line(s Setting) Line {
 	if v.Locked {
 		l.Locked = "config.json protects with this. Only the desktop app can switch it off"
 	}
-	if now == nil && m.Of == "" {
+	if now == nil && l.Else == "" { // there is none for all that it could follow
 		now = s.Default
 	}
 	if s.Choices != nil {
