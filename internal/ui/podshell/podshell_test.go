@@ -231,6 +231,7 @@ func TestOutageAndDisconnect(t *testing.T) {
 
 	r.c.Net.Refuse()
 	r.ends(x, "The shell broke off: the connection to its cluster was lost")
+	r.Until(t, "the outage", func() bool { return r.contexts[0].Status == cluster.StatusError })
 	r.c.Net.Restore()
 	r.Until(t, "the cluster", func() bool { return r.contexts[0].Status == cluster.StatusConnected })
 	x = r.begin()
