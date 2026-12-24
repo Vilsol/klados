@@ -71,7 +71,7 @@ func (d *wailsDesktop) consumeSuppressed(panelID string) bool {
 }
 
 func (d *wailsDesktop) BrowseKubeconfigFile() (string, error) {
-	return d.openFile("Import Kubeconfig", portal.Filter{Name: "Kubeconfig files", Patterns: []string{"*.yaml"}})
+	return d.openFile("Import Kubeconfig", portal.Filter{Name: "All files", Patterns: []string{"*"}})
 }
 
 func (d *wailsDesktop) BrowsePluginFile() (string, error) {
