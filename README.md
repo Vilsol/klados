@@ -36,5 +36,6 @@ All of them, and what is planned, are in [FEATURES.md](FEATURES.md).
 | [docs/NATIVE_PARITY.md](docs/NATIVE_PARITY.md) | The native client (preview): what it has and what it lacks |
 | [docs/port-forwarding.md](docs/port-forwarding.md), [docs/saved-filters.md](docs/saved-filters.md), [docs/BUILTIN_PANELS.md](docs/BUILTIN_PANELS.md) | Single parts |
 | [CLAUDE.md](CLAUDE.md) | Building, testing and conventions |
+| [docs/RELEASING.md](docs/RELEASING.md) | Making a release |
 
 The other files in `docs/`, `spikes/` and `docs/superpowers/` are plans and records of decisions, true for their date.

@@ -400,6 +400,18 @@ run = [
   "go run ./build/notices klados",
 ]
 
+# The release workflow makes the packages and runs this. Here: `mise exec -- task
+# linux:create:deb linux:create:rpm`; an AppImage needs a system with /usr.
+[tasks."packages:check"]
+description = "Look into the Linux packages of the desktop app in bin/ and start the klados of each (needs nix, not in ci)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+shopt -s nullglob
+packages=(bin/klados.deb bin/klados.rpm bin/klados-*.AppImage)
+nix shell --inputs-from . nixpkgs#dpkg nixpkgs#rpm nixpkgs#cpio nixpkgs#binutils nixpkgs#desktop-file-utils -c build/linux/check.sh "${packages[@]}"
+'''
+
 # The native client (CLAUDE.md, "Native client"): internal/ui in the main
 # module, which ci tests, and internal/native, a module of its own on go-gui.
 # Not in ci; native:check is a part of the merge gate. gogui.sh prints the
