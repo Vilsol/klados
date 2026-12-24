@@ -1160,6 +1160,8 @@ func (m *Manager) Deactivate(contextRef string) {
 		cancel()
 	}
 	slox.Info(m.ctx, "cluster monitoring deactivated", "context", conn.Name, "id", conn.ID)
+	// Another browser on this klados may still show it, and activates it again.
+	m.emitTopic(conn.ID, "cluster:%s:deactivated", nil)
 }
 
 // IsActivated reports whether monitoring is running for the given context.
