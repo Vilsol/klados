@@ -208,6 +208,35 @@ func TestApplyManifest_SecretOfOthers(t *testing.T) {
 	}
 }
 
+// Somebody else writes the object in another version, which has the field under
+// another name: the user is told that it differs, and asked again when it changed.
+func TestApplyManifest_FieldOfAnotherVersion(t *testing.T) {
+	a := connected(t, realapi.Admin)
+	ns := a.namespace()
+	theirs := func(cpu string) {
+		yes := true
+		_, err := a.dyn.Resource(parse(t, "autoscaling.v1.horizontalpodautoscalers")).Namespace(ns).Patch(a.ctx, "h", types.ApplyPatchType, []byte(`{"apiVersion":"autoscaling/v1","kind":"HorizontalPodAutoscaler","metadata":{"name":"h"},
+			"spec":{"maxReplicas":5,"scaleTargetRef":{"apiVersion":"apps/v1","kind":"Deployment","name":"web"},"targetCPUUtilizationPercentage":`+cpu+`}}`), metav1.PatchOptions{FieldManager: "ops", Force: &yes})
+		must(t, err)
+	}
+	theirs("50")
+	text := in(ns, `
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: h}
+spec:
+  maxReplicas: 5
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: web}
+  metrics: [{type: Resource, resource: {name: cpu, target: {type: Utilization, averageUtilization: 80}}}]
+`)
+	first := a.asked(text)["HorizontalPodAutoscaler"]
+	testza.AssertEqual(t, []services.FieldConflict{{Field: "spec.targetCPUUtilizationPercentage", Manager: "ops", Hidden: true}}, first.Conflicts)
+	theirs("20")
+	second := a.asked(text, services.ManifestAnswer{Ticket: first.Ticket})["HorizontalPodAutoscaler"]
+	testza.AssertNotNil(t, second.OthersError, "it was asked about 50, and not about 20")
+	testza.AssertEqual(t, "configured", a.asked(text, services.ManifestAnswer{Ticket: second.Ticket})["HorizontalPodAutoscaler"].Action)
+}
+
 func (a *app) deployment(ns string) *appsv1.Deployment {
 	a.t.Helper()
 	d, err := a.kube.AppsV1().Deployments(ns).Get(a.ctx, "web", getOptions)
