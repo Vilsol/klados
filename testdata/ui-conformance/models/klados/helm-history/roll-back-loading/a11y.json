@@ -15,7 +15,8 @@
       "Do not run its hooks",
       {"role":"img","name":"Loading","busy":true}
     ]},
+    "Not available now",
     {"role":"button","name":"Cancel"},
-    {"role":"button","name":"Roll back to revision 2","disabled":true}
+    {"role":"button","name":"Roll back to revision 2","description":"Not available now","disabled":true}
   ]}
 ]

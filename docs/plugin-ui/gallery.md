@@ -6067,13 +6067,13 @@ detailTab "History"
       button "Compare 4 with…": dialog
     row: 3 | Failed (error) | web 1.3.0 | 2.1 | 2026-01-01T03:00:00Z | Upgrade "web" failed: timed out waiting for the condition
       button "Compare 3 with…": dialog
-      button "Roll back to 3…": dialog, disabled The cluster does not let you patch Secrets here
+      button "Roll back to 3…": dialog, disabled The cluster does not let you write Secrets here
     row: 2 | Superseded | web 1.2.0 | 2.1 | 2026-01-01T03:00:00Z | Upgrade complete
       button "Compare 2 with…": dialog
-      button "Roll back to 2…": dialog, disabled The cluster does not let you patch Secrets here
+      button "Roll back to 2…": dialog, disabled The cluster does not let you write Secrets here
     row: 1 | Superseded | web 1.0.0 | 2.1 | 2026-01-01T03:00:00Z | Install complete
       button "Compare 1 with…": dialog
-      button "Roll back to 1…": dialog, disabled The cluster does not let you patch Secrets here
+      button "Roll back to 1…": dialog, disabled The cluster does not let you write Secrets here
 ```
 
 </details>
@@ -6136,7 +6136,7 @@ detailTab "History"
   dialog "Roll back web to revision 2?"
     input "Wait until its workloads are ready, at most 5 minutes": toggle
     input "Do not run its hooks": toggle
-    text: Makes revision 5 of what revision 2 was. 7 objects of the chart stay as they are.
+    text: Makes revision 5 of what revision 2 was. 7 objects of the chart are the same in both, and applied again.
     table "What happens to its objects (4)": What happens | Namespace | Object
       row: Change (info) | shop | Deployment/web
       row: Create (ok) | shop | Service/web-old
@@ -6188,10 +6188,11 @@ detailTab "History"
 detailTab "History"
   dialog "Roll back web to revision 2?"
     input "Wait until its workloads are ready, at most 5 minutes": toggle
+    input "Overwrite what others changed in its objects, such as an edit by hand or an autoscaler. Without this, Helm stops at such a change": toggle, disabled
     input "Do not run its hooks": toggle, disabled
     text: loading
     text: loading
-    button "Roll back to revision 2": command
+    button "Roll back to revision 2": command, disabled, loading
 ```
 
 </details>
@@ -6552,7 +6553,7 @@ detailTab "Overview"
 
 ```text
 detailTab "Overview"
-  callout "Roll back web to revision 2…": info, Helm is at work. This can take minutes, and goes on when you leave this page.
+  callout "Roll back web to revision 2…": info, Helm is at work. This can take minutes, and goes on when you leave this page. When you quit klados, it gives Helm 10 seconds to finish, and then stops it: a rollback is marked as failed.
   field "Status": Deployed (ok)
   field "Revision": 4
   field "Chart": web 1.4.0
@@ -6623,7 +6624,7 @@ detailTab "Overview"
     input "Do not run its hooks": toggle, disabled
     text: loading
     table: loading
-    button "Uninstall": command
+    button "Uninstall": command, disabled, loading
 ```
 
 </details>

@@ -11,7 +11,8 @@
       "Do not run its hooks",
       {"role":"img","name":"Loading","busy":true}
     ]},
+    "Not available now",
     {"role":"button","name":"Cancel"},
-    {"role":"button","name":"Uninstall","disabled":true}
+    {"role":"button","name":"Uninstall","description":"Not available now","disabled":true}
   ]}
 ]
