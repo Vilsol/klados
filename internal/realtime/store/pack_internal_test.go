@@ -46,7 +46,7 @@ func TestPack(t *testing.T) {
 		}
 	}
 	raw, kept := size(0)
-	testza.AssertTrue(t, kept*4 < raw, "%d bytes of %d", kept, raw)
+	testza.AssertTrue(t, (kept-packAbove)*4 < raw, "%d bytes of %d", kept, raw)
 
 	from := len(raws)
 	for _, s := range []string{`{}`, `{"a":1}`, `"` + word(70_000) + `"`, `"` + strings.Repeat(word(100), 2000) + `"`} {

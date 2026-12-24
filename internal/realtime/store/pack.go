@@ -17,6 +17,11 @@ const (
 	// The part of its JSON an object may take before a worker looks for
 	// another dictionary.
 	dictShare = 4
+	// The JSON a worker keeps plain before it packs at all: a dictionary is
+	// more than a small Store could save.
+	packAbove = 64 << 10
+	// Buffers above it are not kept for the next object.
+	maxScratch = 64 << 10
 )
 
 // packer compresses the objects of one ingest worker (section 5.3). Objects
@@ -29,6 +34,7 @@ type packer struct {
 	// compressing, the second goes with the objects.
 	enc, dec       *s2.Dict
 	uses           int
+	plain          int
 	packed, proved []byte
 
 	writer objectjson.Encoder
@@ -47,6 +53,14 @@ func (p *packer) json(obj map[string]any) ([]byte, error) {
 
 // pack returns raw packed; raw stays the caller's.
 func (p *packer) pack(raw []byte) realtime.Packed {
+	if p.plain += len(raw); p.plain < packAbove {
+		return realtime.Plain(bytes.Clone(raw))
+	}
+	defer func() {
+		if cap(p.packed) > maxScratch {
+			p.raw, p.packed, p.proved = nil, nil, nil
+		}
+	}()
 	if p.enc != nil {
 		p.uses++
 		p.packed = p.enc.Encode(p.packed, raw)

@@ -261,9 +261,11 @@ func decodeItems(dec *json.Decoder, r io.Reader, apiVersion, kind *string, each 
 					t = time.Now()
 				}
 				m, err := objects.Object(it.raw)
-				select {
-				case used <- it.raw:
-				default:
+				if cap(it.raw) <= 64<<10 {
+					select {
+					case used <- it.raw:
+					default:
+					}
 				}
 				if st != nil {
 					st.decodeNs.Add(int64(time.Since(t)))

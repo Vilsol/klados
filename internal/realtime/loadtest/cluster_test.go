@@ -112,18 +112,13 @@ func rss(reset bool) (now, peak int64) {
 	return now, peak
 }
 
-// steps measures one step after the other.
-type steps struct {
-	t   *testing.T
-	out strings.Builder
-}
-
-func (s *steps) run(name string, fn func()) time.Duration {
+// step measures what fn costs.
+func step(t *testing.T, name string, fn func()) {
 	runtime.GC()
 	rss(true)
 	stop := func() {}
 	if *profiles != "" {
-		stop = startProfile(s.t, filepath.Join(*profiles, name+".cpu"))
+		stop = startProfile(t, filepath.Join(*profiles, name+".cpu"))
 	}
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
@@ -136,14 +131,13 @@ func (s *steps) run(name string, fn func()) time.Duration {
 	live := heap()
 	if *profiles != "" {
 		f, err := os.Create(filepath.Join(*profiles, name+".heap"))
-		testza.AssertNoError(s.t, err)
-		testza.AssertNoError(s.t, pprof.Lookup("allocs").WriteTo(f, 0))
-		testza.AssertNoError(s.t, f.Close())
+		testza.AssertNoError(t, err)
+		testza.AssertNoError(t, pprof.Lookup("allocs").WriteTo(f, 0))
+		testza.AssertNoError(t, f.Close())
 	}
-	fmt.Fprintf(&s.out, "%-26s %7.2fs %7.2fs cpu %8.1f MB alloc %7.2fM objects %7.1f MB live %7.0f MB rss %7.0f MB peak\n", name,
+	fmt.Printf("%-26s %7.2fs %7.2fs cpu %8.1f MB alloc %7.2fM objects %7.1f MB live %7.0f MB rss %7.0f MB peak\n", name,
 		took.Seconds(), used.Seconds(), float64(after.TotalAlloc-before.TotalAlloc)/1e6, float64(after.Mallocs-before.Mallocs)/1e6,
 		float64(live)/1e6, float64(now)/1e6, float64(peak)/1e6)
-	return took
 }
 
 var (
@@ -215,19 +209,16 @@ func TestClusterPage(t *testing.T) {
 		return openPage(ctx, t, deps, ids[name], n)
 	}
 
-	s := &steps{t: t}
-	defer func() {
-		t.Logf("%d pods, %d widgets, GOMAXPROCS %d\n%s", n, *widgets, runtime.GOMAXPROCS(0), s.out.String())
-	}()
+	fmt.Printf("%d pods, %d widgets, GOMAXPROCS %d\n", n, *widgets, runtime.GOMAXPROCS(0))
 	var leave, leaveTwo func()
-	s.run("page", func() { leave = enter("one") })
+	step(t, "page", func() { leave = enter("one") })
 	one.churn()
-	s.run("steady", func() { time.Sleep(time.Duration(*seconds) * time.Second) })
+	step(t, "steady", func() { time.Sleep(time.Duration(*seconds) * time.Second) })
 	one.churn()
 
 	view := func(name string, q realtime.Query, more func(realtime.View)) {
 		q.Context = ids["one"]
-		s.run(name, func() {
+		step(t, name, func() {
 			v, release, err := deps.Realtime.Engine.Views.Acquire(ctx, q)
 			testza.AssertNoError(t, err)
 			defer release()
@@ -260,17 +251,17 @@ func TestClusterPage(t *testing.T) {
 		v.Facets([]realtime.FacetRequest{{Kind: realtime.FacetCell, Key: "Node"}, {Kind: realtime.FacetCell, Key: "Status"}})
 	})
 	view("widgets", realtime.Query{Scope: realtime.Scope{GVR: gvrWidgets}, Sort: realtime.Sort{ColumnID: "Name"}}, nil)
-	s.run("second cluster", func() { leaveTwo = enter("two") })
+	step(t, "second cluster", func() { leaveTwo = enter("two") })
 	leave()
-	s.run("back", func() { leave = openPage(ctx, t, deps, ids["one"], n) })
+	step(t, "back", func() { leave = openPage(ctx, t, deps, ids["one"], n) })
 	leave()
 	leaveTwo()
 	// Without a collection of the test's own, which would hide a missing one.
 	left := time.Now()
 	for time.Since(left) < time.Duration(*minutes)*time.Minute {
 		now, _ := rss(false)
-		fmt.Fprintf(&s.out, "%4.0f s after leaving %7.0f MB rss\n", time.Since(left).Seconds(), float64(now)/1e6)
+		fmt.Printf("%4.0f s after leaving %7.0f MB rss\n", time.Since(left).Seconds(), float64(now)/1e6)
 		time.Sleep(15 * time.Second)
 	}
-	fmt.Fprintf(&s.out, "%+v\n", deps.Realtime.Engine.Cache.Stats())
+	fmt.Printf("%+v\n", deps.Realtime.Engine.Cache.Stats())
 }
