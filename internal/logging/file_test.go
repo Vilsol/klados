@@ -189,7 +189,7 @@ func TestDisk_KeepsOneOldFile(t *testing.T) {
 	}
 	files, err := os.ReadDir(filepath.Dir(d.path))
 	testza.AssertNoError(t, err)
-	testza.AssertLen(t, files, 3) // and the lock
+	testza.AssertLen(t, files, 4) // and the lock, and the one for a crash
 }
 
 // The old file cannot be replaced: a folder is in its place, as a program that has
@@ -352,7 +352,10 @@ func inChild(t *testing.T, dir, job string) *exec.Cmd {
 }
 
 var childJobs = map[string]func(ctx context.Context, f *File){
-	"panic":  func(context.Context, *File) { panic("the reason") },
+	"panic": func(context.Context, *File) { panic("the reason") },
+	"quotes": func(context.Context, *File) {
+		panic(fmt.Errorf("Get \"http://me:hunter2@proxy.example:3128/?token=hunter2\": %w", errors.New("pods \"a\" is invalid: spec: Forbidden: pod updates may not change\n  core.PodSpec{\n- Env: {{Name: \"PASSWORD\", Value: \"hunter2\"}},\n  }")))
+	},
 	"thrown": func(context.Context, *File) { new(sync.Mutex).Unlock() },
 	"turned": func(ctx context.Context, f *File) {
 		onDisk(f).max = 2000
@@ -393,27 +396,53 @@ func TestChild(t *testing.T) {
 	<-ended
 }
 
-func TestFile_HasWhatGoSaysInACrash(t *testing.T) {
+func TestFile_HasWhatGoSaidInACrash(t *testing.T) {
 	for job, says := range map[string]string{
 		"panic": "panic: the reason",
 		// The runtime says "fatal error: sync: unlock of unlocked mutex" on stderr only.
 		"thrown": "internal/sync.fatal(",
 		"turned": "panic: while the file is turned",
+		"quotes": "panic: ",
 	} {
 		dir := t.TempDir()
 		out, err := inChild(t, dir, job).CombinedOutput()
 		testza.AssertNotNil(t, err)
 		testza.AssertContains(t, string(out), says) // on stderr as before
-		file := ""
-		for _, name := range []string{"klados.old.log", "klados.log"} {
-			// Either may be missing in the moment that the file is turned.
-			part, _ := os.ReadFile(filepath.Join(dir, "klados", name))
-			file += string(part)
-		}
-		testza.AssertContains(t, file, "\n"+says, job)
+		crash := filepath.Join(dir, "klados", "klados.crash.log")
+		testza.AssertContains(t, read(t, crash), says)
+		log, _ := os.ReadFile(filepath.Join(dir, "klados", "klados.log")) // missing in the moment that the file is turned
+		testza.AssertNotContains(t, string(log), "goroutine", job)
+
+		_, f := toFile(t, dir)
+		f.Close(nil)
+		file := read(t, f.Path())
+		testza.AssertContains(t, file, says, job)
+		testza.AssertRegexp(t, `(?m)^time=\S+ level=ERROR msg="klados crashed" reason=.*\ngoroutine \d+ (gp=\S+ m=\S+ (mp=\S+ )?)?\[`, file, job)
 		testza.AssertContains(t, file, "file_test.go:", job)
-		testza.AssertNotContains(t, file, "klados ended", job)
+		testza.AssertNotContains(t, file, "hunter2", job)
+		testza.AssertEqual(t, "", read(t, crash), "it is in the log")
+		if job == "quotes" {
+			testza.AssertContains(t, file, `reason="panic: Get \"http://…@proxy.example:3128/?token=…\": pods \"a\" is invalid: spec: Forbidden: pod updates may not change\n\t  core.PodSpec{…`)
+		}
+
+		_, f = toFile(t, dir)
+		f.Close(nil)
+		testza.AssertEqual(t, 1, strings.Count(read(t, f.Path()), "klados crashed"), "once")
 	}
+}
+
+// The log cannot be written, so what Go said stays.
+func TestFile_KeepsACrashThatItCannotTakeIn(t *testing.T) {
+	crash := filepath.Join(t.TempDir(), "klados.crash.log")
+	testza.AssertNoError(t, os.WriteFile(crash, []byte("panic: the reason\n\ngoroutine 1 [running]:\n"), 0o600))
+	full := errors.New("no space left on device")
+	newFile("", outFunc(func([]byte) (int, error) { return 0, full })).crashed(crash)
+	testza.AssertContains(t, read(t, crash), "the reason")
+
+	var out strings.Builder
+	newFile("", outFunc(out.Write)).crashed(crash)
+	testza.AssertContains(t, out.String(), `reason="panic: the reason"`+"\ngoroutine 1 [running]:\n")
+	testza.AssertEqual(t, "", read(t, crash))
 }
 
 func TestFile_TwoProcessesEachHaveTheirOwn(t *testing.T) {
