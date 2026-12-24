@@ -42,7 +42,7 @@ Words used throughout:
 19. [Implementation plan](#19-implementation-plan)
 20. [Appendix: how the numbers were measured](#20-appendix-how-the-numbers-were-measured)
 21. [Debug logging](#21-debug-logging)
-22. [Load plans: metadata first, Secrets without Helm payloads](#22-load-plans-metadata-first-secrets-without-helm-payloads) (step 2, proposed)
+22. [Load plans: metadata first, Secrets without Helm payloads](#22-load-plans-metadata-first-secrets-without-helm-payloads) (step 2, built)
 
 ---
 
@@ -1172,7 +1172,7 @@ These change the design; I have not assumed answers.
 
 - Findings. The WatchList initial snapshot (`resourceVersion=""`, `NotOlderThan`) took 6 to 11 seconds before the server sent a byte, even for an empty kind, and its stream is not gzip-compressed: pods (678 items, 6 MB) took 14.7 s against 5.3 s on the old path. "No resources found" stayed on screen for 10 seconds while syncing. Rows moved under the cursor during loading (default sort is Age descending; 58 of 346 updates disturbed visible rows on the Secrets list). 1,159 Secrets were 63 MB (Helm releases) and took 52 s; the old path fails on them at its 30 s limit. The owner said memory use at 1M pods is acceptable.
 - **Approved, step 1:** the initial snapshot comes from an ordinary list served from the API server's cache, gzip-compressed, followed by a watch from its resourceVersion, not from WatchList; the status display is corrected (syncing until the first load completes, the empty message only when live and empty, "unsupported" only once discovery has finished); loading is append-only (rows shown in arrival order, which is namespace then name, while the first load runs; the requested sort applied once when it completes; the row under the cursor pinned; real progress shown).
-- **Decided for later steps, not started:** a per-kind load plan (ordered steps, each with an optional server-side filter and a fidelity of metadata-only or full). A "metadata first" setting (a metadata-only sweep of a kind, then a full sweep) with a global default and a per-cluster override; whether the second sweep runs is itself a setting that defaults to always. Secrets are the first intended user of load plans (non-Helm Secrets in full, Helm release Secrets as metadata only, so their payloads are not downloaded for the list); the owner proposed the split and has not yet confirmed the metadata-only variant.
+- **Decided for later steps, built since (section 22):** a per-kind load plan (ordered steps, each with an optional server-side filter and a fidelity of metadata-only or full). A "metadata first" setting (a metadata-only sweep of a kind, then a full sweep) with a global default and a per-cluster override; whether the second sweep runs is itself a setting that defaults to always. Secrets are the first intended user of load plans (non-Helm Secrets in full, Helm release Secrets as metadata only, so their payloads are not downloaded for the list); the owner proposed the split and confirmed the metadata-only variant on 2026-11-30 (22.17).
 
 **After the load-plan step (section 22) was merged and tried on a real cluster (2026-12-02; Secrets live in 0.84 s and 0.80 MB against 13 to 18 s and 45 MB, no rows disturbed), the owner answered "all as recommended":**
 
