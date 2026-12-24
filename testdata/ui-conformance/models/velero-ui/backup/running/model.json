@@ -151,7 +151,7 @@
     },
     {
       "t": "table",
-      "k": "4",
+      "k": "5",
       "source": "view",
       "title": "Restores",
       "columns": [
@@ -295,7 +295,7 @@
       "empty": "Nobody restored it",
       "onRowClick": {
         "t": "action",
-        "k": "4:onRowClick",
+        "k": "5:onRowClick",
         "id": "open",
         "label": "Open",
         "kind": "open",

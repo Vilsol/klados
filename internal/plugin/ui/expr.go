@@ -581,6 +581,8 @@ func authorNames(free []string) []string {
 			f = nLet
 		case celenv.StringsVariable:
 			f = nStrings
+		case celenv.NowVariable:
+			f = nTime
 		}
 		out[i] = f
 	}

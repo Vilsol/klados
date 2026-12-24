@@ -12,7 +12,7 @@
           "t": "callout",
           "k": "2.0",
           "title": "It has not looked at the cluster for a while",
-          "body": "It writes its status every few seconds; the last one is 2h old.",
+          "body": "It writes its status every few seconds; the last one is from 2 hours ago.",
           "tone": "warn"
         },
         {

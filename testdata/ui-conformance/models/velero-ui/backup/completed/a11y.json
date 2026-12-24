@@ -60,6 +60,7 @@
   ]},
   {"role":"button","name":"Restore"},
   {"role":"button","name":"Download the log"},
+  "The address of the log expires in 10 minutes.",
   "Restores",
   {"role":"searchbox","name":"Search Restores"},
   {"role":"grid","name":"Restores","busy":true,"children":[

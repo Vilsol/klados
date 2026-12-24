@@ -178,6 +178,8 @@ func (s *bind) ResolveName(name string) (any, bool) {
 		return s.lets, s.lets != nil
 	case celenv.StringsVariable:
 		return s.ev.t.strings.of(s.ev.in.Host.Locale), true
+	case celenv.NowVariable:
+		return s.ev.in.Host.Now, true
 	case nData:
 		return s.ev.data, true
 	case nSources:

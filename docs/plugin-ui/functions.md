@@ -45,6 +45,7 @@ Expressions are [CEL](https://cel.dev). They have its standard library, optional
 | `plural(int n, string one, string many = one + 's') -> string` | `plural(3, 'node')` | `"3 nodes"` |  |
 | `truncate(string, int) -> string` | `truncate(msg, 80)` | `"a message"` | ends in "…" |
 | `humanize(number) -> string` | `humanize(12345)` | `"12.3k"` |  |
+| `time(dyn) -> string` **(1.1)** | `"expires ${time(status.notAfter)}"` | `"expires ${time(status.notAfter)}"` | `in 5 minutes`, `3 hours ago`, `just now`: a time in prose, to the minute, `''` without one. The host evaluates the panel again every minute while it is shown, so it needs no `tick`; not in a cell, which is computed when its object changes. A value of its own is better a `time` |
 | `t(string key, dyn args) -> string` **(1.1)** | `t('pods.ready', {'n': 3})` | `"3 pods are ready"` | a message of `strings/` in the user's language (11.3) |
 
 | Tone | Words |

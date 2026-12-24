@@ -772,7 +772,7 @@ type Deps struct {
 	// Output: an expression reads plugins.<own>; watch the plugin's output
 	// for the object.
 	Output bool
-	// Tick: the template reads host.now; evaluate it again this often while
+	// Tick: the template reads host.now or time(); evaluate it again this often while
 	// it is visible (section 3.7). Zero for none.
 	Tick time.Duration
 	// Input: an expression reads input (a form's values).
@@ -801,7 +801,7 @@ func (d Deps) ReadsHost(field string) bool {
 // Deps lists what t reads.
 func (t *Template) Deps() Deps {
 	d := Deps{Overview: t.overview}
-	data, views, host := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	data, views, host, now := map[string]bool{}, map[string]bool{}, map[string]bool{}, false
 	for _, e := range t.Exprs {
 		for _, r := range e.Reads {
 			switch r {
@@ -809,6 +809,8 @@ func (t *Template) Deps() Deps {
 				d.Output = true
 			case nInput:
 				d.Input = true
+			case nTime:
+				now = true
 			}
 		}
 		for _, n := range slices.Concat(e.Data, e.Sources) {
@@ -823,6 +825,9 @@ func (t *Template) Deps() Deps {
 	}
 	if tick, ok := t.Raw["tick"].(string); ok {
 		d.Tick, _ = time.ParseDuration(tick)
+	}
+	if now && (d.Tick == 0 || d.Tick > time.Minute) {
+		d.Tick = time.Minute
 	}
 	for kind, names := range map[string]map[string]bool{"data": data, "views": views} {
 		if decl, ok := t.Raw[kind].(map[string]any); ok && names[""] {

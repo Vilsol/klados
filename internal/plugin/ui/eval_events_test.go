@@ -2,6 +2,7 @@ package ui
 
 import (
 	"testing"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -102,4 +103,23 @@ func TestTheCellsOfEvents(t *testing.T) {
 			testza.AssertEqual(t, realtime.StringCell(c.want[i]), cells[at], id)
 		}
 	}
+}
+
+// time() in a text is about now, and has the panel evaluated again as time passes.
+func TestTimeInAText(t *testing.T) {
+	tab := func(body string) *Set {
+		return loadPlugin(t, plugin(t, map[string]string{"ui/t.yaml": "schema: ui/1.1\nslot: detailTab\nid: t\nlabel: T\ngvr: apps.v1.deployments\n" + body}), manifest(t, evalManifest))
+	}
+	set := tab("blocks:\n  - text: \"Expires ${time(status.?until.orValue(null))}, was seen ${time(status.seen)}\"\n")
+	testza.AssertEqual(t, "", problemLines(set.Problems))
+	testza.AssertEqual(t, time.Minute, set.Templates[0].Deps().Tick)
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	b := &Bindings{Object: map[string]any{"status": map[string]any{"until": "2026-12-20T12:05:00Z", "seen": "2026-12-20T09:00:00Z"}}, Host: Host{Now: now}}
+	testza.AssertContains(t, jsonOf(t, Evaluate(t.Context(), set.Templates[0], b).Model.Blocks[0]), `"Expires in 5 minutes, was seen 3 hours ago"`)
+	b.Host.Now = now.Add(time.Hour)
+	testza.AssertContains(t, jsonOf(t, Evaluate(t.Context(), set.Templates[0], b).Model.Blocks[0]), `"Expires 55 minutes ago, was seen 4 hours ago"`)
+
+	testza.AssertEqual(t, 10*time.Second, tab("tick: 10s\nblocks:\n  - text: \"${time(status.seen)}\"\n").Templates[0].Deps().Tick)
+	cell := tab("blocks:\n  - table: {view: {gvr: core.v1.pods}, columns: [{label: A, value: \"time(status.startTime)\"}]}\n")
+	testza.AssertContains(t, problemLines(cell.Problems), "has no time(): it is computed when an object changes")
 }

@@ -707,6 +707,9 @@ func (w *tw) compileSite(n *node, path []string, src, want string, sc scope, o s
 		w.needs("t()", "ui/1.1")
 		w.messageKeys(n, path, src, celenv.MessageKeys(c.parsed.Ast), o.offset)
 	}
+	if slices.Contains(c.free, nTime) {
+		w.needs("time()", "ui/1.1")
+	}
 	line, col := w.pos(n, offsetPlus(0, o.offset))
 	e := &Expr{Source: src, Type: want, Line: line, Col: col, Program: c.prg, CostLimit: limit, Reads: c.free, Cell: cell, Invocation: sc.invocation, Guards: sc.guards,
 		Data: rd[nData], Sources: rd[nSources], Failed: rd[nFailed], Lets: rd[nLet], Views: rd[nViews], Tallies: rd[nTallies], Host: rd[nHost],

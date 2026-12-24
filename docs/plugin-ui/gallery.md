@@ -233,7 +233,7 @@ detailTab "Rollout"
 ```yaml
 # Row 35 of docs/PLUGIN_UI.md, section 12: what cluster-autoscaler (1.30 and later)
 # says of itself in a ConfigMap, as YAML in one of its keys.
-schema: ui/1.0
+schema: ui/1.1
 slot: page
 id: status
 label: Cluster autoscaler
@@ -260,7 +260,7 @@ blocks:
     group:
       blocks:
         - when: "let.probed != '' && t(let.probed) < host.now - duration('5m')"
-          callout: {tone: warn, title: It has not looked at the cluster for a while, body: "It writes its status every few seconds; the last one is ${formatDuration(host.now - t(let.probed), 1)} old."}
+          callout: {tone: warn, title: It has not looked at the cluster for a while, body: "It writes its status every few seconds; the last one is from ${time(let.probed)}."}
         - stats:
             items:
               - {label: Health, value: {badge: "let.wide.?health.?status.orValue('Unknown')", tone: "let.wide.?health.?status.orValue('') == 'Healthy' ? 'ok' : 'error'"}}
@@ -350,7 +350,7 @@ page "Cluster autoscaler"
 
 ```text
 page "Cluster autoscaler"
-  callout "It has not looked at the cluster for a while": warn, It writes its status every few seconds; the last one is 2h old.
+  callout "It has not looked at the cluster for a while": warn, It writes its status every few seconds; the last one is from 2 hours ago.
   field "Health": Healthy (ok)
   field "Nodes ready": 8, of 9
   field "Scaling up": InProgress (info)
@@ -4446,6 +4446,8 @@ blocks:
             {'apiVersion': 'velero.io/v1', 'kind': 'DownloadRequest', 'metadata': {'name': metadata.name + '-log', 'namespace': metadata.namespace},
              'spec': {'target': {'kind': 'BackupLog', 'name': metadata.name}}}
       - {id: open-log, label: Download the log, icon: download, when: "let.link != '' && t(data.log.status.expiration) >= host.now", external: let.link}
+  - when: "let.link != '' && t(data.log.status.expiration) >= host.now"
+    text: "The address of the log expires ${time(data.log.status.expiration)}."
   - table:
       title: Restores
       view:
@@ -4508,6 +4510,7 @@ detailTab "Backup"
   field "Location": default
   button "Restore": dialog
   button "Download the log": external
+  text: The address of the log expires in 10 minutes.
   table "Restores": Name | Phase | Started | Errors | Warnings
     rows: of velero.io.v1.restores
     button "Open": open
@@ -4564,6 +4567,7 @@ detailTab "Backup"
   button "Restore": dialog
   button "Get the log": apply, disabled, loading
   button "Download the log": external, disabled, loading
+  text: loading
   table "Restores": Name | Phase | Started | Errors | Warnings
     rows: of velero.io.v1.restores
     button "Open": open

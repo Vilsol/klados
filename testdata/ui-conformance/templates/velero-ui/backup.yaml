@@ -54,6 +54,8 @@ blocks:
             {'apiVersion': 'velero.io/v1', 'kind': 'DownloadRequest', 'metadata': {'name': metadata.name + '-log', 'namespace': metadata.namespace},
              'spec': {'target': {'kind': 'BackupLog', 'name': metadata.name}}}
       - {id: open-log, label: Download the log, icon: download, when: "let.link != '' && t(data.log.status.expiration) >= host.now", external: let.link}
+  - when: "let.link != '' && t(data.log.status.expiration) >= host.now"
+    text: "The address of the log expires ${time(data.log.status.expiration)}."
   - table:
       title: Restores
       view:

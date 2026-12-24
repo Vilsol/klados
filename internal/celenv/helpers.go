@@ -171,6 +171,7 @@ func helpers() []helper {
 		{countByFn, []overload{{"klados_countBy_list", []*cel.Type{cel.ListType(dyn)}, cel.MapType(str, cel.IntType), unary(countBy), linear(1, 0.1, 0)}}},
 		{groupByFn, []overload{{"klados_groupBy_list", []*cel.Type{cel.ListType(dyn)}, cel.MapType(str, cel.ListType(dyn)), unary(groupBy), linear(1, 0.2, 0)}}},
 		{sumByFn, []overload{{"klados_sumBy_list", []*cel.Type{cel.ListType(dyn)}, cel.DoubleType, unary(sumBy), linear(1, 0.1, 0)}}},
+		{agoFn, []overload{{"klados_ago", []*cel.Type{dyn, dyn}, str, binary(ago), fixed(2)}}},
 		{messageFn, []overload{{"klados_message", []*cel.Type{dyn, str, dyn}, str, func(a ...ref.Val) ref.Val { return message(a[0], a[1], a[2]) }, fixed(2)}}},
 	}
 }
@@ -192,7 +193,7 @@ func (helperLib) CompileOptions() []cel.EnvOption {
 		}
 		opts = append(opts, cel.Function(h.name, ols...))
 	}
-	opts = append(opts, cel.Macros(append(listMacros(), messageMacros()...)...), cel.CostEstimatorOptions(estimates...))
+	opts = append(opts, cel.Macros(append(append(listMacros(), messageMacros()...), agoMacro())...), cel.CostEstimatorOptions(estimates...))
 	return opts
 }
 
