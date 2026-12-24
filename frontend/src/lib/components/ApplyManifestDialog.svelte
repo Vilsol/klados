@@ -201,8 +201,7 @@
       <div class="flex items-center gap-2 px-4 py-3 border-b border-border shrink-0">
         <Dialog.Title class="text-sm font-semibold flex-1 truncate" data-dialog-context={ctxName}>
           Apply Manifest to {clusterStore.label(ctxName)}
-          {#if gone}<span class="ml-2 text-xs font-normal text-destructive" data-dialog-context-gone>This cluster is no longer listed</span>
-          {:else if readOnly}<span class="ml-2 text-xs font-normal text-muted">Read-only: nothing is applied</span>{/if}
+          {#if gone}<span class="ml-2 text-xs font-normal text-destructive" data-dialog-context-gone>This cluster is no longer listed</span>{/if}
         </Dialog.Title>
         <input
           type="file"
@@ -244,6 +243,9 @@
           {/if}
         </button>
       </div>
+      {#if readOnly}
+        <p role="status" class="px-4 py-2 border-b border-border shrink-0 text-xs text-muted">Read-only: nothing is applied</p>
+      {/if}
 
       <div bind:this={container} use:keepEscape class="flex-1 overflow-hidden min-h-0"></div>
 
