@@ -171,7 +171,7 @@
               "intent": "default",
               "mutates": false,
               "disabled": true,
-              "disabledReason": "The cluster does not let you patch Secrets here",
+              "disabledReason": "The cluster does not let you write Secrets here",
               "dialog": "rollback",
               "params": {
                 "revision": "3",
@@ -242,7 +242,7 @@
               "intent": "default",
               "mutates": false,
               "disabled": true,
-              "disabledReason": "The cluster does not let you patch Secrets here",
+              "disabledReason": "The cluster does not let you write Secrets here",
               "dialog": "rollback",
               "params": {
                 "revision": "2",
@@ -313,7 +313,7 @@
               "intent": "default",
               "mutates": false,
               "disabled": true,
-              "disabledReason": "The cluster does not let you patch Secrets here",
+              "disabledReason": "The cluster does not let you write Secrets here",
               "dialog": "rollback",
               "params": {
                 "revision": "1",
