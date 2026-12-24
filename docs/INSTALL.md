@@ -9,7 +9,7 @@ Take the file for your system from the [releases](https://github.com/Vilsol/klad
 | Arch Linux | `sudo pacman -U klados.pkg.tar.zst` |
 | Another Linux | `chmod +x klados-x86_64.AppImage`, then start it |
 | NixOS, Nix | `nix profile install github:Vilsol/klados`, or try it with `nix run github:Vilsol/klados` |
-| macOS 12 or newer | Unpack `klados-darwin-universal.zip` and move `klados.app` to Applications |
+| macOS 13.3 or newer | Unpack `klados-darwin-universal.zip` and move `klados.app` to Applications |
 | Windows | Start `klados-windows-amd64-installer.exe`, or `klados-windows-amd64.exe`, which needs no installation |
 | A browser, Docker, Kubernetes | [SERVE.md](SERVE.md) |
 
