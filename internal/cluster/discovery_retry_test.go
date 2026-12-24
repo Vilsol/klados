@@ -20,7 +20,7 @@ func TestDiscoverLoop_EmitsPartialAndRetriesUntilFullSuccess(t *testing.T) {
 		return []APIResource{{GVR: "apps.v1.deployments"}, {GVR: "xyz.v1.things"}}, nil
 	}
 
-	discoverLoop(context.Background(), time.Millisecond, 10*time.Millisecond, discover,
+	discoverLoop(context.Background(), nil, time.Millisecond, 10*time.Millisecond, discover,
 		func(r []APIResource) { emitted = append(emitted, r) })
 
 	testza.AssertEqual(t, 3, calls)
@@ -39,13 +39,13 @@ func TestDiscoverLoop_StopsOnContextCancel(t *testing.T) {
 		}
 		return nil, fmt.Errorf("still down")
 	}
-	discoverLoop(ctx, time.Millisecond, 10*time.Millisecond, discover, func([]APIResource) {})
+	discoverLoop(ctx, nil, time.Millisecond, 10*time.Millisecond, discover, func([]APIResource) {})
 	testza.AssertTrue(t, calls >= 2 && calls <= 3) // returns promptly after cancel
 }
 
 func TestDiscoverLoop_SuccessEmitsOnceEvenWhenEmpty(t *testing.T) {
 	emits := 0
-	discoverLoop(context.Background(), time.Millisecond, 10*time.Millisecond,
+	discoverLoop(context.Background(), nil, time.Millisecond, 10*time.Millisecond,
 		func() ([]APIResource, error) { return nil, nil },
 		func([]APIResource) { emits++ })
 	testza.AssertEqual(t, 1, emits)
