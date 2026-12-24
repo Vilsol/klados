@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -21,6 +22,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/discovery"
 	appsv1client "k8s.io/client-go/kubernetes/typed/apps/v1"
 
 	"github.com/Vilsol/klados/internal/cluster"
@@ -138,8 +140,6 @@ func (s *ResourceService) DeleteResource(contextName, gvr, namespace, name strin
 
 // sanitizeNamespace strips the namespace for cluster-scoped resources to prevent
 // the dynamic client from hitting invalid namespaced API paths.
-// sanitizeNamespace strips the namespace for cluster-scoped resources to prevent
-// the dynamic client from hitting invalid namespaced API paths.
 func (s *ResourceService) sanitizeNamespace(gvr, namespace string) string {
 	if namespace == "" || s.registry == nil {
 		return namespace
@@ -151,7 +151,7 @@ func (s *ResourceService) sanitizeNamespace(gvr, namespace string) string {
 }
 
 func (s *ResourceService) ListAPIResources(contextName string) ([]cluster.APIResource, error) {
-	discovered, err := s.appService.ClusterManager().DiscoverResources(contextName)
+	discovered, err := s.appService.ClusterManager().Resources(contextName)
 	if err != nil && len(discovered) == 0 {
 		return nil, err
 	}
@@ -631,22 +631,30 @@ func (s *ResourceService) triggerCronJob(contextName, namespace, name string, ui
 	if err := sameObject(cj, uid); err != nil {
 		return err
 	}
-	ts := time.Now().Unix()
+	ts := time.Now().Unix() // so that of a double click the second is refused
 	suffix := fmt.Sprintf("-manual-%d", ts)
 	maxPrefix := 63 - len(suffix)
 	prefix := name
 	if len(prefix) > maxPrefix {
-		prefix = prefix[:maxPrefix]
+		prefix = strings.TrimRight(prefix[:maxPrefix], "-.")
 	}
 	jobName := prefix + suffix
 
+	annotations := map[string]string{"cronjob.kubernetes.io/instantiate": "manual"}
+	maps.Copy(annotations, cj.Spec.JobTemplate.Annotations)
+	controller := true
 	job := &batchv1.Job{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      jobName,
-			Namespace: namespace,
-			Annotations: map[string]string{
-				"cronjob.kubernetes.io/instantiate": "manual",
-			},
+			Name:        jobName,
+			Namespace:   namespace,
+			Annotations: annotations,
+			Labels:      cj.Spec.JobTemplate.Labels,
+			// As kubectl create job --from has it: BlockOwnerDeletion, which
+			// NewControllerRef sets, takes a permission more.
+			OwnerReferences: []metav1.OwnerReference{{
+				APIVersion: batchv1.SchemeGroupVersion.String(), Kind: "CronJob",
+				Name: cj.Name, UID: cj.UID, Controller: &controller,
+			}},
 		},
 		Spec: cj.Spec.JobTemplate.Spec,
 	}
@@ -682,19 +690,30 @@ func (s *ResourceService) GetTemplates(contextName, gvr string) ([]resource.Temp
 		return templates, nil
 	}
 	if s.appService != nil {
-		conn, err := s.appService.ClusterManager().GetConnection(contextName)
-		if err == nil {
-			ctx := s.ctx
-			if ctx == nil {
-				ctx = context.Background()
-			}
-			t, schemaErr := s.templateReg.GenerateFromSchema(ctx, gvr, conn.Discovery)
-			if schemaErr == nil {
-				return []resource.Template{t}, nil
-			}
+		if t, ok := s.schemaTemplate(contextName, gvr); ok {
+			return []resource.Template{t}, nil
 		}
 	}
 	return []resource.Template{bareSkeletonTemplate(gvr)}, nil
+}
+
+// schemaTemplate is an empty object of a kind that the cluster serves.
+func (s *ResourceService) schemaTemplate(contextName, gvr string) (resource.Template, bool) {
+	resources, err := s.appService.ClusterManager().Resources(contextName)
+	at := slices.IndexFunc(resources, func(r cluster.APIResource) bool { return r.GVR == gvr })
+	if at < 0 {
+		slox.Debug(s.ctx, "no template for a kind that was not discovered", "gvr", gvr, "error", err)
+		return resource.Template{}, false
+	}
+	kind := resources[at].Kind
+	spec := true
+	if schema, err := NewSchemaService(s.appService).For(s.ctx).GetSchema(contextName, gvr, kind); err == nil {
+		if properties, ok := schema["properties"].(map[string]any); ok {
+			_, spec = properties["spec"]
+		}
+	}
+	t, err := resource.SchemaTemplate(gvr, kind, spec)
+	return t, err == nil
 }
 
 func (s *ResourceService) GetAllTemplateGVRs(contextName string) ([]string, error) {
@@ -703,19 +722,12 @@ func (s *ResourceService) GetAllTemplateGVRs(contextName string) ([]string, erro
 		seen[gvr] = struct{}{}
 	}
 	if s.appService != nil {
-		conn, err := s.appService.ClusterManager().GetConnection(contextName)
-		if err == nil {
-			lists, discErr := conn.Discovery.ServerPreferredResources()
-			if discErr == nil {
-				for _, list := range lists {
-					for _, res := range list.APIResources {
-						gvrStr, convErr := resource.GVRStringFromAPIResource(list.GroupVersion, res.Name)
-						if convErr == nil {
-							seen[gvrStr] = struct{}{}
-						}
-					}
-				}
-			}
+		resources, err := s.appService.ClusterManager().Resources(contextName)
+		if err != nil {
+			slox.Warn(s.ctx, "using partial discovery results", "context", contextName, "error", err)
+		}
+		for _, r := range resources {
+			seen[r.GVR] = struct{}{}
 		}
 	}
 	out := make([]string, 0, len(seen))
@@ -744,20 +756,24 @@ func (s *ResourceService) ApplyManifest(contextName, yamlContent string) ([]reso
 }
 
 func (s *ResourceService) applyManifest(contextName, yamlContent string) ([]resource.ApplyResult, error) {
-	discovered, err := s.appService.ClusterManager().DiscoverResources(contextName)
-	if err != nil && len(discovered) == 0 {
-		return nil, fmt.Errorf("discover resources: %w", err)
-	}
+	conn, err := s.appService.ClusterManager().GetConnection(contextName)
 	if err != nil {
-		slox.Warn(s.ctx, "using partial discovery results", "context", contextName, "error", err)
+		return nil, err
 	}
+	kinds := kindResolver{disc: conn.Discovery, known: map[string]*metav1.APIResourceList{}}
 
 	decoder := yaml.NewDecoder(strings.NewReader(yamlContent))
 	var results []resource.ApplyResult
 
 	for {
+		var doc yaml.Node
 		var raw map[string]any
-		if err := decoder.Decode(&raw); err != nil {
+		err := decoder.Decode(&doc)
+		if err == nil {
+			asKubernetesReads(&doc)
+			err = doc.Decode(&raw)
+		}
+		if err != nil {
 			if err == io.EOF {
 				break
 			}
@@ -778,10 +794,17 @@ func (s *ResourceService) applyManifest(contextName, yamlContent string) ([]reso
 			continue
 		}
 
-		gvr, resolveErr := resolveGVR(discovered, apiVersion, kind)
-		if resolveErr != nil {
-			results = append(results, resource.ApplyResult{Error: resolveErr.Error()})
+		obj := &unstructured.Unstructured{Object: raw}
+		gvr, namespaced, err := kinds.resolve(apiVersion, kind)
+		if err == nil && namespaced && obj.GetNamespace() == "" {
+			err = fmt.Errorf("%s %s has no metadata.namespace", kind, obj.GetName())
+		}
+		if err != nil {
+			results = append(results, resource.ApplyResult{GVR: gvr, Name: obj.GetName(), Error: err.Error()})
 			continue
+		}
+		if !namespaced {
+			unstructured.RemoveNestedField(raw, "metadata", "namespace")
 		}
 
 		// Read-only may have been turned on since the last object.
@@ -790,7 +813,6 @@ func (s *ResourceService) applyManifest(contextName, yamlContent string) ([]reso
 			continue
 		}
 
-		obj := &unstructured.Unstructured{Object: raw}
 		result, applyErr := s.engine.Apply(s.ctx, contextName, gvr, obj)
 		if applyErr != nil {
 			results = append(results, resource.ApplyResult{GVR: gvr, Error: applyErr.Error()})
@@ -802,25 +824,45 @@ func (s *ResourceService) applyManifest(contextName, yamlContent string) ([]reso
 	return results, nil
 }
 
-func resolveGVR(resources []cluster.APIResource, apiVersion, kind string) (string, error) {
-	var group, version string
-	if idx := strings.LastIndex(apiVersion, "/"); idx != -1 {
-		group = apiVersion[:idx]
-		version = apiVersion[idx+1:]
-	} else {
-		version = apiVersion
+// asKubernetesReads makes strings of what YAML has other types for and JSON
+// has not: dates, and the names of fields.
+func asKubernetesReads(n *yaml.Node) {
+	if n.ShortTag() == "!!timestamp" {
+		n.Tag = "!!str"
 	}
-	groupKey := group
-	if groupKey == "" {
-		groupKey = "core"
+	for i, child := range n.Content {
+		if n.Kind == yaml.MappingNode && i%2 == 0 && child.Kind == yaml.ScalarNode && child.ShortTag() != "!!merge" {
+			child.Tag = "!!str"
+			continue
+		}
+		asKubernetesReads(child)
 	}
-	prefix := fmt.Sprintf("%s.%s.", groupKey, version)
-	for _, r := range resources {
-		if r.Kind == kind && strings.HasPrefix(r.GVR, prefix) {
-			return r.GVR, nil
+}
+
+// kindResolver finds the resources of kinds in any version that is served, not
+// only in the preferred one, and asks for each version once.
+type kindResolver struct {
+	disc  discovery.DiscoveryInterface
+	known map[string]*metav1.APIResourceList
+}
+
+func (k kindResolver) resolve(apiVersion, kind string) (gvr string, namespaced bool, err error) {
+	list := k.known[apiVersion]
+	if list == nil {
+		if list, err = k.disc.ServerResourcesForGroupVersion(apiVersion); err != nil && !errors.IsNotFound(err) {
+			return "", false, fmt.Errorf("reading the kinds of %s: %w", apiVersion, err)
 		}
 	}
-	return "", fmt.Errorf("no resource found for kind %q (apiVersion: %q)", kind, apiVersion)
+	if list != nil {
+		for _, r := range list.APIResources {
+			if r.Kind == kind && !strings.Contains(r.Name, "/") {
+				k.known[apiVersion] = list
+				gvr, err := resource.GVRStringFromAPIResource(apiVersion, r.Name)
+				return gvr, r.Namespaced, err
+			}
+		}
+	}
+	return "", false, fmt.Errorf("no resource found for kind %q (apiVersion: %q)", kind, apiVersion)
 }
 
 func nestedString(obj map[string]any, path ...string) (string, bool, error) {
