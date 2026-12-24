@@ -11,6 +11,7 @@
   import {unwrapError} from "$lib/utils/async.js";
   import {getLogger} from "$lib/logger";
   import {clusterStore} from "$lib/stores/cluster.svelte";
+  import {notificationStore} from "$lib/stores/notification.svelte";
   import {CLUSTER_GONE_TEXT, panelClusterGone, panelClusterLabel, panelNamesCluster, panelTitle} from "$lib/stores/panel-cluster";
 
   const log = getLogger("panels");
@@ -54,9 +55,12 @@
 
   let contentEl = $state<HTMLDivElement | undefined>();
 
+  function tabContent(id: string): Element | undefined {
+    return Array.from(contentEl?.children ?? []).find((c) => (c as HTMLElement).dataset.panelTab === id);
+  }
+
   function confirmDiscardTab(id: string): boolean {
-    const el = Array.from(contentEl?.children ?? []).find((c) => (c as HTMLElement).dataset.panelTab === id);
-    return confirmDiscardEdits(el);
+    return confirmDiscardEdits(tabContent(id));
   }
 
   function closeTab(id: string) {
@@ -65,22 +69,24 @@
     }
   }
 
-  function toggleCollapsed() {
-    if (bottomPanelStore.collapsed || confirmDiscardEdits(contentEl)) {
-      bottomPanelStore.toggleCollapsed();
-    }
-  }
-
   async function popOutTab(id: string) {
     const tab = bottomPanelStore.tabs.find((t) => t.id === id);
     if (!tab || !confirmDiscardTab(id)) {
+      return;
+    }
+    if (tabContent(id)?.querySelector(".xterm") && !confirm("The shells of this tab end when it moves to a window of its own. Move it?")) {
       return;
     }
     const title = tabTitle(tab);
     // Popping out again arms a real close for this tab.
     poppedIn.delete(id);
     bottomPanelStore.popOut(id);
-    await OpenPanelWindow(id, title);
+    try {
+      await OpenPanelWindow(id, title);
+    } catch (e) {
+      bottomPanelStore.popIn(id);
+      notificationStore.push(`The window could not be opened: ${unwrapError(e)}`, "error");
+    }
   }
 
   onMount(() => {
@@ -149,7 +155,12 @@
             tabindex="0"
             aria-selected={tab.id === bottomPanelStore.activeTabId}
             onclick={() => bottomPanelStore.setActive(tab.id)}
-            onkeydown={(e) => { if (e.key === 'Enter') { bottomPanelStore.setActive(tab.id); } }}
+            onkeydown={(e) => {
+              if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                e.preventDefault();
+                bottomPanelStore.setActive(tab.id);
+              }
+            }}
           >
             {#if tab.kind === 'logs'}
               <ScrollText size={13} />
@@ -166,15 +177,17 @@
             {:else if panelNamesCluster(tab.ctxName)}
               <span class="text-muted truncate max-w-40">· <span data-panel-cluster-label>{panelClusterLabel(tab.ctxName)}</span></span>
             {/if}
-            <button
-              type="button"
-              onclick={(e) => { e.stopPropagation(); popOutTab(tab.id) }}
-              class="p-0.5 rounded hover:bg-border transition-colors"
-              aria-label="Pop out to window"
-              title="Pop out to window"
-            >
-              <PanelTopOpen size={11} />
-            </button>
+            {#if tab.kind !== 'terminal-pending'}
+              <button
+                type="button"
+                onclick={(e) => { e.stopPropagation(); popOutTab(tab.id) }}
+                class="p-0.5 rounded hover:bg-border transition-colors"
+                aria-label="Pop out to window"
+                title="Pop out to window"
+              >
+                <PanelTopOpen size={11} />
+              </button>
+            {/if}
             <button
               type="button"
               onclick={(e) => { e.stopPropagation(); closeTab(tab.id) }}
@@ -188,7 +201,7 @@
       </div>
       <button
         type="button"
-        onclick={toggleCollapsed}
+        onclick={() => bottomPanelStore.toggleCollapsed()}
         class="p-1.5 mx-1 rounded hover:bg-surface-hover text-muted hover:text-fg transition-colors shrink-0"
         aria-label={bottomPanelStore.collapsed ? 'Expand panel' : 'Collapse panel'}
       >
@@ -200,33 +213,31 @@
       </button>
     </div>
 
-    <!-- Content area -->
-    {#if !bottomPanelStore.collapsed}
-      <div class="flex-1 overflow-hidden relative" bind:this={contentEl}>
-        {#each visibleTabs as tab (tab.id)}
-          {@const clusterGone = panelClusterGone(tab.ctxName)}
-          <div class="absolute inset-0 overflow-hidden" data-panel-tab={tab.id} style:display={tab.id === bottomPanelStore.activeTabId ? 'block' : 'none'}>
-            {#if tab.kind === 'logs' || tab.kind === 'terminal' || tab.kind === 'terminal-pending'}
-              <LivePodPanel
-                panel={tab.kind === 'logs' ? 'logs' : 'terminal'}
-                tabId={tab.id}
-                tabKind={tab.kind}
-                managedId={tab.managedId}
-                obj={tab.obj}
-                ctxName={tab.ctxName}
-                namespace={tab.namespace}
-                name={tab.name}
-                initialContainer={tab.container ?? ''}
-                {clusterGone}
-              />
-            {:else if tab.kind === 'aggregate-logs'}
-              <AggregateLogsPanel obj={tab.obj} ctxName={tab.ctxName} namespace={tab.namespace} name={tab.name} {clusterGone} />
-            {:else if tab.kind === 'yaml'}
-              <LiveYamlEditor obj={tab.obj} ctxName={tab.ctxName} gvr={tab.gvr} namespace={tab.namespace} name={tab.name} kind={tab.resourceKind} {clusterGone} />
-            {/if}
-          </div>
-        {/each}
-      </div>
-    {/if}
+    <!-- Content area: stays when collapsed, with its shells and logs -->
+    <div class="flex-1 overflow-hidden relative" style:display={bottomPanelStore.collapsed ? 'none' : undefined} bind:this={contentEl}>
+      {#each visibleTabs as tab (tab.id)}
+        {@const clusterGone = panelClusterGone(tab.ctxName)}
+        <div class="absolute inset-0 overflow-hidden" data-panel-tab={tab.id} style:display={tab.id === bottomPanelStore.activeTabId ? 'block' : 'none'}>
+          {#if tab.kind === 'logs' || tab.kind === 'terminal' || tab.kind === 'terminal-pending'}
+            <LivePodPanel
+              panel={tab.kind === 'logs' ? 'logs' : 'terminal'}
+              tabId={tab.id}
+              tabKind={tab.kind}
+              managedId={tab.managedId}
+              obj={tab.obj}
+              ctxName={tab.ctxName}
+              namespace={tab.namespace}
+              name={tab.name}
+              initialContainer={tab.container ?? ''}
+              {clusterGone}
+            />
+          {:else if tab.kind === 'aggregate-logs'}
+            <AggregateLogsPanel obj={tab.obj} ctxName={tab.ctxName} namespace={tab.namespace} name={tab.name} {clusterGone} />
+          {:else if tab.kind === 'yaml'}
+            <LiveYamlEditor obj={tab.obj} ctxName={tab.ctxName} gvr={tab.gvr} namespace={tab.namespace} name={tab.name} kind={tab.resourceKind} {clusterGone} />
+          {/if}
+        </div>
+      {/each}
+    </div>
   </div>
 {/if}
