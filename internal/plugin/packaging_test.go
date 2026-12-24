@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -48,6 +49,43 @@ func TestPackUnpack_RoundTrip(t *testing.T) {
 
 	manifestData, _ := os.ReadFile(filepath.Join(pluginDir, "manifest.json"))
 	testza.AssertContains(t, string(manifestData), "test-plugin")
+}
+
+// A plugin's folder may be a stranger's, and what is packed gets published.
+func TestPack_StaysInTheFolder(t *testing.T) {
+	const manifest = `{"schemaVersion":1,"name":"%s","version":"1.0.0","displayName":"P","minHostVersion":"0.1.0","extensions":{"enrichers":{"wasm":"%s","gvrs":["core.v1.pods"]}}}`
+	outside := t.TempDir()
+	writeFile(t, outside, "token", "s3cret")
+	secret := filepath.Join(outside, "token")
+	for name, make := range map[string]func(dir string){
+		"file": func(dir string) { testza.AssertNoError(t, os.Symlink(secret, filepath.Join(dir, "assets/logo.svg"))) },
+		"manifest": func(dir string) {
+			testza.AssertNoError(t, os.Remove(filepath.Join(dir, "manifest.json")))
+			testza.AssertNoError(t, os.Symlink(secret, filepath.Join(dir, "manifest.json")))
+		},
+		"wasm": func(dir string) {
+			rel, _ := filepath.Rel(dir, secret)
+			writeFile(t, dir, "manifest.json", fmt.Sprintf(manifest, "p", rel))
+		},
+		"archive": func(dir string) { testza.AssertNoError(t, os.Symlink(secret, filepath.Join(dir, "p-1.0.0.oci.tar"))) },
+		"name": func(dir string) {
+			rel, _ := filepath.Rel(dir, outside)
+			writeFile(t, dir, "manifest.json", fmt.Sprintf(manifest, rel+"/token", "p.wasm"))
+		},
+	} {
+		dir := t.TempDir()
+		writeFile(t, dir, "manifest.json", fmt.Sprintf(manifest, "p", "p.wasm"))
+		writeFile(t, dir, "p.wasm", "wasm")
+		writeFile(t, dir, "assets/a.svg", "<svg/>")
+		make(dir)
+		_, err := Pack(dir, false)
+		testza.AssertNotNil(t, err, name)
+		left, _ := os.ReadDir(outside)
+		testza.AssertLen(t, left, 1, name)
+		data, _ := os.ReadFile(secret)
+		testza.AssertEqual(t, "s3cret", string(data), name)
+		testza.AssertNoError(t, os.WriteFile(secret, []byte("s3cret"), 0o600))
+	}
 }
 
 func TestPack_Uncompressed(t *testing.T) {

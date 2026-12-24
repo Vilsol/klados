@@ -30,8 +30,8 @@ const (
 	// gutter is what is left free before the text, with the marks of the lines
 	// that open, and margin what is after it.
 	gutter, margin = 16, 6
-	// spoken is how much of a line a screen reader is given.
-	spoken = 300
+	// said is how much of a line is said without being asked for.
+	said = 300
 )
 
 // Options of a Log.
@@ -74,6 +74,8 @@ type Log struct {
 
 	// Draws counts the frames the text was drawn for, for tests.
 	Draws int
+
+	spoken spoken
 }
 
 // drag is a selection that the pointer still makes.
@@ -88,6 +90,7 @@ type drag struct {
 // New is the widget for a view.
 func New(v *core.View, opt Options) *Log {
 	l := &Log{V: v, Size: term.FontSize, opt: opt}
+	l.spoken.l = l
 	l.vbar = look.Bar{
 		ID: l.id("vbar"),
 		Range: func() (size, content, pos float64) {
@@ -197,11 +200,12 @@ func (l *Log) View(w *gui.Window) gui.View {
 	}
 	root.A11YRole, root.A11YState = gui.AccessRoleTextArea, gui.AccessStateReadOnly
 	root.A11YCfg = gui.A11YCfg{A11YLabel: l.opt.Label, A11YDescription: l.says()}
+	root.A11YText = &l.spoken
 	return gui.Column(root)
 }
 
-// says describes the log to a screen reader, which cannot read a canvas: the
-// line that the search is at, or the last one in view, with how many there are.
+// says describes the log to a screen reader: the line that the search is at, or the
+// last one in view, with how many there are.
 func (l *Log) says() string {
 	v := l.V
 	says := counted(v.S.Len(), "line")
@@ -221,9 +225,7 @@ func (l *Log) says() string {
 	if v.Selected() {
 		text = v.HereText()
 	}
-	if len(text) > spoken {
-		text = strings.ToValidUTF8(text[:spoken], "")
-	}
+	text = brief(text)
 	if can, open := v.Opens(v.Here()); can && open {
 		says += ". Its fields are open"
 	} else if can {
@@ -233,6 +235,13 @@ func (l *Log) says() string {
 		says += ". " + text
 	}
 	return says
+}
+
+func brief(text string) string {
+	if len(text) > said {
+		return strings.ToValidUTF8(text[:said], "")
+	}
+	return text
 }
 
 func counted(n int, what string) string {

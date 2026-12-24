@@ -273,6 +273,9 @@ func (w *tw) mapNode(n *node, m map[string]any, def string, path []string, sc sc
 	if inner.column != "" {
 		w.derivedCells(elem, n, path, inner)
 	}
+	if elem == "View" {
+		w.compared(n, path)
+	}
 }
 
 // since notes the use of an element or a field, called name when it has no name of
@@ -497,6 +500,9 @@ func (w *tw) scalar(n *node, m map[string]any, path []string, sc scope, owner, k
 			}
 			opts.words = ws
 		}
+		if since, ok := m["x-cel-since"].(string); ok {
+			w.needs(key+" as an expression", "ui/"+since)
+		}
 		w.compileSite(n, path, s, typ, sc, opts)
 		return
 	}
@@ -701,9 +707,12 @@ func (w *tw) compileSite(n *node, path []string, src, want string, sc scope, o s
 		w.needs("t()", "ui/1.1")
 		w.messageKeys(n, path, src, celenv.MessageKeys(c.parsed.Ast), o.offset)
 	}
+	if slices.Contains(c.free, nTime) {
+		w.needs("time()", "ui/1.1")
+	}
 	line, col := w.pos(n, offsetPlus(0, o.offset))
 	e := &Expr{Source: src, Type: want, Line: line, Col: col, Program: c.prg, CostLimit: limit, Reads: c.free, Cell: cell, Invocation: sc.invocation, Guards: sc.guards,
-		Data: rd[nData], Sources: rd[nSources], Lets: rd[nLet], Views: rd[nViews], Tallies: rd[nTallies], Host: rd[nHost],
+		Data: rd[nData], Sources: rd[nSources], Failed: rd[nFailed], Lets: rd[nLet], Views: rd[nViews], Tallies: rd[nTallies], Host: rd[nHost],
 		Inputs: rd[nInput], Secret: slices.ContainsFunc(rd[nInput], sc.secret), Blind: !sc.secrets}
 	key := w.ptr(path)
 	e.Target = w.targets[key]
@@ -791,7 +800,12 @@ func (w *tw) chains(n *node, path []string, src string, c *compiled, sc scope, o
 			if next != "" && w.data[next] == nil {
 				report(root, fmt.Sprintf("%s.%s is not a data source of this template", root, next), orHint(didYouMean(next, sortedKeys(w.data)), "declare it under data:"))
 			} else if root == nSources && len(chain) > 2 && chain[2] != "" && !slices.Contains(sourceFields, chain[2]) {
-				report(root, fmt.Sprintf("sources.%s.%s is not a field of a source", next, chain[2]), orHint(didYouMean(chain[2], sourceFields), "a source has state, complete and problem"))
+				report(root, fmt.Sprintf("sources.%s.%s is not a field of a source", next, chain[2]), orHint(didYouMean(chain[2], sourceFields), "a source has state, failed, complete and problem"))
+			} else if root == nSources && len(chain) > 2 && chain[2] == "failed" && next != "" {
+				w.needs("sources.<name>.failed", "ui/1.1")
+				if !slices.Contains(reads[nFailed], next) {
+					reads[nFailed] = append(reads[nFailed], next)
+				}
 			}
 		case nViews:
 			if next != "" && w.views[next] == "" {

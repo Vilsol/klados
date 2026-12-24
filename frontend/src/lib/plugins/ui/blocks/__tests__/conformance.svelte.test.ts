@@ -1,7 +1,8 @@
 import {render, waitFor} from "@testing-library/svelte";
-import {beforeAll, describe, expect, it} from "vitest";
+import {beforeAll, describe, expect, it, vi} from "vitest";
 import {FakeServer} from "$lib/realtime/__tests__/fake";
 import {RealtimeClient} from "$lib/realtime/client";
+import {clusterStore} from "$lib/stores/cluster.svelte";
 import {type ClusterFixture, FixtureCluster, installClusters} from "../../host/__tests__/cluster";
 import Fixture from "../../host/__tests__/Fixture.svelte";
 import {warm} from "../../host/__tests__/warm";
@@ -19,6 +20,8 @@ const goldens = import.meta.glob<string>("../../../../../../../testdata/ui-confo
 const scripts = import.meta.glob<string>("../../../../../../../testdata/ui-conformance/{models,render}/**/keys.txt", {query: "?raw", import: "default"});
 const served = new Map<string, FixtureCluster>();
 installClusters(served);
+// As detailtest.Served in the native half: every cluster here serves every kind.
+vi.spyOn(clusterStore, "resolveOwnerGVR").mockImplementation((v, kind) => `${v.includes("/") ? v.replace("/", ".") : `core.${v}`}.${kind.toLowerCase()}s`);
 const NOW = Date.parse("2026-12-20T12:00:00Z");
 
 // Never answers: a view table shows its columns and that it is busy.

@@ -17,6 +17,9 @@ blocks:
             node:
               label: "${item.kind}/${item.metadata.name}"
               value: {badge: "conditionStatus(item, 'Ready') == 'True' ? 'Ready' : condition(item, 'Ready').?reason.orValue('Waiting')", tone: "conditionStatus(item, 'Ready') == 'True' ? 'ok' : 'warn'"}
+              accessories:
+                - {badge: "conditionStatus(item, 'Synced') == 'False' ? 'Not synced' : ''", tone: error}
+                - {text: "conditionStatus(item, 'Ready') == 'True' ? '' : condition(item, 'Ready').?message.orValue('')", maxLines: 0}
   - table:
       title: Resource references
       rows: "spec.?resourceRefs.orValue([])"

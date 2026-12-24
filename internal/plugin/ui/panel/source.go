@@ -250,10 +250,10 @@ func (s *source) lacks(st realtime.Status) string {
 	switch {
 	case s.whole.Load():
 		return ""
-	case st.Message != "":
+	case st.Message != "" && !loadingFirst(st.State):
 		return "Not everything can be read: " + st.Message
 	}
-	return "Not everything was read yet."
+	return ui.NotReadYet
 }
 
 // outdatedSince is since when what the source holds may be behind the cluster;

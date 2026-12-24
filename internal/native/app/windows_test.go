@@ -104,17 +104,17 @@ func TestAShellInAWindow(t *testing.T) {
 	u.press("Alt+T")
 	u.isAt("button", "Open bash in app")
 	u.press("Enter")
-	u.reads("textarea", bash, "$")
+	u.reads("terminal", bash, "$")
 	u.types("echo before")
 	u.press("Enter")
 	u.writes("\nbefore\n")
 	u.press("Ctrl+Shift+M", "Alt+W")
 	p := u.opened()
-	p.isAt("textarea", bash)
+	p.isAt("terminal", bash)
 	testza.AssertEqual(t, 1, prod.Shells.Running())
 	p.types("echo there")
 	p.press("Enter")
-	p.reads("textarea", bash, "$")
+	p.reads("terminal", bash, "$")
 	shell := func() string {
 		x := u.client.term.shells.Model.All()[0].Term
 		x.SelectAll()
@@ -129,7 +129,7 @@ func TestAShellInAWindow(t *testing.T) {
 	p.press("Ctrl+Shift+M", "Ctrl+W")
 	p.sees("dialog", "Close Terminal of "+name+", app, prod?")
 	p.press("Escape")
-	p.isAt("textarea", bash)
+	p.isAt("terminal", bash)
 
 	// The main window says what would end with it.
 	gui.DispatchCloseRequest(u.w)
@@ -144,7 +144,7 @@ func TestAShellInAWindow(t *testing.T) {
 	u.sees("item", "bash in app, Open "+name+", prod, in a window of its own")
 	u.press("Enter")
 	p.shut()
-	u.isAt("textarea", bash)
+	u.isAt("terminal", bash)
 	testza.AssertEqual(t, 1, prod.Shells.Running())
 	u.types("echo back")
 	u.press("Enter")
@@ -153,7 +153,7 @@ func TestAShellInAWindow(t *testing.T) {
 	// Out again, and closed for good.
 	u.press("Ctrl+Shift+M", "Alt+W")
 	p = u.opened()
-	p.isAt("textarea", bash)
+	p.isAt("terminal", bash)
 	p.press("Ctrl+Shift+M", "Ctrl+W")
 	p.click("button", "Close it")
 	p.shut()

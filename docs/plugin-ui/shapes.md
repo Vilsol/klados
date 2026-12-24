@@ -71,7 +71,7 @@ A Prometheus instant or range result, or metrics-server usage. Needs permissions
 | Field | Type | Default | |
 |---|---|---|---|
 | `metric` | any |  | What to query. |
-| `metric.query` | string |  | PromQL. ${...} may stand for a label's value in double quotes (of =~ and !~ too, where it is quoted), for a duration in [...] or after offset, and for a number; the host writes it so that it cannot change the query. |
+| `metric.query` | string |  | PromQL. ${...} may stand for a label's value in double quotes (of =~ and !~ too, where it is quoted, and a list of texts is any of them), for a duration in [...] or after offset, and for a number; the host writes it so that it cannot change the query. |
 | `metric.type` | `instant` \| `range` | `instant` | instant: a list of {labels, t, v}. range: a list of {labels, points: [{t, v}]}. |
 | `metric.range` | `15m` \| `1h` \| `6h` \| `24h` \| `7d` | `1h` | range: the window. |
 | `metric.usage` | `cpu` \| `memory` |  | What the panel's object uses in all, from Prometheus or metrics-server, instead of a query. |
@@ -109,9 +109,10 @@ A host realtime View (section 4.6.1). Scope fields may read the panel's object a
 | `ownerUid` | CEL → string |  | Only objects this UID owns. |
 | `names` | CEL → list |  | Only these names. |
 | `fieldSelector` | text |  | Only selectors the engine allow-lists, such as involvedObject.uid=${metadata.uid} for Events. |
-| `filter` | CEL → bool |  | Rows to keep; reads the row only. |
-| `facets` | map of name → CEL |  | Counts by value: views.<v>.facets.<name> is a map of value to count (top 50); views.<v>.missing.<name> is how many rows it leaves out. |
-| `sums` | map of name → CEL → quantity |  | Sums over the rows of a number or a quantity: views.<v>.sums.<name>, exact, a quantity when one of them is; views.<v>.missing.<name> is how many rows it leaves out. |
+| `filter` | CEL → bool |  | Rows to keep; reads the row only, and args in comparisons joined with &&: <value of the row> == args.x, or <value of the row> in args.x for a list. |
+| `args` | map of name → CEL |  | Constants for the filter; they may read the panel's object. Since 1.1. |
+| `facets` | map of name → CEL |  | Counts by value: views.<v>.facets.<name> is a map of value to count (top 50); views.<v>.missing.<name> is how many rows it leaves out. A list counts under each of its items, as often as it has it. |
+| `sums` | map of name → CEL → quantity or object |  | Sums over the rows of a number or a quantity: views.<v>.sums.<name>, exact, a quantity when one of them is; views.<v>.missing.<name> is how many rows it leaves out. With by, a map of value to sum. |
 
 ```yaml
 gvr: core.v1.nodes
@@ -248,7 +249,7 @@ A place in the app.
 | `types` | list of `Normal` \| `Warning` |  | events: only those. |
 | `page` | [TemplateId](shapes.md#templateid) |  | page: this plugin's page. |
 | `params` | map of name → CEL |  | page: its params. |
-| `tab` | [Id](shapes.md#id) |  | tab: the tab id. |
+| `tab` | [Id](shapes.md#id) |  | tab: the tab id. page: the tab of a tabs block to open it at (1.1). |
 
 ## SidebarEntry
 

@@ -83,6 +83,8 @@ export class PanelStore {
   #handle: PanelHandle | undefined;
   #unsubscribeState: (() => void) | undefined;
   readonly #reopened = new Set<() => void>();
+  /** What the last panel was of. */
+  #of = "";
 
   constructor(client: RealtimeClient) {
     this.#client = client;
@@ -119,11 +121,7 @@ export class PanelStore {
           this.state = undefined;
           this.unavailable = undefined;
         },
-        opened: () => {
-          for (const fn of this.#reopened) {
-            fn();
-          }
-        },
+        opened: () => this.#tellReopened(),
         state: (s) => this.#apply(s),
         error: (e) => {
           this.#handle = undefined;
@@ -134,6 +132,19 @@ export class PanelStore {
         },
       },
     );
+    // The same one again, after an error or an outage: the server has nothing of
+    // the one before. What was typed for another object is not for this one.
+    const of = JSON.stringify([target.plugin, target.slot, target.templateId, target.context, target.object, target.params]);
+    if (of === this.#of) {
+      this.#tellReopened();
+    }
+    this.#of = of;
+  }
+
+  #tellReopened(): void {
+    for (const fn of this.#reopened) {
+      fn();
+    }
   }
 
   /** The window's namespaces, locale or visibility changed; replaces all three. */
@@ -150,7 +161,7 @@ export class PanelStore {
     this.#handle?.closeInput(form);
   }
 
-  /** Calls fn when the server has nothing of the forms any more: it was reached again. Returns the unregister function. */
+  /** Calls fn when the server has nothing of the forms any more: it was reached again, or the panel is a new one of the same. Returns the unregister function. */
   onReopened(fn: () => void): () => void {
     this.#reopened.add(fn);
     return () => this.#reopened.delete(fn);

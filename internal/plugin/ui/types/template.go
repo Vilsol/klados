@@ -1885,7 +1885,7 @@ func (j *EmptyStateSpec) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Events of an object.
+// Events of an object, or with kinds of many.
 type EventsSpec struct {
 	// A short list for banners.
 	Compact bool `json:"compact,omitempty"`
@@ -1893,8 +1893,21 @@ type EventsSpec struct {
 	// The object.
 	For CelRef `json:"for,omitempty"`
 
-	// Default: none (virtualised); with compact, 5.
+	// Instead of for: the events of all objects of these kinds, with a timeline. Each
+	// needs list and watch, as core.v1.events does.
+	Kinds []Gvr `json:"kinds,omitempty"`
+
+	// Default: none (virtualised); with compact, 5; with kinds the newest 200, at
+	// most 500.
 	Limit *int `json:"limit,omitempty"`
+
+	// kinds: only these namespaces; [] is all.
+	Namespaces CelList `json:"namespaces,omitempty"`
+
+	// kinds: only of this object and of what it owns, by metadata.ownerReferences, up
+	// to 4 levels deep. Another object than self needs get on its kind, which has to
+	// be a constant.
+	OwnedBy *CelRef `json:"ownedBy,omitempty"`
 
 	// Default: both.
 	Types []EventsSpecTypesElem `json:"types,omitempty"`
@@ -1947,8 +1960,17 @@ func (j *EventsSpec) UnmarshalJSON(value []byte) error {
 	if v, ok := raw["for"]; !ok || v == nil {
 		plain.For = "self"
 	}
+	if plain.Kinds != nil && len(plain.Kinds) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "kinds", 1)
+	}
+	if len(plain.Kinds) > 16 {
+		return fmt.Errorf("field %s length: must be <= %d", "kinds", 16)
+	}
 	if plain.Limit != nil && 1 > *plain.Limit {
 		return fmt.Errorf("field %s: must be >= %v", "limit", 1)
+	}
+	if v, ok := raw["namespaces"]; !ok || v == nil {
+		plain.Namespaces = "host.namespaces"
 	}
 	if plain.Types != nil && len(plain.Types) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "types", 1)
@@ -3435,8 +3457,9 @@ type Metric struct {
 	By *MetricBy `json:"by,omitempty"`
 
 	// PromQL. ${...} may stand for a label's value in double quotes (of =~ and !~
-	// too, where it is quoted), for a duration in [...] or after offset, and for a
-	// number; the host writes it so that it cannot change the query.
+	// too, where it is quoted, and a list of texts is any of them), for a duration in
+	// [...] or after offset, and for a number; the host writes it so that it cannot
+	// change the query.
 	Query *string `json:"query,omitempty"`
 
 	// range: the window.
@@ -3618,7 +3641,7 @@ type NavigateSpec struct {
 	// list, events: search text.
 	Search *Text `json:"search,omitempty"`
 
-	// tab: the tab id.
+	// tab: the tab id. page: the tab of a tabs block to open it at (1.1).
 	Tab *Id `json:"tab,omitempty"`
 
 	// list of a kind, a page of this plugin, the cluster overview, the events page,
@@ -4102,6 +4125,25 @@ func (j *ReferencesSource) UnmarshalJSON(value []byte) error {
 // true for every data source, or the names to run again.
 type RefreshTargets interface{}
 
+// How a quantity is formatted: cpu, bytes, count or auto as the bare word, where
+// auto decides from the suffix (m is cpu, Ki, M and so on are bytes); anything
+// else is a CEL expression yielding one of them.
+type RowUnit string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *RowUnit) UnmarshalJSON(value []byte) error {
+	type Plain RowUnit
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "", 1)
+	}
+	*j = RowUnit(plain)
+	return nil
+}
+
 // The vocabulary version the file needs: ui/1 or ui/1.N (section 9). The schema
 // accepts any minor of major 1; the loader refuses a file that uses an element
 // this host does not know, naming the version it needs.
@@ -4445,6 +4487,36 @@ func (j *StepItem) UnmarshalJSON(value []byte) error {
 		return err
 	}
 	*j = StepItem(plain)
+	return nil
+}
+
+// A sum for each value of another cell, the 50 largest.
+type SumBy struct {
+	// The value that the rows of a sum share; reads the row only.
+	By Cel `json:"by"`
+
+	// What to add up; reads the row only.
+	Of CelQuantity `json:"of"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SumBy) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["by"]; raw != nil && !ok {
+		return fmt.Errorf("field by in SumBy: required")
+	}
+	if _, ok := raw["of"]; raw != nil && !ok {
+		return fmt.Errorf("field of in SumBy: required")
+	}
+	type Plain SumBy
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = SumBy(plain)
 	return nil
 }
 
@@ -4991,6 +5063,9 @@ func (j *Tone) UnmarshalJSON(value []byte) error {
 
 // A tree node.
 type TreeNode struct {
+	// More values, after value.
+	Accessories []Value `json:"accessories,omitempty"`
+
 	// Its icon.
 	Icon *Icon `json:"icon,omitempty"`
 
@@ -5020,6 +5095,9 @@ func (j *TreeNode) UnmarshalJSON(value []byte) error {
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if len(plain.Accessories) > 4 {
+		return fmt.Errorf("field %s length: must be <= %d", "accessories", 4)
 	}
 	*j = TreeNode(plain)
 	return nil
@@ -5541,15 +5619,20 @@ func (j *ValueShared) UnmarshalJSON(value []byte) error {
 // and become constant filter terms; filter, facets and sums read only the row and
 // are cells.
 type View struct {
+	// Constants for the filter; they may read the panel's object.
+	Args *CelArgs `json:"args,omitempty"`
+
 	// Counts by value: views.<v>.facets.<name> is a map of value to count (top 50);
-	// views.<v>.missing.<name> is how many rows it leaves out.
+	// views.<v>.missing.<name> is how many rows it leaves out. A list counts under
+	// each of its items, as often as it has it.
 	Facets *map[string]Cel `json:"facets,omitempty"`
 
 	// Only selectors the engine allow-lists, such as
 	// involvedObject.uid=${metadata.uid} for Events.
 	FieldSelector *Text `json:"fieldSelector,omitempty"`
 
-	// Rows to keep; reads the row only.
+	// Rows to keep; reads the row only, and args in comparisons joined with &&:
+	// <value of the row> == args.x, or <value of the row> in args.x for a list.
 	Filter *CelBool `json:"filter,omitempty"`
 
 	// The kind; needs list and watch.
@@ -5569,8 +5652,8 @@ type View struct {
 
 	// Sums over the rows of a number or a quantity: views.<v>.sums.<name>, exact, a
 	// quantity when one of them is; views.<v>.missing.<name> is how many rows it
-	// leaves out.
-	Sums *map[string]CelQuantity `json:"sums,omitempty"`
+	// leaves out. With by, a map of value to sum.
+	Sums *map[string]interface{} `json:"sums,omitempty"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.

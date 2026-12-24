@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -128,6 +129,8 @@ func (k kinds) Resolve(group, kind string) (string, bool) {
 }
 
 func (k kinds) Served(gvr string) bool { return k[gvr].Kind != "" }
+
+func (k kinds) Kind(gvr string) string { return k[gvr].Kind }
 
 func (k kinds) ClusterScoped(gvr string) bool { return k.Served(gvr) && !k[gvr].Namespaced }
 
@@ -282,7 +285,7 @@ func caseBindings(t testing.TB, tmpl *Template, plugin, version string, in caseI
 			}
 			return answers[orText(q.Query, "usage "+q.Usage)]
 		}
-		for _, r := range Sources(t.Context(), tmpl, b) {
+		for _, r := range Sources(t.Context(), tmpl, b) { // no fixture has queries of what others gave
 			if r.Kind == "metric" && r.Failed == nil {
 				if b.Data == nil {
 					b.Data = map[string]DataResult{}
@@ -414,8 +417,10 @@ func runModelCases(t *testing.T, dir string, tmpl *Template, plugin, version str
 				perms := ManifestPermissions(manifest(t, orText(conformanceManifests[plugin], specSnippetManifest)))
 				cluster := clusterOf(t, in)
 				given := b.Data
-				b.Data = ResolveSources(context.Background(), Sources(context.Background(), tmpl, b), cluster, perms)
-				maps.Copy(b.Data, given)
+				for range tmpl.SourceLevels() {
+					b.Data = ResolveSources(context.Background(), Sources(context.Background(), tmpl, b), cluster, perms)
+					maps.Copy(b.Data, given)
+				}
 				r = WithReads(context.Background(), b, cluster, perms, evaluate)
 			}
 			if r.Model == nil {
@@ -448,7 +453,11 @@ func conformanceSet(t testing.TB, name string) *Set {
 		}
 	}
 	set := loadPlugin(t, plugin(t, files), manifest(t, conformanceManifests[name]))
-	testza.AssertEqual(t, "", problemLines(set.Problems))
+	testza.AssertEqual(t, "", problemLines(slices.DeleteFunc(slices.Clone(set.Problems), func(p Problem) bool {
+		// Of a list with more than about 50 items, more than a pod has containers or
+		// a report results, such a cell may fail, and is then counted as left out.
+		return strings.HasPrefix(p.Path, "/views/") && strings.Contains(p.Message, "its worst case may cost")
+	})))
 	return set
 }
 

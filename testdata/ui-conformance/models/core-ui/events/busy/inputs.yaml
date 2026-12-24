@@ -1,0 +1,7 @@
+host: {clusterName: prod}
+kinds:
+  core.v1.pods: {kind: Pod, namespaced: true}
+  core.v1.nodes: {kind: Node}
+  core.v1.persistentvolumeclaims: {kind: PersistentVolumeClaim, namespaced: true}
+  apps.v1.deployments: {kind: Deployment, namespaced: true}
+  apps.v1.replicasets: {kind: ReplicaSet, namespaced: true}

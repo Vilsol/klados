@@ -61,7 +61,12 @@ type cellCond struct {
 
 func (c *cellCond) holds(cell realtime.Cell) bool {
 	if c.term != nil {
-		return c.term.Holds(cell) != c.term.Negated
+		// normalFilter sorted them; there may be hundreds.
+		v, ok := cell.FacetValue()
+		if ok {
+			_, ok = slices.BinarySearch(c.term.Values, v)
+		}
+		return ok != c.term.Negated
 	}
 	return cell.Kind() == realtime.CellBool && cell.Bool()
 }
@@ -127,8 +132,14 @@ func newMember(f *family, filter realtime.Filter, key string) *member {
 		status: realtime.Status{State: realtime.StateSyncing, Since: time.Now()}}
 	m.lower()
 	m.conditions()
-	if filter.CEL != "" {
-		m.releaseReq, m.reqErr = f.views.proj.Require(f.scope.GVR, []string{realtime.CELCellID(filter.CEL)})
+	var cel []string
+	for _, c := range m.conds {
+		if realtime.IsCELCellID(c.id) {
+			cel = append(cel, c.id)
+		}
+	}
+	if len(cel) > 0 {
+		m.releaseReq, m.reqErr = f.views.proj.Require(f.scope.GVR, cel)
 	}
 	return m
 }
@@ -311,7 +322,7 @@ func (m *member) Facets(reqs []realtime.FacetRequest) []realtime.FacetResult {
 	for i, req := range reqs {
 		keys[i].kind = req.Kind
 		switch req.Kind {
-		case realtime.FacetLabelValue, realtime.FacetAnnotationValue, realtime.FacetCell:
+		case realtime.FacetLabelValue, realtime.FacetAnnotationValue, realtime.FacetCell, realtime.FacetItems:
 			keys[i].key = req.Key
 		}
 	}
@@ -320,15 +331,13 @@ func (m *member) Facets(reqs []realtime.FacetRequest) []realtime.FacetResult {
 	return out
 }
 
-func (m *member) Sums(ids []string) []realtime.SumResult {
-	keys := make([]tallyKey, len(ids))
-	for i, id := range ids {
-		keys[i] = tallyKey{kind: tallySum, key: id}
+func (m *member) Sums(reqs []realtime.SumRequest) []realtime.SumResult {
+	keys := make([]tallyKey, len(reqs))
+	for i, req := range reqs {
+		keys[i] = tallyKey{kind: tallySum, key: req.Key, by: req.By}
 	}
-	out := make([]realtime.SumResult, len(ids))
-	m.read(keys, func(i int, t *tally) {
-		out[i] = realtime.SumResult{Value: t.sum.value(), Rows: t.rows, Rest: t.rest}
-	})
+	out := make([]realtime.SumResult, len(reqs))
+	m.read(keys, func(i int, t *tally) { out[i] = t.sums(reqs[i]) })
 	return out
 }
 

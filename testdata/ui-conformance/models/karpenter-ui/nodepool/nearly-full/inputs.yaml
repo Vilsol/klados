@@ -1,2 +1,2 @@
 object: nodepool.yaml
-views: {claims: {count: 12, facets: {ready: {"True": 11, "False": 1}, drifted: {"True": 2}}}}
+views: {claims: {count: 12, facets: {ready: {"True": 11, "False": 1}, drifted: {"True": 2}}, sums: {cores: {m7i.2xlarge: 64, c7g.4xlarge: 32, unknown: "0"}}}}

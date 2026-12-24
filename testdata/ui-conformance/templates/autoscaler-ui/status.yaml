@@ -1,6 +1,6 @@
 # Row 35 of docs/PLUGIN_UI.md, section 12: what cluster-autoscaler (1.30 and later)
 # says of itself in a ConfigMap, as YAML in one of its keys.
-schema: ui/1.0
+schema: ui/1.1
 slot: page
 id: status
 label: Cluster autoscaler
@@ -27,7 +27,7 @@ blocks:
     group:
       blocks:
         - when: "let.probed != '' && t(let.probed) < host.now - duration('5m')"
-          callout: {tone: warn, title: It has not looked at the cluster for a while, body: "It writes its status every few seconds; the last one is ${formatDuration(host.now - t(let.probed), 1)} old."}
+          callout: {tone: warn, title: It has not looked at the cluster for a while, body: "It writes its status every few seconds; the last one is from ${time(let.probed)}."}
         - stats:
             items:
               - {label: Health, value: {badge: "let.wide.?health.?status.orValue('Unknown')", tone: "let.wide.?health.?status.orValue('') == 'Healthy' ? 'ok' : 'error'"}}

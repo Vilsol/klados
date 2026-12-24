@@ -3,8 +3,12 @@ package ui
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/resource"
 )
 
 // Host blocks (4.7), forms and inputs (4.8) and dialogs (4.9): resolved as
@@ -56,6 +60,10 @@ func (ev *ev) hostBlock(t string, n *pnode, s *bind, k string) *Block {
 	}
 	switch t {
 	case "events":
+		if spec.has("kinds") {
+			ev.eventsOfMany(b, spec, s, &e)
+			break
+		}
 		b.For = refOf("for", true)
 		b.Types = append(b.Types, spec.get("types").strsOrNil()...)
 		b.Compact = spec.litBool("compact", false)
@@ -122,6 +130,105 @@ func (ev *ev) hostBlock(t string, n *pnode, s *bind, k string) *Block {
 		}
 	}
 	return ev.failed(b, &e)
+}
+
+const (
+	eventsGVR = "core.v1.events"
+	// The events of many objects that a block shows, the newest.
+	eventsShown, maxEventsShown = 200, 500
+	// The cells of an event by which the engine selects it: its type, the uid of the
+	// object that it is about, and the kind of that, as eventKind writes it.
+	eventType = "self.?type.orValue('')"
+	eventUID  = "self.?involvedObject.?uid.orValue('')"
+	eventOf   = "self.?involvedObject.?kind.orValue('') + '.' + (self.?involvedObject.?apiVersion.orValue('').contains('/') ? self.involvedObject.apiVersion.split('/')[0] : '')"
+)
+
+// eventsOfMany resolves events with kinds to a query of the engine. The plugin
+// chooses only by what the loader checked its permissions for: constants of the
+// template, and with ownedBy the objects that a walk over those kinds finds.
+func (ev *ev) eventsOfMany(b *Block, spec *pnode, s *bind, e *el) {
+	kinds := spec.get("kinds").strs
+	q := map[string]any{}
+	var uids, names []string
+	owned := spec.has("ownedBy")
+	if owned {
+		source := &pnode{f: map[string]*field{"ownership": {node: &pnode{f: map[string]*field{"root": spec.get("ownedBy"), "kinds": spec.get("kinds")}}}}}
+		w, r := ev.walkFrom(source, s, MaxCompared)
+		if !e.take(r) {
+			return
+		}
+		if len(w.nodes) == 0 {
+			e.take(res{st: stUnavailable, msg: fmt.Sprintf("%s: ownedBy is empty", ev.t.File)})
+			return
+		}
+		root := w.nodes[0].ref
+		q["context"], q["gvr"], names = ev.in.Host.ClusterID, eventsGVR, []string{root.Name + " and what it owns"}
+		if root.Namespace != "" {
+			q["namespaces"] = []string{root.Namespace}
+		}
+		// A template can make up an object with any uid: the kinds hold it to those
+		// that the loader checked.
+		kinds = append([]string{root.GVR}, kinds...)
+		for _, n := range w.nodes {
+			meta, _ := n.obj["metadata"].(map[string]any)
+			if uid, _ := meta["uid"].(string); uid != "" {
+				uids = append(uids, ev.ident(uid))
+			}
+		}
+	} else {
+		var ok bool
+		if q, ok = ev.viewQuery(spec, s, e); !ok {
+			return
+		}
+		q["gvr"] = eventsGVR
+	}
+	var of, called []string
+	known := false
+	for _, gvr := range kinds {
+		g, _ := resource.ParseGVR(gvr)
+		if kind := ev.kindOf(gvr); kind != "" {
+			of, called = append(of, kind+"."+g.Group), append(called, kind)
+		} else {
+			known = known || ev.in.Kinds != nil && !ev.in.Kinds.Served(gvr)
+		}
+	}
+	if len(of) == 0 {
+		// Until it is known what the cluster serves, there is nothing to ask for.
+		if e.take(res{st: stPending}); known {
+			e.take(res{st: stUnavailable, msg: "The cluster does not serve " + strings.Join(kinds, ", ")})
+		}
+		return
+	}
+	if !owned {
+		if names = called; len(names) > 3 {
+			names = []string{strconv.Itoa(len(names)) + " kinds"}
+		}
+	}
+	term := func(cell string, values []string) map[string]any {
+		return map[string]any{"field": "FIELD_CELL", "key": realtime.CELCellID(cell), "values": values}
+	}
+	terms := []any{term(eventOf, of)}
+	if owned {
+		terms = append(terms, term(eventUID, uids))
+	}
+	if types := spec.get("types").strsOrNil(); len(types) == 1 {
+		b.Types, terms = types, append(terms, term(eventType, types))
+	}
+	q["filter"], q["sort"] = map[string]any{"terms": terms}, map[string]any{"columnId": "Last seen", "descending": true}
+	b.Query, b.About = q, ev.out(strings.Join(names, ", "))
+	b.Compact = spec.litBool("compact", false)
+	b.Limit = min(spec.litInt("limit", eventsShown), maxEventsShown)
+	if b.Compact {
+		b.Limit = min(spec.litInt("limit", 5), maxEventsShown)
+	}
+}
+
+// kindOf is what the objects of gvr call themselves, "" while that is not known.
+func (ev *ev) kindOf(gvr string) string {
+	if ev.in.Kinds == nil {
+		return ""
+	}
+	return ev.in.Kinds.Kind(gvr)
 }
 
 func (f *field) strsOrNil() []string {

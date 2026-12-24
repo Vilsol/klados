@@ -440,7 +440,11 @@ func (ev *ev) quantityValue(v *Value, n *pnode, s *bind, e *el) {
 		e.take(ev.fail(f.expr, stError, err.Error(), "type"))
 		return
 	}
-	unit, base := orText(n.litString("unit"), "auto"), n.litString("base")
+	unit, ur := ev.word(n.get("unit"), s, units, "auto")
+	base, br := ev.word(n.get("base"), s, []string{"binary", "decimal"}, "")
+	if !e.take(ur) || !e.take(br) {
+		return
+	}
 	val := q.AsApproximateFloat64()
 	v.Value, v.d().Raw, v.Sort = val, ev.out(q.String()), val
 	text := quantityText(q, unit, base)
@@ -468,6 +472,9 @@ func (ev *ev) quantityValue(v *Value, n *pnode, s *bind, e *el) {
 	}
 	v.Text = ev.out(text)
 }
+
+// units are those of a quantity.
+var units = []string{"cpu", "bytes", "count", "auto"}
 
 func (ev *ev) boolValue(v *Value, n *pnode, s *bind, e *el) {
 	f := n.get("bool")
@@ -601,7 +608,10 @@ func share(a, b float64) (frac, order float64) {
 
 func (ev *ev) meterValue(v *Value, n *pnode, s *bind, e *el) {
 	m := n.child("meter")
-	unit := orText(n.litString("unit"), "auto")
+	unit, ur := ev.word(n.get("unit"), s, units, "auto")
+	if !e.take(ur) {
+		return
+	}
 	read := func(f *field) (float64, bool, bool) {
 		r := ev.eval(f.expr, s)
 		if !e.take(r) {

@@ -11,8 +11,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 root=$(realpath ../..)
 declare -A patches=(
-	[go-gui]="$(ls ../../spikes/nativeui/gogui/patches/*.patch ../../spikes/nativeui/shell/patches/*.patch patches/*.patch)"
-	[go-glyph]="$(ls patches/go-glyph/*.patch)"
+	# In this order: the later ones change what the first ones did.
+	[go-gui]="$(echo ../../spikes/nativeui/{gogui,shell}/patches/*.patch patches/*.patch)"
+	[go-glyph]="$(echo patches/go-glyph/*.patch)"
 )
 modules=()
 for name in go-gui go-glyph; do

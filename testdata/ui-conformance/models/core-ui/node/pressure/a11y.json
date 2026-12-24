@@ -1,12 +1,12 @@
 [
   {"role":"field","name":"CPU requested","children":[
-    {"role":"meter","name":"CPU requested","value":2.6}
+    {"role":"meter","name":"CPU requested","value":3.4}
   ]},
   {"role":"field","name":"Memory requested","children":[
-    {"role":"meter","name":"Memory requested","value":14092861440}
+    {"role":"meter","name":"Memory requested","value":25769803776}
   ]},
   {"role":"field","name":"Pods","children":[
-    {"role":"meter","name":"Pods","value":2}
+    {"role":"meter","name":"Pods","value":31}
   ]},
   "Capacity",
   {"role":"grid","name":"Capacity","children":[
@@ -29,7 +29,7 @@
         {"role":"text","name":"3.92 cores","description":"3920m"}
       ]},
       {"role":"gridcell","children":[
-        "4"
+        "4 cores"
       ]}
     ]},
     {"role":"row","children":[
@@ -37,7 +37,7 @@
         "ephemeral-storage"
       ]},
       {"role":"gridcell","children":[
-        {"role":"text","name":"92.3G","description":"92346123456"}
+        {"role":"text","name":"86 GiB","description":"92346123456"}
       ]},
       {"role":"gridcell","children":[
         {"role":"text","name":"100 GiB","description":"100Gi"}

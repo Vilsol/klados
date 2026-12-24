@@ -5,6 +5,11 @@
   "label": "Rules",
   "blocks": [
     {
+      "t": "callout",
+      "k": "0",
+      "state": "pending"
+    },
+    {
       "t": "repeat",
       "k": "2",
       "total": 1,
@@ -62,9 +67,7 @@
                         },
                         {
                           "t": "badge",
-                          "text": "Unknown",
-                          "tone": "neutral",
-                          "sort": "Unknown"
+                          "state": "pending"
                         },
                         {
                           "t": "badge",
@@ -92,9 +95,7 @@
                         },
                         {
                           "t": "badge",
-                          "text": "Unknown",
-                          "tone": "neutral",
-                          "sort": "Unknown"
+                          "state": "pending"
                         },
                         {
                           "t": "badge",
@@ -122,9 +123,7 @@
                         },
                         {
                           "t": "badge",
-                          "state": "empty",
-                          "tone": "neutral",
-                          "empty": "—"
+                          "state": "pending"
                         },
                         {
                           "t": "badge",

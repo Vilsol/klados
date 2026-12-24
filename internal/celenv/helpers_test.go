@@ -176,6 +176,7 @@ func TestQuantityHelpers(t *testing.T) {
 		{"percent(9223372036854775807, 1)", nil, "percent: out of range"},
 
 		{"formatQuantity('1536Mi')", "1.5 GiB", ""},
+		{"formatQuantity(1536, 'bytes') + formatQuantity(1536, 'count') + formatQuantity(1536, 'cpu')", "1.5 KiB1.5k1536", ""},
 		{"formatQuantity('1Gi')", "1 GiB", ""},
 		{"formatQuantity('512Ki')", "512 KiB", ""},
 		{"formatQuantity('1047552Ki')", "1023 MiB", ""},

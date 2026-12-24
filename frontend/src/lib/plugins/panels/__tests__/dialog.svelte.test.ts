@@ -358,6 +358,18 @@ describe("an open dialog keeps what was typed", () => {
     expect(valueOf(box("name"))).toBe("mine");
   });
 
+  it("and has the panel that is opened again know it, though the one before had it already", async () => {
+    await typed();
+    await waitFor(() => expect(inputs().at(-1)).toEqual({name: "mine"}));
+    const before = opened();
+    session.send({case: "subError", value: {kind: SubKind.PANEL, id: before?.panelId ?? 0, code: ErrorCode.NOT_FOUND, message: 'plugin "p" is not installed'}});
+    await user.click(await screen.findByRole("button", {name: "Try again"}));
+    await waitFor(() => expect(opened()).not.toBe(before));
+    await say(simple());
+    await waitFor(() => expect(session.of("updatePanelInput").at(-1)?.panelId).toBe(opened()?.panelId));
+    expect(inputs().at(-1)).toEqual({name: "mine"});
+  });
+
   it("when its template does not apply any more, and shows nothing that the user may not see", async () => {
     await typed();
     await say(null);

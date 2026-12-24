@@ -200,7 +200,8 @@ func (w *tw) childScope(owner, key string, parent *node, sc scope, path []string
 		case "when", "label":
 			return w.headerScope(), false
 		case "data":
-			return w.dataScope("a data source"), false
+			// It may read another one (sourceOrder).
+			return w.dataScope("a data source").with(func(s *scope) { s.data = true }), false
 		case "views":
 			return w.dataScope("a view's namespaces, labelSelector, ownerUid and names"), false
 		case "let":
@@ -219,7 +220,11 @@ func (w *tw) childScope(owner, key string, parent *node, sc scope, path []string
 		return sc, false
 	case "View":
 		if key == "filter" || key == "facets" || key == "sums" {
-			return cellScope("a view's filter, facets and sums", w.viewGVR(parent)), false
+			s := cellScope("a view's filter, facets and sums", w.viewGVR(parent))
+			if key == "filter" && parent.has("args") {
+				s.items = []string{nArgs}
+			}
+			return s, false
 		}
 	case "LookupAll":
 		if key == "filter" {

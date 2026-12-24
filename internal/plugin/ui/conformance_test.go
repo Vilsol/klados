@@ -48,7 +48,7 @@ func TestConformanceTemplatesLoadClean(t *testing.T) {
 			}
 		})
 	}
-	testza.AssertEqual(t, 40, total)
+	testza.AssertEqual(t, 41, total)
 }
 
 // The complete plugin of section 13 loads clean, with its manifest.
@@ -83,6 +83,8 @@ const specSnippetManifest = `{"schemaVersion": 1, "name": "spec-examples", "vers
 		{"group": "", "version": "v1", "resource": "pods", "verbs": ["get", "list", "watch"]},
 		{"group": "apps", "version": "v1", "resource": "replicasets", "verbs": ["list", "watch"]},
 		{"group": "velero.io", "version": "v1", "resource": "backups", "verbs": ["create"]},
+		{"group": "cert-manager.io", "version": "v1", "resource": "certificaterequests", "verbs": ["list", "watch"]},
+		{"group": "acme.cert-manager.io", "version": "v1", "resource": "orders", "verbs": ["list", "watch"]},
 		{"group": "argoproj.io", "version": "v1alpha1", "resource": "rollouts", "verbs": ["get", "list", "watch", "patch"]},
 		{"group": "kustomize.toolkit.fluxcd.io", "version": "v1", "resource": "kustomizations", "verbs": ["get", "list", "watch", "patch"]}]},
 	"extensions": {"ui": ["ui/"], "enrichers": {"wasm": "plugin.wasm", "gvrs": []}, "data": [{"name": "heat"}]}}`
@@ -95,6 +97,7 @@ type specSnippet struct{ kind, slot, gvr, name, extra string }
 var specSnippets = map[string]specSnippet{
 	"3.4.1#1":  {"templateBody", "detailTab", "core.v1.serviceaccounts", "", ""},
 	"3.4.2#1":  {"templateBody", "detailTab", "core.v1.pods", "", ""},
+	"3.4.3#1":  {"templateBody", "detailTab", "cert-manager.io.v1.certificates", "", ""},
 	"4.3.1#1":  {"fieldItems", "detailTab", "kustomize.toolkit.fluxcd.io.v1.kustomizations", "", ""},
 	"4.3.2#1":  {"values", "detailTab", "core.v1.pods", "cert-manager-ui", ""},
 	"4.3.3#1":  {"values", "detailTab", "kustomize.toolkit.fluxcd.io.v1.kustomizations", "", ""},

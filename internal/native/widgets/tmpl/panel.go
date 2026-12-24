@@ -157,6 +157,8 @@ type Panel struct {
 	graphs  map[string]*graphed
 	// pictures are the regions of pictures where the keyboard was.
 	pictures map[string]*panelview.Stop
+	// drawings are the SVG files of images as klados writes them.
+	drawings map[drawingFile]string
 	menu     string
 	asking   *panelview.Question
 	sighted  string // what had the keyboard when it was brought into sight
@@ -193,7 +195,7 @@ func New(ctx context.Context, opt Options) *Panel {
 	}
 	p := &Panel{
 		ctx: ctx, opt: opt, used: map[string]int{}, memo: map[memoKey]*memoized{},
-		secrets: map[string]*secret{}, hosts: map[hostKey]*hosted{}, shown: map[string]uint64{}, views: map[string]*viewed{}, longs: map[string]*long{}, charts: map[string]*charted{}, spans: map[string]*shared{}, wishes: map[string]*wish{}, spots: map[string]*spot{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, trees: map[string]*panelview.TreeState{}, graphs: map[string]*graphed{}, pictures: map[string]*panelview.Stop{}, stops: map[string]kept{}, forms: map[string]*formView{},
+		secrets: map[string]*secret{}, hosts: map[hostKey]*hosted{}, shown: map[string]uint64{}, views: map[string]*viewed{}, longs: map[string]*long{}, charts: map[string]*charted{}, spans: map[string]*shared{}, wishes: map[string]*wish{}, spots: map[string]*spot{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, trees: map[string]*panelview.TreeState{}, graphs: map[string]*graphed{}, pictures: map[string]*panelview.Stop{}, drawings: map[drawingFile]string{}, stops: map[string]kept{}, forms: map[string]*formView{},
 	}
 	p.actions = panelview.NewActions(p.window())
 	return p

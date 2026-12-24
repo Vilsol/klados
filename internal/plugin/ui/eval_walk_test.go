@@ -134,7 +134,7 @@ func TestOwnership_SaysWhatIsMissing(t *testing.T) {
 	o.syncing = []string{"core.v1.pods"}
 	r = walkOver(t, ownershipTree, o)
 	eq(t, "Pod web-1\n  Secret tls\n", outline(r.Model.Blocks[0].Nodes, ""))
-	testza.AssertEqual(t, []string{notReadYet}, r.Model.Notices)
+	testza.AssertEqual(t, []string{NotReadYet}, r.Model.Notices)
 
 	r = walkOver(t, strings.Replace(ownershipTree, "}}}", "}}, maxNodes: 2}", 1), shop(t))
 	eq(t, "Pod web-1\n  Secret tls\n", outline(r.Model.Blocks[0].Nodes, ""))

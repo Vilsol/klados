@@ -44,8 +44,18 @@
       "state": "pending"
     },
     {
-      "t": "table",
+      "t": "text",
       "k": "2",
+      "state": "pending"
+    },
+    {
+      "t": "table",
+      "k": "3",
+      "state": "pending"
+    },
+    {
+      "t": "table",
+      "k": "4",
       "source": "view",
       "columns": [
         {
@@ -174,7 +184,7 @@
       "empty": "Nothing fails",
       "onRowClick": {
         "t": "action",
-        "k": "2:onRowClick",
+        "k": "4:onRowClick",
         "id": "open",
         "label": "Open",
         "kind": "open",

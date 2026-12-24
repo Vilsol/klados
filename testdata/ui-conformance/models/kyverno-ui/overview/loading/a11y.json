@@ -18,6 +18,8 @@
     ]}
   ]},
   {"role":"img","name":"Loading","busy":true},
+  {"role":"img","name":"Loading","busy":true},
+  {"role":"img","name":"Loading","busy":true},
   {"role":"searchbox","name":"Search Table"},
   {"role":"grid","name":"Table","busy":true,"children":[
     {"role":"row","children":[

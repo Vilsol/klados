@@ -10,9 +10,11 @@ import (
 	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/native/widgets/timeline"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/detail"
+	"github.com/Vilsol/klados/internal/ui/events"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/panelview"
 )
@@ -29,6 +31,9 @@ func init() {
 	})
 	Register("events", func(at Place, b *panelview.Block) gui.View {
 		d := b.V.(*model.BlockEvents)
+		if d.Query != nil {
+			return at.eventsOfMany(b.Key, d)
+		}
 		return at.host(b.Key, detail.Events, "Events of ", "", d.For, func(at Place, id string, h *hosted) []gui.View { return at.events(id, h, d) })
 	})
 	Register("codeSource", func(at Place, b *panelview.Block) gui.View {
@@ -64,6 +69,39 @@ type hosted struct {
 	close  context.CancelFunc
 	locked string           // why its object cannot be edited
 	text   *model.BlockCode // of an object that is only read
+
+	// Of the events of many objects: when they were, and the range that is chosen.
+	time   *timeline.View
+	when   *events.Timeline
+	chosen events.Range
+}
+
+// eventsOfMany are those that the host's query finds.
+func (at Place) eventsOfMany(k string, d *model.BlockEvents) gui.View {
+	p, muted := at.Panel, Ink{Size: small, Color: at.Colors.Muted}
+	if refused := p.opt.Site.View(events.GVR); refused != "" {
+		return at.Text(because("Not available", refused), muted)
+	}
+	_, q, err := panelview.ReadQuery(d.Query)
+	if err != nil {
+		return at.Text(because("Not available", err.Error()), muted)
+	}
+	key := hostKey{k: k, block: detail.Events}
+	h, id := p.hosts[key], at.ID(k)
+	if h == nil {
+		h = &hosted{open: map[string]bool{}, Host: p.opt.Site.OpenEvents(p.ctx, q, func() { p.w.InvalidateLayout() })}
+		h.time = timeline.New(timeline.Options{ID: id + ":time", Now: at.Now, OnEnter: func(*gui.Window) {}, OnRange: func(w *gui.Window, r events.Range) {
+			h.chosen = r
+			w.InvalidateLayout()
+		}})
+		p.hosts[key] = h
+	}
+	h.Ask(q)
+	h.Start(p.ctx)
+	h.frame, h.id = p.frame, id
+	label := "Events of " + panelview.Plain(panelview.Or(d.About, ""))
+	return at.group(gui.ContainerCfg{ID: id, Spacing: gui.SpacingPx(12), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: label}},
+		append([]gui.View{at.Text(label, muted)}, at.events(id, h, d)...)...)
 }
 
 // host draws a block about an object once there is one, and keeps it when the
@@ -412,12 +450,17 @@ func (at Place) virtual(id string, n int, key func(int) string, row func(int) gu
 	})}
 }
 
-// eventColumns are the columns of the table of events; the message has what the
-// others leave.
-var eventColumns = []struct {
+type eventColumn struct {
 	name  string
 	width float32
-}{{"Type", 92}, {"Reason", 128}, {"Message", 0}, {"Count", 52}, {"First seen", 84}, {"Last seen", 84}, {"Source", 128}}
+}
+
+// eventColumns are the columns of the table of events; the message has what the
+// others leave.
+var eventColumns = []eventColumn{{"Type", 92}, {"Reason", 128}, {"Message", 0}, {"Count", 52}, {"First seen", 84}, {"Last seen", 84}, {"Source", 128}}
+
+// manyColumns are those of events that are about many objects.
+var manyColumns = []eventColumn{{"Type", 92}, {"Reason", 128}, {"Object", 192}, {"Message", 0}, {"Count", 52}, {"Last seen", 84}}
 
 // eventTable is how wide a panel is that has room for the table.
 const eventTable = 720
@@ -429,7 +472,7 @@ func (at Place) events(id string, h *hosted, d *model.BlockEvents) []gui.View {
 	for i, t := range d.Types {
 		types[i] = string(t)
 	}
-	all := h.Chosen(types...)
+	all, many := h.Chosen(types...), d.Query != nil
 	switch {
 	case rest.Blocked:
 		return []gui.View{at.Text(rest.Message, Ink{Size: medium, Color: c.Tones[list.Bad].Text})}
@@ -438,26 +481,51 @@ func (at Place) events(id string, h *hosted, d *model.BlockEvents) []gui.View {
 	case len(all) == 0:
 		return []gui.View{at.Text("No events found.", muted)}
 	}
-	total, chosen := len(all), all
-	if len(types) == 0 {
+	total, chosen, limit := len(all), all, panelview.Or(d.Limit, 0)
+	if len(types) == 0 || many {
 		total = h.Total
 	}
 	warnings := h.Chosen("Warning")
+	compact := panelview.Or(d.Compact, false)
+	var out []gui.View
+	if many {
+		newest := all[:min(len(all), limit)]
+		h.when = events.TimelineOf(len(newest), func(i int) (time.Time, bool) { return newest[i].Last, newest[i].Warning }, at.Now(), h.when)
+		if !compact {
+			h.time.Set(h.when, h.chosen, h.when.Back(at.Now()))
+			out = append(out, h.time.View(at.Panel.w))
+		}
+		during := func(of []detail.Event) (in []detail.Event) {
+			for _, e := range of {
+				if h.chosen.Has(e.Last, h.when) {
+					in = append(in, e)
+				}
+			}
+			return in
+		}
+		if !h.chosen.IsZero() {
+			chosen, warnings = during(newest), during(warnings)
+		}
+	}
 	if len(types) > 0 && types[0] != "Warning" {
 		warnings = nil
 	}
-	compact := panelview.Or(d.Compact, false)
 	if h.warnings && !compact {
 		chosen = warnings
 	}
 	shown := chosen
-	if limit := panelview.Or(d.Limit, 0); limit > 0 && limit < len(chosen) {
+	if limit > 0 && limit < len(chosen) {
 		shown = chosen[:limit]
+	}
+	// How many there are of what is shown: of many objects only the newest were read.
+	there := len(chosen)
+	if many && h.chosen.IsZero() && !h.warnings {
+		there = total
 	}
 	key := func(i int) string { return shown[i].UID }
 	short := func() []gui.View {
-		out := []gui.View{at.listOf(at.virtual(id+":rows", len(shown), key, func(i int) gui.View { return at.eventLine(id, &shown[i]) }))}
-		if n := len(chosen) - len(shown); n > 0 {
+		out := []gui.View{at.listOf(at.virtual(id+":rows", len(shown), key, func(i int) gui.View { return at.eventLine(id, &shown[i], many) }))}
+		if n := there - len(shown); n > 0 {
 			out = append(out, at.Text(list.Count(n)+" older not shown", Ink{Size: small, Color: c.Muted}))
 		}
 		return out
@@ -466,7 +534,7 @@ func (at Place) events(id string, h *hosted, d *model.BlockEvents) []gui.View {
 		return short()
 	}
 	says := counted(total, "event")
-	if len(shown) < len(chosen) {
+	if len(shown) < there {
 		says += ", the newest " + strconv.Itoa(len(shown)) + " shown"
 	}
 	head := []gui.View{at.fit(0, at.Line(says, muted, ""))}
@@ -483,14 +551,18 @@ func (at Place) events(id string, h *hosted, d *model.BlockEvents) []gui.View {
 		press.State = state
 		head = append(head, press.View(at, at.Silent(label, ink, false)))
 	}
-	out := []gui.View{at.wrap(8, append(head, at.ill(id+":ill", rest)...)...)}
+	out = append(out, at.wrap(8, append(head, at.ill(id+":ill", rest)...)...))
 	if at.Width < eventTable {
 		return append(out, short()...)
 	}
 
-	widths := make([]float32, len(eventColumns))
+	columns := eventColumns
+	if many {
+		columns = manyColumns
+	}
+	widths := make([]float32, len(columns))
 	left := at.Width - 2
-	for i, col := range eventColumns {
+	for i, col := range columns {
 		widths[i] = col.width
 		left -= col.width
 	}
@@ -501,8 +573,8 @@ func (at Place) events(id string, h *hosted, d *model.BlockEvents) []gui.View {
 		return gui.Column(bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: widths[i], Clip: true, Padding: gui.NewPadding(6, cellPad, 6, cellPad), A11YRole: gui.AccessRoleGridCell, Content: content}))
 	}
 	in := func(i int) Place { return at.In(max(widths[i], left*float32(1-min(int(widths[i]), 1))) - 2*cellPad) }
-	titles := make([]gui.View, len(eventColumns))
-	for i, col := range eventColumns {
+	titles := make([]gui.View, len(columns))
+	for i, col := range columns {
 		titles[i] = cell(i, in(i).Line(col.name, Ink{Size: small, Color: c.Muted}, ""))
 	}
 	rows := id + ":rows"
@@ -517,10 +589,16 @@ func (at Place) events(id string, h *hosted, d *model.BlockEvents) []gui.View {
 				if e.Warning {
 					reason.Color, fill = c.Tones[list.Warn].Text, c.Tones[list.Warn].Fill.WithOpacity(0.35)
 				}
-				return at.column(0, gui.Row(bare(gui.ContainerCfg{A11YRole: gui.AccessRoleGroup, Color: fill, Content: []gui.View{
-					cell(0, in(0).eventType(e)), cell(1, in(1).Text(e.Reason, reason)), cell(2, in(2).message(id, e)), cell(3, in(3).Line(list.Count(e.Count), Ink{Size: small}, "")),
-					cell(4, in(4).moment(e.First)), cell(5, in(5).moment(e.Last)), cell(6, in(6).Line(panelview.Plain(e.Source), Ink{Size: small, Color: c.Muted}, "")),
-				}})), at.line())
+				first := []gui.View{cell(0, in(0).eventType(e)), cell(1, in(1).Text(e.Reason, reason))}
+				count := func(i int) gui.View { return cell(i, in(i).Line(list.Count(e.Count), Ink{Size: small}, "")) }
+				var rest []gui.View
+				if many {
+					rest = []gui.View{cell(2, in(2).about(id, e)), cell(3, in(3).message(id, e)), count(4), cell(5, in(5).moment(e.Last))}
+				} else {
+					rest = []gui.View{cell(2, in(2).message(id, e)), count(3), cell(4, in(4).moment(e.First)), cell(5, in(5).moment(e.Last)),
+						cell(6, in(6).Line(panelview.Plain(e.Source), Ink{Size: small, Color: c.Muted}, ""))}
+				}
+				return at.column(0, gui.Row(bare(gui.ContainerCfg{A11YRole: gui.AccessRoleGroup, Color: fill, Content: append(first, rest...)})), at.line())
 			}),
 		},
 	}))
@@ -593,14 +671,26 @@ func (at Place) message(id string, e *detail.Event) gui.View {
 	return at.wrap(3, parts...)
 }
 
+// about is the object of an event.
+func (at Place) about(id string, e *detail.Event) gui.View {
+	if e.About.Ref.GVR == "" || at.Handlers().Open == nil {
+		return at.Text(panelview.Plain(e.About.Text), Ink{Size: small})
+	}
+	return at.opens(id+":"+e.UID+":about", panelview.Plain(e.About.Text), "", e.About.Ref)
+}
+
 // eventLine is an event where there is no room for the table.
-func (at Place) eventLine(id string, e *detail.Event) gui.View {
+func (at Place) eventLine(id string, e *detail.Event, many bool) gui.View {
 	c := at.Colors
 	reason := Ink{Size: small, Mono: true}
 	if e.Warning {
 		reason.Color = c.Tones[list.Warn].Text
 	}
+	line := []gui.View{at.fit(0, at.eventType(e)), at.fit(0, at.Line(e.Reason, reason, ""))}
+	if many {
+		line = append(line, at.fit(0, at.about(id, e)))
+	}
 	return gui.Column(bare(gui.ContainerCfg{A11YRole: gui.AccessRoleListItem, Padding: gui.NewPadding(4, 0, 6, 0), Spacing: gui.SpacingPx(2), Content: []gui.View{
-		at.wrap(8, at.fit(0, at.eventType(e)), at.fit(0, at.Line(e.Reason, reason, ""))), at.message(id, e), at.fit(0, at.moment(e.Last)),
+		at.wrap(8, line...), at.message(id, e), at.fit(0, at.moment(e.Last)),
 	}}))
 }

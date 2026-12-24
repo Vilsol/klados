@@ -508,6 +508,8 @@ func SortCellID(columnID string) string { return "sort:" + columnID }
 // against the enriched object (the filter predicate of Filter.CEL).
 func CELCellID(expr string) string { return "cel:" + expr }
 
+func IsCELCellID(id string) bool { return strings.HasPrefix(id, "cel:") }
+
 // IsDerivedCellID reports whether id is a derived cell, one that exists only
 // while some View requires it.
 func IsDerivedCellID(id string) bool {

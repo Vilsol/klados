@@ -13,7 +13,9 @@
       "Passes"
     ]}
   ]},
-  "Namespaces with objects that fail",
+  "Failures by policy",
+  "Nothing fails",
+  "Failures by namespace",
   "Nothing fails",
   {"role":"searchbox","name":"Search Table"},
   {"role":"grid","name":"Table","busy":true,"children":[

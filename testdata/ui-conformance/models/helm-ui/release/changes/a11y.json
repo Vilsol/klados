@@ -24,24 +24,9 @@
     "The last action failed",
     "Upgrade \"web\" failed: post-upgrade hooks failed: job web-migrate: BackoffLimitExceeded"
   ]},
-  {"role":"region","name":"Changes since revision 2","children":[
-    {"role":"heading","name":"Changes since revision 2","level":3},
-    {"role":"button","name":"Close"},
-    "Revision 2 Revision 3",
-    {"role":"group","name":"Revision 2 Revision 3","children":[
-      {"role":"code","children":[
-        "3 unchanged lines",
-        "name: web",
-        "spec:",
-        "ports:",
-        {"role":"deletion","name":"    - port: 80"},
-        {"role":"insertion","name":"    - port: 8080"}
-      ]}
-    ]},
-    {"role":"button","name":"Show unchanged lines"}
-  ]},
   {"role":"tablist","children":[
     {"role":"tab","name":"History","selected":true},
+    {"role":"tab","name":"Changes since revision 2","selected":false},
     {"role":"tab","name":"Values","selected":false},
     {"role":"tab","name":"Manifest","selected":false}
   ]},

@@ -128,11 +128,13 @@ const StaleAfter = 2 * time.Second
 type ViewSummary struct {
 	Count  int
 	Facets map[string]map[string]int
-	// Sums holds int64, float64, or a quantity's text.
+	// Sums holds int64, float64, or a quantity's text; a map of value to such for
+	// a sum by a value.
 	Sums map[string]any
 	// Missing is, for a facet or a sum, how many rows it leaves out: the cell
 	// is not known, or is no number, or its value is not among the most
-	// frequent. For one name of both, the larger.
+	// frequent (of a list: how many of its items). For one name of both, the
+	// larger.
 	Missing map[string]int
 	// Pending names the facets and sums ("facets.ready") that are not known
 	// at all yet: what reads them waits.
@@ -165,6 +167,8 @@ type Kinds interface {
 	Served(gvr string) bool
 	// ClusterScoped tells whether gvr is known to have no namespaces.
 	ClusterScoped(gvr string) bool
+	// Kind is what the objects of gvr call themselves, "" when that is not known.
+	Kind(gvr string) string
 }
 
 // Status is a panel's outcome (PanelState.status).

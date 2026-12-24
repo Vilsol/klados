@@ -47,6 +47,25 @@ const (
 	overList  = "over:list"
 )
 
+// chosen is the ID of the row that the arrow keys are at while the keyboard is in
+// the line above the rows.
+func (o overlay) chosen() string {
+	at := 0
+	switch o.kind {
+	case overPalette:
+		at = o.palette.At
+	case overNamespaces:
+		at = o.namespaces.At
+	case overColumns:
+		at = o.columns.At
+	case overFilters:
+		at = o.filters.At
+	case overValues:
+		at = o.values.At
+	}
+	return "over:row-" + strconv.Itoa(at)
+}
+
 func (o overlay) over() {
 	if o.done != nil {
 		o.done()

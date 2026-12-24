@@ -348,7 +348,12 @@
   }
 
   async function apply() {
+    const seen = view?.state.doc.toString();
     if (!view || gone || flow || (following && !(await formReady()))) {
+      return;
+    }
+    if (view.state.doc.toString() !== seen) {
+      notificationStore.push("The form changed the YAML just now. Look at it, and create it then.", "warning");
       return;
     }
     saving = true;

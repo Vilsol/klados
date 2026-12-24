@@ -2,8 +2,6 @@ package panel
 
 import (
 	"context"
-	"maps"
-	"slices"
 
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
@@ -22,9 +20,8 @@ func CountOnce(ctx context.Context, views realtime.Views, columns realtime.Proje
 	for _, v := range requests {
 		// Before the views read the objects: a cell that nobody asked for yet is not
 		// pending, but absent.
-		ids := slices.Concat(slices.Collect(maps.Values(tallies[v.Name].Facets)), slices.Collect(maps.Values(tallies[v.Name].Sums)))
 		gvr, _ := v.Query["gvr"].(string)
-		if release, err := columns.Require(gvr, ids); err == nil {
+		if release, err := columns.Require(gvr, tallies[v.Name].Cells()); err == nil {
 			defer release()
 		}
 	}

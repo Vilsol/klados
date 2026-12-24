@@ -201,7 +201,8 @@ type Views interface {
 // about 2% of its rows.
 //
 // It requires SortCellID(Sort.ColumnID) and, with a CEL filter,
-// CELCellID(Filter.CEL) from the Projector for its lifetime. For a declared
+// CELCellID(Filter.CEL), and the cells of that kind which FilterCell terms name,
+// from the Projector for its lifetime. For a declared
 // column the sort cell already exists (see Projector), so a sort change
 // costs one re-sort and no backfill. While those
 // cells are CellPending (a backfill is running), the Record counts as not
@@ -293,9 +294,8 @@ type View interface {
 	// Record.OwnCell has them, those the Store is about to compute again as
 	// pending.
 	Facets(reqs []FacetRequest) []FacetResult
-	// Sums adds up the cells with these ids over the View's rows, one result
-	// per id.
-	Sums(ids []string) []SumResult
+	// Sums adds up cells over the View's rows, one result per request.
+	Sums(reqs []SumRequest) []SumResult
 	// Subscribe calls fn after Version or Status changes, and only then.
 	// Calls may be coalesced.
 	Subscribe(fn func()) (cancel func())
@@ -361,6 +361,11 @@ const (
 	FacetAnnotationValue
 	FacetNamespace
 	FacetCell
+
+	// FacetItems is FacetCell over the View's rows, all of its filter included,
+	// where a list counts under each of its items, as often as it has it: for
+	// the host's own templates, and no part of the protocol.
+	FacetItems FacetKind = -1
 )
 
 type FacetRequest struct {
@@ -379,9 +384,12 @@ type FacetResult struct {
 	Key       string
 	Values    []FacetValue
 	Truncated bool
-	// FacetCell: the rows counted, and those of them in no value's count.
-	Rows int
-	Rest FacetRest
+	// FacetCell and FacetItems: the rows counted, and those of them in no
+	// value's count, but for empty lists. Counted is the sum of the counts of
+	// all values, also of those past Limit.
+	Rows    int
+	Rest    FacetRest
+	Counted int
 }
 
 // FacetRest is klados.v1.FacetRest.
@@ -393,18 +401,34 @@ type FacetRest struct {
 // it the rows with a value are FacetRest.Other.
 const MaxFacetValues = 10_000
 
+// SumRequest asks for the sum of the cell with the id Key; with By, the id of
+// another cell, for one of the rows of each of its values, the largest Limit.
+type SumRequest struct {
+	Key, By string
+	Limit   int
+}
+
 // SumResult is the sum of a cell over the rows of a View. It is exact: it
 // depends on the rows alone and not on how they came to be, and only a sum
 // of doubles is rounded, once, at the end.
 type SumResult struct {
-	// CellInt; CellString, a quantity ("1500m", "3Gi"), when one of the
+	// Nothing with By. CellInt; CellString, a quantity ("1500m", "3Gi"), when one of the
 	// cells was one, or for whole numbers past int64; CellDouble when one of
 	// them was a double.
 	Value Cell
 	Rows  int
 	// The rows left out. Other: the cell is no number. A null or empty cell
-	// is nothing to add, and not left out.
+	// is nothing to add, and not left out. With By also when that has no value
+	// to group by, or MaxFacetValues of them are there.
 	Rest FacetRest
+	// With By: the largest first, then by Value.
+	Groups    []SumGroup
+	Truncated bool
+}
+
+type SumGroup struct {
+	Value string
+	Sum   Cell
 }
 
 type FacetValue struct {

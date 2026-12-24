@@ -1,19 +1,18 @@
 # Row 32 of docs/PLUGIN_UI.md, section 12: a PrometheusRule with what fires now. A
 # query takes one value for a label, not a list, so it asks for all alerts.
-schema: ui/1.0
+schema: ui/1.1
 slot: detailTab
 id: rule
 label: Rules
 gvr: monitoring.coreos.com.v1.prometheusrules
 data:
-  alerts: {metric: {query: 'ALERTS{alertstate=~"firing|pending"}'}, refresh: 30s}
+  alerts: {metric: {query: 'ALERTS{alertstate=~"firing|pending",alertname=~"${spec.?groups.orValue([]).map(g, g.?rules.orValue([])).flatten().filter(r, has(r.alert)).map(r, r.alert)}"}'}, refresh: 30s}
 let:
-  names: "spec.?groups.orValue([]).map(g, g.?rules.orValue([])).flatten().filter(r, has(r.alert)).groupBy(r, r.alert)"
-  mine: "sources.alerts.state == 'ready' ? data.alerts.filter(a, let.names[?a.labels.alertname].hasValue()) : []"
+  mine: "sources.alerts.failed ? [] : data.alerts"
   firing: "let.mine.filter(a, a.labels.alertstate == 'firing')"
   counts: "let.firing.countBy(a, a.labels.alertname)"
 blocks:
-  - when: sources.alerts.state == 'error' || sources.alerts.state == 'unavailable'
+  - when: sources.alerts.failed
     callout: {tone: info, title: Whether an alert fires is not known, body: "${sources.alerts.problem}"}
   - when: size(let.firing) > 0
     callout:
@@ -40,7 +39,7 @@ blocks:
                   - {label: Rule, value: {text: "row.?alert.or(row.?record).orValue('')", maxLines: 0}}
                   - label: State
                     value:
-                      badge: "!has(row.alert) ? '' : sources.alerts.state != 'ready' ? 'Unknown' : 'firing' in let.states ? 'Firing' : 'pending' in let.states ? 'Pending' : 'Inactive'"
+                      badge: "!has(row.alert) ? '' : sources.alerts.failed ? 'Unknown' : 'firing' in let.states ? 'Firing' : 'pending' in let.states ? 'Pending' : 'Inactive'"
                       tone: "'firing' in let.states ? 'error' : 'pending' in let.states ? 'warn' : 'neutral'"
                   - {label: Severity, value: {badge: "row.?labels.?severity.orValue('')", tone: "{'critical': 'error', 'warning': 'warn'}[?row.?labels.?severity.orValue('')].orValue('neutral')"}}
                   - {label: For, value: {duration: "row.?for.orValue('')"}}

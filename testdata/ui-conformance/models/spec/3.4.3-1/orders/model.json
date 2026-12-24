@@ -1,0 +1,12 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "example",
+  "blocks": [
+    {
+      "t": "text",
+      "k": "0",
+      "text": "1 order"
+    }
+  ]
+}

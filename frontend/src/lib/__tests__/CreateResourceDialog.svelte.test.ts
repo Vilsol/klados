@@ -23,13 +23,27 @@ vi.mock("$lib/stores/notification.svelte", () => ({
   notificationStore: {push: vi.fn()},
 }));
 
+// The form of a plugin, driven by the test.
+const made = vi.hoisted(() => ({props: undefined as undefined | {ondraft: (d: unknown) => void; onform: (f: unknown) => void}}));
+vi.mock("$lib/plugins/panels/renderer.svelte", () => ({
+  renderer: {
+    use: () => ({
+      CreatePanel: (_anchor: unknown, props: typeof made.props) => {
+        made.props = props;
+      },
+    }),
+  },
+}));
+
 import {Code, ConnectError} from "@connectrpc/connect";
 import {stateExtensions} from "codemirror-json-schema";
 import {GetSchema} from "$api/github.com/Vilsol/klados/internal/services/schemaservice.js";
 import {EditorView} from "@codemirror/view";
-import {GetTemplates, TryCreateResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
+import {CreateResource, GetTemplates, TryCreateResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
 import CreateResourceDialog from "$lib/components/CreateResourceDialog.svelte";
 import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
+import {notificationStore} from "$lib/stores/notification.svelte";
+import {slotRegistry} from "$lib/plugins/slots.svelte";
 
 const listed = [
   {id: "test-ctx", name: "prod", displayName: "prod · a.yaml"},
@@ -130,6 +144,36 @@ describe("CreateResourceDialog", () => {
     await waitFor(() => expect(check().disabled).toBe(false));
     check().click();
     await waitFor(() => expect(screen.getByText("It was not tried: who knows. You can create it all the same.")).toBeTruthy());
+  });
+
+  it("creates what stood there at the click, not what a plugin's form makes of it after that", async () => {
+    slotRegistry.templates = [
+      {key: "p/note", plugin: "p", slot: "createForm", id: "note", gvr: "core.v1.pods", label: "Note", order: 0, depends: false},
+    ];
+    try {
+      render(CreateResourceDialog, {props: {open: true, ctxName: "test-ctx", gvr: "core.v1.pods"}});
+      await tick();
+      screen.getByRole("button", {name: /^Note/}).click();
+      await tick();
+      const draft = (image: string) => ({gvr: "core.v1.pods", rev: 1, yaml: `apiVersion: v1\nkind: Pod\nmetadata:\n  name: a\nspec:\n  image: ${image}\n`});
+      let answer = () => {};
+      const state = {attempt: () => [], answer: () => new Promise<boolean>((done) => (answer = () => done(true))), errors: [], fields: []};
+      made.props?.onform({state, complain: vi.fn()});
+      made.props?.ondraft(draft("good"));
+      await tick();
+      const create = screen.getByRole("button", {name: "Create"});
+      create.click();
+      made.props?.ondraft(draft("evil"));
+      answer();
+      await vi.waitFor(() => expect(notificationStore.push).toHaveBeenCalledWith(expect.stringContaining("Look at it"), "warning"));
+      expect(CreateResource).not.toHaveBeenCalled();
+
+      create.click();
+      answer();
+      await vi.waitFor(() => expect(CreateResource).toHaveBeenCalledWith("test-ctx", "core.v1.pods", "default", expect.objectContaining({spec: {image: "evil"}})));
+    } finally {
+      slotRegistry.templates = [];
+    }
   });
 
   it("names the cluster it creates in, and refuses once that cluster left the list", async () => {

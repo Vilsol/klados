@@ -142,6 +142,9 @@ func (s *bind) withTotal(n int) *bind {
 	return &c
 }
 
+// hidden stands for what was typed as sensitive.
+const hidden = "•••"
+
 // blind is s with nothing of the sensitive inputs but whether they are empty.
 func (s *bind) blind() *bind {
 	c := *s
@@ -150,7 +153,7 @@ func (s *bind) blind() *bind {
 		if t, ok := c.input[id].(string); !ok {
 			c.input[id] = nil
 		} else if t != "" {
-			c.input[id] = "•••"
+			c.input[id] = hidden
 		}
 	}
 	return &c
@@ -178,6 +181,8 @@ func (s *bind) ResolveName(name string) (any, bool) {
 		return s.lets, s.lets != nil
 	case celenv.StringsVariable:
 		return s.ev.t.strings.of(s.ev.in.Host.Locale), true
+	case celenv.NowVariable:
+		return s.ev.in.Host.Now, true
 	case nData:
 		return s.ev.data, true
 	case nSources:
@@ -467,6 +472,11 @@ func reads(e *Expr, name string) bool {
 // source, a let name or plugin output that is pending, failed or
 // unavailable gives the expression that state without running it.
 func (ev *ev) inputsOf(e *Expr, s *bind) (res, bool) {
+	for _, name := range e.Failed {
+		if ev.dataSt[name].st == stPending {
+			return ev.dataSt[name], true
+		}
+	}
 	for _, name := range e.Data {
 		if name == "" {
 			for _, n := range ev.dataOrder {

@@ -485,12 +485,16 @@ func (l *List) grid(w *gui.Window) gui.View {
 			says = ""
 		}
 	}
+	at := ""
+	if row, ok := l.T.Selected(); ok && l.T.Body() == core.BodyRows {
+		at = l.id("row:" + row.UID)
+	}
 	return gui.Column(gui.ContainerCfg{
-		ID:         l.id("rows"),
-		Focusable:  true,
-		A11YRole:   gui.AccessRoleGrid,
-		A11YState:  state,
-		A11YCfg:    gui.A11YCfg{A11YLabel: l.opt.Label, A11YDescription: says},
+		ID:        l.id("rows"),
+		Focusable: true,
+		A11YRole:  gui.AccessRoleGrid,
+		A11YState: state,
+		A11YCfg:   gui.A11YCfg{A11YLabel: l.opt.Label, A11YDescription: says}, A11YActive: at,
 		Sizing:     gui.FillFill,
 		Padding:    gui.PaddingNone,
 		Spacing:    gui.NoSpacing,
@@ -515,7 +519,7 @@ func (l *List) rows() gui.View {
 			if r == nil {
 				return
 			}
-			state, says := gui.AccessStateNone, r.Label
+			state, says := gui.AccessStateNone, strings.TrimPrefix(strings.TrimPrefix(r.Label, r.Key.Name), ", ")
 			if r.Key.UID == selected.UID {
 				state = gui.AccessStateSelected
 			}

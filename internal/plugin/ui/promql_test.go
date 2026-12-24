@@ -101,6 +101,12 @@ func TestPromQL_ValuesAreWrittenForTheirPlace(t *testing.T) {
 		{labelPlace, []any{"a"}, ""},
 		{regexPlace, `web.1`, `(?:web\\.1)`},
 		{regexPlace, `.*|"`, `(?:\\.\\*\\|\")`},
+		{regexPlace, []any{"a", "b.c", int64(7)}, `(?:a|b\\.c|7)`},
+		{regexPlace, []any{`a|.*`, `")} or up{x=~"`, `)|(?:`}, `(?:a\\|\\.\\*|\"\\)\\} or up\\{x=~\"|\\)\\|\\(\\?:)`},
+		{regexPlace, []any{}, `(?:[^\\x00-\\x{10FFFF}])`},
+		{regexPlace, []any{"a", nil}, ""},
+		{regexPlace, []any{[]any{"a"}}, ""},
+		{regexPlace, make([]any, MaxCompared+1), ""},
 		{durationPlace, "5m", "5m"},
 		{durationPlace, "1h30m", "1h30m"},
 		{durationPlace, "1.5h", "5400000ms"},
@@ -149,6 +155,16 @@ func promQLShape(q string) (shape string, labels []string, ok bool) {
 	return b.String(), labels, true
 }
 
+func TestPromQL_NoTextsMatchNothing(t *testing.T) {
+	written, err := regexPlace.write([]any{})
+	testza.AssertNoError(t, err)
+	_, labels, _ := promQLShape(`up{a=~"` + written + `"}`)
+	none := regexp.MustCompile("^(?s:" + labels[0] + ")$")
+	for _, text := range []string{"", "a", "\n", "\ufffd", "é"} {
+		testza.AssertFalse(t, none.MatchString(text), text)
+	}
+}
+
 func FuzzPromQLValue(f *testing.F) {
 	for _, s := range []string{"web-1", `"} or up{a="`, `\`, "\n", `.*`, `\E.*`, "5m", "5m] offset 1d", "\xff", "é\u2028"} {
 		f.Add(s, int64(5), 0.5)
@@ -171,6 +187,19 @@ func FuzzPromQLValue(f *testing.F) {
 		testza.AssertNoError(t, err)
 		testza.AssertTrue(t, compiled.MatchString("x"+clean+clean), labels[0])
 		testza.AssertEqual(t, 0, compiled.NumSubexp())
+
+		// Of a list each text is matched as it is, and nothing else.
+		re, err = regexPlace.write([]any{s, "other"})
+		testza.AssertNoError(t, err)
+		shape, labels, ok = promQLShape(`up{a=~"` + re + `",b="c"}`)
+		testza.AssertTrue(t, ok, re)
+		testza.AssertEqual(t, `up{a=~S,b=S}`, shape)
+		compiled, err = regexp.Compile("^(?s:" + labels[0] + ")$")
+		testza.AssertNoError(t, err)
+		testza.AssertEqual(t, 0, compiled.NumSubexp())
+		for _, text := range []string{clean, "other", clean + "|other", "othe", clean + "x", ""} {
+			testza.AssertEqual(t, text == clean || text == "other", compiled.MatchString(text), text)
+		}
 
 		if d, err := durationPlace.write(s); err == nil {
 			testza.AssertTrue(t, promDuration.MatchString(d) && d != "", d)

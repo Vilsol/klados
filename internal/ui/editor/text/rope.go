@@ -16,6 +16,7 @@ package text
 
 import (
 	"strings"
+	"sync/atomic"
 	"unicode/utf8"
 )
 
@@ -31,6 +32,9 @@ type node struct {
 	height int // 0 for a leaf
 	leaf   string
 	kids   []*node
+	// counted is the number of runes and one more, 0 until somebody asks. Two
+	// goroutines that ask at once find the same.
+	counted atomic.Int64
 }
 
 // Rope is an immutable text value. The zero Rope is empty.
@@ -242,6 +246,63 @@ func (r Rope) LineOf(off int) int {
 		}
 	}
 	return line + strings.Count(n.leaf[:off], "\n")
+}
+
+func (n *node) runes() int {
+	if c := n.counted.Load(); c > 0 {
+		return int(c - 1)
+	}
+	c := utf8.RuneCountInString(n.leaf)
+	for _, k := range n.kids {
+		c += k.runes()
+	}
+	n.counted.Store(int64(c + 1))
+	return c
+}
+
+// RuneOf is the number of runes before byte off. The first question about a
+// text costs its length, and any other one a descent, also after an edit.
+func (r Rope) RuneOf(off int) int {
+	if r.root == nil || off <= 0 {
+		return 0
+	}
+	if off >= r.root.bytes {
+		return r.root.runes()
+	}
+	n, runes := r.root, 0
+	for n.height > 0 {
+		for _, k := range n.kids {
+			if off < k.bytes {
+				n = k
+				break
+			}
+			off -= k.bytes
+			runes += k.runes()
+		}
+	}
+	return runes + utf8.RuneCountInString(n.leaf[:off])
+}
+
+// ByteOf is the offset of rune i, Len for one past the end.
+func (r Rope) ByteOf(i int) int {
+	if r.root == nil || i <= 0 {
+		return 0
+	}
+	if i >= r.root.runes() {
+		return r.root.bytes
+	}
+	n, off := r.root, 0
+	for n.height > 0 {
+		for _, k := range n.kids {
+			if i < k.runes() {
+				n = k
+				break
+			}
+			i -= k.runes()
+			off += k.bytes
+		}
+	}
+	return off + ByteOfRune(n.leaf, i)
 }
 
 // Line returns line's text without its newline.

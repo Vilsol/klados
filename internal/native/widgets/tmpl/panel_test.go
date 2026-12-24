@@ -337,6 +337,36 @@ func TestIconsAndImages(t *testing.T) {
 	testza.AssertEqual(t, "List core.v1.pods with app=web", r.hears(gui.AccessRoleButton, "app=web").Description)
 }
 
+// An SVG file of a plugin is a stranger's too: go-gui makes 100,000 shapes of
+// this one of 10 KB, which holds up the window for 20 seconds.
+func TestImages_HostileSVG(t *testing.T) {
+	shape := `<path id="a0" d="M0 0`
+	for i := range 900 {
+		shape += fmt.Sprintf("L%d %d", i*7919%997, i*104729%991)
+	}
+	shape += `Z"/>`
+	for i := range 3 {
+		shape += fmt.Sprintf(`<g id="a%d">`, i+1) + strings.Repeat(fmt.Sprintf(`<use href="#a%d"/>`, i), 40) + `</g>`
+	}
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"logo": `<path fill="#00f" d="M200 200h200v200H200z"/>`, "tangle": `<use href="#a3"/><defs>` + shape + `</defs>`,
+	} {
+		testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, name+".svg"), []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000">`+body+`</svg>`), 0o600))
+	}
+	r := newRig(t, 700, 300, page(fieldsOf("0", "a", `{"t":"text","text":"b"}`)))
+	r.p.opt.Handlers.Asset = func(src string) string { return filepath.Join(dir, filepath.Base(src)) }
+	start := time.Now()
+	r.set(page(fieldsOf("0", "Logo", `{"t":"image","src":"/plugins/x/assets/logo.svg","alt":"Logo"}`, "Tangle", `{"t":"image","src":"/plugins/x/assets/tangle.svg","alt":"Tangle"}`)))
+	r.frames(3)
+	testza.AssertTrue(t, time.Since(start) < 5*time.Second, time.Since(start).String())
+	testza.AssertNotNil(t, r.hears(gui.AccessRoleImage, "Logo"))
+	testza.AssertTrue(t, r.reads("Tangle"))
+	r.set(page(fieldsOf("0", "Logo", `{"t":"image","src":"/plugins/x/assets/logo.svg","alt":"Logo"}`, "Again", `{"t":"image","src":"/plugins/x/assets/logo.svg","alt":"Again"}`)))
+	r.frames(3)
+	testza.AssertLen(t, r.p.drawings, 2)
+}
+
 func TestTabs(t *testing.T) {
 	r := newRig(t, 600, 300, page(`{"t":"tabs","k":"0","tabs":[{"id":"a","label":"A","blocks":[]},{"id":"b","label":"B"},{"id":"c","label":"C"}]}`))
 	r.key("panel:0:tab-a", gui.KeyLeft)
@@ -346,6 +376,24 @@ func TestTabs(t *testing.T) {
 	testza.AssertTrue(t, r.hears(gui.AccessRoleTabItem, "C").State.Has(gui.AccessStateSelected))
 	r.key("panel:0:tab-c", gui.KeyHome)
 	testza.AssertTrue(t, r.w.IsFocus("panel:0:tab-a"))
+}
+
+// A tab that somebody opened the panel at is chosen once, over an earlier choice.
+func TestTabThatIsWanted(t *testing.T) {
+	r := newRig(t, 600, 300, page(`{"t":"tabs","k":"0","tabs":[{"id":"a","label":"A","blocks":[]},{"id":"b","label":"B","blocks":[]}]}`))
+	memory := panelview.NewSession()
+	r.p.opt.Memory = memory.Memory(panelview.Scope{Kind: "p/page/all/"})
+	chosen := func(name string) bool {
+		r.w.InvalidateLayout()
+		r.frames(3)
+		return r.hears(gui.AccessRoleTabItem, name).State.Has(gui.AccessStateSelected)
+	}
+	memory.WantTab("p/page/all/", "nowhere")
+	testza.AssertTrue(t, chosen("A"))
+	memory.WantTab("p/page/all/", "b")
+	testza.AssertTrue(t, chosen("B"))
+	r.key("panel:0:tab-b", gui.KeyHome)
+	testza.AssertTrue(t, chosen("A"), "the user's choice stays")
 }
 
 // The tooltip is there for the keyboard, and for a pointer that rests.

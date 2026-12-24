@@ -91,7 +91,7 @@ func TestBrowseAVolume(t *testing.T) {
 
 	u.podIs(claim, pod, helperRuns())
 	sh := "sh in browser of pod " + pod
-	u.isAt("textarea", sh)
+	u.isAt("terminal", sh)
 	u.sees("group", "The volume is at /mnt/volume")
 	u.types("echo mounted")
 	u.press("Enter")
@@ -106,10 +106,10 @@ func TestBrowseAVolume(t *testing.T) {
 	// There is one for a claim, wherever it is asked for.
 	u.press("Ctrl+Shift+M", "F6", "F6")
 	u.click("button", "Browse Volume")
-	u.isAt("textarea", sh)
+	u.isAt("terminal", sh)
 	testza.AssertEqual(t, 1, u.helpers())
 	u.press("Ctrl+Shift+M", "Alt+S", "Enter")
-	u.isAt("textarea", sh)
+	u.isAt("terminal", sh)
 
 	// The page of the pod is one like any other: its shells go into that tab.
 	u.press("Ctrl+Shift+M")
@@ -118,10 +118,10 @@ func TestBrowseAVolume(t *testing.T) {
 	u.press("Alt+T")
 	u.isAt("button", "Open bash in browser")
 	u.press("Enter")
-	u.isAt("textarea", "bash in browser of pod "+pod)
+	u.isAt("terminal", "bash in browser of pod "+pod)
 	u.press("Ctrl+Shift+M", "Alt+J")
 	u.misses("tab", "Terminal of "+pod+", browser, prod")
-	u.isAt("textarea", "bash in browser of pod "+pod)
+	u.isAt("terminal", "bash in browser of pod "+pod)
 
 	u.press("Ctrl+Shift+M", "Ctrl+W")
 	u.sees("dialog", "Close "+tab+"?")
@@ -156,14 +156,14 @@ func TestTheHelperPodEnds(t *testing.T) {
 	u.click("button", "Browse Volume")
 	first := u.helper()
 	u.podIs(claim, first, helperRuns())
-	u.isAt("textarea", "sh in browser of pod "+first)
+	u.isAt("terminal", "sh in browser of pod "+first)
 	u.podIs(claim, first, corev1.PodStatus{Phase: corev1.PodFailed, Message: "Pod was active on the node longer than the specified deadline"})
 	u.sees("group", "The helper pod has ended: Pod was active on the node longer than the specified deadline")
 	u.click("button", "Try again with another helper pod")
 	u.until("another pod", func() bool { return u.helper() != first })
 	second := u.helper()
 	u.podIs(claim, second, helperRuns())
-	u.isAt("textarea", "sh in browser of pod "+second)
+	u.isAt("terminal", "sh in browser of pod "+second)
 	testza.AssertEqual(t, 1, u.helpers())
 
 	// It goes with the window.
@@ -320,7 +320,7 @@ func TestScreensOfVolumes(t *testing.T) {
 	u.client.shot("volume-stuck-narrow-dark", 1)
 	u.client.resize(1280, 800)
 	u.podIs(claim, pod, helperRuns())
-	u.isAt("textarea", "sh in browser of pod "+pod)
+	u.isAt("terminal", "sh in browser of pod "+pod)
 	u.client.shot("volume-shell-dark", 1)
 	u.press("Ctrl+Shift+M", "Alt+C")
 	u.types("staging")

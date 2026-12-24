@@ -529,17 +529,20 @@ func (v *refView) Facets(reqs []realtime.FacetRequest) []realtime.FacetResult {
 	defer v.mu.RUnlock()
 	out := FacetsOf(v.scoped, reqs)
 	for i, req := range reqs {
-		if req.Kind == realtime.FacetCell {
+		switch req.Kind {
+		case realtime.FacetCell:
 			out[i] = FacetsOf(slices.DeleteFunc(slices.Clone(v.scoped), func(r *realtime.Record) bool { return !PassesBut(v.q.Filter, r, req.Key) }), reqs[i:i+1])[0]
+		case realtime.FacetItems:
+			out[i] = FacetsOf(v.order, reqs[i:i+1])[0]
 		}
 	}
 	return out
 }
 
-func (v *refView) Sums(ids []string) []realtime.SumResult {
+func (v *refView) Sums(reqs []realtime.SumRequest) []realtime.SumResult {
 	v.mu.RLock()
 	defer v.mu.RUnlock()
-	return SumsOf(v.order, ids)
+	return SumsOf(v.order, reqs)
 }
 
 // PassesBut reports whether r passes f, the FilterCell terms on the cell but
@@ -574,53 +577,96 @@ func restOf(rest *realtime.FacetRest, c realtime.Cell, ok bool) bool {
 
 // SumsOf adds up cells over records by realtime.SumResult's rules, with
 // rational numbers.
-func SumsOf(records []*realtime.Record, ids []string) []realtime.SumResult {
-	out := make([]realtime.SumResult, len(ids))
-	for i, id := range ids {
-		res := &out[i]
-		res.Rows = len(records)
-		sum := new(big.Rat)
-		quantity, double, format := false, false, resource.DecimalSI
-		for _, r := range records {
-			c, ok := r.Cell(id)
-			if restOf(&res.Rest, c, ok) {
-				continue
-			}
-			x := new(big.Rat)
-			switch f := c.Double(); {
-			case c.Kind() == realtime.CellNull || (c.Kind() == realtime.CellString && c.Str() == ""):
-			case c.Kind() == realtime.CellInt:
-				x.SetInt64(c.Int())
-			case c.Kind() == realtime.CellDouble && !math.IsNaN(f) && !math.IsInf(f, 0):
-				x.SetFloat64(f)
-				double = true
-			default:
-				q, err := celenv.ParseQuantity(strings.Trim(c.Str(), `"`))
-				if err != nil || (c.Kind() != realtime.CellString && c.Kind() != realtime.CellJSON) {
-					res.Rest.Other++
-					continue
-				}
-				x.SetString(q.AsDec().String())
-				quantity = true
-				if q.Format == resource.BinarySI {
-					format = resource.BinarySI
-				}
-			}
-			sum.Add(sum, x)
-		}
-		switch {
-		case double:
-			f, _ := sum.Float64()
-			res.Value = realtime.DoubleCell(f)
-		case !quantity && sum.IsInt() && sum.Num().IsInt64():
-			res.Value = realtime.IntCell(sum.Num().Int64())
-		default:
-			q := resource.MustParse(sum.FloatString(9))
-			q.Format = format
-			res.Value = realtime.StringCell(q.String())
+func SumsOf(records []*realtime.Record, reqs []realtime.SumRequest) []realtime.SumResult {
+	out := make([]realtime.SumResult, len(reqs))
+	for i, req := range reqs {
+		if req.By == "" {
+			out[i], _ = sumOf(records, req.Key)
+		} else {
+			out[i] = groupsOf(records, req)
 		}
 	}
 	return out
+}
+
+func sumOf(records []*realtime.Record, id string) (res realtime.SumResult, sum *big.Rat) {
+	res.Rows = len(records)
+	sum = new(big.Rat)
+	quantity, double, format := false, false, resource.DecimalSI
+	for _, r := range records {
+		c, ok := r.Cell(id)
+		if restOf(&res.Rest, c, ok) {
+			continue
+		}
+		x := new(big.Rat)
+		switch f := c.Double(); {
+		case c.Kind() == realtime.CellNull || (c.Kind() == realtime.CellString && c.Str() == ""):
+		case c.Kind() == realtime.CellInt:
+			x.SetInt64(c.Int())
+		case c.Kind() == realtime.CellDouble && !math.IsNaN(f) && !math.IsInf(f, 0):
+			x.SetFloat64(f)
+			double = true
+		default:
+			q, err := celenv.ParseQuantity(strings.Trim(c.Str(), `"`))
+			if err != nil || (c.Kind() != realtime.CellString && c.Kind() != realtime.CellJSON) {
+				res.Rest.Other++
+				continue
+			}
+			x.SetString(q.AsDec().String())
+			quantity = true
+			if q.Format == resource.BinarySI {
+				format = resource.BinarySI
+			}
+		}
+		sum.Add(sum, x)
+	}
+	switch {
+	case double:
+		f, _ := sum.Float64()
+		res.Value = realtime.DoubleCell(f)
+	case !quantity && sum.IsInt() && sum.Num().IsInt64():
+		res.Value = realtime.IntCell(sum.Num().Int64())
+	default:
+		q := resource.MustParse(sum.FloatString(9))
+		q.Format = format
+		res.Value = realtime.StringCell(q.String())
+	}
+	return res, sum
+}
+
+// groupsOf is sumOf the rows of each value of the cell req.By.
+func groupsOf(records []*realtime.Record, req realtime.SumRequest) realtime.SumResult {
+	res := realtime.SumResult{Rows: len(records)}
+	rows, sums := map[string][]*realtime.Record{}, map[string]*big.Rat{}
+	for _, r := range records {
+		if c, ok := r.Cell(req.Key); restOf(&res.Rest, c, ok) {
+			continue
+		}
+		by, ok := r.Cell(req.By)
+		if restOf(&res.Rest, by, ok) {
+			continue
+		}
+		v, ok := by.FacetValue()
+		if one, _ := sumOf([]*realtime.Record{r}, req.Key); !ok || one.Rest.Other > 0 {
+			res.Rest.Other++
+			continue
+		}
+		rows[v] = append(rows[v], r)
+	}
+	for v, in := range rows {
+		one, sum := sumOf(in, req.Key)
+		if sums[v] = sum; one.Value.Kind() == realtime.CellDouble {
+			sum.SetFloat64(one.Value.Double())
+		}
+		res.Groups = append(res.Groups, realtime.SumGroup{Value: v, Sum: one.Value})
+	}
+	slices.SortFunc(res.Groups, func(a, b realtime.SumGroup) int {
+		return cmp.Or(sums[b.Value].Cmp(sums[a.Value]), cmp.Compare(a.Value, b.Value))
+	})
+	if len(res.Groups) > req.Limit {
+		res.Groups, res.Truncated = res.Groups[:req.Limit], true
+	}
+	return res
 }
 
 // FacetsOf counts facets over records by klados.v1.FacetResult's rules. For
@@ -664,10 +710,23 @@ func FacetsOf(records []*realtime.Record, reqs []realtime.FacetRequest) []realti
 						res.Rest.Other++
 					}
 				}
+			case realtime.FacetItems:
+				res.Rows++
+				if c, ok := r.Cell(req.Key); !restOf(&res.Rest, c, ok) {
+					vs, ok := c.FacetItems()
+					if !ok {
+						res.Rest.Other++
+						continue
+					}
+					for _, v := range vs {
+						add(v)
+					}
+				}
 			}
 		}
 		values := make([]realtime.FacetValue, 0, len(counts))
 		for _, k := range slices.Sorted(maps.Keys(counts)) {
+			res.Counted += counts[k]
 			values = append(values, realtime.FacetValue{Value: k, Count: counts[k]})
 		}
 		slices.SortStableFunc(values, func(a, b realtime.FacetValue) int { return cmp.Compare(b.Count, a.Count) })

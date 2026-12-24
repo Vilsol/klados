@@ -181,6 +181,7 @@ blocks:
             node:
               label: "${item.kind == 'ReplicaSet' ? 'Revision ' + item.metadata.annotations['rollout.argoproj.io/revision'] : item.metadata.name}"
               value: {text: "item.kind == 'ReplicaSet' ? plural(item.status.replicas, 'pod') : item.kind == 'Rollout' ? '' : item.status.phase"}
+              accessories: [{text: "item.kind == 'ReplicaSet' ? item.?spec.?template.?spec.?containers.orValue([]).map(c, c.image).join(', ') : ''"}]
               tone: "item.kind == 'Pod' ? toneOf(item.status.phase) : ''"
             empty: No revisions
   - actions:
@@ -232,7 +233,7 @@ detailTab "Rollout"
 ```yaml
 # Row 35 of docs/PLUGIN_UI.md, section 12: what cluster-autoscaler (1.30 and later)
 # says of itself in a ConfigMap, as YAML in one of its keys.
-schema: ui/1.0
+schema: ui/1.1
 slot: page
 id: status
 label: Cluster autoscaler
@@ -259,7 +260,7 @@ blocks:
     group:
       blocks:
         - when: "let.probed != '' && t(let.probed) < host.now - duration('5m')"
-          callout: {tone: warn, title: It has not looked at the cluster for a while, body: "It writes its status every few seconds; the last one is ${formatDuration(host.now - t(let.probed), 1)} old."}
+          callout: {tone: warn, title: It has not looked at the cluster for a while, body: "It writes its status every few seconds; the last one is from ${time(let.probed)}."}
         - stats:
             items:
               - {label: Health, value: {badge: "let.wide.?health.?status.orValue('Unknown')", tone: "let.wide.?health.?status.orValue('') == 'Healthy' ? 'ok' : 'error'"}}
@@ -349,7 +350,7 @@ page "Cluster autoscaler"
 
 ```text
 page "Cluster autoscaler"
-  callout "It has not looked at the cluster for a while": warn, It writes its status every few seconds; the last one is 2h old.
+  callout "It has not looked at the cluster for a while": warn, It writes its status every few seconds; the last one is from 2 hours ago.
   field "Health": Healthy (ok)
   field "Nodes ready": 8, of 9
   field "Scaling up": InProgress (info)
@@ -611,10 +612,12 @@ gvr: cert-manager.io.v1.certificates
 data:
   requests:
     lookupAll: {gvr: cert-manager.io.v1.certificaterequests, namespace: metadata.namespace, ownerUid: metadata.uid}
-  # They belong to an Order, whose UID no source can be given: one source cannot read another.
+  orders:
+    lookupAll: {gvr: acme.cert-manager.io.v1.orders, namespace: metadata.namespace, filter: "item.metadata.?ownerReferences.orValue([]).exists(o, o.uid in args.of)"}
+    args: {of: "data.requests.map(r, r.metadata.uid)"}
   challenges:
-    lookupAll: {gvr: acme.cert-manager.io.v1.challenges, namespace: metadata.namespace, filter: "item.spec.dnsName in args.names"}
-    args: {names: "spec.?dnsNames.orValue([]).map(n, n.startsWith('*.') ? n.substring(2) : n)"}
+    lookupAll: {gvr: acme.cert-manager.io.v1.challenges, namespace: metadata.namespace, filter: "item.metadata.?ownerReferences.orValue([]).exists(o, o.uid in args.of)"}
+    args: {of: "data.orders.map(o, o.metadata.uid)"}
   x509: {fn: x509, args: {namespace: metadata.namespace, secret: spec.secretName}}
 blocks:
   - when: "conditionStatus(self, 'Ready') != 'True'"
@@ -650,7 +653,9 @@ blocks:
                 tone: >-
                   isTrue(item, 'Ready') || item.?status.?state.orValue('') in ['valid', 'ready'] ? 'ok'
                   : item.?status.?state.orValue('') in ['invalid', 'errored', 'expired'] || condition(item, 'Ready').?reason.orValue('') in ['Failed', 'Denied'] ? 'error' : 'info'
+              accessories: [{text: "item.?status.?reason.orValue('')", maxLines: 0}]
             empty: Nothing was requested yet
+  - events: {ownedBy: self, kinds: [cert-manager.io.v1.certificaterequests, acme.cert-manager.io.v1.orders, acme.cert-manager.io.v1.challenges], compact: true, limit: 8}
   - repeat: data.requests
     as: request
     key: request.metadata.name
@@ -685,6 +690,7 @@ blocks:
 detailTab "Issuing"
   section "Chain"
     node "Certificate shop-tls": Ready (ok)
+  events: of shop-tls and what it owns
   empty: No CertificateRequest belongs to this Certificate
   section "What the Secret holds"
     field "Secret": shop-tls
@@ -709,8 +715,9 @@ detailTab "Issuing"
     node "Certificate shop-tls": Issuing (info)
       node "CertificateRequest shop-tls-4": Pending (info)
         node "Order shop-tls-4-1234567890": pending (info)
-          node "Challenge shop-tls-4-1234567890-1": valid (ok)
-          node "Challenge shop-tls-4-1234567890-2": pending (info)
+          node "Challenge shop-tls-4-1234567890-1": valid (ok), Successfully authorized domain
+          node "Challenge shop-tls-4-1234567890-2": pending (info), Waiting for HTTP-01 challenge propagation: failed to perform self check GET request 'http://www.shop.example.com/.well-known/acme-challenge/x': dial tcp: lookup www.shop.example.com: no such host
+  events: of shop-tls and what it owns
   card "shop-tls-4": Revision 4
     button "Open": open
     condition "Approved": True, cert-manager.io, Certificate request has been approved by cert-manager.io, 2026-12-20T11:40:00Z
@@ -728,6 +735,7 @@ detailTab "Issuing"
   table: loading
   section "Chain"
     node "Certificate shop-tls": Ready (ok)
+  events: of shop-tls and what it owns
   repeat: loading
   section "What the Secret holds"
     fields: loading
@@ -741,7 +749,7 @@ detailTab "Issuing"
 ```yaml
 # Row 12 of docs/PLUGIN_UI.md, section 12: a Deployment. A rollback puts back the
 # pod template of the ReplicaSet before the present one, as kubectl does.
-schema: ui/1.0
+schema: ui/1.1
 slot: detailTab
 id: deployment
 label: Deployment
@@ -829,7 +837,7 @@ blocks:
         label: Logs
         blocks:
           - logs: {selector: {namespace: metadata.namespace, labels: "spec.selector.?matchLabels.orValue({})"}}
-      - {id: events, label: Events, blocks: [{events: {}}]}
+      - {id: events, label: Events, blocks: [{events: {ownedBy: self, kinds: [apps.v1.replicasets, core.v1.pods]}}]}
       - id: usage
         label: Usage
         blocks:
@@ -980,6 +988,41 @@ detailTab "Deployment"
 
 </details>
 
+## core-ui: events
+
+```yaml
+# Row 23 of docs/PLUGIN_UI.md, section 12: a page of what happens in the cluster. It
+# shows events of the kinds that it names, each of which the plugin may list.
+schema: ui/1.1
+slot: page
+id: events
+label: Events
+icon: bell
+blocks:
+  - events:
+      kinds: [core.v1.pods, core.v1.nodes, core.v1.persistentvolumeclaims, apps.v1.deployments, apps.v1.replicasets]
+      namespaces: host.namespaces
+      limit: 500
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/core-ui/events/busy">busy</a></summary>
+
+```text
+page "Events"
+  events: of 5 kinds
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/core-ui/events/loading">loading</a></summary>
+
+```text
+page "Events"
+  events: loading
+```
+
+</details>
+
 ## core-ui: instance
 
 ```yaml
@@ -1053,17 +1096,21 @@ detailTab "Everything"
 ```yaml
 # Row 13 of docs/PLUGIN_UI.md, section 12: a Node. Draining it is an operation of
 # klados (6.3.1), whose panel is a case of klados' own (klados/drain).
-schema: ui/1.0
+schema: ui/1.1
 slot: detailTab
 id: node
 label: Node
 gvr: core.v1.nodes
-data:
+views:
   pods:
-    lookupAll: {gvr: core.v1.pods, filter: "item.spec.?nodeName.orValue('') == args.node && !(item.status.?phase.orValue('') in ['Succeeded', 'Failed'])"}
+    gvr: core.v1.pods
+    namespaces: "[]"
+    filter: "spec.?nodeName.orValue('') == args.node && !(status.?phase.orValue('') in ['Succeeded', 'Failed'])"
     args: {node: metadata.name}
+    sums:
+      cpu: "spec.containers.sumBy(c, cores(c.?resources.?requests.?cpu.orValue('0')))"
+      memory: "spec.containers.sumBy(c, double(byteCount(c.?resources.?requests.?memory.orValue('0'))))"
 let:
-  containers: data.pods.map(p, p.spec.containers).flatten()
   cordoned: spec.?unschedulable.orValue(false)
   room: status.?allocatable.orValue({})
 blocks:
@@ -1072,19 +1119,22 @@ blocks:
       tone: warn
       title: Cordoned
       body: No new pods are scheduled here.
-  - fields:
+  - when: "views.pods.state == 'forbidden'"
+    text: What its pods ask for is not known, as you may not list the pods of all namespaces.
+  - when: "views.pods.state != 'forbidden'"
+    fields:
       layout: stack
       items:
-        - {label: CPU requested, value: {meter: {value: "let.containers.sumBy(c, cores(c.?resources.?requests.?cpu.orValue('0')))", max: let.room.cpu}, unit: cpu}}
-        - {label: Memory requested, value: {meter: {value: "let.containers.sumBy(c, double(byteCount(c.?resources.?requests.?memory.orValue('0'))))", max: let.room.memory}, unit: bytes}}
-        - {label: Pods, value: {meter: {value: size(data.pods), max: let.room.pods}, unit: count}}
+        - {label: CPU requested, value: {meter: {value: views.pods.sums.cpu, max: let.room.cpu}, unit: cpu}}
+        - {label: Memory requested, value: {meter: {value: views.pods.sums.memory, max: let.room.memory}, unit: bytes}}
+        - {label: Pods, value: {meter: {value: views.pods.count, max: let.room.pods}, unit: count}}
   - table:
       title: Capacity
-      rows: "status.?capacity.orValue({}).transformList(k, v, {'name': k, 'capacity': v, 'allocatable': let.room[?k].orValue('0')})"
+      rows: "status.?capacity.orValue({}).transformList(k, v, {'name': k, 'capacity': v, 'allocatable': let.room[?k].orValue('0'), 'unit': k == 'cpu' ? 'cpu' : k == 'memory' || k.endsWith('storage') || k.startsWith('hugepages-') ? 'bytes' : 'count'})"
       columns:
         - {label: Resource, value: {text: row.name, mono: true, maxLines: 0}}
-        - {label: Allocatable, value: {quantity: row.allocatable}}
-        - {label: Capacity, value: {quantity: row.capacity}}
+        - {label: Allocatable, value: {quantity: row.allocatable, unit: row.unit}}
+        - {label: Capacity, value: {quantity: row.capacity, unit: row.unit}}
   - table:
       title: Taints
       rows: spec.?taints.orValue([])
@@ -1122,8 +1172,8 @@ detailTab "Node"
   field "Memory requested": 0% 0 B / 30 GiB
   field "Pods": 0% 0 / 110
   table "Capacity": Resource | Allocatable | Capacity
-    row: cpu | 3.92 cores | 4
-    row: ephemeral-storage | 92.3G | 100 GiB
+    row: cpu | 3.92 cores | 4 cores
+    row: ephemeral-storage | 86 GiB | 100 GiB
     row: memory | 30 GiB | 32 GiB
     row: pods | 110 | 110
   table "Taints": Key | Value | Effect
@@ -1144,12 +1194,10 @@ detailTab "Node"
 
 ```text
 detailTab "Node"
-  field "CPU requested": (loading)
-  field "Memory requested": (loading)
-  field "Pods": (loading)
+  text: loading
   table "Capacity": Resource | Allocatable | Capacity
-    row: cpu | 3.92 cores | 4
-    row: ephemeral-storage | 92.3G | 100 GiB
+    row: cpu | 3.92 cores | 4 cores
+    row: ephemeral-storage | 86 GiB | 100 GiB
     row: memory | 30 GiB | 32 GiB
     row: pods | 110 | 110
   table "Taints": Key | Value | Effect
@@ -1171,12 +1219,10 @@ detailTab "Node"
 
 ```text
 detailTab "Node"
-  field "CPU requested": (error: data source pods failed: pods is forbidden: User "dev" cannot list resource "pods" in API group "" at the cluster scope)
-  field "Memory requested": (error: data source pods failed: pods is forbidden: User "dev" cannot list resource "pods" in API group "" at the cluster scope)
-  field "Pods": (error: data source pods failed: pods is forbidden: User "dev" cannot list resource "pods" in API group "" at the cluster scope)
+  text: What its pods ask for is not known, as you may not list the pods of all namespaces.
   table "Capacity": Resource | Allocatable | Capacity
-    row: cpu | 3.92 cores | 4
-    row: ephemeral-storage | 92.3G | 100 GiB
+    row: cpu | 3.92 cores | 4 cores
+    row: ephemeral-storage | 86 GiB | 100 GiB
     row: memory | 30 GiB | 32 GiB
     row: pods | 110 | 110
   table "Taints": Key | Value | Effect
@@ -1198,12 +1244,12 @@ detailTab "Node"
 
 ```text
 detailTab "Node"
-  field "CPU requested": 66% 2.6 / 3.92 cores
-  field "Memory requested": 44% 13.1 / 30 GiB
-  field "Pods": 2% 2 / 110
+  field "CPU requested": 87% 3.4 / 3.92 cores (warn)
+  field "Memory requested": 80% 24 / 30 GiB (warn)
+  field "Pods": 28% 31 / 110
   table "Capacity": Resource | Allocatable | Capacity
-    row: cpu | 3.92 cores | 4
-    row: ephemeral-storage | 92.3G | 100 GiB
+    row: cpu | 3.92 cores | 4 cores
+    row: ephemeral-storage | 86 GiB | 100 GiB
     row: memory | 30 GiB | 32 GiB
     row: pods | 110 | 110
   table "Taints": Key | Value | Effect
@@ -1522,7 +1568,7 @@ detailTab "Volume"
 
 ```text
 detailTab "Volume"
-  callout: error: ui/pvc.yaml:20:48: formatQuantity: unknown unit "bytes" (auto, binary, decimal or cores)
+  callout "Growing to 40 GiB": info, Waiting for user to (re-)start a pod to finish file system resize of volume on node.
   field "Phase": Bound (ok)
   field "Size": 20 GiB
   field "Requested": 40 GiB
@@ -1590,6 +1636,9 @@ blocks:
             node:
               label: "${item.kind}/${item.metadata.name}"
               value: {badge: "conditionStatus(item, 'Ready') == 'True' ? 'Ready' : condition(item, 'Ready').?reason.orValue('Waiting')", tone: "conditionStatus(item, 'Ready') == 'True' ? 'ok' : 'warn'"}
+              accessories:
+                - {badge: "conditionStatus(item, 'Synced') == 'False' ? 'Not synced' : ''", tone: error}
+                - {text: "conditionStatus(item, 'Ready') == 'True' ? '' : condition(item, 'Ready').?message.orValue('')", maxLines: 0}
   - table:
       title: Resource references
       rows: "spec.?resourceRefs.orValue([])"
@@ -1615,7 +1664,7 @@ detailTab "Composition"
   condition "Synced": True, ReconcileSuccess, 2026-12-20T11:30:00Z
   condition "Ready": False, Creating, Unready resources: db, 2026-12-20T11:30:00Z
   section "Composed resources"
-    node "XDatabase/orders-7k2pq": Creating (warn)
+    node "XDatabase/orders-7k2pq": Creating (warn), Unready resources: db
       node "XNetwork/orders-7k2pq-net": Ready (ok)
         node "VPC/orders-7k2pq-vpc": Ready (ok)
       node "Instance/orders-7k2pq-db": Creating (warn)
@@ -1626,7 +1675,7 @@ detailTab "Composition"
     row: Instance | Instance/orders-7k2pq-db
     row: Object | Object/orders-7k2pq-secret
     row: ParameterGroup | ParameterGroup/orders-7k2pq-params
-    row: Role | (error: ui/trace.yaml:25:38: refOf: a reference needs a kind and a name)
+    row: Role | (error: ui/trace.yaml:28:38: refOf: a reference needs a kind and a name)
   button "Pause": patch
 ```
 
@@ -2329,7 +2378,7 @@ detailTab "Hello"
 # Row 24 of docs/PLUGIN_UI.md, section 12: a Helm release, as a page of the plugin:
 # /c/<cluster>/p/helm-ui/release?namespace=shop&name=web. klados keeps the Secret of
 # a release without its content, so a data function reads and unpacks it.
-schema: ui/1.0
+schema: ui/1.1
 slot: page
 id: release
 label: "${params.?name.orValue('Helm release')}"
@@ -2354,16 +2403,6 @@ blocks:
               - {label: Updated, value: {time: data.shown.updated}}
         - when: "data.shown.status == 'failed'"
           callout: {tone: error, title: The last action failed, body: "${data.shown.?description.orValue('')}"}
-        - when: "params.?compare.orValue('') != ''"
-          section:
-            title: "Changes since revision ${params.compare}"
-            actions:
-              - {label: Close, navigate: {to: page, page: release, params: {namespace: params.namespace, name: params.name}}}
-            blocks:
-              - diff: {left: data.before.manifest, right: data.shown.manifest}
-                leftLabel: "Revision ${data.before.revision}"
-                rightLabel: "Revision ${data.shown.revision}"
-                mode: unified
         - tabs:
             - id: history
               label: History
@@ -2383,7 +2422,15 @@ blocks:
                       - {id: show, label: Show, navigate: {to: page, page: release, params: {namespace: params.namespace, name: params.name, revision: string(row.revision)}}}
                       - id: compare
                         label: Compare
-                        navigate: {to: page, page: release, params: {namespace: params.namespace, name: params.name, revision: "params.?revision.orValue('')", compare: string(row.revision)}}
+                        navigate: {to: page, page: release, tab: changes, params: {namespace: params.namespace, name: params.name, revision: "params.?revision.orValue('')", compare: string(row.revision)}}
+            - id: changes
+              label: "Changes since revision ${params.compare}"
+              when: "params.?compare.orValue('') != ''"
+              blocks:
+                - diff: {left: data.before.manifest, right: data.shown.manifest}
+                  leftLabel: "Revision ${data.before.revision}"
+                  rightLabel: "Revision ${data.shown.revision}"
+                  mode: unified
             - id: values
               label: Values
               blocks:
@@ -2404,25 +2451,6 @@ page "web"
   field "Revision": 3
   field "Updated": 2026-12-19T08:15:00Z
   callout "The last action failed": error, Upgrade "web" failed: post-upgrade hooks failed: job web-migrate: BackoffLimitExceeded
-  section "Changes since revision 2"
-    button "Close": navigate
-    diff: Revision 2 → Revision 3
-      before
-        | apiVersion: v1
-        | kind: Service
-        | metadata:
-        |   name: web
-        | spec:
-        |   ports:
-        |     - port: 80
-      after
-        | apiVersion: v1
-        | kind: Service
-        | metadata:
-        |   name: web
-        | spec:
-        |   ports:
-        |     - port: 8080
   tab "History": open
     table: Revision | Status | Chart version | Updated | Description
       row: 1 | superseded | 1.4.0 | 2026-12-01T09:00:00Z | Install complete
@@ -2434,6 +2462,7 @@ page "web"
       row: 3 | failed (error) | 1.5.1 | 2026-12-19T08:15:00Z | Upgrade "web" failed: post-upgrade hooks failed: job web-migrate: BackoffLimitExceeded
         button "Show": navigate
         button "Compare": navigate
+  tab "Changes since revision 2"
   tab "Values"
   tab "Manifest"
 ```
@@ -2666,7 +2695,7 @@ detailTab "Routes"
 
 ```yaml
 # Row 34 of docs/PLUGIN_UI.md, section 12: a Karpenter NodePool with its NodeClaims.
-schema: ui/1.0
+schema: ui/1.1
 slot: detailTab
 id: nodepool
 label: Capacity
@@ -2676,6 +2705,7 @@ views:
     gvr: karpenter.sh.v1.nodeclaims
     labelSelector: "{'karpenter.sh/nodepool': metadata.name}"
     facets: {ready: "conditionStatus(self, 'Ready')", drifted: "conditionStatus(self, 'Drifted')"}
+    sums: {cores: {of: "status.?capacity.?cpu.orValue('0')", by: "metadata.?labels[?'node.kubernetes.io/instance-type'].orValue('unknown')"}}
 let:
   limits: "spec.?limits.orValue({})"
   used: "status.?resources.orValue({})"
@@ -2696,15 +2726,24 @@ blocks:
           tone: warn
         - when: size(let.limits) > 0
           table:
-            rows: "let.limits.transformList(k, v, {'name': k, 'limit': v, 'used': let.used[?k].orValue('0')})"
+            rows: "let.limits.transformList(k, v, {'name': k, 'limit': v, 'used': let.used[?k].orValue('0'), 'unit': k == 'cpu' ? 'cpu' : k == 'nodes' || k == 'pods' ? 'count' : 'bytes'})"
             columns:
               - {label: Resource, value: {text: row.name, mono: true, maxLines: 0}}
-              - {label: Used, value: {quantity: row.used}}
-              - {label: Limit, value: {quantity: row.limit}}
+              - {label: Used, value: {quantity: row.used, unit: row.unit}}
+              - {label: Limit, value: {quantity: row.limit, unit: row.unit}}
               - label: Share
                 value:
                   meter: {value: row.used, max: row.limit}
                   label: "${percent(row.used, row.limit)}%"
+  - when: "views.claims.state != 'forbidden' && views.claims.count > 0"
+    table:
+      title: Capacity by instance type
+      rows: "views.claims.sums.cores.transformList(type, cpu, {'type': type, 'cpu': cpu})"
+      rowKey: row.type
+      defaultSort: {column: cpu, desc: true}
+      columns:
+        - {label: Instance type, value: {text: row.type, mono: true, maxLines: 0}}
+        - {label: CPU, value: {quantity: row.cpu, unit: cpu}}
   - section:
       title: Disruption
       blocks:
@@ -2752,8 +2791,9 @@ detailTab "Capacity"
   field "Weight": 10
   section "Limits"
     table: Resource | Used | Limit | Share
-      row: cpu | 188 | 200 | 94% 94% (error)
+      row: cpu | 188 cores | 200 cores | 94% 94% (error)
       row: memory | 512 GiB | 800 GiB | 64% 64%
+  table: loading
   section "Disruption"
     field "Consolidates": WhenEmptyOrUnderutilized
     field "After": 1m
@@ -2785,8 +2825,12 @@ detailTab "Capacity"
   field "Weight": 10
   section "Limits"
     table: Resource | Used | Limit | Share
-      row: cpu | 188 | 200 | 94% 94% (error)
+      row: cpu | 188 cores | 200 cores | 94% 94% (error)
       row: memory | 512 GiB | 800 GiB | 64% 64%
+  table "Capacity by instance type": Instance type | CPU
+    row: c7g.4xlarge | 32 cores
+    row: m7i.2xlarge | 64 cores
+    row: unknown | 0
   section "Disruption"
     field "Consolidates": WhenEmptyOrUnderutilized
     field "After": 1m
@@ -2818,7 +2862,7 @@ detailTab "Capacity"
   field "Weight": 10
   section "Limits"
     table: Resource | Used | Limit | Share
-      row: cpu | 188 | 200 | 94% 94% (error)
+      row: cpu | 188 cores | 200 cores | 94% 94% (error)
       row: memory | 512 GiB | 800 GiB | 64% 64%
   section "Disruption"
     field "Consolidates": WhenEmptyOrUnderutilized
@@ -3071,7 +3115,7 @@ detailTab "Scaling"
 ```yaml
 # Row 29 of docs/PLUGIN_UI.md, section 12: all policy reports, of which a large
 # cluster has one for each object. The host counts and adds them up.
-schema: ui/1.0
+schema: ui/1.1
 slot: page
 id: overview
 label: Policy reports
@@ -3079,8 +3123,13 @@ icon: shield-check
 views:
   reports:
     gvr: wgpolicyk8s.io.v1alpha2.policyreports
-    facets: {failing: "self.?summary.?fail.orValue(0) > 0 ? metadata.namespace : ''"}
-    sums: {fail: "self.?summary.?fail.orValue(0)", warn: "self.?summary.?warn.orValue(0)", pass: "self.?summary.?pass.orValue(0)"}
+    # A policy counts as often as a report has a failure of it.
+    facets: {policy: "self.?results.orValue([]).map(r, r.result == 'fail', r.policy)"}
+    sums:
+      fail: "self.?summary.?fail.orValue(0)"
+      warn: "self.?summary.?warn.orValue(0)"
+      pass: "self.?summary.?pass.orValue(0)"
+      failIn: {of: "self.?summary.?fail.orValue(0)", by: metadata.namespace}
   cluster:
     gvr: wgpolicyk8s.io.v1alpha2.clusterpolicyreports
     sums: {fail: "self.?summary.?fail.orValue(0)"}
@@ -3088,7 +3137,8 @@ views:
     gvr: wgpolicyk8s.io.v1alpha2.policyreports
     filter: "self.?summary.?fail.orValue(0) > 0"
 let:
-  bad: "views.reports.facets.failing.transformList(ns, n, ns != '', {'namespace': ns, 'n': n})"
+  namespaces: "views.reports.sums.failIn.transformList(ns, n, n > 0, {'namespace': ns, 'n': n})"
+  policies: "views.reports.facets.policy.transformList(p, n, {'policy': p, 'n': n})"
 blocks:
   - stats:
       items:
@@ -3097,14 +3147,25 @@ blocks:
         - {label: Passes, value: {number: views.reports.sums.pass}}
         - {label: Failures of cluster-wide objects, value: {number: views.cluster.sums.fail, when: "views.cluster.state != 'forbidden'"}, tone: "views.cluster.sums.fail > 0 ? 'error' : 'neutral'"}
   - table:
-      title: Namespaces with objects that fail
-      rows: let.bad
+      title: Failures by policy
+      rows: let.policies
+      rowKey: row.policy
+      defaultSort: {column: failures, desc: true}
+      empty: {emptyState: {icon: check, title: Nothing fails}}
+      columns:
+        - {label: Policy, value: {text: row.policy, maxLines: 0}}
+        - {label: Failures, value: {number: row.n}}
+  - when: "views.reports.missing.policy > 0"
+    text: "${plural(views.reports.missing.policy, 'failure')} of other policies not shown."
+  - table:
+      title: Failures by namespace
+      rows: let.namespaces
       rowKey: row.namespace
-      defaultSort: {column: objects, desc: true}
+      defaultSort: {column: failures, desc: true}
       empty: {emptyState: {icon: check, title: Nothing fails}}
       columns:
         - {label: Namespace, value: {text: row.namespace, maxLines: 0}}
-        - {label: Objects, value: {number: row.n}}
+        - {label: Failures, value: {number: row.n}}
       onRowClick: {label: Reports, navigate: {to: list, gvr: wgpolicyk8s.io.v1alpha2.policyreports, namespaces: "[row.namespace]"}}
   - table:
       title: "Reports with failures (${total})"
@@ -3126,12 +3187,16 @@ page "Policy reports"
   field "Warnings": 77, warn
   field "Passes": 38,211
   field "Failures of cluster-wide objects": 3, error
-  table "Namespaces with objects that fail": Namespace | Objects
-    row: billing | 38
+  table "Failures by policy": Policy | Failures
+    row: disallow-latest-tag | 201
+    row: require-limits | 98
+    row: require-run-as-nonroot | 43
+  table "Failures by namespace": Namespace | Failures
+    row: billing | 90
       button "Reports": navigate
     row: monitoring | 1
       button "Reports": navigate
-    row: shop | 120
+    row: shop | 251
       button "Reports": navigate
   table: Kind | Name | Namespace | Fail | Warn
     rows: of wgpolicyk8s.io.v1alpha2.policyreports
@@ -3150,6 +3215,8 @@ page "Policy reports"
   field "Passes": (loading)
   field "Failures of cluster-wide objects": (loading)
   table: loading
+  text: loading
+  table: loading
   table: Kind | Name | Namespace | Fail | Warn
     rows: of wgpolicyk8s.io.v1alpha2.policyreports
     button "Open": open
@@ -3165,7 +3232,9 @@ page "Policy reports"
   field "Failures": 0, in 12 reports, ok
   field "Warnings": 0
   field "Passes": 48
-  table "Namespaces with objects that fail": Namespace | Objects
+  table "Failures by policy": Policy | Failures
+  empty "Nothing fails"
+  table "Failures by namespace": Namespace | Failures
   empty "Nothing fails"
   table: Kind | Name | Namespace | Fail | Warn
     rows: of wgpolicyk8s.io.v1alpha2.policyreports
@@ -3940,20 +4009,19 @@ listColumn "Taints"
 ```yaml
 # Row 32 of docs/PLUGIN_UI.md, section 12: a PrometheusRule with what fires now. A
 # query takes one value for a label, not a list, so it asks for all alerts.
-schema: ui/1.0
+schema: ui/1.1
 slot: detailTab
 id: rule
 label: Rules
 gvr: monitoring.coreos.com.v1.prometheusrules
 data:
-  alerts: {metric: {query: 'ALERTS{alertstate=~"firing|pending"}'}, refresh: 30s}
+  alerts: {metric: {query: 'ALERTS{alertstate=~"firing|pending",alertname=~"${spec.?groups.orValue([]).map(g, g.?rules.orValue([])).flatten().filter(r, has(r.alert)).map(r, r.alert)}"}'}, refresh: 30s}
 let:
-  names: "spec.?groups.orValue([]).map(g, g.?rules.orValue([])).flatten().filter(r, has(r.alert)).groupBy(r, r.alert)"
-  mine: "sources.alerts.state == 'ready' ? data.alerts.filter(a, let.names[?a.labels.alertname].hasValue()) : []"
+  mine: "sources.alerts.failed ? [] : data.alerts"
   firing: "let.mine.filter(a, a.labels.alertstate == 'firing')"
   counts: "let.firing.countBy(a, a.labels.alertname)"
 blocks:
-  - when: sources.alerts.state == 'error' || sources.alerts.state == 'unavailable'
+  - when: sources.alerts.failed
     callout: {tone: info, title: Whether an alert fires is not known, body: "${sources.alerts.problem}"}
   - when: size(let.firing) > 0
     callout:
@@ -3980,7 +4048,7 @@ blocks:
                   - {label: Rule, value: {text: "row.?alert.or(row.?record).orValue('')", maxLines: 0}}
                   - label: State
                     value:
-                      badge: "!has(row.alert) ? '' : sources.alerts.state != 'ready' ? 'Unknown' : 'firing' in let.states ? 'Firing' : 'pending' in let.states ? 'Pending' : 'Inactive'"
+                      badge: "!has(row.alert) ? '' : sources.alerts.failed ? 'Unknown' : 'firing' in let.states ? 'Firing' : 'pending' in let.states ? 'Pending' : 'Inactive'"
                       tone: "'firing' in let.states ? 'error' : 'pending' in let.states ? 'warn' : 'neutral'"
                   - {label: Severity, value: {badge: "row.?labels.?severity.orValue('')", tone: "{'critical': 'error', 'warning': 'warn'}[?row.?labels.?severity.orValue('')].orValue('neutral')"}}
                   - {label: For, value: {duration: "row.?for.orValue('')"}}
@@ -4012,11 +4080,12 @@ detailTab "Rules"
 
 ```text
 detailTab "Rules"
+  callout: loading
   section "shop.rules": Every 1m
     table: Rule | State | Severity | For
-      row: ShopErrorRateHigh | Unknown | critical (error) | 10m
-      row: ShopQueueLong | Unknown | warning (warn) | 30m
-      row: job:http_requests:rate5m | — | — | —
+      row: ShopErrorRateHigh | (loading) | critical (error) | 10m
+      row: ShopQueueLong | (loading) | warning (warn) | 30m
+      row: job:http_requests:rate5m | (loading) | — | —
 ```
 
 </details>
@@ -4323,16 +4392,13 @@ detailTab "Tools"
 ```yaml
 # Row 33 of docs/PLUGIN_UI.md, section 12: a Velero Backup. Its log is a file in the
 # object store: Velero gives an address of it for a DownloadRequest.
-schema: ui/1.0
+schema: ui/1.1
 slot: detailTab
 id: backup
 label: Backup
 gvr: velero.io.v1.backups
 tick: 1m
 data:
-  restores:
-    lookupAll: {gvr: velero.io.v1.restores, namespace: metadata.namespace, filter: item.spec.backupName == args.name}
-    args: {name: metadata.name}
   log:
     lookup: {gvr: velero.io.v1.downloadrequests, namespace: metadata.namespace, name: metadata.name + '-log'}
 let:
@@ -4380,17 +4446,22 @@ blocks:
             {'apiVersion': 'velero.io/v1', 'kind': 'DownloadRequest', 'metadata': {'name': metadata.name + '-log', 'namespace': metadata.namespace},
              'spec': {'target': {'kind': 'BackupLog', 'name': metadata.name}}}
       - {id: open-log, label: Download the log, icon: download, when: "let.link != '' && t(data.log.status.expiration) >= host.now", external: let.link}
+  - when: "let.link != '' && t(data.log.status.expiration) >= host.now"
+    text: "The address of the log expires ${time(data.log.status.expiration)}."
   - table:
       title: Restores
-      rows: data.restores
-      rowKey: row.metadata.uid
+      view:
+        gvr: velero.io.v1.restores
+        namespaces: "[metadata.namespace]"
+        filter: spec.?backupName.orValue('') == args.name
+        args: {name: metadata.name}
       empty: Nobody restored it
       columns:
-        - {label: Name, value: {ref: "ref('velero.io.v1.restores', row.metadata.namespace, row.metadata.name)"}}
-        - {label: Phase, value: {badge: "row.status.?phase.orValue('New')"}}
-        - {label: Started, value: {time: "row.status.?startTimestamp.orValue('')"}}
-        - {label: Errors, value: {number: "row.status.?errors.orValue(0)"}}
-        - {label: Warnings, value: {number: "row.status.?warnings.orValue(0)"}}
+        - {label: Name, value: {ref: "ref('velero.io.v1.restores', metadata.namespace, metadata.name)"}, sortBy: metadata.name}
+        - {label: Phase, value: {badge: "status.?phase.orValue('New')"}}
+        - {label: Started, value: {time: "status.?startTimestamp.orValue('')"}}
+        - {label: Errors, value: {number: "status.?errors.orValue(0)"}}
+        - {label: Warnings, value: {number: "status.?warnings.orValue(0)"}}
 dialogs:
   restore:
     title: "Restore ${metadata.name}"
@@ -4439,8 +4510,11 @@ detailTab "Backup"
   field "Location": default
   button "Restore": dialog
   button "Download the log": external
+  text: The address of the log expires in 10 minutes.
   table "Restores": Name | Phase | Started | Errors | Warnings
-    row: nightly-20261220-restore | PartiallyFailed (warn) | 2026-12-20T09:00:00Z | 2 | 5
+    rows: of velero.io.v1.restores
+    button "Open": open
+  when empty: Nobody restored it
 ```
 
 </details>
@@ -4466,7 +4540,9 @@ detailTab "Backup"
   button "Restore": dialog
   button "Get the log": apply
   table "Restores": Name | Phase | Started | Errors | Warnings
-  empty: Nobody restored it
+    rows: of velero.io.v1.restores
+    button "Open": open
+  when empty: Nobody restored it
 ```
 
 </details>
@@ -4491,7 +4567,11 @@ detailTab "Backup"
   button "Restore": dialog
   button "Get the log": apply, disabled, loading
   button "Download the log": external, disabled, loading
-  table: loading
+  text: loading
+  table "Restores": Name | Phase | Started | Errors | Warnings
+    rows: of velero.io.v1.restores
+    button "Open": open
+  when empty: Nobody restored it
 ```
 
 </details>
@@ -4515,7 +4595,9 @@ detailTab "Backup"
   button "Restore": dialog, disabled Only a backup that ended can be restored
   button "Get the log": apply, disabled The log is there when the backup ended
   table "Restores": Name | Phase | Started | Errors | Warnings
-  empty: Nobody restored it
+    rows: of velero.io.v1.restores
+    button "Open": open
+  when empty: Nobody restored it
 ```
 
 </details>
@@ -4552,7 +4634,9 @@ detailTab "Backup"
   button "Restore": dialog, disabled Only a backup that ended can be restored
   button "Get the log": apply, disabled The log is there when the backup ended
   table "Restores": Name | Phase | Started | Errors | Warnings
-  empty: Nobody restored it
+    rows: of velero.io.v1.restores
+    button "Open": open
+  when empty: Nobody restored it
 ```
 
 </details>

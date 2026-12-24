@@ -5,39 +5,13 @@
   "label": "Node",
   "blocks": [
     {
-      "t": "fields",
+      "t": "text",
       "k": "1",
-      "layout": "stack",
-      "items": [
-        {
-          "label": "CPU requested",
-          "value": {
-            "t": "meter",
-            "state": "error",
-            "error": "data source pods failed: pods is forbidden: User \"dev\" cannot list resource \"pods\" in API group \"\" at the cluster scope"
-          }
-        },
-        {
-          "label": "Memory requested",
-          "value": {
-            "t": "meter",
-            "state": "error",
-            "error": "data source pods failed: pods is forbidden: User \"dev\" cannot list resource \"pods\" in API group \"\" at the cluster scope"
-          }
-        },
-        {
-          "label": "Pods",
-          "value": {
-            "t": "meter",
-            "state": "error",
-            "error": "data source pods failed: pods is forbidden: User \"dev\" cannot list resource \"pods\" in API group \"\" at the cluster scope"
-          }
-        }
-      ]
+      "text": "What its pods ask for is not known, as you may not list the pods of all namespaces."
     },
     {
       "t": "table",
-      "k": "2",
+      "k": "3",
       "source": "rows",
       "title": "Capacity",
       "total": 4,
@@ -81,7 +55,7 @@
             },
             {
               "t": "quantity",
-              "text": "4",
+              "text": "4 cores",
               "value": 4,
               "raw": "4",
               "sort": 4
@@ -100,7 +74,7 @@
             },
             {
               "t": "quantity",
-              "text": "92.3G",
+              "text": "86 GiB",
               "value": 92346123456,
               "raw": "92346123456",
               "sort": 92346123456
@@ -173,7 +147,7 @@
     },
     {
       "t": "table",
-      "k": "3",
+      "k": "4",
       "source": "rows",
       "title": "Taints",
       "total": 2,
@@ -251,7 +225,7 @@
     },
     {
       "t": "conditions",
-      "k": "4",
+      "k": "5",
       "columns": [
         "type",
         "status",
@@ -296,7 +270,7 @@
     },
     {
       "t": "chart",
-      "k": "5",
+      "k": "6",
       "kind": "area",
       "unit": "auto",
       "range": "1h",
@@ -319,7 +293,7 @@
     },
     {
       "t": "events",
-      "k": "6",
+      "k": "7",
       "for": {
         "gvr": "core.v1.nodes",
         "kind": "Node",
@@ -330,12 +304,12 @@
     },
     {
       "t": "actions",
-      "k": "7",
+      "k": "8",
       "align": "start",
       "actions": [
         {
           "t": "action",
-          "k": "7:cordon",
+          "k": "8:cordon",
           "id": "cordon",
           "label": "Cordon",
           "kind": "patch",

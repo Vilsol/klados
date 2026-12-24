@@ -24,6 +24,7 @@ blocks:
             node:
               label: "${item.kind == 'ReplicaSet' ? 'Revision ' + item.metadata.annotations['rollout.argoproj.io/revision'] : item.metadata.name}"
               value: {text: "item.kind == 'ReplicaSet' ? plural(item.status.replicas, 'pod') : item.kind == 'Rollout' ? '' : item.status.phase"}
+              accessories: [{text: "item.kind == 'ReplicaSet' ? item.?spec.?template.?spec.?containers.orValue([]).map(c, c.image).join(', ') : ''"}]
               tone: "item.kind == 'Pod' ? toneOf(item.status.phase) : ''"
             empty: No revisions
   - actions:

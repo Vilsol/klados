@@ -87,9 +87,16 @@ type ociIndex struct {
 
 // Pack creates an OCI Image Layout tar archive from a plugin directory.
 // If compress is true, the output is gzip-compressed (.oci.tar.gz); otherwise .oci.tar.
-// Returns the path to the created archive.
+// Returns the path to the created archive. Nothing outside of the directory is
+// read or written, wherever a link of it or its manifest leads: the archive is
+// made to be published.
 func Pack(pluginDir string, compress bool) (string, error) {
-	manifestData, err := os.ReadFile(filepath.Join(pluginDir, "manifest.json"))
+	root, err := os.OpenRoot(pluginDir)
+	if err != nil {
+		return "", fmt.Errorf("opening the plugin: %w", err)
+	}
+	defer root.Close()
+	manifestData, err := root.ReadFile("manifest.json")
 	if err != nil {
 		return "", fmt.Errorf("reading manifest.json: %w", err)
 	}
@@ -118,7 +125,7 @@ func Pack(pluginDir string, compress bool) (string, error) {
 
 	if fullManifest.Extensions != nil && fullManifest.Extensions.Enrichers != nil {
 		wasmRelPath := fullManifest.Extensions.Enrichers.Wasm
-		wasmData, err := os.ReadFile(filepath.Join(pluginDir, wasmRelPath))
+		wasmData, err := root.ReadFile(wasmRelPath)
 		if err != nil {
 			return "", fmt.Errorf("reading wasm %q: %w", wasmRelPath, err)
 		}
@@ -129,13 +136,13 @@ func Pack(pluginDir string, compress bool) (string, error) {
 
 	for _, layer := range packedDirs {
 		dirs := slices.DeleteFunc(slices.Clone(layer.dirs), func(dir string) bool {
-			_, err := os.Stat(filepath.Join(pluginDir, dir))
+			_, err := root.Stat(dir)
 			return err != nil
 		})
 		if len(dirs) == 0 {
 			continue
 		}
-		data, err := dirsToTarGz(pluginDir, dirs)
+		data, err := dirsToTarGz(root.FS(), dirs)
 		if err != nil {
 			return "", fmt.Errorf("archiving %s: %w", strings.Join(dirs, " and "), err)
 		}
@@ -171,9 +178,10 @@ func Pack(pluginDir string, compress bool) (string, error) {
 	if compress {
 		ext = ".oci.tar.gz"
 	}
-	outPath := filepath.Join(pluginDir, pluginMeta.Name+"-"+pluginMeta.Version+ext)
+	out := pluginMeta.Name + "-" + pluginMeta.Version + ext
+	outPath := filepath.Join(pluginDir, out)
 
-	f, err := os.Create(outPath)
+	f, err := root.Create(out)
 	if err != nil {
 		return "", fmt.Errorf("creating archive: %w", err)
 	}
@@ -454,25 +462,21 @@ func packed(rel string) bool {
 }
 
 // dirsToTarGz creates an in-memory tar+gzip of folders in root.
-func dirsToTarGz(root string, dirs []string) ([]byte, error) {
+func dirsToTarGz(root fs.FS, dirs []string) ([]byte, error) {
 	var buf bytes.Buffer
 	gw := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gw)
 
 	for _, dir := range dirs {
-		err := filepath.WalkDir(filepath.Join(root, dir), func(file string, d fs.DirEntry, err error) error {
+		err := fs.WalkDir(root, dir, func(file string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() {
 				return err
 			}
-			rel, err := filepath.Rel(root, file)
+			data, err := fs.ReadFile(root, file)
 			if err != nil {
 				return err
 			}
-			data, err := os.ReadFile(file)
-			if err != nil {
-				return err
-			}
-			return writeTarEntry(tw, filepath.ToSlash(rel), data)
+			return writeTarEntry(tw, file, data)
 		})
 		if err != nil {
 			return nil, err

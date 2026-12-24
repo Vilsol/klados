@@ -85,14 +85,14 @@
                 },
                 {
                   "t": "quantity",
-                  "text": "188",
+                  "text": "188 cores",
                   "value": 188,
                   "raw": "188",
                   "sort": 188
                 },
                 {
                   "t": "quantity",
-                  "text": "200",
+                  "text": "200 cores",
                   "value": 200,
                   "raw": "200",
                   "sort": 200
@@ -170,13 +170,100 @@
       ]
     },
     {
-      "t": "section",
+      "t": "table",
       "k": "3",
+      "source": "rows",
+      "title": "Capacity by instance type",
+      "total": 3,
+      "columns": [
+        {
+          "id": "instance-type",
+          "label": "Instance type",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "cpu",
+          "label": "CPU",
+          "align": "end",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "c7g.4xlarge",
+          "cells": [
+            {
+              "t": "text",
+              "text": "c7g.4xlarge",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "c7g.4xlarge"
+            },
+            {
+              "t": "quantity",
+              "text": "32 cores",
+              "value": 32,
+              "raw": "32",
+              "sort": 32
+            }
+          ]
+        },
+        {
+          "k": "m7i.2xlarge",
+          "cells": [
+            {
+              "t": "text",
+              "text": "m7i.2xlarge",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "m7i.2xlarge"
+            },
+            {
+              "t": "quantity",
+              "text": "64 cores",
+              "value": 64,
+              "raw": "64",
+              "sort": 64
+            }
+          ]
+        },
+        {
+          "k": "unknown",
+          "cells": [
+            {
+              "t": "text",
+              "text": "unknown",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "unknown"
+            },
+            {
+              "t": "quantity",
+              "text": "0",
+              "value": 0,
+              "raw": "0",
+              "sort": 0
+            }
+          ]
+        }
+      ],
+      "defaultSort": {
+        "column": "cpu",
+        "desc": true
+      },
+      "search": false,
+      "select": "none",
+      "empty": "Nothing to show"
+    },
+    {
+      "t": "section",
+      "k": "4",
       "title": "Disruption",
       "blocks": [
         {
           "t": "fields",
-          "k": "3.0",
+          "k": "4.0",
           "layout": "inline",
           "items": [
             {
@@ -208,7 +295,7 @@
         },
         {
           "t": "table",
-          "k": "3.1",
+          "k": "4.1",
           "source": "rows",
           "title": "Budgets",
           "total": 2,
@@ -312,7 +399,7 @@
     },
     {
       "t": "table",
-      "k": "4",
+      "k": "5",
       "source": "rows",
       "title": "Requirements",
       "total": 3,
@@ -425,7 +512,7 @@
     },
     {
       "t": "table",
-      "k": "5",
+      "k": "6",
       "source": "view",
       "columns": [
         {
@@ -585,7 +672,7 @@
       "empty": "This pool has no nodes now",
       "onRowClick": {
         "t": "action",
-        "k": "5:onRowClick",
+        "k": "6:onRowClick",
         "id": "open",
         "label": "Open",
         "kind": "open",
@@ -594,7 +681,7 @@
     },
     {
       "t": "conditions",
-      "k": "6",
+      "k": "7",
       "columns": [
         "type",
         "status",

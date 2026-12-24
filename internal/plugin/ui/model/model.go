@@ -1379,8 +1379,11 @@ func (j *BlockEmptyState) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// The host's events list for an object.
+// The host's events list: for an object, or what query finds.
 type BlockEvents struct {
+	// query: what the events are about, for a caption after "Events of".
+	About *string `json:"about,omitempty"`
+
 	// Compact corresponds to the JSON schema field "compact".
 	Compact *bool `json:"compact,omitempty"`
 
@@ -1396,6 +1399,10 @@ type BlockEvents struct {
 	// Limit corresponds to the JSON schema field "limit".
 	Limit *int `json:"limit,omitempty"`
 
+	// A ViewQuery of core.v1.events in protobuf JSON, newest first: the renderer
+	// opens it and shows the newest limit of them. The types are in it already.
+	Query BlockEventsQuery `json:"query,omitempty"`
+
 	// State corresponds to the JSON schema field "state".
 	State *State `json:"state,omitempty"`
 
@@ -1405,6 +1412,10 @@ type BlockEvents struct {
 	// Types corresponds to the JSON schema field "types".
 	Types []BlockEventsTypesElem `json:"types,omitempty"`
 }
+
+// A ViewQuery of core.v1.events in protobuf JSON, newest first: the renderer opens
+// it and shows the newest limit of them. The types are in it already.
+type BlockEventsQuery map[string]interface{}
 
 type BlockEventsTypesElem string
 
@@ -6810,6 +6821,9 @@ func (j *Tone) UnmarshalJSON(value []byte) error {
 
 // A tree node.
 type TreeNode struct {
+	// Accessories corresponds to the JSON schema field "accessories".
+	Accessories []Value `json:"accessories,omitempty"`
+
 	// Children corresponds to the JSON schema field "children".
 	Children []TreeNode `json:"children,omitempty"`
 

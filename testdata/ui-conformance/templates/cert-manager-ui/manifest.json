@@ -4,5 +4,6 @@
     {"group": "cert-manager.io", "version": "v1", "resource": "certificaterequests", "verbs": ["list", "watch"]},
     {"group": "acme.cert-manager.io", "version": "v1", "resource": "orders", "verbs": ["list", "watch"]},
     {"group": "acme.cert-manager.io", "version": "v1", "resource": "challenges", "verbs": ["list", "watch"]},
-    {"group": "", "version": "v1", "resource": "secrets", "verbs": ["get"]}]},
+    {"group": "", "version": "v1", "resource": "secrets", "verbs": ["get"]},
+    {"group": "", "version": "v1", "resource": "events", "verbs": ["list", "watch"]}]},
   "extensions": {"ui": ["ui/"], "enrichers": {"wasm": "plugin.wasm", "gvrs": []}, "data": [{"name": "x509"}]}}

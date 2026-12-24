@@ -13,6 +13,16 @@
   // The user's choice while that tab exists, else the first, as the host does.
   const active = $derived(tabs.find((t) => t.id === panel.memory.tab(block.k)) ?? tabs[0]);
 
+  $effect(() => {
+    const wanted = panel.memory.wantedTab();
+    if (wanted && tabs.some((t) => t.id === wanted)) {
+      untrack(() => {
+        panel.memory.setTab(block.k, wanted);
+        panel.memory.tookTab();
+      });
+    }
+  });
+
   const unevaluated = $derived(active && !active.blocks ? active.id : undefined);
   $effect(() => {
     const tab = unevaluated;

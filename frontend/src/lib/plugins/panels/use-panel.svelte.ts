@@ -8,6 +8,7 @@ import {slotRegistry} from "../slots.svelte.js";
 import {APP, type TemplateEntry} from "../template-entry";
 import type {Action} from "../ui/model";
 import {type PanelHandlers, type TablePage, type PanelPlace, type PanelScope, panelActions, panelForms} from "../ui";
+import {panelKind} from "../ui/blocks/memory";
 import type {FormHost} from "../ui/inputs/host";
 import {appSources} from "../ui/inputs/app-sources.svelte";
 import {handlersAt, type PanelAt} from "./handlers";
@@ -194,7 +195,7 @@ export function usePanel(use: () => PanelUse): OpenPanel {
       return place;
     },
     get scope() {
-      return {kind: `${plugin}/${slot}/${templateId} ${at.gvr}`, object: `${at.context}/${at.namespace}/${at.name}`};
+      return {kind: panelKind(plugin, slot, templateId, at.gvr), object: `${at.context}/${at.namespace}/${at.name}`};
     },
     get loading() {
       return !offline && ["connecting", "reconnecting", "loading"].includes(store.status.phase);

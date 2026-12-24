@@ -141,7 +141,11 @@ type Template struct {
 	Raw         map[string]any
 	FragmentRaw map[string]map[string]any
 	overview    bool // it has an overview block
-	strings     messages
+	// sources are the names of the data sources, those that others read before these,
+	// and levels how many in a row read each other.
+	sources []string
+	levels  int
+	strings messages
 
 	planOnce sync.Once
 	plan     *plan
@@ -906,6 +910,7 @@ func (p *pluginLoad) walkTemplate(f *tfile) *Template {
 		sc = sc.withLets(keysOf(l))
 	}
 	w.visit(root, p.s.doc, "", nil, sc, "", "")
+	w.sourceOrder()
 	for _, file := range sortedKeys(st.later) {
 		st.problems = append(st.problems, st.later[file].problem(file))
 		st.errors++

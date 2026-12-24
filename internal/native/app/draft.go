@@ -606,7 +606,7 @@ func (f *draft) list(w *gui.Window, c *look.Colors, width, height float32) gui.V
 	}
 	return gui.Column(gui.ContainerCfg{
 		ID: draftItems, Focusable: true, Sizing: gui.FillFixed, Height: height + 2, Padding: gui.PaddingNone, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(0), Clip: true,
-		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "Objects", A11YDescription: f.m.Summary()}, Content: []gui.View{view},
+		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "Objects", A11YDescription: f.m.Summary()}, A11YActive: draftID + "item-" + strconv.Itoa(f.at), Content: []gui.View{view},
 		OnKeyDown: func(ctx gui.EventCtx) {
 			by, ok := map[gui.KeyCode]int{gui.KeyUp: -1, gui.KeyDown: 1, gui.KeyPageUp: -8, gui.KeyPageDown: 8, gui.KeyHome: -len(items), gui.KeyEnd: len(items)}[ctx.Event.KeyCode]
 			if ok && ctx.Event.Modifiers == 0 {

@@ -24,6 +24,19 @@ type Overlay map[string]map[string]json.RawMessage
 // Overlay can switch them on, and off only where config.json does not have them on.
 var protects = []string{"readOnly", "volumeBrowser/readOnly", "volumeBrowser/promptBeforeSpawn"}
 
+// kept are the parts of config.json that hold what protects a context, or
+// contexts of a name; an Overlay has no values there.
+var kept = []string{"clusters", "legacyContexts", "heldContextNames", "heldContexts", "parkedOutcomes"}
+
+// around says whether path is another way to what protects: to what holds it, or
+// in another spelling, as config.json is read in any.
+func around(id, path string) bool {
+	is := func(s string) bool { return strings.EqualFold(s, path) || len(path) > len(s) && strings.EqualFold(s+"/", path[:len(s)+1]) }
+	return id == "" && slices.ContainsFunc(kept, is) || slices.ContainsFunc(protects, func(p string) bool {
+		return p != path && (is(p) || len(p) > len(path) && strings.EqualFold(p[:len(path)+1], path+"/"))
+	})
+}
+
 // columns is before a kind whose columns are set. null there hides also those that
 // are for all contexts.
 const columns = "columnPrefs/"
@@ -114,6 +127,9 @@ func (l *Layered) Set(id, path string, value any) error {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if around(id, path) {
+		return fmt.Errorf("%s is no setting of its own", path)
+	}
 	if l.locked(id, path) && string(text) != "true" {
 		return fmt.Errorf("config.json has %s on", path)
 	}

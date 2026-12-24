@@ -117,8 +117,8 @@ func (v *View) found(l backend.List) {
 	set.status = l.Status()
 	rows := l.Window(realtime.WindowRequest{Limit: mostPods})
 	known := set.status.State == realtime.StateLive || set.status.State == realtime.StatePolling
-	if !known && len(rows.Records) == 0 {
-		return
+	if !known && (!set.listed || len(rows.Records) == 0) {
+		return // of a pod that is found after the first ones, lines would be missing among theirs
 	}
 	set.total = rows.Total
 	recs := slices.DeleteFunc(slices.Clone(rows.Records), func(r *realtime.Record) bool { return !set.selector.Matches(labels.Set(r.Labels)) })

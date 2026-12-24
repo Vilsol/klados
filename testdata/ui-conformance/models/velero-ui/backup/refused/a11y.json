@@ -57,5 +57,24 @@
   {"role":"button","name":"Restore","description":"Only a backup that ended can be restored","disabled":true},
   {"role":"button","name":"Get the log","description":"The log is there when the backup ended","disabled":true},
   "Restores",
-  "Nobody restored it"
+  {"role":"searchbox","name":"Search Restores"},
+  {"role":"grid","name":"Restores","busy":true,"children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"ascending","children":[
+        {"role":"button","name":"Name"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Phase"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Started"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Errors"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Warnings"}
+      ]}
+    ]}
+  ]}
 ]

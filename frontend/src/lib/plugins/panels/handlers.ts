@@ -10,6 +10,7 @@ import {notificationStore} from "$lib/stores/notification.svelte";
 import {portForwardDialogStore} from "$lib/stores/portForwardDialog.svelte";
 import {serverMessage} from "$lib/utils/errors";
 import {openLink} from "$lib/utils/links";
+import {panelKind, wantTab} from "../ui/blocks/memory";
 import type {Action, Ref} from "../ui/model";
 import type {ValueHandlers} from "../ui/values";
 
@@ -87,6 +88,9 @@ function navigate(at: PanelAt, plugin: string, to: NonNullable<Action["navigate"
       }
       return;
     default:
+      if (to.tab) {
+        wantTab(panelKind(plugin, "page", to.page ?? ""), to.tab);
+      }
       push(paths.page(at.context, plugin, to.page ?? "", to.params));
   }
 }
