@@ -45,6 +45,7 @@ func (a *AppService) wireContextState(extraPaths []string) {
 		slox.Warn(a.ctx, "failed to load kubeconfigs", "error", err)
 	}
 	a.migrateContextState()
+	a.clusterMgr.RefreshNames() // those that the settings had under names
 	a.clusterMgr.OnLoad(func() { a.settleContextState(false) })
 }
 

@@ -408,9 +408,7 @@ func (d *Draft) send(items []*Item) {
 	}
 	item := items[0]
 	item.State = Underway
-	// Only what the user was told of is taken over.
-	force := len(item.Trial.Conflicts) > 0
-	d.opt.Backend.Send(d.opt.Window, d.opt.Context, item.manifest(d.opt.Create), force, func(k backend.Kept, err error) {
+	d.opt.Backend.Send(d.opt.Window, d.opt.Context, item.manifest(d.opt.Create), item.Trial.Ticket, func(k backend.Kept, err error) {
 		_, unsure := errors.AsType[*cluster.UncertainWriteError](err)
 		switch {
 		case err == nil && !item.Trial.Exists:
@@ -503,7 +501,7 @@ func (i *Item) Says() string {
 		case !i.Trial.Exists:
 			return "would be created"
 		case len(i.Trial.Conflicts) > 0:
-			return "would change what others manage: " + i.Others()
+			return "would change what others manage: " + services.Others(i.Trial.Conflicts)
 		case i.Trial.Lines == nil:
 			return "stays as it is"
 		}
@@ -525,26 +523,6 @@ func (i *Item) Says() string {
 		return "not sent: " + yamledit.Reason(i.Err)
 	}
 	return "not sent"
-}
-
-// Others names the fields that it would take over by who manages them:
-// "hpa: spec.replicas".
-func (i *Item) Others() string {
-	const most = 6
-	all := i.Trial.Conflicts
-	var out []string
-	for n, c := range all {
-		if n == most {
-			out = append(out, fmt.Sprintf("and %d more", len(all)-most))
-			break
-		}
-		if n > 0 && all[n-1].Manager == c.Manager {
-			out[len(out)-1] += ", " + c.Field
-		} else {
-			out = append(out, c.Manager+": "+c.Field)
-		}
-	}
-	return strings.Join(out, "; ")
 }
 
 // Help is the completion and the hover of the text.

@@ -1,0 +1,57 @@
+package session
+
+import (
+	"os"
+	"testing"
+
+	"github.com/MarvinJWendt/testza"
+)
+
+func TestSecond_TakesOver(t *testing.T) {
+	p, err := sessionPath(file)
+	testza.AssertNoError(t, err)
+	t.Cleanup(func() { _ = os.Remove(p) })
+	testza.AssertNoError(t, os.WriteFile(p, []byte(`{"schemaVersion":1,"lastActiveContext":"k1","activeNamespaces":{"k1":"a","k2":"a"},"connectedClusters":["k1"],"openTabs":[],"sidebarWidth":200}`), 0o600))
+	s, err := LoadSecond()
+	testza.AssertNoError(t, err)
+	s.Update(func(s *Session) {
+		s.LastActiveContext, s.ActiveNamespaces["k1"] = "k2", "mine"
+		s.OpenTabs = []TabState{{ClusterContext: "k2", Name: "x"}, {ClusterContext: "k1", Name: "x"}}
+	})
+	testza.AssertNoError(t, s.Save())
+
+	first, err := Load()
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, "k1", first.LastActiveContext, "a second one saves nothing")
+	first.Update(func(s *Session) {
+		s.LastActiveContext, s.ActiveNamespaces["k1"], s.ActiveNamespaces["k2"], s.SidebarWidth = "k3", "theirs", "theirs", 300
+		s.OpenTabs = []TabState{{ClusterContext: "k3", Name: "y"}}
+	})
+	testza.AssertNoError(t, first.Close())
+
+	testza.AssertNoError(t, s.TakeOver())
+	saved, err := Load()
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, "k2", saved.LastActiveContext, "the window that goes on")
+	testza.AssertEqual(t, map[string]string{"k1": "mine", "k2": "theirs"}, saved.ActiveNamespaces)
+	testza.AssertLen(t, saved.OpenTabs, 2)
+	testza.AssertEqual(t, 300, saved.SidebarWidth)
+	s.Update(func(s *Session) { s.SidebarWidth = 250 })
+	testza.AssertNoError(t, s.Close())
+	saved, err = Load()
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 250, saved.SidebarWidth)
+}
+
+func TestSecond_LeavesACorruptFileToItsOwner(t *testing.T) {
+	p, err := sessionPath(file)
+	testza.AssertNoError(t, err)
+	t.Cleanup(func() { _ = os.Remove(p) })
+	testza.AssertNoError(t, os.WriteFile(p, []byte(`{"openTabs":`), 0o600))
+	s, err := LoadSecond()
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, s.Close())
+	data, err := os.ReadFile(p)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, `{"openTabs":`, string(data))
+}

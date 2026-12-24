@@ -73,9 +73,12 @@ type Session struct {
 	PendingTabs []TabState `json:"pendingTabs,omitempty"`
 
 	mu deadlock.Mutex
-	// path is set only by Load; a Session built any other way lives in memory
-	// and Save writes nothing.
-	path     string
+	// path is set only by Load and TakeOver; a Session built any other way lives
+	// in memory and Save writes nothing.
+	path string
+	// theirs is the file as it was, nil unless this is that of a second klados
+	// (LoadSecond).
+	theirs   []byte
 	debounce *time.Timer
 	closed   bool
 	// debounced, when set (tests), runs after each debounced save.
@@ -153,13 +156,14 @@ const (
 	nativeFile = "session-native.json"
 )
 
-// Load reads session.json, the state of the desktop app and `klados serve`.
-func Load() (*Session, error) { return load(file) }
+// Load reads session.json, the state of the desktop app and `klados serve`, for
+// the one klados that may write it (services.LoadState).
+func Load() (*Session, error) { return load(file, false) }
 
 // LoadNative reads session-native.json, the native client's own state: both
 // clients may run at once, and each saves its whole session.
 func LoadNative() (*Session, error) {
-	s, err := load(nativeFile)
+	s, err := load(nativeFile, false)
 	if err == nil {
 		s.takeOver()
 	}
@@ -208,7 +212,7 @@ func (s *Session) KeepSetting(id, path string, value json.RawMessage) {
 	s.Settings[id][path] = value
 }
 
-func load(name string) (*Session, error) {
+func load(name string, second bool) (*Session, error) {
 	p, err := sessionPath(name)
 	if err != nil {
 		return nil, err
@@ -228,7 +232,10 @@ func load(name string) (*Session, error) {
 	s := defaultSession()
 	// A file without a schemaVersion predates it.
 	s.SchemaVersion = 0
-	if err := json.Unmarshal(data, s); err != nil {
+	if err := json.Unmarshal(data, s); err != nil && second {
+		slox.Warn(context.Background(), "session file is corrupt, left as it is; started with defaults", "path", p, "error", err)
+		s = defaultSession()
+	} else if err != nil {
 		aside, moveErr := statefile.SetAside(p)
 		if moveErr != nil {
 			return nil, fmt.Errorf("session %s is corrupt (%w) and could not be moved aside: %w", p, err, moveErr)

@@ -67,7 +67,7 @@ func TestApplyManifest_SingleDocument(t *testing.T) {
 	svc := newApplyManifestService()
 	results, err := svc.ApplyManifest("ctx", cmYAML)
 	testza.AssertNoError(t, err)
-	testza.AssertLen(t, results, 1)
+	testza.AssertLen(t, results.Objects, 1)
 }
 
 func TestApplyManifest_MultiDocument(t *testing.T) {
@@ -75,7 +75,7 @@ func TestApplyManifest_MultiDocument(t *testing.T) {
 	yaml := cmYAML + "\n---\n" + cm2YAML
 	results, err := svc.ApplyManifest("ctx", yaml)
 	testza.AssertNoError(t, err)
-	testza.AssertLen(t, results, 2)
+	testza.AssertLen(t, results.Objects, 2)
 }
 
 func TestApplyManifest_LeadingSeparator(t *testing.T) {
@@ -83,7 +83,7 @@ func TestApplyManifest_LeadingSeparator(t *testing.T) {
 	yaml := "---\n" + cmYAML
 	results, err := svc.ApplyManifest("ctx", yaml)
 	testza.AssertNoError(t, err)
-	testza.AssertLen(t, results, 1)
+	testza.AssertLen(t, results.Objects, 1)
 }
 
 func TestApplyManifest_TrailingSeparator(t *testing.T) {
@@ -91,7 +91,7 @@ func TestApplyManifest_TrailingSeparator(t *testing.T) {
 	yaml := cmYAML + "\n---"
 	results, err := svc.ApplyManifest("ctx", yaml)
 	testza.AssertNoError(t, err)
-	testza.AssertLen(t, results, 1)
+	testza.AssertLen(t, results.Objects, 1)
 }
 
 func TestApplyManifest_EmptyDocsBetweenSeparators(t *testing.T) {
@@ -99,7 +99,7 @@ func TestApplyManifest_EmptyDocsBetweenSeparators(t *testing.T) {
 	yaml := cmYAML + "\n---\n---\n" + cm2YAML
 	results, err := svc.ApplyManifest("ctx", yaml)
 	testza.AssertNoError(t, err)
-	testza.AssertLen(t, results, 2)
+	testza.AssertLen(t, results.Objects, 2)
 }
 
 func TestApplyManifest_CommentOnlyDocSkipped(t *testing.T) {
@@ -107,7 +107,7 @@ func TestApplyManifest_CommentOnlyDocSkipped(t *testing.T) {
 	yaml := cmYAML + "\n---\n# just a comment\n---\n" + cm2YAML
 	results, err := svc.ApplyManifest("ctx", yaml)
 	testza.AssertNoError(t, err)
-	testza.AssertLen(t, results, 2)
+	testza.AssertLen(t, results.Objects, 2)
 }
 
 func TestApplyManifest_UnknownKind_ErrorInResult(t *testing.T) {
@@ -118,8 +118,8 @@ metadata:
   name: x`
 	results, err := svc.ApplyManifest("ctx", yaml)
 	testza.AssertNoError(t, err)
-	testza.AssertLen(t, results, 1)
-	testza.AssertNotEqual(t, "", results[0].Error)
+	testza.AssertLen(t, results.Objects, 1)
+	testza.AssertNotEqual(t, "", results.Objects[0].Error)
 }
 
 func TestApplyManifest_PartialFailureDoesNotAbort(t *testing.T) {
@@ -133,17 +133,17 @@ metadata:
 ` + cmYAML
 	results, err := svc.ApplyManifest("ctx", yaml)
 	testza.AssertNoError(t, err)
-	testza.AssertLen(t, results, 2)
-	testza.AssertNotEqual(t, "", results[0].Error) // first failed
+	testza.AssertLen(t, results.Objects, 2)
+	testza.AssertNotEqual(t, "", results.Objects[0].Error) // first failed
 	// second was still attempted (may have error from fake client but was processed)
 }
 
-func applyWithTimeout(t *testing.T, svc *services.ResourceService, yaml string) []resource.ApplyResult {
+func applyWithTimeout(t *testing.T, svc *services.ResourceService, yaml string) []services.ApplyResult {
 	t.Helper()
-	done := make(chan []resource.ApplyResult, 1)
+	done := make(chan []services.ApplyResult, 1)
 	go func() {
 		results, _ := svc.ApplyManifest("ctx", yaml)
-		done <- results
+		done <- results.Objects
 	}()
 	select {
 	case results := <-done:
@@ -178,13 +178,13 @@ metadata:
   name: x`
 	results, err := svc.ApplyManifest("ctx", yaml)
 	testza.AssertNoError(t, err)
-	testza.AssertLen(t, results, 1)
-	testza.AssertNotEqual(t, "", results[0].Error)
+	testza.AssertLen(t, results.Objects, 1)
+	testza.AssertNotEqual(t, "", results.Objects[0].Error)
 }
 
 // sentTo applies yaml on a cluster that answers patches with the object, and
 // returns what it was sent.
-func sentTo(t *testing.T, before error, yaml string) ([]resource.ApplyResult, []*unstructured.Unstructured) {
+func sentTo(t *testing.T, before error, yaml string) ([]services.ApplyResult, []*unstructured.Unstructured) {
 	t.Helper()
 	cs := kfake.NewSimpleClientset()
 	cs.Discovery().(*fakediscovery.FakeDiscovery).Resources = fakeDiscoveryResources
@@ -200,6 +200,9 @@ func sentTo(t *testing.T, before error, yaml string) ([]resource.ApplyResult, []
 		obj := &unstructured.Unstructured{}
 		testza.AssertNoError(t, obj.UnmarshalJSON(patch.GetPatch()))
 		testza.AssertEqual(t, obj.GetNamespace(), patch.GetNamespace())
+		if len(a.(k8stesting.PatchActionImpl).PatchOptions.DryRun) > 0 {
+			return true, obj, nil
+		}
 		sent = append(sent, obj)
 		after := obj.DeepCopy()
 		after.SetResourceVersion(map[bool]string{true: "7", false: "8"}[obj.GetName() == "same"])
@@ -211,7 +214,8 @@ func sentTo(t *testing.T, before error, yaml string) ([]resource.ApplyResult, []
 	eng := resource.NewResourceEngine(&testConnProvider{conn: conn}, enrichers)
 	results, err := services.NewResourceServiceForApplyTest(cs, dyn, cs.Discovery(), eng, reg, enrichers).ApplyManifest("ctx", yaml)
 	testza.AssertNoError(t, err)
-	return results, sent
+	testza.AssertTrue(t, results.Sent)
+	return results.Objects, sent
 }
 
 func TestApplyManifest_ValuesAsWritten(t *testing.T) {

@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -137,6 +139,58 @@ func TestFirstLoadIsCommittedInArrivalOrder(t *testing.T) {
 		got = append(got, c.New.UID)
 	}
 	testza.AssertEqual(t, order, got)
+}
+
+// A busy API server refuses some requests and says when to come back. The page of
+// a long list that it refuses is asked for again, and not the whole list, which
+// would never end where one of a hundred pages is refused each time.
+func TestARefusedPageDoesNotBeginTheListAgain(t *testing.T) {
+	const pages = 12
+	var mu sync.Mutex
+	asked := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		w.Header().Set("Content-Type", "application/json")
+		if q.Get("watch") != "" {
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+			return
+		}
+		page := q.Get("continue")
+		mu.Lock()
+		asked[page]++
+		first := asked[page] == 1
+		mu.Unlock()
+		if first {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"TooManyRequests","code":429,"message":"too many requests"}`))
+			return
+		}
+		n, _ := strconv.Atoi(page)
+		next := ""
+		if n+1 < pages {
+			next = strconv.Itoa(n + 1)
+		}
+		fmt.Fprintf(w, `{"kind":"EventList","apiVersion":"v1","metadata":{"resourceVersion":"5","continue":%q},"items":[{"metadata":{"namespace":"a","name":"e%d","uid":"u%d","resourceVersion":"3"}}]}`, next, n, n)
+	}))
+	defer srv.Close()
+	key := realtime.SourceKey{Context: "c", GVR: "core.v1.events"}
+	api, err := source.NewRESTAPI(&rest.Config{Host: srv.URL}, key, "Event")
+	testza.AssertNoError(t, err)
+	stores := store.New(context.Background(), store.Config{Info: realtimetest.NewClusterInfo(), Projector: realtimetest.NewProjector(),
+		Sources: source.NewFactory(apiConn{api}, testOptions(), nil)})
+	defer stores.Close()
+	st, release, err := stores.Acquire(context.Background(), key)
+	testza.AssertNoError(t, err)
+	defer release()
+	waitState(t, st, realtime.StateLive)
+	mu.Lock()
+	defer mu.Unlock()
+	testza.AssertLen(t, asked, pages)
+	for page, n := range asked {
+		testza.AssertEqual(t, 2, n, "page %q", page)
+	}
 }
 
 func TestDecodeListNullItems(t *testing.T) {

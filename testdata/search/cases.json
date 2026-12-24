@@ -5,7 +5,8 @@
     "columns: those of the list, for column:.",
     "native: where the native client does something else: refused is what it says at the box, with the rows left as they are; terms is what it goes by instead.",
     "suggest: what is offered after the text of the box: words, or what the View is asked for.",
-    "box: the finished words are drawn apart. From value, type replaces the text after them, choose takes a suggestion, remove a word by its number."
+    "box: the finished words are drawn apart. From value, type replaces the text after them, choose takes a suggestion, remove a word by its number.",
+    "saved: the query of a saved filter."
   ],
   "columns": [
     {"id": "Status", "name": "Status", "renderType": "badge"},
@@ -167,5 +168,15 @@
     {"value": "", "type": "ns:", "choose": "kube-system", "words": ["ns:kube-system"], "text": ""},
     {"value": "a -b ns:c d", "remove": 1, "words": ["a", "ns:c"], "text": "d"},
     {"value": "a ", "remove": 0, "words": [], "text": ""}
+  ],
+  "saved": [
+    {"filter": {"name": "nothing"}, "query": ""},
+    {"filter": {"name": "a", "search": "nginx"}, "query": "nginx"},
+    {"filter": {"name": "a", "labels": {"env": "prod", "app": "web"}, "search": "CrashLoop"}, "query": "l:app=web l:env=prod CrashLoop"},
+    {"filter": {"name": "a", "annotations": {"owner": "team-a"}, "search": "-ns:test"}, "query": "ann:owner=team-a -ns:test"},
+    {"filter": {"name": "a", "labels": {"app": "web"}, "annotations": {"owner": "team-a"}, "search": "\"crash loop\""}, "query": "l:app=web ann:owner=team-a \"crash loop\""},
+    {"filter": {"name": "a", "annotations": {"note": "two words"}}, "query": "ann:\"note=two words\""},
+    {"filter": {"name": "a", "annotations": {"note": "{\"a\": 1, \"b\": [2]}"}}, "query": "ann:'note={\"a\": 1, \"b\": [2]}'"},
+    {"filter": {"name": "a", "annotations": {"note": "it's (here), now"}}, "query": "ann:\"note=it's (here), now\""}
   ]
 }

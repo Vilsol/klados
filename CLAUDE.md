@@ -111,9 +111,6 @@ go test ./internal/... -v
 # Single Go test
 go test ./internal/cluster/ -run TestLoadKubeconfigs -v
 
-# Integration tests (requires a live cluster)
-go test ./internal/... -v -tags integration
-
 # Frontend
 cd frontend && pnpm test
 
@@ -172,8 +169,8 @@ API same-origin.
 
 | Package | Responsibility |
 |---|---|
-| `logging/` | `Setup()` returns `context.Context` with tint-backed slog logger via slox. Use `slox.Info(ctx, ...)` everywhere — never pass `*slog.Logger` directly. |
-| `config/` | JSON config at `$XDG_CONFIG_HOME/klados/config.json`; per-context entries keyed by context id (see "Context ids") |
+| `logging/` | `Setup()` returns `context.Context` with tint-backed slog logger via slox. Use `slox.Info(ctx, ...)` everywhere — never pass `*slog.Logger` directly. `ToFile()` adds the log file of the desktop app and the native client, which users attach to bug reports: log no credential, no value of a Secret, no kubeconfig content, at no level (`private` in `file.go` catches only what libraries quote). |
+| `config/` | JSON config at `$XDG_CONFIG_HOME/klados/config.json`; per-context entries keyed by context id (see "Context ids"). One klados at a time writes it and `session.json` (a lock, `services.LoadState`); a second one follows it, keeps its changes in memory and takes over when the first ends |
 | `session/` | State at `$XDG_STATE_HOME/klados/session.json`, debounced 500ms save |
 | `cluster/` | `Manager`: kubeconfig loading, context ids, connect/disconnect, one monitored state per connection (see "Connection state"); discovery emits `discovery:{ctx}:resources` on activation, recovery and CRD changes (`{ctx}` is the context id) |
 | `resource/` | `Registry` (CEL-validated descriptors), `ResourceEngine` (List/Get/Delete), `EnricherRegistry` + per-resource enrichers that inject display fields into unstructured objects |
@@ -281,7 +278,7 @@ Tests render headless in go-gui's test window (`gui.NewTestWindow`). A check of 
 | Path | Responsibility |
 |---|---|
 | `lib/stores/cluster.svelte.ts` | `clusterStore` singleton: contexts, `activeContext` (an id; `label(id)` for display), `selectedNamespaces[]` (empty = all namespaces), namespace list, `kubeconfigIssues` (file errors and parked state) |
-| `lib/stores/session.svelte.ts` | Sidebar collapsed state, tab list |
+| `lib/stores/session.svelte.ts` | What `session.json` has of the window: the sidebar, the text size of shells and logs |
 | `lib/stores/notification.svelte.ts` | Toast queue (5s auto-dismiss) |
 | `lib/registry/index.ts` | `DescriptorRegistry`: loads from Go via `GetDescriptors()`, provides `get(gvr)` with fallback |
 | `lib/registry/loaded.svelte.ts` | Reactive signal (`registryLoaded()`) — gate descriptor lookups behind this |

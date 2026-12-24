@@ -64,10 +64,12 @@
         overscan: 15,
       });
       if (sticky && scrollEl) {
-        programmaticScroll = true;
         requestAnimationFrame(() => {
-          if (scrollEl) {
+          if (sticky && scrollEl) {
+            const from = scrollEl.scrollTop;
             scrollEl.scrollTop = scrollEl.scrollHeight;
+            // Without a move there is no event, and the next one is the user's.
+            programmaticScroll = scrollEl.scrollTop !== from;
           }
         });
       }
@@ -239,11 +241,12 @@
     }
   });
 
-  // What was in the way of finding the pods is over.
+  // What was in the way of finding the pods is over. Also when there are logs
+  // already: an outage ends them, and the look for new pods that follows fails.
   $effect(() => {
     if (clusterStore.connectionStatus[ctxName] === "connected") {
       untrack(() => {
-        if (error && streamIds.length === 0 && !loading && !clusterGone) {
+        if (error && !loading && !clusterGone) {
           startStreams();
         }
       });

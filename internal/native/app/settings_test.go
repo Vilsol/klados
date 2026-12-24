@@ -118,11 +118,16 @@ func TestSettings_OfACluster(t *testing.T) {
 	testza.AssertFalse(t, u.client.svc.App.ReadOnly(staging))
 	u.click("button", "Read-only: On")
 	testza.AssertTrue(t, u.client.svc.App.ReadOnly(staging), "at once")
+	u.click("textbox", "Name")
+	u.types("Rehearsal")
+	u.press("Enter")
+	u.sees("button", "Settings of: Rehearsal")
 	u.click("item", "Appearance")
 	u.click("button", "Accent colour: #ec4899")
 	u.press("Escape")
 	testza.AssertEqual(t, look.Dark.Accent, look.Current().Accent, "no other cluster")
-	u.click("item", "staging")
+	u.reads("item", "Rehearsal", "context staging")
+	u.click("item", "Rehearsal")
 	u.reads("grid", "Pods", "Live")
 	testza.AssertEqual(t, gui.Hex(0xec4899), look.Current().Accent)
 	u.click("button", "Settings")
@@ -387,4 +392,11 @@ func TestSettings_Licences(t *testing.T) {
 	u.sees("textarea", "Open source licences")
 	u.click("item", "General")
 	u.sees("item", "Keys")
+}
+
+func TestSettings_SayWhereTheLogIs(t *testing.T) {
+	u := start(t, uitest.New(t, two()))
+	u.client.svc.LogFile = "/state/klados-native.log"
+	u.click("button", "Settings")
+	u.sees("text", "What you change here holds in this client, over the config.json of the desktop app, which stays as it is. The log, for a bug report, is in /state/klados-native.log…")
 }

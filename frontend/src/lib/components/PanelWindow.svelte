@@ -6,6 +6,7 @@
   import LivePodPanel from "$lib/realtime/components/detail/LivePodPanel.svelte";
   import LiveYamlEditor from "$lib/realtime/components/detail/LiveYamlEditor.svelte";
   import {confirmDiscardEdits} from "@klados/ui";
+  import {closeUnasked} from "$lib/utils/leave-guard";
   import type {PanelKind} from "$lib/stores/bottom-panel.svelte";
   import {CLUSTER_GONE_TEXT, panelClusterGone, panelClusterLabel} from "$lib/stores/panel-cluster";
 
@@ -75,6 +76,7 @@
 
   function popIn() {
     if (confirmDiscardEdits(contentEl)) {
+      closeUnasked();
       Events.Emit("panel:pop-in", panelId);
     }
   }

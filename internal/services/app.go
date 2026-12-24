@@ -53,6 +53,8 @@ type AppService struct {
 	// run, for the issues panel.
 	merged   []MergeSummary
 	mergedMu deadlock.Mutex
+	// unfollow ends followState.
+	unfollow func()
 }
 
 func NewAppService(cfg *config.Config, sess *session.Session, ctx context.Context, emit func(string, any), on func(string, func([]byte)) func()) *AppService {
@@ -132,6 +134,9 @@ func (a *AppService) Startup(ctx context.Context) error {
 	}
 	a.volumeBrowserManager = volumebrowser.NewManager(a.ctx, a.clusterMgr, uuid.NewString(), filepath.Join(xdg.StateHome, "klados", "volume-browsers"))
 
+	// The config's lock is held while the event is emitted.
+	a.On("config:updated", func([]byte) { go a.clusterMgr.RefreshNames() })
+
 	extraPaths := func() []string {
 		var p []string
 		a.config.Read(func(c *config.Config) { p = append(p, c.KubeconfigPaths...) })
@@ -142,6 +147,13 @@ func (a *AppService) Startup(ctx context.Context) error {
 
 	if err := a.clusterMgr.WatchKubeconfigs(a.ctx, a.importsDir(), extraPaths, a.reconnectChangedContexts); err != nil {
 		slox.Warn(a.ctx, "kubeconfig file watching unavailable", "error", err)
+	}
+
+	if a.Second() {
+		following, cancel := context.WithCancel(a.ctx)
+		var done sync.WaitGroup
+		done.Go(func() { a.followState(following) })
+		a.unfollow = func() { cancel(); done.Wait() }
 	}
 
 	var last string
@@ -219,6 +231,9 @@ func (a *AppService) Shutdown() error {
 			slox.Error(a.ctx, "error disconnecting clusters", "error", err)
 		}
 	}
+	if a.unfollow != nil {
+		a.unfollow()
+	}
 
 	return nil
 }
@@ -271,10 +286,8 @@ func (a *AppService) GetSession() (*session.Snapshot, error) {
 	return snap, nil
 }
 
-func (a *AppService) SaveUIState(openTabs []session.TabState, activeTab int, sidebarCollapsed bool, terminalFontSize int, sidebarWidth int) {
+func (a *AppService) SaveUIState(sidebarCollapsed bool, terminalFontSize int, sidebarWidth int) {
 	a.session.Update(func(s *session.Session) {
-		s.OpenTabs = openTabs
-		s.ActiveTab = activeTab
 		s.SidebarCollapsed = sidebarCollapsed
 		s.TerminalFontSize = terminalFontSize
 		s.SidebarWidth = sidebarWidth

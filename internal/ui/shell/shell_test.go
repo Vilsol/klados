@@ -737,6 +737,18 @@ func TestClusters_OrderAndFavourites(t *testing.T) {
 	}
 }
 
+// A context that the settings call something else is found by its own name too.
+func TestClusters_FoundByEitherName(t *testing.T) {
+	list := []cluster.KubeContext{{ID: "1", Name: "arn:aws:eks:1", DisplayName: "Production"}, {ID: "2", Name: "dev", DisplayName: "dev · a.yaml"}}
+	for _, words := range []string{"production", "aws:eks", "prod arn"} {
+		found := Clusters(list, words, "", nil)
+		testza.AssertLen(t, found, 1, words)
+		testza.AssertEqual(t, "Production", found[0].DisplayName)
+	}
+	testza.AssertTrue(t, list[0].Renamed())
+	testza.AssertFalse(t, list[1].Renamed())
+}
+
 func TestKept(t *testing.T) {
 	p := services.ParkedContext{Name: "prod"}
 	testza.AssertEqual(t, "nothing but the name", Kept(p))

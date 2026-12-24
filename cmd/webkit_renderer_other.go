@@ -15,3 +15,7 @@ func configureWebKitRenderer(context.Context) (confirm, exit func()) {
 func openURL(app *application.App, url string) error {
 	return app.Browser.OpenURL(url)
 }
+
+func showFile(app *application.App, path string) error {
+	return app.Env.OpenFileManager(path, true)
+}

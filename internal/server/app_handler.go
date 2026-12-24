@@ -2,13 +2,11 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 
 	"connectrpc.com/connect/v2"
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/internal/services"
-	"github.com/Vilsol/klados/internal/session"
 )
 
 // Capabilities describes what this deployment supports so the frontend can
@@ -32,6 +30,8 @@ type Capabilities struct {
 	// NoOrphanScan: a new connection does not set off the search for volume
 	// browser pods that other klados left. The native client asks for it itself.
 	NoOrphanScan bool
+	// LogFile is where this process logs to, "" for stderr only.
+	LogFile string
 }
 
 type AppHandler struct {
@@ -53,14 +53,7 @@ func (h *AppHandler) GetSession(ctx context.Context, req *kladosv1.EmptyRequest)
 }
 
 func (h *AppHandler) SaveUIState(ctx context.Context, req *kladosv1.SaveUIStateRequest) (*kladosv1.EmptyResponse, error) {
-	m := req
-	var tabs []session.TabState
-	if len(m.GetOpenTabsJson()) > 0 {
-		if err := json.Unmarshal(m.GetOpenTabsJson(), &tabs); err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
-		}
-	}
-	h.svc.SaveUIState(tabs, int(m.GetActiveTab()), m.GetSidebarCollapsed(), int(m.GetTerminalFontSize()), int(m.GetSidebarWidth()))
+	h.svc.SaveUIState(req.GetSidebarCollapsed(), int(req.GetTerminalFontSize()), int(req.GetSidebarWidth()))
 	return emptyResponse(nil)
 }
 
@@ -92,5 +85,7 @@ func (h *AppHandler) GetCapabilities(ctx context.Context, req *kladosv1.EmptyReq
 		OsWindows:      h.caps.OSWindows,
 		NativeDialogs:  h.caps.NativeDialogs,
 		Mode:           h.caps.Mode,
+		LogFile:        h.caps.LogFile,
+		Second:         h.svc.Second(),
 	}, nil
 }

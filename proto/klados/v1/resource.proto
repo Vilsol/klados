@@ -43,6 +43,8 @@ service ResourceService {
   rpc GetTemplates(GetTemplatesRequest) returns (JsonResponse);
   rpc GetAllTemplateGVRs(ContextRequest) returns (StringListResponse);
   rpc ApplyManifest(ApplyManifestRequest) returns (JsonResponse);
+  // What ApplyManifest would do, which changes nothing.
+  rpc TryManifest(ApplyManifestRequest) returns (JsonResponse);
 }
 
 message EmptyRequest {}
@@ -134,4 +136,18 @@ message GetTemplatesRequest {
 message ApplyManifestRequest {
   string context = 1;
   string yaml_content = 2;
+  // For ApplyManifest, once the user was asked.
+  repeated ManifestAnswer answers = 3;
+}
+
+// What the user said to the question of an object (services.ManifestAnswer).
+message ManifestAnswer {
+  // Its place in the text, from 0.
+  int32 object = 1;
+  // Of the question, if its fields are to be taken over.
+  string ticket = 2;
+  // The fields to be left out.
+  repeated string left = 3;
+  // It was dealt with before, and is not sent again.
+  bool done = 4;
 }

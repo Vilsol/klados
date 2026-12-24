@@ -129,7 +129,6 @@
       {#if mode === 'file'}
         <input
           type="file"
-          accept=".yaml,.yml,.conf,.kubeconfig,application/yaml"
           class="hidden"
           bind:this={fileInput}
           onchange={onFileChosen}

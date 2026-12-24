@@ -145,6 +145,13 @@ describe("CommandPalette", () => {
     expect(Connect).not.toHaveBeenCalledWith("prod");
   });
 
+  it("finds a cluster that the settings call something else by its kubeconfig name too", async () => {
+    clusterStore.contexts = [{id: "ka", name: "arn:aws:eks:1", displayName: "Production", status: 0}] as unknown as KubeContext[];
+    render(CommandPalette, {props: {open: true}});
+    await fireEvent.input(screen.getByLabelText("Command palette search"), {target: {value: "aws:eks"}});
+    expect((await screen.findByText("Connect to Production")).closest("button")?.textContent).toContain("arn:aws:eks:1");
+  });
+
   describe("the arrow keys", () => {
     const selected = () => screen.getAllByRole("option").findIndex((o) => o.getAttribute("aria-selected") === "true");
     const key = (k: string) => fireEvent.keyDown(screen.getByLabelText("Command palette search"), {key: k});

@@ -4,32 +4,45 @@ import {confirmDiscardEdits, hasUnsavedEdits} from "@klados/ui";
 // imports it before the router: a window calls its listeners for a hash change in
 // the order they came.
 let leaving: (() => void) | undefined;
-// The router's replace() sends a hash change of its own, which names no addresses.
-const pathOf = (url?: string) => url?.split("#")[1]?.split("?")[0];
+const pathOf = (url: string) => url.split("#")[1]?.split("?")[0];
+// The address of the page that is shown. That of the event is another one when two
+// links were followed before the first of their events came.
+let shown = window.location.href;
 window.addEventListener("hashchange", (e) => {
   if (leaving) {
     e.stopImmediatePropagation();
     leaving();
-  } else if (pathOf(e.oldURL) !== pathOf(e.newURL) && !confirmDiscardEdits(document.getElementById("main-content"))) {
+    return;
+  }
+  // The router's replace() sends a hash change of its own, which names no addresses.
+  if (e.oldURL && pathOf(shown) !== pathOf(window.location.href) && !confirmDiscardEdits(document.getElementById("main-content"))) {
     e.stopImmediatePropagation();
-    history.replaceState(history.state, "", e.oldURL);
+    history.replaceState(history.state, "", shown);
+    return;
+  }
+  shown = window.location.href;
+});
+let agreed = false;
+window.addEventListener("beforeunload", (e) => {
+  if (!agreed && hasUnsavedEdits(document.body)) {
+    e.preventDefault();
   }
 });
-// A pop-out is closed by the window that opened it, which has asked.
-if (!new URLSearchParams(window.location.search).has("panel")) {
-  window.addEventListener("beforeunload", (e) => {
-    if (hasUnsavedEdits(document.body)) {
-      e.preventDefault();
-    }
-  });
+
+/** The user has agreed to lose what is unsaved here: this window closes without another question. */
+export function closeUnasked() {
+  agreed = true;
 }
 
 /** Asks before the user leaves this page or the app: ask gets what goes where they wanted. Returns what ends it. */
 export function guardLeaving(ask: (go: () => void) => void): () => void {
-  const here = window.location.hash;
+  const here = window.location.hash || "#/";
   const guard = () => {
     const there = window.location.hash;
-    history.replaceState(history.state, "", here || "#/");
+    if (there === here) {
+      return; // the second of two changes: the first was asked about
+    }
+    history.replaceState(history.state, "", here);
     ask(() => {
       stop();
       window.location.hash = there;

@@ -44,9 +44,9 @@ describe("AggregateLogsPanel", () => {
     render(AggregateLogsPanel, {props: {obj: deployment, ctxName: "ctx", namespace: "default", name: "api"}});
     await waitFor(() => expect(sockets).toHaveLength(1));
     sockets[0].onmessage?.({data: JSON.stringify({type: "error", message: "sidecar has no log"})});
-    sockets[0].onmessage?.({data: new TextEncoder().encode("one\npanic: the end").buffer});
+    sockets[0].onmessage?.({data: new TextEncoder().encode("one\n\x1b[31mpanic: the end\x1b[0m").buffer});
     sockets[0].onmessage?.({data: JSON.stringify({type: "eof"})});
-    await screen.findByText(/panic: the end/);
+    expect((await screen.findByText(/panic: the end/)).textContent).not.toContain("[31m");
     expect(screen.getByText(/sidecar has no log/)).toBeTruthy();
     expect(screen.getAllByText(/stream ended/)).toHaveLength(1);
     vi.restoreAllMocks();
@@ -124,6 +124,24 @@ describe("AggregateLogsPanel's pods", () => {
     render(AggregateLogsPanel, panel({metadata: {uid: "cron"}, spec: {jobTemplate: {}}}));
     await settle();
     expect(started()).toEqual(["nightly-1-a"]);
+  });
+
+  it("are looked for again when the cluster is back, also with logs on the screen", async () => {
+    clusterStore.connectionStatus = {ctx: "connected"};
+    mockList.mockResolvedValueOnce([pod("old", {app: "api"})]).mockRejectedValueOnce(new Error("the cluster is unreachable"));
+    render(AggregateLogsPanel, panel(deployment));
+    await vi.advanceTimersByTimeAsync(0);
+    clusterStore.connectionStatus = {ctx: "error"};
+    FakeSocket.all[0].onmessage?.({data: '{"type":"eof"}'});
+    await settle();
+    expect(screen.getByText(/is unreachable/)).toBeTruthy();
+
+    mockList.mockResolvedValue([pod("new", {app: "api"})]);
+    clusterStore.connectionStatus = {ctx: "connected"};
+    await settle();
+    expect(started()).toEqual(["old", "new"]);
+    expect(screen.queryByText(/is unreachable/)).toBeNull();
+    clusterStore.connectionStatus = {};
   });
 
   it("come with a rollout, each once, and one that ends is said to end once", async () => {

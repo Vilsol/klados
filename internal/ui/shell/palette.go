@@ -8,6 +8,7 @@ import (
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/state"
+	"github.com/Vilsol/klados/internal/visible"
 )
 
 // Command is something the palette can do.
@@ -162,6 +163,9 @@ func (s *Shell) offers(p *Palette, snap *state.Snapshot) []Command {
 		detail := c.Label
 		if kc.ID == snap.Active {
 			detail = "on screen, " + detail
+		}
+		if kc.Renamed() {
+			detail += "  ·  " + visible.Name(kc.Name)
 		}
 		all = append(all, Command{Title: kc.DisplayName, Detail: detail, Kind: "Cluster", Tone: c.Tone, Do: func() { s.OpenCluster(kc.ID) }})
 	}

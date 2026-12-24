@@ -40,7 +40,7 @@ const settle = async () => {
 
 describe("App session restore and save", () => {
   beforeEach(() => {
-    api.GetSession.mockReset().mockResolvedValue({openTabs: [], activeTab: 0});
+    api.GetSession.mockReset().mockResolvedValue({});
     api.SaveUIState.mockReset().mockResolvedValue(undefined);
     api.LogFrontend.mockReset().mockResolvedValue(undefined);
     vi.spyOn(clusterStore, "loadContexts").mockResolvedValue(undefined);

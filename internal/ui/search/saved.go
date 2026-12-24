@@ -8,8 +8,8 @@ import (
 	"github.com/Vilsol/klados/internal/config"
 )
 
-// Saved is the query of a saved filter, as serialize.ts of the web app writes
-// it: its labels, its annotations, and what else it looks for.
+// Saved is the query of a saved filter: its labels, its annotations, and what
+// else it looks for. serialize.ts of the web app writes the same.
 func Saved(f config.SavedFilter) string {
 	var parts []string
 	add := func(qualifier string, of map[string]string) {
