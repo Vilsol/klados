@@ -27,6 +27,8 @@
     droppedLines += drop
   }
   let eofReached = $state(false)
+  // The socket went away before the end of the log.
+  let lost = $state(false)
   let eofHistory = $state(false)
   let lineBuffer = ''
   let viewer = $state<ReturnType<typeof VirtualLogViewer>>()
@@ -93,6 +95,7 @@
     droppedLines = 0
     lineBuffer = ''
     eofReached = false
+    lost = false
     eofHistory = false
     historyLoading = false
     lastHistoryLoad = 0
@@ -134,7 +137,16 @@
         if (!msg.has_more) eofHistory = true
       }
     }
-    socket.onerror = () => { lines.push('[connection error]'); setReady(); onended?.() }
+    // A container that has written nothing yet sends nothing.
+    socket.onopen = () => scheduleReady()
+    // Also of a connection that failed: a close follows every error.
+    socket.onclose = () => {
+      if (eofReached || ws !== socket) return
+      lost = true
+      lines.push('[connection lost]')
+      setReady()
+      onended?.()
+    }
 
     return () => {
       ws = null
@@ -151,6 +163,7 @@
     bind:this={viewer}
     {lines}
     {eofReached}
+    {lost}
     {eofHistory}
     {historyLoading}
     {droppedLines}

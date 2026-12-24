@@ -467,7 +467,8 @@ func (s *Streamer) HandleConn(streamID string, rawConn Conn) {
 				lines, hasMore, err := s.fetchHistory(stream, req.Count, req.AlreadyHave)
 				if err != nil {
 					slox.Debug(s.ctx, "log history fetch failed", "id", streamID, "error", err)
-					continue
+					// Answered all the same: the viewer waits for it, and asks again.
+					lines, hasMore = []string{}, true
 				}
 				resp, _ := json.Marshal(map[string]any{
 					"type":     "history",

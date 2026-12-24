@@ -3,6 +3,7 @@ package logs
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -160,6 +161,42 @@ func TestHandleConn_SerializesWrites(t *testing.T) {
 
 	testza.AssertEqual(t, int32(0), conn.overlaps.Load())
 	testza.AssertGreater(t, conn.writes.Load(), int32(500))
+}
+
+type answeredConn struct {
+	reads   chan []byte
+	answers chan []byte
+}
+
+func (c *answeredConn) ReadMessage() (int, []byte, error) {
+	msg, ok := <-c.reads
+	if !ok {
+		return 0, nil, io.EOF
+	}
+	return textMessage, msg, nil
+}
+
+func (c *answeredConn) WriteMessage(_ int, data []byte) error {
+	c.answers <- slices.Clone(data)
+	return nil
+}
+
+func TestHandleConn_AnswersHistoryThatCannotBeRead(t *testing.T) {
+	s := newTestStreamer(&fakeProvider{err: errors.New("the cluster is away")})
+	stream := &Stream{pod: Pod{"ctx1", "ns", "pod"}, opts: LogOptions{Container: "app"}, cancel: func() {}, buf: make(chan Piece)}
+	s.streams["id"] = stream
+	conn := &answeredConn{reads: make(chan []byte, 1), answers: make(chan []byte, 2)}
+	go s.HandleConn("id", conn)
+
+	conn.reads <- []byte(`{"type":"load_history","count":10}`)
+	select {
+	case answer := <-conn.answers:
+		testza.AssertEqual(t, `{"has_more":true,"lines":[],"type":"history"}`, string(answer))
+	case <-time.After(5 * time.Second):
+		t.Fatal("no answer")
+	}
+	close(conn.reads)
+	close(stream.buf)
 }
 
 type recordedFrame struct {
