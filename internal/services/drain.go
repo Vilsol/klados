@@ -23,6 +23,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	policyv1client "k8s.io/client-go/kubernetes/typed/policy/v1"
 	policyv1beta1client "k8s.io/client-go/kubernetes/typed/policy/v1beta1"
+	"k8s.io/client-go/rest"
 	"k8s.io/kubectl/pkg/drain"
 
 	"github.com/Vilsol/klados/internal/cluster"
@@ -768,11 +769,12 @@ type drainPolicyV1 struct {
 }
 
 func (p drainPolicyV1) Evictions(ns string) policyv1client.EvictionInterface {
-	return drainEvictionsV1{p.PolicyV1Interface.Evictions(ns), ns, p.client}
+	return drainEvictionsV1{p.PolicyV1Interface.Evictions(ns), p.RESTClient(), ns, p.client}
 }
 
 type drainEvictionsV1 struct {
 	policyv1client.EvictionInterface
+	rest   rest.Interface
 	ns     string
 	client drainClient
 }
@@ -780,6 +782,13 @@ type drainEvictionsV1 struct {
 func (e drainEvictionsV1) Evict(ctx context.Context, eviction *policyv1.Eviction) error {
 	return e.client.guard.evict(ctx, e.client, e.ns, eviction.Name, func(ctx context.Context, only *metav1.Preconditions) error {
 		eviction.DeleteOptions.Preconditions = only
+		if client, ok := e.rest.(*rest.RESTClient); ok && client != nil {
+			// As Evict sends it, but once. While nobody has worked out a new
+			// budget, the API server names a time to come back, and client-go
+			// would wait for that ten times over without a word.
+			return client.Post().AbsPath("/api/v1").Namespace(e.ns).Resource("pods").Name(eviction.Name).SubResource("eviction").
+				Body(eviction).MaxRetries(0).Do(ctx).Error()
+		}
 		return e.EvictionInterface.Evict(ctx, eviction)
 	})
 }
