@@ -7,6 +7,7 @@ package readertest
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -349,6 +350,26 @@ func (r *Reader) Window() Thing { r.Helper(); return r.App().Kids()[0] }
 
 // At is the thing that an event is about.
 func (r *Reader) At(path dbus.ObjectPath) Thing { return Thing{r, Ref{r.app.Name, path}} }
+
+// Everything is all that the window gives: a line for each thing, with its name,
+// its description and its text.
+func (r *Reader) Everything() string {
+	r.Helper()
+	var out strings.Builder
+	var walk func(x Thing)
+	walk = func(x Thing) {
+		for _, kid := range x.Kids() {
+			fmt.Fprintf(&out, "%s %q %q", kid.Role(), kid.Name(), kid.Description())
+			if slices.Contains(kid.Call("Accessible.GetInterfaces")[0].([]string), "org.a11y.atspi.Text") {
+				fmt.Fprintf(&out, " %q", kid.Text(0, -1))
+			}
+			out.WriteByte('\n')
+			walk(kid)
+		}
+	}
+	walk(r.Window())
+	return out.String()
+}
 
 // Find is the first thing of a role with a name.
 func (r *Reader) Find(role, name string) Thing {

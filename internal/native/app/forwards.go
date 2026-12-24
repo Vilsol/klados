@@ -214,10 +214,13 @@ func (a *App) chooseForwardAct(w *gui.Window, f backend.Forward) {
 }
 
 func (a *App) forwardRows(w *gui.Window, c *look.Colors, all []backend.Forward) gui.View {
-	focused, at := w.IsFocus(fwdRows), &a.forwardAt
+	focused, at, on := w.IsFocus(fwdRows), &a.forwardAt, ""
+	if at.At < len(all) {
+		on = fwdID + "row-" + all[at.At].ID
+	}
 	return gui.Column(gui.ContainerCfg{
 		ID: fwdRows, Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true,
-		Focusable: true, A11YRole: gui.AccessRoleList, A11YCfg: gui.A11YCfg{A11YLabel: "Port Forwards"},
+		Focusable: true, A11YRole: gui.AccessRoleList, A11YCfg: gui.A11YCfg{A11YLabel: "Port Forwards"}, A11YActive: on,
 		OnKeyDown: func(ctx gui.EventCtx) {
 			if ctx.Event.Modifiers != 0 {
 				return

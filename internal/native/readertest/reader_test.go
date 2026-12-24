@@ -111,3 +111,43 @@ func TestEvents_FocusAndNames(t *testing.T) {
 	testza.AssertFalse(t, r.Window().Is(Active))
 	testza.AssertFalse(t, button.Is(Focused))
 }
+
+// menu is a line to type into over a list whose rows the arrow keys choose, and
+// a list that has the keyboard itself.
+func TestEvents_WhatTheKeysAreAt(t *testing.T) {
+	field, grid := "row:a", "row:c"
+	row := func(id string) gui.View {
+		return gui.Row(gui.ContainerCfg{ID: id, Width: 50, Height: 20, Sizing: gui.FixedFixed, A11YRole: gui.AccessRoleListItem, A11YCfg: gui.A11YCfg{A11YLabel: id}})
+	}
+	w := gui.NewTestWindow(t, gui.WindowCfg{Width: 400, Height: 300, OnInit: func(w *gui.Window) {
+		w.SetView(func(*gui.Window) gui.View {
+			return gui.Column(gui.ContainerCfg{Sizing: gui.FillFill, Content: []gui.View{
+				gui.Input(gui.InputCfg{ID: "f:in", Width: 100, A11YCfg: gui.A11YCfg{A11YLabel: "Find"}, A11YActive: field}), row("row:a"), row("row:b"),
+				gui.Column(gui.ContainerCfg{ID: "f:grid", Focusable: true, A11YRole: gui.AccessRoleGrid, A11YCfg: gui.A11YCfg{A11YLabel: "Grid"}, A11YActive: grid, Content: []gui.View{row("row:c"), row("row:d")}}),
+			}})
+		})
+	}})
+	w.TestRender(nil)
+	testza.AssertNoError(t, w.TestFocus("f:in"))
+	r := Open(t, w, nil)
+	at := func(e Event) string { return r.At(e.Any.([]any)[1].(dbus.ObjectPath)).Name() }
+	testza.AssertEqual(t, "row:a", at(r.Hear("object:active-descendant-changed")))
+	field = "row:b"
+	w.InvalidateLayout()
+	testza.AssertEqual(t, "row:b", at(r.Hear("object:active-descendant-changed")))
+	testza.AssertTrue(t, r.Find("entry", "Find").Is(Focused), "the keys still go to the field")
+
+	testza.AssertNoError(t, w.TestFocus("f:grid"))
+	e := r.Hear("object:state-changed:focused")
+	for e.A == 0 {
+		e = r.Hear("object:state-changed:focused")
+	}
+	testza.AssertEqual(t, "row:c", r.At(e.Path).Name())
+	grid = "row:d"
+	w.InvalidateLayout()
+	testza.AssertEqual(t, int32(0), r.Hear("object:state-changed:focused").A)
+	e = r.Hear("object:state-changed:focused")
+	testza.AssertEqual(t, "row:d", r.At(e.Path).Name())
+	testza.AssertTrue(t, r.At(e.Path).Is(Focused))
+	testza.AssertFalse(t, r.Find("panel", "Grid").Is(Focused))
+}

@@ -7,6 +7,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/MarvinJWendt/testza"
+
+	"github.com/Vilsol/klados/internal/ui/editor/internal/sample"
 )
 
 // seen is the text of the rows, put together the slow way.
@@ -107,4 +109,37 @@ func TestShown_ChangesAddUp(t *testing.T) {
 			t.Fatalf("character %d of %d is %d", at, shown.Len(), got)
 		}
 	}
+}
+
+// What a screen reader costs on 20 MB: the first question counts the characters,
+// and after that nothing goes over all of the text.
+func BenchmarkShown20MB(b *testing.B) {
+	src := sample.Pods(20 << 20)
+	ask := func(name string, fn func(s *Session, t *Shown, i int)) {
+		b.Run(name, func(b *testing.B) {
+			s := NewSession(src)
+			t := s.Shown()
+			s.Doc.SetCursor(s.Doc.Text().LineEnd(s.Doc.Text().Lines()/2), false)
+			_ = t.Len()
+			b.ResetTimer()
+			for i := range b.N {
+				fn(s, t, i)
+			}
+		})
+	}
+	b.Run("first", func(b *testing.B) {
+		for range b.N {
+			b.StopTimer()
+			s := NewSession(src)
+			b.StartTimer()
+			_ = s.Shown().Len()
+		}
+	})
+	ask("caret", func(s *Session, t *Shown, _ int) { _ = t.Char(s.Doc.Primary().Head) })
+	ask("line", func(s *Session, t *Shown, _ int) { _ = t.Slice(t.Row(t.Char(s.Doc.Primary().Head))) })
+	ask("million", func(_ *Session, t *Shown, _ int) { _ = t.Slice(5<<20, 6<<20) })
+	ask("key", func(s *Session, t *Shown, _ int) {
+		s.Doc.Type("x")
+		_, _ = t.Changed(4096)
+	})
 }

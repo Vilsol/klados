@@ -7,9 +7,9 @@ changes, the caret and the selection. All of it runs on the main thread, and onl
 when a client asks or listens; one answer has a million characters at most.
 
 While a client listens, the tree is handed over with each frame and not ten times
-a second: a change came late or, if no other frame followed, not at all. The
-state Active says on which item of a list the keyboard is, a role Terminal has a
-screen reader read out what a program writes, Window.Announce has it say
+a second: a change came late or, if no other frame followed, not at all. ContainerCfg.A11YActive
+says on which item of a list the keyboard is, a role Terminal has a screen reader
+read out what a program writes, Window.Announce has it say
 something, and a status line with an ID is said when it changes.
 
 
@@ -340,13 +340,14 @@ diff --git a/gui/a11y_text_test.go b/gui/a11y_text_test.go
 new file mode 100644
 --- /dev/null
 +++ b/gui/a11y_text_test.go
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,85 @@
 +package gui
 +
 +import (
 +	"reflect"
 +	"strings"
 +	"testing"
++	"time"
 +)
 +
 +func TestA11yStringCountsCharacters(t *testing.T) {
@@ -396,15 +397,46 @@ new file mode 100644
 +		t.Errorf("%d characters came, and %d were told", c.Inserted, len([]rune(c.New)))
 +	}
 +}
++
++// A status line is said when it comes and when it changes, but not more often
++// than once a second: a count that goes on ends with where it ended.
++func TestSyncA11yNamedLiveRegions(t *testing.T) {
++	w := newA11yWindow()
++	w.initA11y()
++	show := func(status string) {
++		w.layout = Layout{Shape: &Shape{A11YRole: AccessRoleGroup}}
++		if status != "" {
++			w.layout.Children = []Layout{{Shape: &Shape{
++				ID: "status", A11YRole: AccessRoleGroup, A11YState: AccessStateLive, a11Y: &accessInfo{Label: status},
++			}}}
++		}
++		w.a11y.lastSync, w.a11y.dirty = time.Time{}, true
++		w.syncA11y()
++	}
++	show("")
++	for _, status := range []string{"Loading", "1 of 3", "2 of 3", "3 of 3"} {
++		show(status)
++	}
++	for key, at := range w.a11y.liveSaid {
++		w.a11y.liveSaid[key] = at.Add(-liveInterval)
++	}
++	show("3 of 3")
++	show("3 of 3")
++	if got := strings.Join(w.nativePlatform.(*mockA11yPlatform).announce, ", "); got != "Loading, 3 of 3" {
++		t.Errorf("said %q", got)
++	}
++}
 diff --git a/gui/a11y_tree.go b/gui/a11y_tree.go
 --- a/gui/a11y_tree.go
 +++ b/gui/a11y_tree.go
-@@ -34,6 +34,13 @@ type A11yNode struct {
+@@ -34,11 +34,22 @@ type A11yNode struct {
  	State         AccessState
  	Role          AccessRole
  	Focusable     bool
 +	// Text is that of an input, or ContainerCfg.A11YText. Main thread only.
 +	Text A11yText
++	// Active is ContainerCfg.A11YActive.
++	Active string
 +	// Password: the text is hidden from who looks at the window.
 +	Password bool
 +	// Echo: the node repeats the text of the input that it is in, or its
@@ -413,30 +445,42 @@ diff --git a/gui/a11y_tree.go b/gui/a11y_tree.go
  }
  
  type liveNode struct {
-@@ -73,6 +80,8 @@ type a11y struct {
+ 	key   liveKey
+ 	value string
++	// named: value is the region's name, as that of a status line is.
++	named bool
+ }
+ 
+ // liveKey identifies a live region across syncs. A non-empty id pins
+@@ -73,6 +84,11 @@ type a11y struct {
  	prevLiveValues map[liveKey]string
  	nodes          []A11yNode // reused across frames
  	liveNodes      []liveNode // reused across frames
 +	inputs         map[string]*a11yInput
 +	news           []string // to be announced
++	// liveSaid is when a named live region was announced last.
++	liveSaid   map[liveKey]time.Time
++	wakePended bool
  	// dirty is set by updateLocked (any layout rebuild) and
  	// setFocusLocked (a real focus change — the focused index is part
  	// of the pushed snapshot but no layout rebuild accompanies it).
-@@ -128,8 +137,12 @@ func (w *Window) syncA11y() {
+@@ -128,9 +144,13 @@ func (w *Window) syncA11y() {
  		return
  	}
  	// The window clock, so TestStep paces the throttle (#1262).
 +	// While a client listens, each change is told as it happens: who types
 +	// hears the character, and no later frame may come to tell of it.
-+	listener, _ := w.nativePlatform.(a11yListener)
  	now := w.clockNow()
 -	if now.Sub(w.a11y.lastSync) < a11ySyncInterval {
-+	if now.Sub(w.a11y.lastSync) < a11ySyncInterval && len(w.a11y.news) == 0 &&
-+		(listener == nil || !listener.A11yListening()) {
- 		return
+-		return
++	if now.Sub(w.a11y.lastSync) < a11ySyncInterval && len(w.a11y.news) == 0 {
++		if l, ok := w.nativePlatform.(a11yListener); !ok || !l.A11yListening() {
++			return
++		}
  	}
  	w.a11y.lastSync = now
-@@ -146,6 +159,8 @@ func (w *Window) syncA11y() {
+ 	w.a11y.dirty = false
+@@ -146,18 +166,17 @@ func (w *Window) syncA11y() {
  		&w.a11y.liveNodes,
  	)
  
@@ -445,21 +489,80 @@ diff --git a/gui/a11y_tree.go b/gui/a11y_tree.go
  	// An emptied tree still pushes (possibly zero nodes) so the native
  	// side clears its stale content instead of keeping it.
  	w.nativePlatform.A11ySync(w.a11y.nodes, len(w.a11y.nodes), focusedIdx)
-@@ -158,6 +173,10 @@ func (w *Window) syncA11y() {
- 			}
- 		}
- 	}
+ 
+-	// Live region change detection.
+-	for _, ln := range w.a11y.liveNodes {
+-		if prev, ok := w.a11y.prevLiveValues[ln.key]; ok {
+-			if prev != ln.value {
+-				w.nativePlatform.A11yAnnounce(ln.value)
+-			}
+-		}
++	w.a11yLive(now)
 +	for _, text := range w.a11y.news {
 +		w.nativePlatform.A11yAnnounce(text)
-+	}
+ 	}
 +	w.a11y.news = w.a11y.news[:0]
  	// Update previous values.
  	if w.a11y.prevLiveValues == nil {
  		w.a11y.prevLiveValues = make(map[liveKey]string)
-@@ -168,6 +187,48 @@ func (w *Window) syncA11y() {
+@@ -168,6 +187,102 @@ func (w *Window) syncA11y() {
  	}
  }
  
++// liveInterval is how often a named live region is announced at most. A
++// status that counts would be said without an end.
++const liveInterval = time.Second
++
++// a11yLive announces the live regions that changed. One with a name also is
++// when it comes: it is a line that tells of something, as a toast does.
++func (w *Window) a11yLive(now time.Time) {
++	if l, ok := w.nativePlatform.(a11yListener); ok && !l.A11yListening() {
++		return
++	}
++	for i := range w.a11y.liveNodes {
++		ln := &w.a11y.liveNodes[i]
++		prev, known := w.a11y.prevLiveValues[ln.key]
++		if prev == ln.value || (!known && (!ln.named || w.a11y.prevLiveValues == nil)) {
++			continue
++		}
++		if ln.named {
++			if ago := now.Sub(w.a11y.liveSaid[ln.key]); ago < liveInterval {
++				// What was said stays what is known, so this is news later.
++				ln.value = prev
++				w.a11yWake(liveInterval - ago)
++				continue
++			}
++			if w.a11y.liveSaid == nil {
++				w.a11y.liveSaid = map[liveKey]time.Time{}
++			}
++			w.a11y.liveSaid[ln.key] = now
++		}
++		if ln.value != "" {
++			w.nativePlatform.A11yAnnounce(ln.value)
++		}
++	}
++	for key := range w.a11y.liveSaid {
++		if now.Sub(w.a11y.liveSaid[key]) > liveInterval {
++			delete(w.a11y.liveSaid, key)
++		}
++	}
++}
++
++// a11yWake has the tree handed over again after a while, though nothing else
++// may change until then.
++func (w *Window) a11yWake(after time.Duration) {
++	if w.a11y.wakePended {
++		return
++	}
++	w.a11y.wakePended = true
++	time.AfterFunc(after, func() {
++		w.QueueCommand(func(w *Window) {
++			w.a11y.wakePended = false
++			w.markLayoutRefresh(refreshA11y)
++		})
++	})
++}
++
 +// a11yListener is a platform that knows whether anybody listens to the
 +// events of the window.
 +type a11yListener interface{ A11yListening() bool }
@@ -505,23 +608,24 @@ diff --git a/gui/a11y_tree.go b/gui/a11y_tree.go
  // a11yCollect recursively walks the layout tree and appends
  // nodes to the flat array. Returns the index of the focused
  // node, or -1 if not found.
-@@ -229,6 +290,7 @@ func a11yCollectDepth(
+@@ -229,6 +344,8 @@ func a11yCollectDepth(
  	value := ""
  	description := ""
  	var valueNum, valueMin, valueMax float32
 +	var text A11yText
++	var active string
  	if s.a11Y != nil {
  		if s.a11Y.Label != "" {
  			label = s.a11Y.Label
-@@ -238,6 +300,7 @@ func a11yCollectDepth(
+@@ -238,6 +355,7 @@ func a11yCollectDepth(
  		valueNum = s.a11Y.ValueNum
  		valueMin = s.a11Y.ValueMin
  		valueMax = s.a11Y.ValueMax
-+		text = s.a11Y.Text
++		text, active = s.a11Y.Text, s.a11Y.Active
  	}
  	if label == "" {
  		label = shapeA11yLabel(s)
-@@ -261,6 +324,12 @@ func a11yCollectDepth(
+@@ -261,6 +379,12 @@ func a11yCollectDepth(
  		}
  	}
  
@@ -534,44 +638,51 @@ diff --git a/gui/a11y_tree.go b/gui/a11y_tree.go
  	*nodes = append(*nodes, A11yNode{
  		ID:          s.idKey(),
  		Focusable:   s.Focusable,
-@@ -277,6 +346,8 @@ func a11yCollectDepth(
+@@ -277,6 +401,9 @@ func a11yCollectDepth(
  		ValueMin:    valueMin,
  		ValueMax:    valueMax,
  		ParentIdx:   parentIdx,
 +		Text:        text,
++		Active:      active,
 +		Echo:        echo,
  	})
  
  	if focusID != "" && s.Focusable && s.idKey() == focusID {
-@@ -287,9 +358,15 @@ func a11yCollectDepth(
+@@ -287,9 +414,16 @@ func a11yCollectDepth(
  	// labels collide across regions and vanish on unlabeled values,
  	// and either case announced for the wrong region.
  	if state.Has(AccessStateLive) {
 +		// A region with an ID and no value of its own says its name: that
 +		// is the text of a status line.
-+		news := value
-+		if news == "" && s.idKey() != "" {
++		news, named := value, value == "" && s.idKey() != ""
++		if named {
 +			news = label
 +		}
  		*live = append(*live, liveNode{
  			key:   liveKeyFor(s.idKey(), label, nodeIdx),
 -			value: value,
 +			value: news,
++			named: named,
  		})
  	}
  
 diff --git a/gui/backend/atspi/atspi_linux.go b/gui/backend/atspi/atspi_linux.go
 --- a/gui/backend/atspi/atspi_linux.go
 +++ b/gui/backend/atspi/atspi_linux.go
-@@ -71,6 +71,7 @@ type Bridge struct {
+@@ -71,7 +71,12 @@ type Bridge struct {
  
  type toldState struct {
  	things map[int32]said
 +	texts  map[int32]saidText
  	focus  int32
++	// chosen is what the keys chose while they went to focus, and its name:
++	// a row of a list that is filtered may stay the first and be another one.
++	chosen int32
++	called string
  	title  string
  	active bool
-@@ -80,6 +81,8 @@ type toldState struct {
+ }
+@@ -80,6 +85,8 @@ type toldState struct {
  type said struct {
  	name, description string
  	state             uint64
@@ -580,7 +691,46 @@ diff --git a/gui/backend/atspi/atspi_linux.go b/gui/backend/atspi/atspi_linux.go
  }
  
  // signal is an event on its way out.
-@@ -205,6 +208,9 @@ func (b *Bridge) Sync(nodes []gui.A11yNode, count, focusedIdx int) {
+@@ -101,8 +108,11 @@ type ref struct {
+ // application, in the background: a bus that is slow to start must not hold
+ // the first frame. If any step fails, the bridge is a no-op.
+ func (b *Bridge) Init(win *gui.Window, cb func(action, index int)) {
++	if win == nil {
++		return
++	}
+ 	b.win, b.actionCallback = win, cb
+-	b.focused, b.told.focus = -1, noThing
++	b.focused, b.told.focus, b.told.chosen = -1, noThing, noThing
+ 	b.out = make(chan signal, outMax)
+ 	ctx, cancel := context.WithCancel(context.Background())
+ 	b.stop = cancel
+@@ -137,6 +147,7 @@ func (b *Bridge) connect(ctx context.Context) {
+ 	b.busName = conn.Names()[0]
+ 	b.mu.Unlock()
+ 	b.export(conn)
++	defer b.listening.Store(false)
+ 
+ 	call := func(path dbus.ObjectPath, method string, args ...any) *dbus.Call {
+ 		ctx, cancel := context.WithTimeout(ctx, connectWait)
+@@ -177,7 +188,6 @@ func (b *Bridge) connect(ctx context.Context) {
+ 			_ = conn.Close()
+ 			return
+ 		case <-conn.Context().Done():
+-			b.listening.Store(false)
+ 			return
+ 		case <-changes:
+ 			for len(changes) > 0 {
+@@ -195,6 +205,9 @@ func (b *Bridge) connect(ctx context.Context) {
+ // Sync updates the bridge's node snapshot and tells clients what
+ // changed. Called from the GUI thread.
+ func (b *Bridge) Sync(nodes []gui.A11yNode, count, focusedIdx int) {
++	if b.win == nil {
++		return
++	}
+ 	b.mu.Lock()
+ 	defer b.mu.Unlock()
+ 	b.nodes = append(b.nodes[:0], nodes[:count]...)
+@@ -205,6 +218,9 @@ func (b *Bridge) Sync(nodes []gui.A11yNode, count, focusedIdx int) {
  	}
  }
  
@@ -590,7 +740,7 @@ diff --git a/gui/backend/atspi/atspi_linux.go b/gui/backend/atspi/atspi_linux.go
  // Destroy closes the AT-SPI2 bus connection.
  func (b *Bridge) Destroy() {
  	if b.stop != nil {
-@@ -264,17 +270,27 @@ func (b *Bridge) tell() {
+@@ -264,17 +280,27 @@ func (b *Bridge) tell() {
  			continue
  		}
  		now := b.said(&b.tree.things[i])
@@ -621,11 +771,20 @@ diff --git a/gui/backend/atspi/atspi_linux.go b/gui/backend/atspi/atspi_linux.go
  		for bit, name := range stateNames {
  			if on := now.state>>bit&1 == 1; on != (s.state>>bit&1 == 1) {
  				b.emit(signal{path: path, name: eventObject + "StateChanged", detail: name, val1: flag(on), any: int32(0)})
-@@ -284,6 +300,7 @@ func (b *Bridge) tell() {
+@@ -284,6 +310,16 @@ func (b *Bridge) tell() {
  	if focus != noThing {
  		b.emit(signal{path: pathOf(focus), name: eventObject + "StateChanged", detail: "focused", val1: 1, any: int32(0)})
  	}
 +	b.tellTexts()
++	chosen, called := noThing, ""
++	if b.active && b.tree.active >= 0 {
++		t := &b.tree.things[b.tree.active]
++		chosen, called = t.id, b.name(t)
++	}
++	if (chosen != was.chosen || called != was.called) && chosen != noThing {
++		b.emit(signal{path: pathOf(was.focus), name: eventObject + "ActiveDescendantChanged", val1: b.tree.things[b.tree.active].at, any: b.ref(b.tree.active)})
++	}
++	was.chosen, was.called = chosen, called
  }
  
  func flag(on bool) int32 {
@@ -1222,7 +1381,21 @@ new file mode 100644
 diff --git a/gui/backend/atspi/tree_linux.go b/gui/backend/atspi/tree_linux.go
 --- a/gui/backend/atspi/tree_linux.go
 +++ b/gui/backend/atspi/tree_linux.go
-@@ -80,6 +80,10 @@ func (b *Bridge) build() {
+@@ -51,6 +51,7 @@ type tree struct {
+ 	things []thing
+ 	byID   map[int32]int
+ 	focus  int // the thing that the keyboard is on, or -1
++	active int // what the keys choose while they go to focus, or -1
+ 
+ 	ids, lastIDs map[identity]int32
+ 	counts       map[identity]int32
+@@ -75,11 +76,15 @@ func (b *Bridge) build() {
+ 	clear(t.ids)
+ 	clear(t.counts)
+ 	clear(t.byID)
+-	t.things, t.of, t.focus = t.things[:0], t.of[:0], -1
++	t.things, t.of, t.focus, t.active = t.things[:0], t.of[:0], -1, -1
+ 	t.add(appID, -1, -1)
  	t.add(windowID, -1, 0)
  	for i := range b.nodes {
  		n := &b.nodes[i]
@@ -1233,22 +1406,25 @@ diff --git a/gui/backend/atspi/tree_linux.go b/gui/backend/atspi/tree_linux.go
  		parent := 1
  		if n.ParentIdx >= 0 {
  			parent = t.of[n.ParentIdx]
-@@ -98,7 +102,14 @@ func (b *Bridge) build() {
+@@ -98,7 +103,17 @@ func (b *Bridge) build() {
  		t.of = append(t.of, t.add(id, i, parent))
  	}
  	if b.focused >= 0 && b.focused < len(t.of) {
 +		n := &b.nodes[b.focused]
  		t.focus = t.of[b.focused]
-+		// Of a list the keyboard is on one item.
-+		for i := n.ChildrenStart; i < n.ChildrenStart+n.ChildrenCount && i < len(b.nodes); i++ {
-+			if b.nodes[i].State.Has(gui.AccessStateActive) {
-+				t.focus = t.of[i]
++		for i := 0; n.Active != "" && i < len(b.nodes); i++ {
++			switch inside := i >= n.ChildrenStart && i < n.ChildrenStart+n.ChildrenCount; {
++			case b.nodes[i].ID != n.Active:
++			case inside && n.Text == nil:
++				t.focus = t.of[i] // of a list the keyboard is on one item
++			default:
++				t.active = t.of[i]
 +			}
 +		}
  	}
  }
  
-@@ -190,6 +201,9 @@ func (b *Bridge) role(t *thing) uint32 {
+@@ -190,6 +205,9 @@ func (b *Bridge) role(t *thing) uint32 {
  	case windowID:
  		return roleFrame
  	}
@@ -1258,7 +1434,7 @@ diff --git a/gui/backend/atspi/tree_linux.go b/gui/backend/atspi/tree_linux.go
  	if role := b.nodes[t.node].Role; int(role) < len(atspiRole) {
  		return atspiRole[role]
  	}
-@@ -204,6 +218,17 @@ func (b *Bridge) state(t *thing) [2]uint32 {
+@@ -204,6 +222,17 @@ func (b *Bridge) state(t *thing) [2]uint32 {
  		if n.Focusable {
  			setBit(&bits, stateFocusable)
  		}
@@ -1288,6 +1464,42 @@ diff --git a/gui/backend/gl/a11y_linux.go b/gui/backend/gl/a11y_linux.go
  func (n *nativePlatform) A11yDestroy() {
  	if n.a11y != nil {
  		n.a11y.Destroy()
+diff --git a/gui/backend/gl/softpresent_wayland_linux.go b/gui/backend/gl/softpresent_wayland_linux.go
+--- a/gui/backend/gl/softpresent_wayland_linux.go
++++ b/gui/backend/gl/softpresent_wayland_linux.go
+@@ -362,7 +362,7 @@ func (b *Backend) initSoftWayland(w *gui.Window) error {
+ 		alloc: func(sw, sh int32) (*wlSoftSlot, error) { return d.newShmSlot(sw, sh, format) },
+ 		free:  freeShmSlot,
+ 	}}
+-	w.SetNativePlatform(&nativePlatform{b: b})
++	w.SetNativePlatform(&nativePlatform{b: b, w: w})
+ 	gui.SetWindowRendersShaders(w, false)
+ 	return nil
+ }
+diff --git a/gui/backend/gl/softpresent_win32.go b/gui/backend/gl/softpresent_win32.go
+--- a/gui/backend/gl/softpresent_win32.go
++++ b/gui/backend/gl/softpresent_win32.go
+@@ -730,7 +730,7 @@ func (b *Backend) initSoftWin32(w *gui.Window, commit func()) error {
+ 	if commit != nil {
+ 		commit()
+ 	}
+-	w.SetNativePlatform(&nativePlatform{b: b})
++	w.SetNativePlatform(&nativePlatform{b: b, w: w})
+ 	gui.SetWindowRendersShaders(w, false)
+ 	return nil
+ }
+diff --git a/gui/backend/gl/softpresent_x11.go b/gui/backend/gl/softpresent_x11.go
+--- a/gui/backend/gl/softpresent_x11.go
++++ b/gui/backend/gl/softpresent_x11.go
+@@ -334,7 +334,7 @@ func (b *Backend) initSoftX11(w *gui.Window, depth byte, crtc randr.Crtc) error
+ 	}
+ 	sp.setMonitor(b.plat.root, b.plat.haveRandr, crtc)
+ 	b.plat.soft = sp
+-	w.SetNativePlatform(&nativePlatform{b: b})
++	w.SetNativePlatform(&nativePlatform{b: b, w: w})
+ 	gui.SetWindowRendersShaders(w, false)
+ 	return nil
+ }
 diff --git a/gui/backend/gl/uia_map_windows.go b/gui/backend/gl/uia_map_windows.go
 --- a/gui/backend/gl/uia_map_windows.go
 +++ b/gui/backend/gl/uia_map_windows.go
@@ -1370,30 +1582,19 @@ diff --git a/gui/shape.go b/gui/shape.go
  )
  
  // AccessState is a bitmask of dynamic accessibility states.
-@@ -442,6 +445,11 @@ const (
- 	AccessStateModal    AccessState = 128
- 	AccessStateLive     AccessState = 256
- 	AccessStateDisabled AccessState = 512
-+	// AccessStateActive is the item of a list, a tree or a grid that has
-+	// the focus which the keys act on. A screen reader takes the keyboard
-+	// to be on it. If a text field has the focus, it is the one that the
-+	// arrow keys choose in the list that goes with the field.
-+	AccessStateActive AccessState = 1024
- )
- 
- // Has checks if the state bitmask contains the given flag.
-@@ -679,6 +687,7 @@ type accessInfo struct {
+@@ -679,6 +682,8 @@ type accessInfo struct {
  	ValueNum    float32
  	ValueMin    float32
  	ValueMax    float32
 +	Text        A11yText
++	Active      string
  }
  
  // hasEvents returns true if eventHandlers is allocated.
 diff --git a/gui/view_container.go b/gui/view_container.go
 --- a/gui/view_container.go
 +++ b/gui/view_container.go
-@@ -345,6 +345,12 @@ type ContainerCfg struct {
+@@ -345,6 +345,19 @@ type ContainerCfg struct {
  	// exportaudit:keep — caller-facing config for container-built range controls (#664)
  	A11YValue AccessValue
  
@@ -1403,23 +1604,53 @@ diff --git a/gui/view_container.go b/gui/view_container.go
 +	// exportaudit:keep — caller-facing config for container-built texts
 +	A11YText A11yText
 +
++	// A11YActive is the effective ID of the item that the keys act on while
++	// this widget has the focus: the row of a list that keeps the focus
++	// itself, or the match that the arrow keys choose below a text field. A
++	// screen reader reads it when it changes.
++	// exportaudit:keep — caller-facing config
++	A11YActive string
++
  	// Internal — set by factory functions.
  	axis                 Axis
  	shapeType            shapeType // zero = shapeRectangle
-@@ -551,7 +557,7 @@ func makeContainerA11Y(c *ContainerCfg, w *Window) *accessInfo {
+@@ -551,7 +564,7 @@ func makeContainerA11Y(c *ContainerCfg, w *Window) *accessInfo {
  		return c.a11Y
  	}
  	info := c.a11yInfo(w, "")
 -	if !c.A11YValue.IsSet() {
-+	if !c.A11YValue.IsSet() && c.A11YText == nil {
++	if !c.A11YValue.IsSet() && c.A11YText == nil && c.A11YActive == "" {
  		return info
  	}
  	// a11yInfo returns nil when there is no label or description, and a
-@@ -563,6 +569,7 @@ func makeContainerA11Y(c *ContainerCfg, w *Window) *accessInfo {
+@@ -563,6 +576,7 @@ func makeContainerA11Y(c *ContainerCfg, w *Window) *accessInfo {
  	info.ValueNum = c.A11YValue.Now
  	info.ValueMin = c.A11YValue.Min
  	info.ValueMax = c.A11YValue.Max
-+	info.Text = c.A11YText
++	info.Text, info.Active = c.A11YText, c.A11YActive
  	return info
  }
  
+diff --git a/gui/view_input.go b/gui/view_input.go
+--- a/gui/view_input.go
++++ b/gui/view_input.go
+@@ -88,6 +88,11 @@ type InputCfg struct {
+ 	// Accessibility
+ 	A11YCfg
+ 
++	// A11YActive is ContainerCfg.A11YActive, for a field with a list below
++	// it that its arrow keys choose from.
++	// exportaudit:keep — caller-facing config
++	A11YActive string
++
+ 	// MaskTokens defines custom mask token types for the Mask
+ 	// field. See MaskTokenDef for the format.
+ 	// exportaudit:keep — caller-facing mask API
+@@ -376,6 +381,7 @@ func Input(cfg InputCfg) View {
+ 			A11YLabel:       a11yProseLabel(cfg.A11YLabel, cfg.Placeholder),
+ 			A11YDescription: cfg.A11YDescription,
+ 		},
++		A11YActive:  cfg.A11YActive,
+ 		Width:       cfg.Width,
+ 		Height:      cfg.Height,
+ 		MinWidth:    cfg.MinWidth,

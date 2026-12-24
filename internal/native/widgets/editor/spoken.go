@@ -116,3 +116,11 @@ func (e *Editor) problemOn(line int) *core.Diagnostic {
 	}
 	return nil
 }
+
+// offerID is the ID of the completion that Enter would take.
+func (e *Editor) offerID() string {
+	if e.popup == nil || len(e.popup.Filtered) == 0 {
+		return ""
+	}
+	return e.id("offer-" + e.popup.Filtered[e.popup.Selected].Label)
+}

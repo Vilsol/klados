@@ -22,6 +22,7 @@ import (
 type clusterList struct {
 	filter string
 	at     shell.Cursor
+	on     string // the ID of its row
 	// order and favorites are those of the session, once read.
 	read      bool
 	order     string

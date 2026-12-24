@@ -58,11 +58,15 @@ func (l *List) filterBox(w *gui.Window) gui.View {
 	if len(words) == 0 {
 		placeholder = look.Cut(w, "Filter: name, ns:…, label:…, column:…   ( / )", fontSize, false, width-24)
 	}
+	offered := ""
+	if b.At >= 0 && b.At < len(b.Offers) {
+		offered = l.id("offer-" + strconv.Itoa(b.At))
+	}
 	// The box has the focus ring; that of the input is cut off.
 	words = append(words, gui.Row(gui.ContainerCfg{
 		Sizing: gui.FillFit, MinWidth: 90, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true,
 		Content: []gui.View{gui.Input(gui.InputCfg{
-			ID: l.id("filter"), Text: b.Text, Placeholder: placeholder, A11YCfg: gui.A11YCfg{A11YLabel: "Filter " + l.opt.Label},
+			ID: l.id("filter"), Text: b.Text, Placeholder: placeholder, A11YCfg: gui.A11YCfg{A11YLabel: "Filter " + l.opt.Label}, A11YActive: offered,
 			Sizing: gui.FillFit, Padding: gui.NewPadding(2, 2, 2, 2), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), TextStyle: l.body, PlaceholderStyle: faint,
 			Colors:        gui.ColorSet{Base: bg, Hover: bg, Focus: bg, Border: bg, BorderFocus: bg},
 			OnTextChanged: l.onFilter, OnEnter: l.onFilterEnter, OnKeyDown: l.onFilterKey,

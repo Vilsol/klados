@@ -29,7 +29,7 @@ func TestDetails_OnTheirWay(t *testing.T) {
 	u := start(t, m)
 	u.click("item", "prod")
 	u.reads("grid", "Pods", "30 items, Loading details 0 of 30")
-	u.reads("item", pod(29), pod(29)+", Namespace ns-002, Controlled By ReplicaSet, details on their way")
+	u.reads("item", pod(29), "Namespace ns-002, Controlled By ReplicaSet, details on their way")
 	u.misses("button", "Load the values that are missing in this list")
 	u.client.shot("details-loading", 1)
 
