@@ -191,17 +191,12 @@ func goComponents(p product, modfile string) ([]component, error) {
 		out = append(out, c)
 	}
 
-	env, err := exec.Command("go", "env", "GOROOT", "GOVERSION").Output()
+	version, err := exec.Command("go", "env", "GOVERSION").Output()
 	if err != nil {
 		return nil, err
 	}
-	root, version, _ := strings.Cut(strings.TrimSpace(string(env)), "\n")
-	texts, err := readAll([]string{filepath.Join(strings.TrimSpace(root), "LICENSE")})
-	if err != nil {
-		return nil, err
-	}
-	version = strings.TrimSpace(version)
-	return append(out, component{Name: "Go", Version: version, Texts: texts, Source: "https://go.dev/dl/" + version + ".src.tar.gz"}), nil
+	v := strings.TrimSpace(string(version))
+	return append(out, component{Name: "Go", Version: v, License: "BSD-3-Clause", Source: "https://go.dev/dl/" + v + ".src.tar.gz"}), nil
 }
 
 // licencesUp are the licence files of dir and of what it lies in, up to root.
