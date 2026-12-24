@@ -135,8 +135,10 @@ type Connection struct {
 	monitorCancel context.CancelFunc
 	activated     bool
 	permsFetched  bool
-	// discovered: a discovery round finished on it.
-	discovered bool
+	// discovered: a discovery round finished on it. All that the last one without
+	// an error goes by was asked for after discoveredAt.
+	discovered   bool
+	discoveredAt time.Time
 	// link is the gate its calls pass (link.go); nil in tests that build a
 	// Connection themselves.
 	link    *link
@@ -189,6 +191,7 @@ type Manager struct {
 	// discovery does not list are not served.
 	discoveryFailed map[ContextID]map[string]bool
 	discovering     map[*Connection]*discoveryRun
+	kinds           kindsTiming
 	connecting      map[ContextID]*connectCall
 	onConnect       []contextHook
 	onDisconnect    []contextHook
@@ -220,6 +223,7 @@ func NewManager(emitEvent func(string, any), cfg *config.Config, ctx context.Con
 		discoveredResources: map[ContextID][]APIResource{},
 		discoveryFailed:     map[ContextID]map[string]bool{},
 		discovering:         map[*Connection]*discoveryRun{},
+		kinds:               kindsTiming{debounce: 2 * time.Second, pause: 5 * time.Second},
 		timing:              defaultMonitorTiming,
 		connecting:          map[ContextID]*connectCall{},
 		interrupted:         map[ContextID]*contextEntry{},
@@ -866,6 +870,7 @@ func (m *Manager) setLinkState(conn *Connection, st linkState) {
 	}
 	// Under mu, so that a Disconnect that takes conn out after this closes
 	// the link after this.
+	began := time.Now()
 	prev, changed, recovered := conn.link.set(st)
 	if !changed && !recovered {
 		m.mu.Unlock()
@@ -896,7 +901,7 @@ func (m *Manager) setLinkState(conn *Connection, st linkState) {
 		// Not only what asks again by itself: watches that looked up may be
 		// half-open after the outage.
 		go m.runHooks(hooks, conn.ID)
-		m.refresh(conn)
+		m.refresh(conn, began)
 	}
 }
 
@@ -1112,7 +1117,7 @@ func (m *Manager) Activate(ctx context.Context, contextRef string) error {
 	if refused {
 		conn.link.retry(false)
 	}
-	m.refresh(conn)
+	m.refresh(conn, time.Time{})
 	go m.startHealthPoller(monitorCtx, conn)
 	go m.watchKinds(monitorCtx, conn, crdGVR)
 	go m.watchKinds(monitorCtx, conn, apiServiceGVR)
@@ -1122,8 +1127,9 @@ func (m *Manager) Activate(ctx context.Context, contextRef string) error {
 }
 
 // refresh fetches what an activated connection knows about its cluster
-// again; each part waits for the cluster to take calls.
-func (m *Manager) refresh(conn *Connection) {
+// again; each part waits for the cluster to take calls. since is that of
+// emitDiscovery.
+func (m *Manager) refresh(conn *Connection, since time.Time) {
 	m.mu.RLock()
 	ctx := conn.monitorCtx
 	active := conn.activated && m.connections[conn.ID] == conn
@@ -1131,7 +1137,7 @@ func (m *Manager) refresh(conn *Connection) {
 	if !active {
 		return
 	}
-	go m.emitDiscovery(ctx, conn)
+	go m.emitDiscovery(ctx, conn, since)
 	go m.fetchAndStorePermissions(ctx, conn)
 	go m.detectMetrics(ctx, conn)
 }
@@ -1232,6 +1238,14 @@ func discoverLoop(ctx context.Context, again <-chan struct{}, backoff, maxBackof
 
 // discoveryRun is the discovery under way on a connection.
 type discoveryRun struct {
+	ctx context.Context
+	// All that the round under way goes by is asked for after asked; zero while it
+	// waits for the cluster to take calls. resting: it failed, and the next one is
+	// some time away.
+	asked   time.Time
+	resting bool
+	// first is closed when the first round is over.
+	first chan struct{}
 	// next is the context of a trigger that arrived meanwhile, nil for none.
 	next context.Context
 	// again holds something while there is a next one: a run that waits to
@@ -1239,37 +1253,48 @@ type discoveryRun struct {
 	again chan struct{}
 }
 
+func newDiscoveryRun(ctx context.Context) *discoveryRun {
+	return &discoveryRun{ctx: ctx, first: make(chan struct{}), again: make(chan struct{}, 1)}
+}
+
 // emitDiscovery discovers the resources of conn's cluster and publishes
 // them, once the cluster takes calls, until it succeeds or ctx ends.
 //
-// Activate, a recovery and a changed CRD all trigger it. One run per
-// connection is enough, and no trigger is lost: one that arrives during a
-// run, which may be past what changed or about to end with an older ctx, has
-// the run start over with the trigger's ctx.
-func (m *Manager) emitDiscovery(ctx context.Context, conn *Connection) {
+// Activate, a recovery, a changed CRD and a list of the cluster all trigger
+// it, at a start several at once, and on a large cluster it is expensive: what
+// was asked for after since is good enough for the trigger, and with a zero
+// since whatever is under way. No trigger is lost: for any other that arrives
+// during a run the run starts over with the trigger's ctx.
+func (m *Manager) emitDiscovery(ctx context.Context, conn *Connection, since time.Time) {
 	m.mu.Lock()
 	if run := m.discovering[conn]; run != nil {
-		run.next = ctx
-		select {
-		case run.again <- struct{}{}:
-		default:
+		if run.ctx.Err() != nil || run.resting || !run.asked.IsZero() && run.asked.Before(since) {
+			run.next = ctx
+			select {
+			case run.again <- struct{}{}:
+			default:
+			}
 		}
 		m.mu.Unlock()
 		return
 	}
-	run := &discoveryRun{again: make(chan struct{}, 1)}
+	if !since.IsZero() && !conn.discoveredAt.Before(since) {
+		m.mu.Unlock()
+		return
+	}
+	run := newDiscoveryRun(ctx)
 	m.discovering[conn] = run
 	m.mu.Unlock()
 
-	for ctx != nil {
-		m.discover(ctx, conn, run.again)
+	for run.ctx != nil {
+		m.discover(run.ctx, conn, run)
 		m.mu.Lock()
-		ctx, run.next = run.next, nil
+		run.ctx, run.next = run.next, nil
 		select {
 		case <-run.again:
 		default:
 		}
-		if ctx == nil {
+		if run.ctx == nil {
 			delete(m.discovering, conn)
 		}
 		m.mu.Unlock()
@@ -1286,20 +1311,23 @@ func (m *Manager) needDiscovery(id ContextID) {
 	needed := conn != nil && conn.link != nil && !done && m.discovering[conn] == nil
 	m.mu.RUnlock()
 	if needed {
-		go m.emitDiscovery(FailFast(conn.connCtx), conn)
+		go m.emitDiscovery(FailFast(conn.connCtx), conn, time.Time{})
 	}
 }
 
-func (m *Manager) discover(ctx context.Context, conn *Connection, again <-chan struct{}) {
+func (m *Manager) discover(ctx context.Context, conn *Connection, run *discoveryRun) {
 	// The CRDs, which are large, are asked for once: a change of one begins a
 	// new run.
 	var crds map[string]CRDMetadata
-	discoverLoop(ctx, again, 2*time.Second, time.Minute,
+	discoverLoop(ctx, run.again, 2*time.Second, time.Minute,
 		func() ([]APIResource, error) {
+			m.beginRound(run, time.Time{}, crds == nil)
 			if err := conn.link.awaitReady(ctx); err != nil {
 				return nil, err
 			}
+			m.beginRound(run, time.Now(), crds == nil)
 			res, err := m.discoverResources(conn, &crds)
+			m.endRound(run, conn, err)
 			if err != nil && ctx.Err() == nil {
 				slox.Warn(m.ctx, "resource discovery incomplete, will retry", "id", conn.ID, "error", err)
 			}
@@ -1310,6 +1338,30 @@ func (m *Manager) discover(ctx context.Context, conn *Connection, again <-chan s
 				m.emitTopic(conn.ID, "discovery:%s:resources", res)
 			}
 		})
+}
+
+// beginRound notes when a round of run asks. With the CRDs of an earlier round
+// it goes by what was asked for then.
+func (m *Manager) beginRound(run *discoveryRun, asked time.Time, whole bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	run.resting = false
+	if whole {
+		run.asked = asked
+	}
+}
+
+func (m *Manager) endRound(run *discoveryRun, conn *Connection, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if run.resting = err != nil; err == nil {
+		conn.discoveredAt = run.asked
+	}
+	select {
+	case <-run.first:
+	default:
+		close(run.first)
+	}
 }
 
 func (m *Manager) Disconnect(contextRef string) error {
@@ -1544,11 +1596,24 @@ func (m *Manager) DiscoverResources(contextName string) ([]APIResource, error) {
 }
 
 // Resources is DiscoverResources, but for a context that is activated, whose
-// resources are kept current, what was discovered last.
+// resources are kept current, what was discovered last, and for one whose first
+// discovery is under way what that comes to.
 func (m *Manager) Resources(contextRef string) ([]APIResource, error) {
+	var first chan struct{}
 	m.mu.RLock()
 	conn := m.connections[ContextID(contextRef)]
-	current := conn != nil && conn.activated && conn.discovered
+	if run := m.discovering[conn]; run != nil && !conn.discovered {
+		first = run.first
+	}
+	m.mu.RUnlock()
+	if first != nil && conn.link.admit(FailFast(conn.connCtx)) == nil {
+		select {
+		case <-first:
+		case <-conn.connCtx.Done():
+		}
+	}
+	m.mu.RLock()
+	current := conn != nil && (conn.activated || first != nil) && conn.discovered
 	known := m.discoveredResources[ContextID(contextRef)]
 	m.mu.RUnlock()
 	if current {

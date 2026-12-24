@@ -23,6 +23,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
+	"github.com/Vilsol/klados/internal/cluster/clustertest"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/metrics"
 )
@@ -56,16 +57,88 @@ func TestDiscovery_TriggerDuringAPassRunsAgain(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		m.emitDiscovery(conn.Context(), conn)
+		m.emitDiscovery(conn.Context(), conn, time.Now())
 	}()
 	first := <-disc.passes
-	m.emitDiscovery(conn.Context(), conn)
-	m.emitDiscovery(conn.Context(), conn)
+	m.emitDiscovery(conn.Context(), conn, time.Now())
+	m.emitDiscovery(conn.Context(), conn, time.Now())
 	first <- nil
 	<-disc.passes <- nil
 	<-done
 	testza.AssertLen(t, log.on("discovery:c:resources"), 2)
 	testza.AssertLen(t, m.discovering, 0)
+}
+
+// Whoever needs the kinds at a start asks for them in any order: the list that was
+// open, the activation, the sidebar, and the recovery of a cluster that was not
+// there yet. On a large cluster discovery is expensive: it runs once.
+func TestDiscovery_OncePerStart(t *testing.T) {
+	type start struct {
+		linkFixture
+		info *RealtimeInfo
+	}
+	list := func(t *testing.T, s start) {
+		testza.AssertFalse(t, s.info.Discovered(s.id, "core.v1.pods"))
+		eventually(t, "the run that the list began", func() bool {
+			s.m.mu.RLock()
+			defer s.m.mu.RUnlock()
+			return len(s.m.discovering) == 1
+		})
+	}
+	activate := func(t *testing.T, s start) { testza.AssertNoError(t, s.m.Activate(context.Background(), s.id)) }
+	for name, tc := range map[string]struct {
+		before func(*clustertest.Outage)
+		steps  []func(*testing.T, start)
+	}{
+		"the list first":            {nil, []func(*testing.T, start){list, activate}},
+		"the activation first":      {nil, []func(*testing.T, start){activate, list}},
+		"a cluster that comes late": {(*clustertest.Outage).Refuse, []func(*testing.T, start){activate}},
+		"and a list of it":          {(*clustertest.Outage).Refuse, []func(*testing.T, start){list, activate}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api, answer := syntheticAPI(), make(chan struct{})
+			var asked atomic.Int32
+			f := connectThrough(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/v1" {
+					asked.Add(1)
+					<-answer
+				}
+				api.ServeHTTP(w, r)
+			}), "{}", tc.before)
+			recovered := make(chan struct{}, 1)
+			f.m.OnRecovery(func(string) { recovered <- struct{}{} })
+			s := start{f, f.m.RealtimeInfo(nil)}
+			for _, step := range tc.steps {
+				step(t, s)
+			}
+			if tc.before != nil {
+				f.await(t, StatusError)
+				f.outage.Restore()
+				<-recovered
+			}
+			eventually(t, "the question", func() bool { return asked.Load() == 1 })
+			kinds := make(chan int, 3)
+			for range cap(kinds) {
+				go func() {
+					known, err := f.m.Resources(f.id)
+					testza.AssertNoError(t, err)
+					kinds <- len(known)
+				}()
+			}
+			time.Sleep(50 * time.Millisecond) // for a second question to be there, if anybody has one
+			close(answer)
+			for range cap(kinds) {
+				testza.AssertGreater(t, <-kinds, 5)
+			}
+			eventually(t, "the run to end", func() bool {
+				f.m.mu.RLock()
+				defer f.m.mu.RUnlock()
+				return len(f.m.discovering) == 0
+			})
+			testza.AssertEqual(t, int32(1), asked.Load())
+			testza.AssertLen(t, f.log.on("discovery:"+f.id+":resources"), 1)
+		})
+	}
 }
 
 // Leaving a cluster and coming back while its pass still hangs: the pass
@@ -77,11 +150,11 @@ func TestDiscovery_ReactivationIsNotLostToTheOldPass(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		m.emitDiscovery(visit, conn)
+		m.emitDiscovery(visit, conn, time.Now())
 	}()
 	first := <-disc.passes
 	leave()
-	m.emitDiscovery(conn.Context(), conn)
+	m.emitDiscovery(conn.Context(), conn, time.Now())
 	first <- errors.New("cut short")
 	<-disc.passes <- nil
 	<-done
@@ -94,7 +167,7 @@ func TestDiscovery_OldConnectionPublishesNothing(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		m.emitDiscovery(old.Context(), old)
+		m.emitDiscovery(old.Context(), old, time.Now())
 	}()
 	first := <-disc.passes
 	next := NewTestConnection(nil, nil)
@@ -135,9 +208,7 @@ func TestWatchCRDs_ChangeBetweenWatches(t *testing.T) {
 	}, nil, noopLogger())
 	conn := NewTestConnection(dyn, &discoveryfake.FakeDiscovery{Fake: &k8stesting.Fake{}})
 	m.SetConnectionForTest("c", conn)
-	orig := crdRediscoverDebounce
-	crdRediscoverDebounce = time.Millisecond
-	crdWatchPause = 0
+	m.kinds = kindsTiming{debounce: time.Millisecond}
 
 	done := make(chan struct{})
 	go func() {
@@ -153,8 +224,6 @@ func TestWatchCRDs_ChangeBetweenWatches(t *testing.T) {
 		case <-done:
 		}
 		<-done
-		crdRediscoverDebounce = orig
-		crdWatchPause = 5 * time.Second
 	}()
 
 	first := <-open

@@ -528,7 +528,7 @@ func (g helmObjects) ListByLabel(ctx context.Context, contextName, gvr, namespac
 func (g helmObjects) Kinds(contextName string) []helm.Kind {
 	resources := g.cluster.KnownResources(contextName)
 	if resources == nil {
-		resources, _ = g.cluster.DiscoverResources(contextName) // some of them, with an error
+		resources, _ = g.cluster.Resources(contextName) // some of them, with an error
 	}
 	out := make([]helm.Kind, len(resources))
 	for i, r := range resources {
