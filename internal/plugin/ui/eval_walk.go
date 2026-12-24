@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -248,6 +249,17 @@ func (ev *ev) beside(f *field, s *bind, key string) *Value {
 	return nil
 }
 
+// accessories are the values of a node or an item beside its own, those that are
+// not empty.
+func (ev *ev) accessories(n *pnode, s *bind, key string) (out []*Value) {
+	for i, a := range n.get("accessories").listOrNil() {
+		if v := ev.value(a, s, valueCtx{key: key + ".accessories[" + strconv.Itoa(i) + "]"}); v != nil && v.State != stateEmpty {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
 // walkTree draws the walk of a tree's source: each object once, below the first
 // that leads to it.
 func (ev *ev) walkTree(b *Block, t *pnode, s *bind, budget int) *Block {
@@ -272,6 +284,7 @@ func (ev *ev) walkTree(b *Block, t *pnode, s *bind, budget int) *Block {
 				return tn
 			}
 			tn.Value = ev.beside(nodeN.get("value"), is, b.K+"["+n.key+"]")
+			tn.Accessories = ev.accessories(nodeN, is, b.K+"["+n.key+"]")
 		}
 		if n.why != "" {
 			tn.Detail, tn.Tone = ev.out(n.why), "warn"

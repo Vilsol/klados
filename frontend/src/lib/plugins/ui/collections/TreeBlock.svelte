@@ -114,7 +114,8 @@
 {:else}
   <div bind:this={root} role="tree" aria-label="Tree" class="flex flex-col text-sm">
     {#each lines as { node, depth, open }, i (node.k)}
-      {@const about = [node.value && `${uid}-${i}-v`, node.detail && `${uid}-${i}-d`].filter(Boolean).join(" ")}
+      {@const values = [node.value, ...(node.accessories ?? [])].filter((v) => v !== undefined)}
+      {@const about = [...values.map((_, j) => `${uid}-${i}-v${j}`), node.detail && `${uid}-${i}-d`].filter(Boolean).join(" ")}
       <div
         role="treeitem"
         aria-level={depth + 1}
@@ -139,7 +140,7 @@
             <span dir="auto" class="font-medium break-all" aria-hidden={node.ref ? undefined : "true"}>
               {#if node.ref}<BlockValue value={{t: "ref", ref: node.ref, text: node.label}} />{:else}{node.label}{/if}
             </span>
-            {#if node.value}<span id="{uid}-{i}-v" class="text-xs text-muted"><BlockValue value={node.value} name={node.label} table /></span>{/if}
+            {#each values as value, j (j)}{" "}<span id="{uid}-{i}-v{j}" class="text-xs text-muted"><BlockValue {value} name={node.label} table /></span>{/each}
           </span>
           {#if node.detail}<span dir="auto" id="{uid}-{i}-d" class="block text-xs text-muted whitespace-pre-line break-words">{node.detail}</span>{/if}
         </span>

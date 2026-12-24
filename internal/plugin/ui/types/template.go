@@ -3457,8 +3457,9 @@ type Metric struct {
 	By *MetricBy `json:"by,omitempty"`
 
 	// PromQL. ${...} may stand for a label's value in double quotes (of =~ and !~
-	// too, where it is quoted), for a duration in [...] or after offset, and for a
-	// number; the host writes it so that it cannot change the query.
+	// too, where it is quoted, and a list of texts is any of them), for a duration in
+	// [...] or after offset, and for a number; the host writes it so that it cannot
+	// change the query.
 	Query *string `json:"query,omitempty"`
 
 	// range: the window.
@@ -3640,7 +3641,7 @@ type NavigateSpec struct {
 	// list, events: search text.
 	Search *Text `json:"search,omitempty"`
 
-	// tab: the tab id.
+	// tab: the tab id. page: the tab of a tabs block to open it at (1.1).
 	Tab *Id `json:"tab,omitempty"`
 
 	// list of a kind, a page of this plugin, the cluster overview, the events page,
@@ -5062,6 +5063,9 @@ func (j *Tone) UnmarshalJSON(value []byte) error {
 
 // A tree node.
 type TreeNode struct {
+	// More values, after value.
+	Accessories []Value `json:"accessories,omitempty"`
+
 	// Its icon.
 	Icon *Icon `json:"icon,omitempty"`
 
@@ -5091,6 +5095,9 @@ func (j *TreeNode) UnmarshalJSON(value []byte) error {
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if len(plain.Accessories) > 4 {
+		return fmt.Errorf("field %s length: must be <= %d", "accessories", 4)
 	}
 	*j = TreeNode(plain)
 	return nil

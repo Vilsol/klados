@@ -20,7 +20,8 @@ const (
 	nData    = "data"
 	nViews   = "views"
 	nSources = "sources"
-	nTallies = "views.tallies" // no name of a template's: Expr.Tallies
+	nTallies = "views.tallies"  // no name of a template's: Expr.Tallies
+	nFailed  = "sources.failed" // nor this: Expr.Failed
 	nHost    = "host"
 	nInput   = "input"
 	nParams  = "params"

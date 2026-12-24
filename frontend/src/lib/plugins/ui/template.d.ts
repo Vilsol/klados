@@ -90,7 +90,7 @@ export type DataSource = {
  */
 export type Metric = {
   /**
-   * PromQL. ${...} may stand for a label's value in double quotes (of =~ and !~ too, where it is quoted), for a duration in [...] or after offset, and for a number; the host writes it so that it cannot change the query.
+   * PromQL. ${...} may stand for a label's value in double quotes (of =~ and !~ too, where it is quoted, and a list of texts is any of them), for a duration in [...] or after offset, and for a number; the host writes it so that it cannot change the query.
    */
   query?: string;
   /**
@@ -6486,7 +6486,7 @@ export interface NavigateSpec {
   page?: string;
   params?: CelArgs2;
   /**
-   * tab: the tab id.
+   * tab: the tab id. page: the tab of a tabs block to open it at (1.1).
    */
   tab?: string;
   /**
@@ -7693,6 +7693,12 @@ export interface TreeNode {
    * A value (section 4.3): a map with one value-type key, or a bare string, which is {text: <the string as CEL>}.
    */
   value?: string | ValueObject;
+  /**
+   * More values, after value.
+   *
+   * @maxItems 4
+   */
+  accessories?: [] | [Value] | [Value, Value] | [Value, Value, Value] | [Value, Value, Value, Value];
   /**
    * Its icon.
    */

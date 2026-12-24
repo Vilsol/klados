@@ -709,7 +709,7 @@ func (w *tw) compileSite(n *node, path []string, src, want string, sc scope, o s
 	}
 	line, col := w.pos(n, offsetPlus(0, o.offset))
 	e := &Expr{Source: src, Type: want, Line: line, Col: col, Program: c.prg, CostLimit: limit, Reads: c.free, Cell: cell, Invocation: sc.invocation, Guards: sc.guards,
-		Data: rd[nData], Sources: rd[nSources], Lets: rd[nLet], Views: rd[nViews], Tallies: rd[nTallies], Host: rd[nHost],
+		Data: rd[nData], Sources: rd[nSources], Failed: rd[nFailed], Lets: rd[nLet], Views: rd[nViews], Tallies: rd[nTallies], Host: rd[nHost],
 		Inputs: rd[nInput], Secret: slices.ContainsFunc(rd[nInput], sc.secret), Blind: !sc.secrets}
 	key := w.ptr(path)
 	e.Target = w.targets[key]
@@ -797,7 +797,12 @@ func (w *tw) chains(n *node, path []string, src string, c *compiled, sc scope, o
 			if next != "" && w.data[next] == nil {
 				report(root, fmt.Sprintf("%s.%s is not a data source of this template", root, next), orHint(didYouMean(next, sortedKeys(w.data)), "declare it under data:"))
 			} else if root == nSources && len(chain) > 2 && chain[2] != "" && !slices.Contains(sourceFields, chain[2]) {
-				report(root, fmt.Sprintf("sources.%s.%s is not a field of a source", next, chain[2]), orHint(didYouMean(chain[2], sourceFields), "a source has state, complete and problem"))
+				report(root, fmt.Sprintf("sources.%s.%s is not a field of a source", next, chain[2]), orHint(didYouMean(chain[2], sourceFields), "a source has state, failed, complete and problem"))
+			} else if root == nSources && len(chain) > 2 && chain[2] == "failed" && next != "" {
+				w.needs("sources.<name>.failed", "ui/1.1")
+				if !slices.Contains(reads[nFailed], next) {
+					reads[nFailed] = append(reads[nFailed], next)
+				}
 			}
 		case nViews:
 			if next != "" && w.views[next] == "" {

@@ -70,3 +70,27 @@ func TestSourcesReadOthersInOrder(t *testing.T) {
 	}
 	testza.AssertEqual(t, 1, sourcesTab(t, pod("a", "spec.x")).Templates[0].SourceLevels())
 }
+
+// sources.x.failed is not known before there is an answer, so that an expression
+// with its own word for a failure still loads.
+func TestFailedWaitsForAnAnswer(t *testing.T) {
+	set := loadPlugin(t, plugin(t, map[string]string{"ui/t.yaml": `schema: ui/1.1
+slot: detailTab
+id: t
+label: T
+gvr: apps.v1.deployments
+data:
+  a: {fn: stats, when: "spec.?ask.orValue(true)"}
+blocks:
+  - text: "${sources.a.failed ? 'Unknown' : string(data.a)}"
+`}), manifest(t, evalManifest))
+	testza.AssertEqual(t, "", problemLines(set.Problems))
+	text := func(spec map[string]any, r DataResult) string {
+		return jsonOf(t, Evaluate(t.Context(), set.Templates[0], &Bindings{Object: map[string]any{"spec": spec}, Data: map[string]DataResult{"a": r}}).Model.Blocks[0])
+	}
+	testza.AssertContains(t, text(nil, DataResult{State: DataPending}), `"state":"pending"`)
+	testza.AssertContains(t, text(nil, DataResult{State: DataReady, Value: "up"}), `"up"`)
+	testza.AssertContains(t, text(nil, DataResult{State: DataError, Error: "no"}), `"Unknown"`)
+	testza.AssertContains(t, text(nil, DataResult{State: DataUnavailable, Error: "no"}), `"Unknown"`)
+	testza.AssertNotContains(t, text(map[string]any{"ask": false}, DataResult{}), `"state":"pending"`)
+}

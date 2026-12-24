@@ -1761,6 +1761,7 @@ export interface TreeNode {
   k: Key;
   label: string;
   value?: Value;
+  accessories?: Value[];
   icon?: string;
   ref?: Ref;
   tone?: Tone;

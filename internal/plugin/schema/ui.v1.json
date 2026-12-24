@@ -293,7 +293,7 @@
     "Metric": {
       "type": "object", "description": "A PromQL template, or metrics-server usage of the panel's object.", "additionalProperties": false, "patternProperties": { "^x-": {} },
       "properties": {
-        "query": { "type": "string", "x-promql": true, "description": "PromQL. ${...} may stand for a label's value in double quotes (of =~ and !~ too, where it is quoted), for a duration in [...] or after offset, and for a number; the host writes it so that it cannot change the query." },
+        "query": { "type": "string", "x-promql": true, "description": "PromQL. ${...} may stand for a label's value in double quotes (of =~ and !~ too, where it is quoted, and a list of texts is any of them), for a duration in [...] or after offset, and for a number; the host writes it so that it cannot change the query." },
         "type": { "enum": ["instant", "range"], "default": "instant", "description": "instant: a list of {labels, t, v}. range: a list of {labels, points: [{t, v}]}." },
         "range": { "enum": ["15m", "1h", "6h", "24h", "7d"], "default": "1h", "description": "range: the window." },
         "usage": { "enum": ["cpu", "memory"], "description": "What the panel's object uses in all, from Prometheus or metrics-server, instead of a query." },
@@ -1207,6 +1207,7 @@
       "properties": {
         "label": { "$ref": "#/$defs/Text", "description": "Its label." },
         "value": { "$ref": "#/$defs/Value", "description": "A value after the label." },
+        "accessories": { "x-since": "1.1", "type": "array", "maxItems": 4, "items": { "$ref": "#/$defs/Value" }, "description": "More values, after value." },
         "icon": { "$ref": "#/$defs/Icon", "description": "Its icon." },
         "ref": { "$ref": "#/$defs/CelRef", "description": "An object it opens." },
         "tone": { "$ref": "#/$defs/Tone", "description": "Its tone." }
@@ -1612,7 +1613,7 @@
         "types": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["Normal", "Warning"] }, "description": "events: only those." },
         "page": { "$ref": "#/$defs/TemplateId", "description": "page: this plugin's page." },
         "params": { "$ref": "#/$defs/CelArgs", "description": "page: its params." },
-        "tab": { "$ref": "#/$defs/Id", "description": "tab: the tab id." }
+        "tab": { "$ref": "#/$defs/Id", "description": "tab: the tab id. page: the tab of a tabs block to open it at (1.1)." }
       }
     },
     "NavigateRules": {

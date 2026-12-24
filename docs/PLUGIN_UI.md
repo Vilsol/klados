@@ -423,10 +423,13 @@ blocks:
   use those: they are cheaper.
 - **`sources.<name>`** tells of a data source, whatever became of it: `state`
   (`pending`, `ready`, `error`, `unavailable`, or `off` when its `when` is
-  false), `complete` and `problem`. An expression that reads only it takes no
+  false), `complete`, `problem` and `failed` **(1.1)**. An expression that reads only it takes no
   state of the source, unlike one that reads `data.<name>`. One that reads both
   decides itself what it says without the data:
   `sources.cpu.state == 'ready' ? data.cpu : []`.
+  `failed` is true for `error` and `unavailable`, and not known before there is an answer: an
+  expression that reads it is pending as long. So `sources.cpu.failed ? 'Unknown' : …` has a
+  word of its own for a failure, and still loads like everything else.
 - **`complete`** is true when nothing is missing in what `data.<name>` gives. It
   is false for a kind that is not read to its end yet, or in part only
   (some namespaces are forbidden), for more than `max` objects, more than a
@@ -473,7 +476,7 @@ one that finds nothing:
 | Place | Value | Written |
 |---|---|---|
 | `{pod="${…}"}`, `!=` | text, number, bool | with `\`, `"` and line breaks escaped |
-| `{pod=~"${…}-.*"}`, `!~` | the same | quoted for the regular expression, as one group, then escaped |
+| `{pod=~"${…}-.*"}`, `!~` | the same, or a list of them (at most 500) | quoted for the regular expression, as one group, then escaped; a list as alternatives, each quoted by itself: `(?:web\.1|db)`. An empty list matches nothing, not even a series without the label |
 | `[${…}]`, `[1h:${…}]`, `offset ${…}` | a duration: `5m`, `1h30m`, or CEL's | as a PromQL duration, above 0 |
 | any other place of a number: `> ${…}`, `topk(${…}, …)` | a number that is finite | as a number, a negative one in `( )` |
 
@@ -2119,7 +2122,7 @@ drawer. The item shape follows Raycast's list item [source].
 | `children` | `CEL<list>` with `item` bound | none |
 | `source` | `{schema: CEL<map>, search?: CEL<string>}`: the fields of an OpenAPI schema (below) | instead of `roots`, `children` and `node` |
 | `source` | `{ownership: {root: CEL<ref>, kinds: [GVR], depth?}}` or `{references: {root: CEL<ref>, follow: CEL<list<ref>>, owned?: [GVR], depth?}}` **(1.1)**: objects (below) | instead of `roots` and `children` |
-| `node` | `{label: text, value?: value, icon?, ref?, tone?}` | required, but of objects |
+| `node` | `{label: text, value?: value, accessories?: [value], icon?, ref?, tone?}`; up to 4 accessories **(1.1)** are more values after `value`, and empty ones are left out | required, but of objects |
 | `expandDepth` | int | 1 |
 | `maxNodes` | int, at most 2,000 | 500 |
 | `empty` | text or `emptyState` | "Nothing to show" |
@@ -2902,7 +2905,7 @@ it came from:
 | Kind | Fields | Effect | Needs |
 |---|---|---|---|
 | `open` | `open: CEL<ref>`; `in`: `drawer`, `page` (`drawer`) | Opens an object | nothing |
-| `navigate` | `navigate: {to: list, page, overview, events or tab; gvr?, namespaces?, labelSelector?, search?, types?, page?, params?, tab?}`; `search` is what a user types into the list (`column:status=Failed`), `types` are those of the events (`[Warning]`) | Moves within the app | nothing; `page` must be this plugin's |
+| `navigate` | `navigate: {to: list, page, overview, events or tab; gvr?, namespaces?, labelSelector?, search?, types?, page?, params?, tab?}`; `tab` with `to: page` **(1.1)** opens the page at that tab of one of its `tabs`, whatever the user chose there before; `search` is what a user types into the list (`column:status=Failed`), `types` are those of the events (`[Warning]`) | Moves within the app | nothing; `page` must be this plugin's |
 | `copy` | `copy: CEL<string>` | Copies to the clipboard; toast "Copied" | nothing |
 | `external` | `external: CEL<string>` | Opens an `http(s)` URL (rules of 4.3.11) | nothing |
 | `download` | `download: {content: CEL<string> or a data source name, filename: text, mime}`; at most 16 MiB | Desktop: the native save dialog through the host. Serve: a blob download | nothing. There is no download from a URL: the host does not fetch URLs for plugins |

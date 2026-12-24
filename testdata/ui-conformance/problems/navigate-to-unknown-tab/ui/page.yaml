@@ -1,0 +1,9 @@
+schema: ui/1.1
+slot: page
+id: releases
+label: Releases
+blocks:
+  - tabs:
+      - {id: history, label: History, blocks: [{text: "${host.cluster.name}"}]}
+      - {id: values, label: Values, blocks: [{text: None}]}
+  - actions: [{label: Compare, navigate: {to: page, page: releases, tab: value}}]

@@ -467,6 +467,11 @@ func reads(e *Expr, name string) bool {
 // source, a let name or plugin output that is pending, failed or
 // unavailable gives the expression that state without running it.
 func (ev *ev) inputsOf(e *Expr, s *bind) (res, bool) {
+	for _, name := range e.Failed {
+		if ev.dataSt[name].st == stPending {
+			return ev.dataSt[name], true
+		}
+	}
 	for _, name := range e.Data {
 		if name == "" {
 			for _, n := range ev.dataOrder {

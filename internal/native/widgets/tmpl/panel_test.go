@@ -348,6 +348,24 @@ func TestTabs(t *testing.T) {
 	testza.AssertTrue(t, r.w.IsFocus("panel:0:tab-a"))
 }
 
+// A tab that somebody opened the panel at is chosen once, over an earlier choice.
+func TestTabThatIsWanted(t *testing.T) {
+	r := newRig(t, 600, 300, page(`{"t":"tabs","k":"0","tabs":[{"id":"a","label":"A","blocks":[]},{"id":"b","label":"B","blocks":[]}]}`))
+	memory := panelview.NewSession()
+	r.p.opt.Memory = memory.Memory(panelview.Scope{Kind: "p/page/all/"})
+	chosen := func(name string) bool {
+		r.w.InvalidateLayout()
+		r.frames(3)
+		return r.hears(gui.AccessRoleTabItem, name).State.Has(gui.AccessStateSelected)
+	}
+	memory.WantTab("p/page/all/", "nowhere")
+	testza.AssertTrue(t, chosen("A"))
+	memory.WantTab("p/page/all/", "b")
+	testza.AssertTrue(t, chosen("B"))
+	r.key("panel:0:tab-b", gui.KeyHome)
+	testza.AssertTrue(t, chosen("A"), "the user's choice stays")
+}
+
 // The tooltip is there for the keyboard, and for a pointer that rests.
 func TestTooltip(t *testing.T) {
 	r := newRig(t, 600, 300, page(fieldsOf("0", "IP", `{"t":"text","text":"10.0.0.1","tooltip":"IPv4"}`)))

@@ -544,6 +544,7 @@ func (ev *ev) tree(t *pnode, s *bind, k string) *Block {
 				return out
 			}
 			tn.Value = ev.value(nodeN.get("value"), is, valueCtx{key: k + "[" + tn.K + "]"})
+			tn.Accessories = ev.accessories(nodeN, is, k+"["+tn.K+"]")
 			if cf := t.get("children"); cf != nil && cf.expr != nil {
 				cr := ev.eval(cf.expr, is)
 				if !e.take(cr) {

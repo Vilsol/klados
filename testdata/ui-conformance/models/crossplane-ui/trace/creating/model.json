@@ -49,6 +49,13 @@
                 "text": "Creating",
                 "tone": "warn"
               },
+              "accessories": [
+                {
+                  "t": "text",
+                  "text": "Unready resources: db",
+                  "maxLines": 0
+                }
+              ],
               "ref": {
                 "gvr": "platform.example.org.v1alpha1.xdatabases",
                 "kind": "XDatabase",
@@ -268,7 +275,7 @@
             {
               "t": "ref",
               "state": "error",
-              "error": "ui/trace.yaml:25:38: refOf: a reference needs a kind and a name"
+              "error": "ui/trace.yaml:28:38: refOf: a reference needs a kind and a name"
             }
           ]
         }

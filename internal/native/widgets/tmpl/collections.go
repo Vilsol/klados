@@ -388,9 +388,13 @@ func (at Place) tree(k string, d *model.BlockTree) gui.View {
 	}
 	info := func(i int) gui.ContainerCfg {
 		b := &t.Branches[lines[i]]
+		values := panelview.ValueText(valueOf(b.Value))
+		for _, v := range b.Accessories {
+			values += " " + panelview.ValueText(valueOf(v))
+		}
 		return bare(gui.ContainerCfg{
 			ID: line(i), OnKeyDown: keys(i), A11YRole: gui.AccessRoleTreeItem,
-			A11YCfg: gui.A11YCfg{A11YLabel: panelview.Clean(panelview.Head(b.Label, maxTitle)), A11YDescription: strings.TrimSpace(fmt.Sprintf("Level %d. %s %s", b.Depth+1, panelview.ValueText(valueOf(b.Value)), panelview.Clean(panelview.Or(b.Detail, ""))))},
+			A11YCfg: gui.A11YCfg{A11YLabel: panelview.Clean(panelview.Head(b.Label, maxTitle)), A11YDescription: strings.TrimSpace(fmt.Sprintf("Level %d. %s %s", b.Depth+1, strings.TrimSpace(values), panelview.Clean(panelview.Or(b.Detail, ""))))},
 		})
 	}
 	out := []gui.View{at.group(gui.ContainerCfg{ID: id + ":tree", A11YRole: gui.AccessRoleTree, A11YCfg: gui.A11YCfg{A11YLabel: "Tree"}},
@@ -461,6 +465,19 @@ func (at Place) branch(cfg gui.ContainerCfg, b *panelview.Branch, open, stop boo
 		below = append(below, at.In(beside+1).Value(id+":v", value, name))
 	} else if value != nil {
 		parts = append(parts, at.In(beside+1).Value(id+":v", value, name))
+	}
+	if len(b.Accessories) > 0 {
+		// Beside the value while all have room there.
+		more, spare := make([]gui.View, len(b.Accessories)), room-min(label.Width, long)-beside-8
+		for i, v := range b.Accessories {
+			width := min(at.natural(valueOf(v)), room-1)
+			more[i], spare = at.fit(0, at.In(width+1).Value(id+":a"+strconv.Itoa(i), valueOf(v), name)), spare-width-8
+		}
+		if under || spare < 0 {
+			below = append(below, at.In(room).wrap(8, more...))
+		} else {
+			parts = append(parts, more...)
+		}
 	}
 	if detail := panelview.Or(b.Detail, ""); detail != "" {
 		text := at.In(room - 4)

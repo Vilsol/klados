@@ -279,7 +279,7 @@ func (t *opened) navigate(w *gui.Window, n *model.ActionNavigate, notYet func(st
 	case "overview":
 		a.sh.OpenPlugin(shell.ClusterOverview)
 	default:
-		a.openPage(t.req.Plugin, panelview.Or(n.Page, ""), n.Params)
+		a.openPage(t.req.Plugin, panelview.Or(n.Page, ""), id, n.Params)
 	}
 }
 

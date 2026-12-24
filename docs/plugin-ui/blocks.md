@@ -550,6 +550,7 @@ A tree from an expression: roots, and children per node; or of what klados finds
 | `tree.node` | object |  | How each node draws, item bound. Of ownership and references, item is the object; without a node its kind and name are drawn, and it opens the object. |
 | `tree.node.label` | text |  | Required. Its label. |
 | `tree.node.value` | [value](values.md) |  | A value after the label. |
+| `tree.node.accessories` | list of [value](values.md) |  | More values, after value. Since 1.1. |
 | `tree.node.icon` | icon name |  | Its icon. |
 | `tree.node.ref` | CEL → ref |  | An object it opens. |
 | `tree.node.tone` | `neutral` \| `ok` \| `warn` \| `error` \| `info` or CEL → string |  | Its tone. |

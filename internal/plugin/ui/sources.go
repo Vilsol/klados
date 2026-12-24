@@ -55,8 +55,9 @@ type DataResult struct {
 // sourceFields are what sources.<name> tells of a data source, whatever became
 // of it: its state (pending, ready, error, unavailable, or off when its when is
 // false), whether nothing is missing in what data.<name> gives, and why it is
-// not so.
-var sourceFields = []string{"state", "complete", "problem"}
+// not so. failed is whether it is error or unavailable, which is not known before
+// there is an answer: what reads it waits as long.
+var sourceFields = []string{"state", "complete", "problem", "failed"}
 
 // bindData binds data.<name>: each declared source's result, null for a
 // source whose when is false; a source without a result is pending.
@@ -89,7 +90,7 @@ func (ev *ev) bindData(root *pnode, s *bind) {
 }
 
 func (ev *ev) about(name, state, problem string) {
-	ev.sources[name] = map[string]any{"state": state, "complete": state == "ready" && problem == "", "problem": problem}
+	ev.sources[name] = map[string]any{"state": state, "complete": state == "ready" && problem == "", "problem": problem, "failed": state == "error" || state == "unavailable"}
 }
 
 func (ev *ev) bindSource(name string, src *pnode, s *bind) {

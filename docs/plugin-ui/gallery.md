@@ -181,6 +181,7 @@ blocks:
             node:
               label: "${item.kind == 'ReplicaSet' ? 'Revision ' + item.metadata.annotations['rollout.argoproj.io/revision'] : item.metadata.name}"
               value: {text: "item.kind == 'ReplicaSet' ? plural(item.status.replicas, 'pod') : item.kind == 'Rollout' ? '' : item.status.phase"}
+              accessories: [{text: "item.kind == 'ReplicaSet' ? item.?spec.?template.?spec.?containers.orValue([]).map(c, c.image).join(', ') : ''"}]
               tone: "item.kind == 'Pod' ? toneOf(item.status.phase) : ''"
             empty: No revisions
   - actions:
@@ -652,6 +653,7 @@ blocks:
                 tone: >-
                   isTrue(item, 'Ready') || item.?status.?state.orValue('') in ['valid', 'ready'] ? 'ok'
                   : item.?status.?state.orValue('') in ['invalid', 'errored', 'expired'] || condition(item, 'Ready').?reason.orValue('') in ['Failed', 'Denied'] ? 'error' : 'info'
+              accessories: [{text: "item.?status.?reason.orValue('')", maxLines: 0}]
             empty: Nothing was requested yet
   - events: {ownedBy: self, kinds: [cert-manager.io.v1.certificaterequests, acme.cert-manager.io.v1.orders, acme.cert-manager.io.v1.challenges], compact: true, limit: 8}
   - repeat: data.requests
@@ -713,8 +715,8 @@ detailTab "Issuing"
     node "Certificate shop-tls": Issuing (info)
       node "CertificateRequest shop-tls-4": Pending (info)
         node "Order shop-tls-4-1234567890": pending (info)
-          node "Challenge shop-tls-4-1234567890-1": valid (ok)
-          node "Challenge shop-tls-4-1234567890-2": pending (info)
+          node "Challenge shop-tls-4-1234567890-1": valid (ok), Successfully authorized domain
+          node "Challenge shop-tls-4-1234567890-2": pending (info), Waiting for HTTP-01 challenge propagation: failed to perform self check GET request 'http://www.shop.example.com/.well-known/acme-challenge/x': dial tcp: lookup www.shop.example.com: no such host
   events: of shop-tls and what it owns
   card "shop-tls-4": Revision 4
     button "Open": open
@@ -1634,6 +1636,9 @@ blocks:
             node:
               label: "${item.kind}/${item.metadata.name}"
               value: {badge: "conditionStatus(item, 'Ready') == 'True' ? 'Ready' : condition(item, 'Ready').?reason.orValue('Waiting')", tone: "conditionStatus(item, 'Ready') == 'True' ? 'ok' : 'warn'"}
+              accessories:
+                - {badge: "conditionStatus(item, 'Synced') == 'False' ? 'Not synced' : ''", tone: error}
+                - {text: "conditionStatus(item, 'Ready') == 'True' ? '' : condition(item, 'Ready').?message.orValue('')", maxLines: 0}
   - table:
       title: Resource references
       rows: "spec.?resourceRefs.orValue([])"
@@ -1659,7 +1664,7 @@ detailTab "Composition"
   condition "Synced": True, ReconcileSuccess, 2026-12-20T11:30:00Z
   condition "Ready": False, Creating, Unready resources: db, 2026-12-20T11:30:00Z
   section "Composed resources"
-    node "XDatabase/orders-7k2pq": Creating (warn)
+    node "XDatabase/orders-7k2pq": Creating (warn), Unready resources: db
       node "XNetwork/orders-7k2pq-net": Ready (ok)
         node "VPC/orders-7k2pq-vpc": Ready (ok)
       node "Instance/orders-7k2pq-db": Creating (warn)
@@ -1670,7 +1675,7 @@ detailTab "Composition"
     row: Instance | Instance/orders-7k2pq-db
     row: Object | Object/orders-7k2pq-secret
     row: ParameterGroup | ParameterGroup/orders-7k2pq-params
-    row: Role | (error: ui/trace.yaml:25:38: refOf: a reference needs a kind and a name)
+    row: Role | (error: ui/trace.yaml:28:38: refOf: a reference needs a kind and a name)
   button "Pause": patch
 ```
 
@@ -2373,7 +2378,7 @@ detailTab "Hello"
 # Row 24 of docs/PLUGIN_UI.md, section 12: a Helm release, as a page of the plugin:
 # /c/<cluster>/p/helm-ui/release?namespace=shop&name=web. klados keeps the Secret of
 # a release without its content, so a data function reads and unpacks it.
-schema: ui/1.0
+schema: ui/1.1
 slot: page
 id: release
 label: "${params.?name.orValue('Helm release')}"
@@ -2398,16 +2403,6 @@ blocks:
               - {label: Updated, value: {time: data.shown.updated}}
         - when: "data.shown.status == 'failed'"
           callout: {tone: error, title: The last action failed, body: "${data.shown.?description.orValue('')}"}
-        - when: "params.?compare.orValue('') != ''"
-          section:
-            title: "Changes since revision ${params.compare}"
-            actions:
-              - {label: Close, navigate: {to: page, page: release, params: {namespace: params.namespace, name: params.name}}}
-            blocks:
-              - diff: {left: data.before.manifest, right: data.shown.manifest}
-                leftLabel: "Revision ${data.before.revision}"
-                rightLabel: "Revision ${data.shown.revision}"
-                mode: unified
         - tabs:
             - id: history
               label: History
@@ -2427,7 +2422,15 @@ blocks:
                       - {id: show, label: Show, navigate: {to: page, page: release, params: {namespace: params.namespace, name: params.name, revision: string(row.revision)}}}
                       - id: compare
                         label: Compare
-                        navigate: {to: page, page: release, params: {namespace: params.namespace, name: params.name, revision: "params.?revision.orValue('')", compare: string(row.revision)}}
+                        navigate: {to: page, page: release, tab: changes, params: {namespace: params.namespace, name: params.name, revision: "params.?revision.orValue('')", compare: string(row.revision)}}
+            - id: changes
+              label: "Changes since revision ${params.compare}"
+              when: "params.?compare.orValue('') != ''"
+              blocks:
+                - diff: {left: data.before.manifest, right: data.shown.manifest}
+                  leftLabel: "Revision ${data.before.revision}"
+                  rightLabel: "Revision ${data.shown.revision}"
+                  mode: unified
             - id: values
               label: Values
               blocks:
@@ -2448,25 +2451,6 @@ page "web"
   field "Revision": 3
   field "Updated": 2026-12-19T08:15:00Z
   callout "The last action failed": error, Upgrade "web" failed: post-upgrade hooks failed: job web-migrate: BackoffLimitExceeded
-  section "Changes since revision 2"
-    button "Close": navigate
-    diff: Revision 2 → Revision 3
-      before
-        | apiVersion: v1
-        | kind: Service
-        | metadata:
-        |   name: web
-        | spec:
-        |   ports:
-        |     - port: 80
-      after
-        | apiVersion: v1
-        | kind: Service
-        | metadata:
-        |   name: web
-        | spec:
-        |   ports:
-        |     - port: 8080
   tab "History": open
     table: Revision | Status | Chart version | Updated | Description
       row: 1 | superseded | 1.4.0 | 2026-12-01T09:00:00Z | Install complete
@@ -2478,6 +2462,7 @@ page "web"
       row: 3 | failed (error) | 1.5.1 | 2026-12-19T08:15:00Z | Upgrade "web" failed: post-upgrade hooks failed: job web-migrate: BackoffLimitExceeded
         button "Show": navigate
         button "Compare": navigate
+  tab "Changes since revision 2"
   tab "Values"
   tab "Manifest"
 ```
@@ -4024,20 +4009,19 @@ listColumn "Taints"
 ```yaml
 # Row 32 of docs/PLUGIN_UI.md, section 12: a PrometheusRule with what fires now. A
 # query takes one value for a label, not a list, so it asks for all alerts.
-schema: ui/1.0
+schema: ui/1.1
 slot: detailTab
 id: rule
 label: Rules
 gvr: monitoring.coreos.com.v1.prometheusrules
 data:
-  alerts: {metric: {query: 'ALERTS{alertstate=~"firing|pending"}'}, refresh: 30s}
+  alerts: {metric: {query: 'ALERTS{alertstate=~"firing|pending",alertname=~"${spec.?groups.orValue([]).map(g, g.?rules.orValue([])).flatten().filter(r, has(r.alert)).map(r, r.alert)}"}'}, refresh: 30s}
 let:
-  names: "spec.?groups.orValue([]).map(g, g.?rules.orValue([])).flatten().filter(r, has(r.alert)).groupBy(r, r.alert)"
-  mine: "sources.alerts.state == 'ready' ? data.alerts.filter(a, let.names[?a.labels.alertname].hasValue()) : []"
+  mine: "sources.alerts.failed ? [] : data.alerts"
   firing: "let.mine.filter(a, a.labels.alertstate == 'firing')"
   counts: "let.firing.countBy(a, a.labels.alertname)"
 blocks:
-  - when: sources.alerts.state == 'error' || sources.alerts.state == 'unavailable'
+  - when: sources.alerts.failed
     callout: {tone: info, title: Whether an alert fires is not known, body: "${sources.alerts.problem}"}
   - when: size(let.firing) > 0
     callout:
@@ -4064,7 +4048,7 @@ blocks:
                   - {label: Rule, value: {text: "row.?alert.or(row.?record).orValue('')", maxLines: 0}}
                   - label: State
                     value:
-                      badge: "!has(row.alert) ? '' : sources.alerts.state != 'ready' ? 'Unknown' : 'firing' in let.states ? 'Firing' : 'pending' in let.states ? 'Pending' : 'Inactive'"
+                      badge: "!has(row.alert) ? '' : sources.alerts.failed ? 'Unknown' : 'firing' in let.states ? 'Firing' : 'pending' in let.states ? 'Pending' : 'Inactive'"
                       tone: "'firing' in let.states ? 'error' : 'pending' in let.states ? 'warn' : 'neutral'"
                   - {label: Severity, value: {badge: "row.?labels.?severity.orValue('')", tone: "{'critical': 'error', 'warning': 'warn'}[?row.?labels.?severity.orValue('')].orValue('neutral')"}}
                   - {label: For, value: {duration: "row.?for.orValue('')"}}
@@ -4096,11 +4080,12 @@ detailTab "Rules"
 
 ```text
 detailTab "Rules"
+  callout: loading
   section "shop.rules": Every 1m
     table: Rule | State | Severity | For
-      row: ShopErrorRateHigh | Unknown | critical (error) | 10m
-      row: ShopQueueLong | Unknown | warning (warn) | 30m
-      row: job:http_requests:rate5m | — | — | —
+      row: ShopErrorRateHigh | (loading) | critical (error) | 10m
+      row: ShopQueueLong | (loading) | warning (warn) | 30m
+      row: job:http_requests:rate5m | (loading) | — | —
 ```
 
 </details>

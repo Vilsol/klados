@@ -1,4 +1,4 @@
-Tab* button "Close"
 Tab* tab "History"
+ArrowRight tab "Changes since revision 2"
 ArrowRight tab "Values"
 ArrowRight tab "Manifest"

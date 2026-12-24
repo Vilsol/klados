@@ -453,15 +453,16 @@ type ListItem struct {
 }
 
 type TreeNode struct {
-	K        string      `json:"k"`
-	Label    string      `json:"label"`
-	Value    *Value      `json:"value,omitzero"`
-	Icon     string      `json:"icon,omitzero"`
-	Ref      *Ref        `json:"ref,omitzero"`
-	Tone     string      `json:"tone,omitzero"`
-	Detail   string      `json:"detail,omitzero"`
-	Children []*TreeNode `json:"children,omitzero"`
-	More     int         `json:"more,omitzero"`
+	K           string      `json:"k"`
+	Label       string      `json:"label"`
+	Value       *Value      `json:"value,omitzero"`
+	Accessories []*Value    `json:"accessories,omitzero"`
+	Icon        string      `json:"icon,omitzero"`
+	Ref         *Ref        `json:"ref,omitzero"`
+	Tone        string      `json:"tone,omitzero"`
+	Detail      string      `json:"detail,omitzero"`
+	Children    []*TreeNode `json:"children,omitzero"`
+	More        int         `json:"more,omitzero"`
 }
 
 type ConditionRow struct {

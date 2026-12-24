@@ -71,7 +71,7 @@ A Prometheus instant or range result, or metrics-server usage. Needs permissions
 | Field | Type | Default | |
 |---|---|---|---|
 | `metric` | any |  | What to query. |
-| `metric.query` | string |  | PromQL. ${...} may stand for a label's value in double quotes (of =~ and !~ too, where it is quoted), for a duration in [...] or after offset, and for a number; the host writes it so that it cannot change the query. |
+| `metric.query` | string |  | PromQL. ${...} may stand for a label's value in double quotes (of =~ and !~ too, where it is quoted, and a list of texts is any of them), for a duration in [...] or after offset, and for a number; the host writes it so that it cannot change the query. |
 | `metric.type` | `instant` \| `range` | `instant` | instant: a list of {labels, t, v}. range: a list of {labels, points: [{t, v}]}. |
 | `metric.range` | `15m` \| `1h` \| `6h` \| `24h` \| `7d` | `1h` | range: the window. |
 | `metric.usage` | `cpu` \| `memory` |  | What the panel's object uses in all, from Prometheus or metrics-server, instead of a query. |
@@ -249,7 +249,7 @@ A place in the app.
 | `types` | list of `Normal` \| `Warning` |  | events: only those. |
 | `page` | [TemplateId](shapes.md#templateid) |  | page: this plugin's page. |
 | `params` | map of name → CEL |  | page: its params. |
-| `tab` | [Id](shapes.md#id) |  | tab: the tab id. |
+| `tab` | [Id](shapes.md#id) |  | tab: the tab id. page: the tab of a tabs block to open it at (1.1). |
 
 ## SidebarEntry
 

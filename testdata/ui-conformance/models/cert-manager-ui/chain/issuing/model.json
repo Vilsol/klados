@@ -160,6 +160,13 @@
                             "text": "valid",
                             "tone": "ok"
                           },
+                          "accessories": [
+                            {
+                              "t": "text",
+                              "text": "Successfully authorized domain",
+                              "maxLines": 0
+                            }
+                          ],
                           "ref": {
                             "gvr": "acme.cert-manager.io.v1.challenges",
                             "kind": "Challenge",
@@ -176,6 +183,13 @@
                             "text": "pending",
                             "tone": "info"
                           },
+                          "accessories": [
+                            {
+                              "t": "text",
+                              "text": "Waiting for HTTP-01 challenge propagation: failed to perform self check GET request 'http://www.shop.example.com/.well-known/acme-challenge/x': dial tcp: lookup www.shop.example.com: no such host",
+                              "maxLines": 0
+                            }
+                          ],
                           "ref": {
                             "gvr": "acme.cert-manager.io.v1.challenges",
                             "kind": "Challenge",

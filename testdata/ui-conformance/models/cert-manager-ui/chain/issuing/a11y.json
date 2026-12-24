@@ -50,13 +50,13 @@
         {"role":"link","name":"Order shop-tls-4-1234567890"},
         "pending"
       ]},
-      {"role":"treeitem","name":"Challenge shop-tls-4-1234567890-1","description":"valid","selected":false,"children":[
+      {"role":"treeitem","name":"Challenge shop-tls-4-1234567890-1","description":"valid Successfully authorized domain","selected":false,"children":[
         {"role":"link","name":"Challenge shop-tls-4-1234567890-1"},
-        "valid"
+        "valid Successfully authorized domain"
       ]},
-      {"role":"treeitem","name":"Challenge shop-tls-4-1234567890-2","description":"pending","selected":false,"children":[
+      {"role":"treeitem","name":"Challenge shop-tls-4-1234567890-2","description":"pending Waiting for HTTP-01 challenge propagation: failed to perform self check GET request 'http://www.shop.example.com/.well-known/acme-challenge/x': dial tcp: lookup www.shop.example.com: no such host","selected":false,"children":[
         {"role":"link","name":"Challenge shop-tls-4-1234567890-2"},
-        "pending"
+        "pending Waiting for HTTP-01 challenge propagation: failed to perform self check GET request 'http://www.shop.example.com/.well-known/acme-challenge/x': dial tcp: lookup www.shop.example.com: no such host"
       ]}
     ]}
   ]},

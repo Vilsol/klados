@@ -58,8 +58,10 @@ type Expr struct {
 	// Sources names those it reads something about (sources.<name>), which
 	// their state does not keep from evaluating.
 	Sources []string `json:"sources,omitempty"`
-	Lets    []string `json:"lets,omitempty"`
-	Views   []string `json:"views,omitempty"`
+	// Failed names those of Sources of which it reads whether they failed.
+	Failed []string `json:"failed,omitempty"`
+	Lets   []string `json:"lets,omitempty"`
+	Views  []string `json:"views,omitempty"`
 	// Tallies names the facets and sums of views it reads
 	// ("nodes.facets.ready"); with "" for a part chosen at run time, or not at
 	// all because the whole map is read.

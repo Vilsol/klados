@@ -779,6 +779,10 @@ func (w *tw) checkAction(elem string, n *node, path []string, sc scope, parentOw
 		nav := n.get("navigate")
 		if to, _ := nav.get("to").str(); to == "page" {
 			w.knownPage(nav.get("page"), append(slices.Clone(path), "navigate", "page"))
+			if nav.has("tab") {
+				w.needs("tab of a page", "ui/1.1")
+				w.knownTab(nav, append(slices.Clone(path), "navigate", "tab"))
+			}
 		}
 	case "openPanel":
 		switch p, _ := n.get("openPanel").str(); p {
@@ -866,6 +870,43 @@ func (w *tw) targetVerbs(n *node, path []string, sc scope, kind, parentOwner, ke
 func (w *tw) knownPage(n *node, path []string) {
 	if id, ok := n.str(); ok && !w.p.pages[id] {
 		w.problem(n, -1, path, 4, SeverityError, fmt.Sprintf("this plugin has no page %s", id), orHint(didYouMean(id, sortedKeys(w.p.pages)), "add a template with slot: page and id: "+id))
+	}
+}
+
+// knownTab requires a tab of the page that nav leads to, in it or in the fragments
+// of the plugin.
+func (w *tw) knownTab(nav *node, path []string) {
+	page, _ := nav.get("page").str()
+	id, _ := nav.get("tab").str()
+	if !w.p.pages[page] {
+		return
+	}
+	var ids []string
+	var walk func(n *node)
+	walk = func(n *node) {
+		if tabs := n.get("tabs"); tabs != nil {
+			for _, t := range tabs.items {
+				if id, ok := t.get("id").str(); ok {
+					ids = append(ids, id)
+				}
+			}
+		}
+		for _, of := range slices.Concat(n.vals, n.items) {
+			walk(of)
+		}
+	}
+	for _, f := range w.p.files {
+		if f.root != nil && f.slot == "page" && f.id == page {
+			walk(f.root)
+		}
+	}
+	for _, of := range w.p.frags {
+		for _, f := range of {
+			walk(f.root)
+		}
+	}
+	if !slices.Contains(ids, id) {
+		w.problem(nav.get("tab"), -1, path, 4, SeverityError, fmt.Sprintf("the page %s has no tab %s", page, id), orHint(didYouMean(id, ids), "give a tabs block of that page a tab with this id"))
 	}
 }
 

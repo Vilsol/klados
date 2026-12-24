@@ -3,6 +3,7 @@ import {tick} from "svelte";
 import {beforeEach, describe, expect, it, vi} from "vitest";
 import {Panel} from "../../index";
 import type {Action, Block, PanelModel, Value} from "../../model";
+import {panelKind, wantTab} from "../memory";
 
 const warn = vi.hoisted(() => vi.fn());
 vi.mock("$lib/logger", () => ({getLogger: () => ({warn, error: vi.fn()})}));
@@ -12,6 +13,23 @@ beforeEach(() => warn.mockClear());
 const panel = (...blocks: Block[]): PanelModel => ({model: "model/1.0", slot: "detailTab", template: "t", blocks});
 const text = (k: string, s: string): Block => ({t: "text", k, text: s});
 const action = (over: Partial<Action> = {}): Action => ({t: "action", k: "a", id: "a", label: "Do it", kind: "navigate", mutates: false, navigate: {to: "events"}, ...over});
+
+describe("tabs", () => {
+  it("open once at the tab that somebody asked for", async () => {
+    const tabs: Block = {t: "tabs", k: "0", tabs: [{id: "a", label: "A", blocks: []}, {id: "b", label: "B", blocks: []}]};
+    const kind = panelKind("p", "page", "all");
+    wantTab(kind, "b");
+    render(Panel, {model: panel(tabs), scope: {kind, object: "k1//"}});
+    const selected = () => screen.getByRole("tab", {selected: true}).textContent?.trim();
+    await tick();
+    expect(selected()).toBe("B");
+    await fireEvent.click(screen.getByRole("tab", {name: "A"}));
+    expect(selected()).toBe("A");
+    wantTab(kind, "b");
+    await tick();
+    expect(selected()).toBe("B");
+  });
+});
 
 describe("a type this renderer lacks", () => {
   it("draws a placeholder in its place and logs once", async () => {

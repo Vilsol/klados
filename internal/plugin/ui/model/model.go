@@ -6821,6 +6821,9 @@ func (j *Tone) UnmarshalJSON(value []byte) error {
 
 // A tree node.
 type TreeNode struct {
+	// Accessories corresponds to the JSON schema field "accessories".
+	Accessories []Value `json:"accessories,omitempty"`
+
 	// Children corresponds to the JSON schema field "children".
 	Children []TreeNode `json:"children,omitempty"`
 
