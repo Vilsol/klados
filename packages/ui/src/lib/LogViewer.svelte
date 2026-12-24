@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { MAX_LOG_LINES } from './logLimits'
+  import { parseLogLine, putLines, type LogLine, type LogPlace } from './logLines'
   import VirtualLogViewer from './VirtualLogViewer.svelte'
 
   interface StreamingConfig { port: number; token: string; origin?: string }
@@ -16,15 +17,13 @@
     onended?: () => void
   } = $props()
 
-  let lines: string[] = $state([])
+  let lines: LogLine[] = $state.raw([])
   let droppedLines = $state(0)
 
-  // Trims to 90% of the cap so the splice runs once per burst, not per line.
-  function enforceLimit() {
-    if (lines.length <= maxLines) return
-    const drop = lines.length - Math.floor(maxLines * 0.9)
-    lines.splice(0, drop)
-    droppedLines += drop
+  function put(place: LogPlace, more: string[]) {
+    const after = putLines(lines, place, more.map(parseLogLine), maxLines)
+    lines = after.lines
+    droppedLines += after.dropped
   }
   let eofReached = $state(false)
   // The socket went away before the end of the log.
@@ -71,10 +70,7 @@
   function ingestChunk(chunk: string) {
     const parts = (lineBuffer + chunk).split('\n')
     lineBuffer = parts.pop() ?? ''
-    if (parts.length > 0) {
-      lines.push(...parts)
-      enforceLimit()
-    }
+    if (parts.length > 0) put('end', parts)
     scheduleReady()
   }
 
@@ -133,11 +129,9 @@
         onended?.()
         return
       }
-      if (msg.type === 'error') { lines.push(`[error: ${msg.message}]`); setReady(); return }
+      if (msg.type === 'error') { put('end', [`[error: ${msg.message}]`]); setReady(); return }
       if (msg.type === 'history') {
-        const batch: string[] = msg.lines ?? []
-        viewer?.prependLines(batch)
-        lines = [...batch, ...lines]
+        put('start', msg.lines ?? [])
         historyLoading = false
         historyError = msg.error ?? ''
         if (!msg.has_more) eofHistory = true
@@ -149,7 +143,7 @@
     socket.onclose = () => {
       if (eofReached || ws !== socket) return
       lost = true
-      lines.push('[connection lost]')
+      put('end', ['[connection lost]'])
       setReady()
       onended?.()
     }

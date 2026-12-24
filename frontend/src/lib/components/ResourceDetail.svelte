@@ -333,7 +333,7 @@
         {:else if panel === 'events'}
           <PanelCmp {ctxName} {namespace} {uid} {onopenresource} />
         {:else if panel === 'aggregate-logs'}
-          <PanelCmp {obj} {ctxName} {namespace} {name} initialContainer={panelContainer} />
+          <PanelCmp {ctxName} {gvr} {namespace} {name} />
         {:else if panel === 'metrics'}
           <PanelCmp {obj} {ctxName} {gvr} {namespace} {name} />
         {:else if panel === 'related'}

@@ -3,8 +3,8 @@
 // answered over the Session, the RPCs and the log and shell sockets.
 import {Code, ConnectError, createConnectRouter} from "@connectrpc/connect";
 import {createFetchHandler} from "@connectrpc/connect/protocol";
+import {parseLogLine} from "@klados/ui";
 import {ExecService} from "../../../../../gen/klados/v1/exec_pb";
-import {LogService} from "../../../../../gen/klados/v1/log_pb";
 import {FilterTerm_Field, SourceState, type ViewQuery} from "../../../../../gen/klados/v1/realtime_pb";
 import {ResourceService} from "../../../../../gen/klados/v1/resource_pb";
 import {SchemaService} from "../../../../../gen/klados/v1/schema_pb";
@@ -199,14 +199,23 @@ export class FixtureCluster {
 
 type SocketData = {data: unknown};
 
-/** A log stream or a shell: it says what the fixture has for it and stays open. */
+interface LogsAsked {
+  context: string;
+  namespace: string;
+  name?: string;
+  labels?: Record<string, string>;
+  container: string;
+}
+
+/** The logs of a panel (internal/server/podlogs.go) or a shell: it says what the fixture has for it and stays open. */
 export class FixtureSocket {
   static readonly OPEN = 1;
   static clusters: ReadonlyMap<string, FixtureCluster> = new Map();
   readyState = 0;
   binaryType = "arraybuffer";
   readonly sent: unknown[] = [];
-  readonly #open: Set<FixtureSocket> | undefined;
+  #open: Set<FixtureSocket> | undefined;
+  #end: (() => void) | undefined;
   onopen: (() => void) | null = null;
   onmessage: ((e: SocketData) => void) | null = null;
   onclose: ((e: {code: number; reason: string}) => void) | null = null;
@@ -214,7 +223,8 @@ export class FixtureSocket {
 
   constructor(readonly url: string) {
     const id = url.split("/").at(-1) ?? "";
-    const cluster = [...FixtureSocket.clusters.values()].find((c) => c.streams.has(id) || c.shells.has(id));
+    const logs = id === "podlogs";
+    const cluster = [...FixtureSocket.clusters.values()].find((c) => c.shells.has(id));
     this.#open = cluster?.sockets;
     this.#open?.add(this);
     setTimeout(() => {
@@ -223,8 +233,9 @@ export class FixtureSocket {
       }
       this.readyState = FixtureSocket.OPEN;
       this.onopen?.();
-      const s = cluster?.streams.get(id);
-      this.say(s ? (cluster?.logs[`${s.namespace}/${s.podName}/${s.container}`] ?? "") : "/ # ");
+      if (!logs) {
+        this.say("/ # ");
+      }
     });
   }
 
@@ -235,16 +246,50 @@ export class FixtureSocket {
 
   send(data: unknown): void {
     this.sent.push(typeof data === "string" ? data : new TextDecoder().decode(data as Uint8Array));
+    if (this.url.endsWith("/podlogs") && this.sent.length === 1) {
+      this.#readLogs(JSON.parse(this.sent[0] as string));
+    }
   }
 
-  /** The server's end, as of a stream that broke. */
-  eof(): void {
-    this.onmessage?.({data: JSON.stringify({type: "eof"})});
+  #readLogs(asked: LogsAsked): void {
+    const cluster = FixtureSocket.clusters.get(asked.context);
+    if (!cluster) {
+      return;
+    }
+    const id = cluster.nextId("log");
+    cluster.streams.set(id, {...asked});
+    cluster.opened.push({...asked});
+    this.#open = cluster.sockets;
+    this.#open.add(this);
+    this.#end = () => cluster.streams.delete(id);
+    const pods = (cluster.objects.get("core.v1.pods") ?? []).filter(({metadata: m}) => {
+      const labels = m.labels as Record<string, string> | undefined;
+      return m.namespace === asked.namespace && (asked.name ? m.name === asked.name : Object.entries(asked.labels ?? {}).every(([k, v]) => labels?.[k] === v));
+    });
+    const sources = pods.flatMap((p) => {
+      const names = ((p.spec as {containers?: {name: string}[]} | undefined)?.containers ?? []).map((c) => c.name);
+      return (asked.container ? [asked.container] : names).map((container) => ({pod: p.metadata.name, container}));
+    });
+    const lines = sources.flatMap(({pod, container}, i) => {
+      const text = cluster.logs[`${asked.namespace}/${pod}/${container}`] ?? "";
+      return text.split("\n").filter((l) => l).map((l) => ({...parseLogLine(l), i})).map((l) => ({f: l.i + 1, t: l.time, x: l.text}));
+    });
+    const text = cluster.refuse ? "The cluster does not answer. The log goes on when it is back" : lines.length > 0 ? "" : "Nothing was written yet";
+    this.tell({
+      sources: sources.map((held, i) => ({from: i + 1, held})),
+      puts: cluster.refuse ? [] : [{at: "end", lines}],
+      state: {text, tone: cluster.refuse ? "bad" : undefined, pods: asked.name ? undefined : `${pods.length} ${pods.length === 1 ? "pod" : "pods"}`},
+    });
+  }
+
+  tell(message: unknown): void {
+    this.onmessage?.({data: JSON.stringify(message)});
   }
 
   close(): void {
     this.readyState = 3;
     this.#open?.delete(this);
+    this.#end?.();
   }
 
   addEventListener(): void {
@@ -272,7 +317,7 @@ export function installClusters(byContext: Map<string, FixtureCluster>): void {
     }
     return {resultJson: bytes(obj)};
   };
-  const closeIn = (what: "streams" | "shells", id: string) => {
+  const closeIn = (what: "shells", id: string) => {
     for (const c of byContext.values()) {
       c[what].delete(id);
     }
@@ -285,26 +330,6 @@ export function installClusters(byContext: Map<string, FixtureCluster>): void {
       listResourcesWithVersion: (r) => ({
         itemsJson: bytes((of(r.context).objects.get(r.gvr) ?? []).filter((o) => o.metadata.namespace === r.namespace)),
       }),
-    })
-    .service(LogService, {
-      startLogStream: (r) => {
-        const c = of(r.context);
-        const streamId = c.nextId("log");
-        const {container = "", follow, previous, timestamps, tailLines} = r.options ?? {};
-        const stream = {
-          namespace: r.namespace,
-          podName: r.podName,
-          container,
-          follow,
-          previous,
-          timestamps,
-          tailLines: Number(tailLines ?? 0),
-        };
-        c.streams.set(streamId, stream);
-        c.opened.push(stream);
-        return {streamId};
-      },
-      stopLogStream: (r) => closeIn("streams", r.streamId),
     })
     .service(ExecService, {
       openExecSession: (r) => {
