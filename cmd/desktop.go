@@ -10,8 +10,11 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"os/signal"
 	"runtime"
 	"sync"
+	"syscall"
+	"time"
 
 	"github.com/Vilsol/slox"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -254,12 +257,39 @@ func desktopMain(assets embed.FS) error {
 	win.RegisterHook(events.Linux.WindowLoadFinished, func(*application.WindowEvent) { confirmRenderer() })
 
 	// Persist main-window geometry so the next launch restores it.
-	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+	saveGeometry := func() {
 		w, h := win.Size()
 		x, y := win.Position()
 		sess.Update(func(s *session.Session) { s.Window = session.WindowState{X: x, Y: y, Width: w, Height: h} })
 		_ = sess.Save()
-	})
+	}
+	win.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) { saveGeometry() })
 
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		quitOnSignal(ctx, func() {
+			saveGeometry() // Quit runs no WindowClosing hook
+			app.Quit()
+		})
+	})
 	return app.Run()
+}
+
+// quitTimeout is how long klados may take to end after a signal.
+const quitTimeout = 15 * time.Second
+
+// quitOnSignal has klados end as if the user quit when the session ends or
+// something stops it, which would otherwise end the process at once: Wails has a
+// handler for that and does not start it. A second signal does end it at once.
+func quitOnSignal(ctx context.Context, quit func()) {
+	received := make(chan os.Signal, 1)
+	signal.Notify(received, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		slox.Info(ctx, "quitting", "signal", (<-received).String())
+		signal.Stop(received)
+		time.AfterFunc(quitTimeout, func() {
+			slox.Error(ctx, "quitting took too long, ending now")
+			os.Exit(1)
+		})
+		quit()
+	}()
 }
