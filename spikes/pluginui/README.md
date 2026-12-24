@@ -1,5 +1,7 @@
 # Plugin UI templates: an experiment
 
+> **A spike of December 2026, kept as a record**; `mise run spike:check` still builds and tests it. The product's templates are `internal/plugin/ui` ([PLUGIN_UI.md](../../docs/PLUGIN_UI.md)).
+
 Question: is a small declarative vocabulary of templates, evaluated by the
 host, enough for real plugin UI in both frontends (Svelte and go-gui)? The
 starting point was the "improved proposal" of

@@ -1,5 +1,7 @@
 # Pod Containers Column
 
+> **Status: a design of 2026-08-01, kept as a record.** Built: `internal/resource/enrichers/pod_containers.go`, `CellContainers.svelte`.
+
 Date: 2026-08-01
 Revised: 2026-08-01, after review by four independent reviewers (Kubernetes
 semantics, codebase integration, CSS/rendering, adversarial UX).

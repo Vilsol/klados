@@ -1,7 +1,8 @@
 # Generic GVR Capabilities Design
 
+> **Status: a design of 2026-04-16, kept as a record.** Built. Descriptors of discovered kinds come from the server now (`internal/resource/discovery_descriptor.go`), and most panels are templates (`docs/BUILTIN_PANELS.md`).
+
 **Date:** 2026-04-16
-**Status:** Design approved, pending implementation planning
 
 ## Problem
 

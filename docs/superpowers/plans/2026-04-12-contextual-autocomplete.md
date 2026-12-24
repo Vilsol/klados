@@ -1,5 +1,7 @@
 # Contextual Autocomplete Implementation Plan
 
+> **Status: a plan of 2026-04-12, kept as a record.** Built, and removed on 2026-12-14 with the old list (`docs/DEFAULT_ENGINE_PLAN.md`, decision 11). Nothing of it is left. Do not carry it out again.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** When a settings toggle is enabled (default: on), autocomplete suggestions in the resource list search bar only reflect items matching already-committed filter chips.

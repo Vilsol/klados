@@ -1,5 +1,7 @@
 # Navigation Timing Debug Log
 
+> **Status: a design of 2026-04-18, kept as a record.** Built: `frontend/src/lib/navTiming.ts`.
+
 Date: 2026-04-18
 
 ## Goal

@@ -1,5 +1,7 @@
 # Native Helm Support — Design
 
+> **Status: a design of 2026-05-19, kept as a record.** Built on the server (`internal/helm`, `HelmService`): releases as a list, rollback, uninstall, test, values, manifest, notes, history. Of the pages only the list and the overview are there; the watch was replaced by `internal/helm/source.go`.
+
 **Date:** 2026-05-19
 **Scope:** First-party Helm integration for listing and managing existing releases (read-only views + lifecycle verbs: rollback, uninstall, test). No install, no upgrade, no repo management in v1.
 

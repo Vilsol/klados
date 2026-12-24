@@ -1,5 +1,7 @@
 # Generic GVR Phase 7 — Interactive Scaling for CRDs Implementation Plan
 
+> **Status: a plan of 2026-04-16, kept as a record.** Built. Descriptors of discovered kinds come from the server now (`internal/resource/discovery_descriptor.go`), and most panels are templates (`docs/BUILTIN_PANELS.md`). Do not carry it out again.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Switch the backend scaling path from a hardcoded `spec.replicas` MergePatch to the Kubernetes `scale` subresource API, so any resource that declares a scale subresource (built-in or CRD) can be scaled from Klados's existing Scale dialog and BulkScaleDialog.

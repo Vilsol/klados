@@ -1,5 +1,7 @@
 # Native UI spikes
 
+> **A spike of December 2026, kept as a record**; `mise run spike:check` still builds all of it but Gio and Qt. The native client is in `internal/native` and `internal/ui` ([CLAUDE.md](../../CLAUDE.md), "Native client"), and work goes on there.
+
 Two small native Go UIs over klados' own realtime engine, used **in
 process** (no HTTP, no WebSocket, no JSON). Each window shows the pod list of
 the built-in fake cluster (100,000 pods, 1,000 changes a second by default).

@@ -1,5 +1,7 @@
 # Preferences & Settings System Implementation Plan
 
+> **Status: a plan of 2026-04-10, kept as a record.** Built: `internal/config`, `frontend/src/routes/settings/`. Settings are kept by context id now (`docs/KUBECONFIG_IDENTITY.md`). The start-up behaviour is stored, and only the native client obeys it. Do not carry it out again.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add a comprehensive preferences and settings system with a dedicated `/settings` UI, two-level config cascade (global → per-cluster), rebindable keybindings, saved filters, and plugin settings via JSON Schema.
