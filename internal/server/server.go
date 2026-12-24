@@ -294,6 +294,13 @@ func (s *Server) registerStreams(mux *http.ServeMux) {
 		}
 	})
 
+	mux.HandleFunc("GET /ws/podlogs", func(w http.ResponseWriter, r *http.Request) {
+		if conn, err := upgrader.Upgrade(w, r, nil); err == nil {
+			defer conn.Close()
+			s.servePodLogs(conn)
+		}
+	})
+
 	withLogs := func(handle func(http.ResponseWriter, *http.Request, logOpener)) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			streamer := s.deps.App.LogStreamer()

@@ -6,11 +6,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Vilsol/slox"
@@ -126,7 +128,8 @@ func serve(ctx context.Context, spec synthetic.Config) (url string, stop func(),
 		return "", nil, err
 	}
 	c := synthetic.New(spec)
-	srv := &http.Server{Handler: podforward.Handler(podexec.New().Handler(podlogs.New().Handler(kubelet.Handler(handler(c))))), ReadHeaderTimeout: 10 * time.Second}
+	logs := podlogs.New()
+	srv := &http.Server{Handler: podforward.Handler(podexec.New().Handler(logs.Handler(kubelet.Handler(handler(c, logs))))), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			slox.Error(ctx, "fake cluster API server failed", "error", err)
@@ -142,10 +145,12 @@ func serve(ctx context.Context, spec synthetic.Config) (url string, stop func(),
 
 // handler is the fake API server plus POST
 // /klados-fake/{update,delete,delete-unseen,create}?gvr=&index=, which change the
-// synthetic objects at the source for tests, POST /klados-fake/release-full,
-// which ends hold_full, and GET /klados-fake/stats, what the server served by
+// synthetic objects at the source for tests, POST
+// /klados-fake/log/{write,restart}?namespace=&pod=&container=, which has the
+// container write the lines of the body and no others, or begin its log anew, POST
+// /klados-fake/release-full, which ends hold_full, and GET /klados-fake/stats, what the server served by
 // request kind (synthetic.RequestStats).
-func handler(c *synthetic.Cluster) http.Handler {
+func handler(c *synthetic.Cluster, logs *podlogs.Logs) http.Handler {
 	ops := map[string]func(string, int) error{"update": c.Update, "delete": c.Delete, "delete-unseen": c.DeleteUnseen, "create": c.Create}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /klados-fake/stats", func(w http.ResponseWriter, _ *http.Request) {
@@ -154,6 +159,24 @@ func handler(c *synthetic.Cluster) http.Handler {
 	})
 	mux.HandleFunc("POST /klados-fake/release-full", func(w http.ResponseWriter, _ *http.Request) {
 		c.ReleaseFull()
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /klados-fake/log/{op}", func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		q := r.URL.Query()
+		log := logs.Container(q.Get("namespace"), q.Get("pod"), q.Get("container"))
+		switch op := r.PathValue("op"); {
+		case err != nil:
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		case op == "write":
+			log.Write(strings.Split(string(body), "\n")...)
+		case op == "restart":
+			log.Restart()
+		default:
+			http.NotFound(w, r)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /klados-fake/{op}", func(w http.ResponseWriter, r *http.Request) {
