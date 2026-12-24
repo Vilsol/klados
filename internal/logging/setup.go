@@ -12,21 +12,7 @@ import (
 )
 
 func Setup() context.Context {
-	level, unknown := slog.LevelInfo, ""
-	if env := os.Getenv("KLADOS_LOG_LEVEL"); env != "" {
-		switch strings.ToLower(env) {
-		case "debug":
-			level = slog.LevelDebug
-		case "info":
-			level = slog.LevelInfo
-		case "warn", "warning":
-			level = slog.LevelWarn
-		case "error":
-			level = slog.LevelError
-		default:
-			unknown = env
-		}
-	}
+	level, unknown := levelFromEnv()
 
 	timeFormat := time.Kitchen
 	if level == slog.LevelDebug {
@@ -45,4 +31,19 @@ func Setup() context.Context {
 	}
 
 	return slox.Into(context.Background(), logger)
+}
+
+func levelFromEnv() (level slog.Level, unknown string) {
+	env := os.Getenv("KLADOS_LOG_LEVEL")
+	switch strings.ToLower(env) {
+	case "", "info":
+		return slog.LevelInfo, ""
+	case "debug":
+		return slog.LevelDebug, ""
+	case "warn", "warning":
+		return slog.LevelWarn, ""
+	case "error":
+		return slog.LevelError, ""
+	}
+	return slog.LevelInfo, env
 }
