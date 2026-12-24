@@ -2,6 +2,7 @@ package cluster
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"slices"
 	"time"
@@ -30,15 +31,16 @@ func (m *Manager) WatchKubeconfigs(ctx context.Context, importsDir string, extra
 		return err
 	}
 
-	dirs := map[string]struct{}{importsDir: {}}
-	for _, p := range append(clientcmd.NewDefaultClientConfigLoadingRules().Precedence, extraPaths()...) {
-		dirs[filepath.Dir(p)] = struct{}{}
-	}
-	for d := range dirs {
-		if err := w.Add(d); err != nil {
-			slox.Debug(m.ctx, "kubeconfig watch: cannot watch dir", "dir", d, "error", err)
+	// Which folders those are changes with the list of files and with the links
+	// on the way to them.
+	loaded := make(chan struct{}, 1)
+	m.OnLoad(func() {
+		select {
+		case loaded <- struct{}{}:
+		default:
 		}
-	}
+	})
+	matters := m.watchTrails(w, importsDir, extraPaths())
 
 	go func() {
 		defer w.Close()
@@ -52,13 +54,16 @@ func (m *Manager) WatchKubeconfigs(ctx context.Context, importsDir string, extra
 			select {
 			case <-ctx.Done():
 				return
+			case <-loaded:
+				matters = m.watchTrails(w, importsDir, extraPaths())
 			case ev, ok := <-w.Events:
 				if !ok {
 					return
 				}
-				if !isKubeconfigPath(ev.Name, importsDir, extraPaths()) {
+				if !matters[ev.Name] && filepath.Dir(ev.Name) != importsDir {
 					continue
 				}
+				matters = m.watchTrails(w, importsDir, extraPaths())
 				if debounce != nil {
 					debounce.Stop()
 				}
@@ -86,16 +91,66 @@ func (m *Manager) WatchKubeconfigs(ctx context.Context, importsDir string, extra
 	return nil
 }
 
-func isKubeconfigPath(path, importsDir string, extras []string) bool {
-	if filepath.Dir(path) == importsDir {
-		return true
-	}
-	for _, p := range append(clientcmd.NewDefaultClientConfigLoadingRules().Precedence, extras...) {
-		if p == path {
-			return true
+// watchTrails watches for changes of the trail of each kubeconfig, and returns
+// the paths on them.
+func (m *Manager) watchTrails(w *fsnotify.Watcher, importsDir string, extras []string) map[string]bool {
+	matters := map[string]bool{}
+	dirs := map[string]bool{importsDir: true}
+	for _, p := range slices.Concat(clientcmd.NewDefaultClientConfigLoadingRules().Precedence, extras) {
+		for _, on := range trail(p) {
+			matters[on] = true
+			dirs[filepath.Dir(on)] = true
 		}
 	}
-	return false
+	// It has a folder more for everything that Nix ever built, and no file in it
+	// changes.
+	delete(dirs, "/nix/store")
+	for d := range dirs {
+		// One that is watched already stays so.
+		if err := w.Add(d); err != nil {
+			slox.Debug(m.ctx, "kubeconfig watch: cannot watch dir", "dir", d, "error", err)
+		}
+	}
+	return matters
+}
+
+// trail is where a change can make another file of path: each symbolic link on
+// the way, and the file, or what is missing first. Home managers link a
+// kubeconfig, and Kubernetes the files of a mounted Secret, by way of a link
+// that it replaces.
+func trail(path string) []string {
+	var out []string
+	path = filepath.Clean(path)
+	for range 40 { // as many links as Linux follows
+		at, rest := firstLink(path)
+		if at == "" {
+			return append(out, path)
+		}
+		out = append(out, at)
+		target, err := os.Readlink(at)
+		if err != nil {
+			return out
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(at), target)
+		}
+		path = filepath.Join(target, rest)
+	}
+	return out
+}
+
+// firstLink is the first part of path that is a symbolic link, or missing, and
+// what follows it; at is "" if there is none.
+func firstLink(path string) (at, rest string) {
+	for i := 1; i <= len(path); i++ {
+		if i < len(path) && !os.IsPathSeparator(path[i]) {
+			continue
+		}
+		if info, err := os.Lstat(path[:i]); err != nil || info.Mode()&os.ModeSymlink != 0 {
+			return path[:i], path[i:]
+		}
+	}
+	return "", ""
 }
 
 // awaitRewrite returns once loading the files takes no context's connection
