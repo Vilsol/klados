@@ -1,6 +1,7 @@
 <script lang="ts">
   import {onDestroy} from "svelte";
   import {OpenExecSession, CloseExecSession} from "$api/github.com/Vilsol/klados/internal/services/execservice.js";
+  import {preferencesStore} from "$lib/stores/preferences.svelte";
   import {streamingStore} from "$lib/stores/streaming.svelte";
   import {sessionStore} from "$lib/stores/session.svelte";
   import {bottomPanelStore, type PanelKind} from "$lib/stores/bottom-panel.svelte";
@@ -421,6 +422,7 @@
               sessionID={session.id}
               streamingConfig={streamingStore.config}
               fontSize={sessionStore.terminalFontSize}
+              useWebGL={preferencesStore.prefs.terminalWebGL}
               inputBlocked={clusterGone}
               onclear={(fn: () => void) => { sessions = sessions.map((s) => (s.id === session.id ? {...s, clearFn: fn} : s)) }}
               ondisconnect={(info: {code: number; reason: string; receivedData: boolean}) => markClosed(session.id, info)}
