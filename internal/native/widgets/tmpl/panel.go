@@ -126,6 +126,9 @@ type Panel struct {
 	// High is what a list may take before it scrolls inside itself, 0 for a
 	// part of a page.
 	High float32
+	// Waits says, if it is set, that the first model is still to come: its place shows
+	// as that of a block does.
+	Waits func() bool
 
 	ctx   context.Context
 	opt   Options
@@ -373,6 +376,9 @@ func (p *Panel) View(w *gui.Window) gui.View {
 // panel is all of the model.
 func (at Place) panel() (out []gui.View) {
 	p := at.Panel
+	if p.model == nil && p.Waits != nil && at.Width > 0 && p.Waits() {
+		return []gui.View{at.skeleton("", "panel")}
+	}
 	if p.model == nil || at.Width <= 0 {
 		return nil
 	}

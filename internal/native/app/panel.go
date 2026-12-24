@@ -49,6 +49,9 @@ func (a *App) openPanelIn(slot string, p *page, tab detail.Tab, id string) *pane
 	}}
 	t.place = t.site()
 	t.draws(t.id+"-panel", t.tools(), panelview.Scope{Kind: tab.Plugin + "/" + slot + "/" + tab.ID + " " + o.ID.GVR, Object: o.Ref.Context + "/" + o.ID.Namespace + "/" + o.ID.Name})
+	if slot != bannerSlot {
+		t.p.Waits = func() bool { return !t.settled() }
+	}
 	if tab.ID == detail.Events || tab.ID == detail.Related {
 		_ = t.p.Set(a.w, detail.Panel(tab.ID, o.Ref)) // klados' own
 	}

@@ -128,6 +128,22 @@ func TestLinksOfAnOverview(t *testing.T) {
 }
 
 // A template is evaluated for as long as somebody looks at its tab.
+// While its object is on its way a tab says that it loads, and is no empty page.
+func TestATabThatLoads(t *testing.T) {
+	m := uitest.New(t, all())
+	u := start(t, m)
+	u.click("item", "prod")
+	u.reads("grid", "Pods", "Live")
+	_, release := m.Clusters["prod"].Hold(func(r *http.Request) bool { return strings.Contains(r.URL.Path, "/poddisruptionbudgets") })
+	budget := u.client.nth(gvrBudgets, 0)
+	u.client.sh.OpenObject(budget)
+	u.sees("group", "Overview of PodDisruptionBudget "+budget.Name)
+	u.sees("image", "Loading")
+	release()
+	u.misses("image", "Loading")
+	u.sees("button", "Add label")
+}
+
 func TestATemplateTab(t *testing.T) {
 	r := openOn(t, gvrBudgets, 0)
 	testza.AssertLen(t, r.page.open, 1, "a tab is opened when it is first shown")
