@@ -16,3 +16,11 @@ func TestName(t *testing.T) {
 		testza.AssertEqual(t, want, Name(in))
 	}
 }
+
+func TestLine(t *testing.T) {
+	for in, want := range map[string]string{
+		"a  b": "a  b", "a\r\n\n b\tc": "a b c", "a\u2028b\u2029": "a b", "x\x1b[31m\u202ey": "x[31my", "\n": "",
+	} {
+		testza.AssertEqual(t, want, Line(in))
+	}
+}

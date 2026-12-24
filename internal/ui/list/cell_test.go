@@ -125,6 +125,9 @@ func TestCut(t *testing.T) {
 	testza.AssertEqual(t, "…", Cut("abcdef", 1, measure))
 	testza.AssertEqual(t, "åäö…", Cut("åäöüß", 4, measure))
 	testza.AssertEqual(t, "a…", Cut("a bcdef", 3, measure))
+	// Drawn as it is, the second line would be in the next row.
+	testza.AssertEqual(t, "Error Running", Cut("Error\r\n\n\u202eRunning", 40, measure))
+	testza.AssertEqual(t, "Error R…", Cut("Error\nRunning", 8, measure))
 
 	asked := 0
 	c := Cell{Text: strings.Repeat("x", 50)}
