@@ -4608,6 +4608,8 @@ refused (`changed`) when the release has another one by then. Helm cannot stop t
 halfway, so their operations are `whole`: they have no Cancel. Cancelling the tests
 deletes their pods. klados that ends in the middle leaves the release `pending-rollback`
 or `uninstalling`, as the `helm` command would, and the page says so at the next start.
+A connection that is closed meanwhile ends the action. If klados makes another one, as
+after a change of the kubeconfig or of TLS verification, a rollback is marked as failed.
 
 - What happens to an object goes by the manifests and by what the cluster has: one that
   somebody deleted is created, one that is there already is changed, and on a rollback

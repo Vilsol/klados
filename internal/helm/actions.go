@@ -18,6 +18,8 @@ import (
 	"helm.sh/helm/v4/pkg/release/common"
 	release "helm.sh/helm/v4/pkg/release/v1"
 	"helm.sh/helm/v4/pkg/storage/driver"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/cli-runtime/pkg/genericclioptions"
 )
 
@@ -226,8 +228,10 @@ func (op *operation) failed(err error) error {
 type pinned struct {
 	driver.Driver
 	latest int
-	// made is the revision that the action wrote.
+	// made is the revision that the action wrote, and lost says that what became of it
+	// could not be written.
 	made *release.Release
+	lost bool
 }
 
 func (p *pinned) Create(key string, rel ri.Releaser) error {
@@ -240,6 +244,14 @@ func (p *pinned) Create(key string, rel ri.Releaser) error {
 	}
 	p.made = made
 	return nil
+}
+
+func (p *pinned) Update(key string, rel ri.Releaser) error {
+	err := p.Driver.Update(key, rel)
+	if r, _ := rel.(*release.Release); r != nil && r == p.made {
+		p.lost = err != nil
+	}
+	return err
 }
 
 // ChangedError says at which revision a release is, which is not the one that an
@@ -281,12 +293,40 @@ func (r *realRunner) Rollback(ctx context.Context, contextName, ns, releaseName 
 	rb.WaitOptions = waitUntil(opts.Stop)
 	err = op.failed(stopped(rb.Run(releaseName), opts.Stop))
 	// After a failed hook Helm leaves its revision as if it still worked on it, and
-	// refuses every upgrade from then on.
-	if made := op.pinned.made; err != nil && made != nil && made.Info.Status == common.StatusPendingRollback {
-		made.SetStatus(common.StatusFailed, fmt.Sprintf("Rollback %q failed: %s", releaseName, err))
-		if err := op.Releases.Update(made); err != nil {
-			slox.Warn(ctx, "helm: a failed rollback could not be marked as failed", "release", releaseName, "namespace", ns, "error", op.failed(err))
+	// refuses every upgrade from then on. So it does with one that it could not write to.
+	if made := op.pinned.made; err != nil && made != nil {
+		pending := made.Info.Status == common.StatusPendingRollback
+		if pending {
+			made.SetStatus(common.StatusFailed, fmt.Sprintf("Rollback %q failed: %s", releaseName, err))
 		}
+		if pending || op.pinned.lost {
+			if err := r.record(ctx, contextName, ns, op); err != nil {
+				slox.Warn(ctx, "helm: what became of a rollback could not be written", "release", releaseName, "namespace", ns, "error", op.failed(err))
+			}
+		}
+	}
+	return err
+}
+
+// recordWithin is how long record tries.
+const recordWithin = 15 * time.Second
+
+// record writes what became of the revision that an action made. The connection of the
+// action may be closed: when the kubeconfig or the check of the certificate changes,
+// klados makes another one, which is there in a moment.
+func (r *realRunner) record(ctx context.Context, contextName, ns string, op *operation) error {
+	err := op.Releases.Update(op.pinned.made)
+	for until := time.Now().Add(recordWithin); err != nil && apierrors.ReasonForError(err) == metav1.StatusReasonUnknown && time.Now().Before(until); {
+		time.Sleep(200 * time.Millisecond)
+		getter, gone := r.getterFn(ctx, contextName, ns)
+		if gone != nil {
+			continue
+		}
+		again, broken := newConfiguration(getter, ns, op.log)
+		if broken != nil {
+			return broken
+		}
+		err = again.Releases.Update(op.pinned.made)
 	}
 	return err
 }

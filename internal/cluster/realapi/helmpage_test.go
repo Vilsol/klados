@@ -28,6 +28,7 @@ import (
 	"k8s.io/cli-runtime/pkg/genericclioptions"
 
 	"github.com/Vilsol/klados/internal/cluster/realapi"
+	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/helm"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/plugin/ui/panel"
@@ -678,6 +679,28 @@ func TestHelmPage_Interrupted(t *testing.T) {
 	b.tab(slow.ns, slow.name, "helm-overview", nil).says("Revision 3 failed", "Revision 2 is the last that was deployed", "klados was closed before Helm was done")
 	testza.AssertEqual(t, "blue", b.colour(slow.ns))
 	must(t, slow.upgrade(shop("3.0.0", webMap), colour("green")))
+}
+
+// A change of how the cluster is connected to ends what Helm waits for, and leaves no
+// action in progress for ever either.
+func TestHelmPage_ConnectionChanges(t *testing.T) {
+	a := connected(t, realapi.Admin)
+	h := a.helmCommand(a.namespace(), "web")
+	// Nothing runs a Job here.
+	never := hook("batch/v1", "Job", "never", "helm.sh/hook: pre-rollback", "spec: {template: {spec: {restartPolicy: Never, containers: [{name: a, image: a}]}}}\n")
+	must(t, h.install(shop("1.0.0", webMap, never), colour("red")))
+	must(t, h.upgrade(shop("2.0.0", webMap), colour("blue")))
+	res := a.rollbackDialog(h.ns, h.name, 1).click(rollBack, nil)
+	a.eventually("the hook", func() bool {
+		_, err := a.kube.BatchV1().Jobs(h.ns).Get(a.ctx, "never", getOptions)
+		return err == nil
+	})
+	must(t, a.Config.UpdateClusterSettings(a.id, config.ClusterSettingsPatch{InsecureSkipTLSVerify: config.Optional[bool]{Set: true, Value: new(true)}}))
+	op := a.ended(res)
+	testza.AssertEqual(t, services.ActionFailed, op.Status)
+	testza.AssertContains(t, op.Result, "The connection to the cluster was closed before Helm was done")
+	testza.AssertEqual(t, []string{"01 superseded", "02 deployed", "03 failed"}, h.history())
+	must(t, h.upgrade(shop("3.0.0", webMap), colour("green")))
 }
 
 // Helm that was killed leaves the release pending. The page says so, and a rollback
