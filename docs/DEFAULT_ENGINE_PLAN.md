@@ -6,6 +6,8 @@
 
 **Stage D done (2026-12-14), at the owner's go:** D1 to D4 merged. The old list pipeline (watcher, `ResourceStore`, the old pages, client-side CEL and cel-js, the old-path `PluginEnricher`, the old Helm watch), the engine setting and the contextual autocomplete preference are deleted, with the RPCs `StartWatch`, `StopWatch`, `GetEvents`, `SetNewListEngine` and `SetContextualAutocomplete`. A config file that still has `experimental.newListEngine` or `contextualAutocomplete` loads and loses the field on the next save. Kept on purpose: the "Not worth doing now" list below. What remains is the optional stage C.
 
+**This is the record of that work.** The files, gaps and line numbers below are those of `fc41f21`; much of it is gone. What is there now: `docs/REALTIME_REDESIGN.md`.
+
 Branch read: `audit/wave-15` at `fc41f21`. Everything below comes from reading the code at that commit; nothing was built or run. Where a claim is "by reading" and has not been reproduced, it says so. Section numbers (§) refer to `docs/REALTIME_REDESIGN.md`.
 
 Short version:
@@ -107,7 +109,7 @@ Categories:
 | `internal/config/config.go` `Experimental.NewListEngine` (`bool`, omitempty), `SetNewListEngine`. Also `config_handler.go`, `services/config.go`, `config.proto` RPC | the setting | changes in B, d at D | |
 | `cmd/fakecluster.go:107` | forces the setting on | d at B | |
 | `internal/cluster/crd_watch.go` | its own watch loop | – | Out of scope (§9 agrees). |
-| `internal/services/plugin.go` `EmitClusterEvent` | no caller | – | Noticed. It is dead, but not part of this work, so it is left alone. |
+| `internal/services/plugin.go` `EmitClusterEvent` | no caller | – | Noticed. It is dead, but not part of this work, so it is left alone. (Later its RPC was deleted, and `internal/services/cluster.go` calls the method.) |
 
 ---
 

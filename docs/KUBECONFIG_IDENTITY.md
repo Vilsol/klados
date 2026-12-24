@@ -2,7 +2,7 @@
 
 Status: **approved by the owner on 2026-12-14, "all as recommended"** (decisions 1 to 7 at the end, option A). Held names were redesigned on 2026-12-20 after seven reviews: state kept under a name is parked and applies to no context ("Parked state and held names"). Tasks 1 to 3 are built (2026-12-15), and the findings of their independent review of the same day (B1, M1 to M12, doc mismatches D1 and D2) are fixed; tasks 4, 5 and 7 are built (2026-12-15, "Services, handlers and realtime (tasks 4 and 5)", "Plugins (task 7)"); tasks 6 and 8 are built (2026-12-15, "Frontend (task 6)", "Fake cluster and browser checks (task 8)"); task 9, the cleanup, is built (2026-12-15, "Transitional name-based entry points"), with the last review's leftovers (D1, G1, the stray-hold log line, the model's oracle, display names in errors, read-only exec on the server). **All tasks are built**; "Contract as built" below describes the code. One review fix narrows an approved decision and is marked **owner may reverse** ("Legacy attachment"). Stage D of `docs/DEFAULT_ENGINE_PLAN.md` has landed.
 
-## Where things stand
+## Where things stood
 
 This section describes the code before tasks 1 and 2; for what they changed,
 see "Contract as built". Since the per-file loading fix
@@ -35,7 +35,7 @@ A user with two `prod` contexts (two EKS accounts, a work and a home k3s, two
 kind clusters copied around) can use only one of them. The durable fix is an
 identity that includes the source.
 
-## What is keyed by context name today
+## What was keyed by context name
 
 | Area | Keys | Files |
 |---|---|---|
@@ -882,7 +882,7 @@ policy, read-only guard, `NormalizeEventPayload`), `host_api.go`,
   views of the same kind and cluster.
 - **Read-only.** `pluginContexts.ReadOnly(id)` is `AppService.ReadOnly(id)`
   (the context's own setting, or a held entry of its name that says
-  read-only). The host refuses `k8s.create`, `k8s.update`,
+  read-only). The host refuses `k8s.create`, `k8s.update`, `k8s.patch`,
   `k8s.delete` and `exec.open` on a read-only target, per call;
   `InvokeCommand` no longer refuses commands (it refused all of them, reads
   included, and checked only the active cluster, not the one a write
@@ -975,7 +975,7 @@ they call take ids. Changed for ids:
 - Payloads that name a context carry the id now: `ForwardSpec.contextName`,
   the volume browser's `ManagedPodDTO.contextName` and
   `OrphanPodDTO.contextName`, drain sessions. The frontend uses none of them
-  to find a context (it keys by the name it sent).
+  to find a context (it keys by the id it sent).
 - Messages a user reads name the context by its display name
   (`Manager.DisplayName`, the `KubeContext.displayName`: the name, plus the
   file label while another listed context has the name), never its id:
@@ -1392,8 +1392,8 @@ It runs beside the desktop app and never writes `config.json`
   kubeconfig imported in both gives twins.
 - A migration or a merge of parked state that it does by itself, as every klados does at
   the start, holds in its memory only. Its list of clusters shows what is parked and why,
-  with the merges of this run; Apply to… and Discard change `config.json`, so they are
-  the desktop app's.
+  with the merges of this run. Apply to… and Discard hold for this client alone: the
+  choice is kept in its session (`session.ParkedChoice`) and done again at each start.
 - Removing a kubeconfig forgets what is set for its contexts, in its own files.
 
 ## Decisions for the owner
