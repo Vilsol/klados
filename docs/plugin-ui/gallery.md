@@ -4995,6 +4995,8 @@ page "dev"
 ```text
 page "prod"
   callout "The API server says that it is not well": error, Its /readyz check fails. The log of the kube-apiserver names what fails; the state of its control plane is below.
+  callout "7 Helm releases failed": error, api, ingress, queue, shop, web and others
+    button "Show them": navigate
   section "Needs attention"
     field "Nodes not ready": 1, error
       button "Nodes that are not ready": navigate
@@ -5084,6 +5086,7 @@ page "prod"
 
 ```text
 page "dev"
+  group: loading
   section "Needs attention"
     field "Nodes not ready": (loading), error
       button "Nodes that are not ready": navigate
@@ -5147,6 +5150,8 @@ page "dev"
 
 ```text
 page "prod"
+  callout "1 Helm release failed": error, web
+    button "Show them": navigate
   section "Needs attention"
     field "Warnings in the last hour": 0
       button "Warnings": navigate
@@ -5913,6 +5918,895 @@ detailTab "Addresses"
   table "Addresses": Address | Node | Ready | Serving | Terminating | Target Ref
     row: 2001:db8:85a3:8d3:1319:8a2e:370:7348 | ip-10-0-12-34.eu-west-1.compute.internal | True (ok) | True (ok) | False | web-7d4b9c6f5d-x2x9q
     row: — | — | True (ok) | True (ok) | False | —
+```
+
+</details>
+
+### helm-history
+
+[helm-history.yaml](../../internal/plugin/ui/builtin/helm-history.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-history/compare">compare</a></summary>
+
+```text
+detailTab "History"
+  dialog "Revision 4 of web, compared"
+    form "with"
+      input "With revision": select, 2, required
+      input "What": select, manifest, required
+    diff: Revision 2 → Revision 4
+      before
+        | # Source: web/templates/secret.yaml
+        | apiVersion: v1
+        | data:
+        |   password: •••••••• 77ac3e
+        | kind: Secret
+        | metadata:
+        |   name: web
+        | ---
+        | # Source: web/templates/config.yaml
+        | apiVersion: v1
+        | kind: ConfigMap
+        | metadata:
+        |   name: web
+        | data:
+        |   tier: back
+      after
+        | # Source: web/templates/secret.yaml
+        | apiVersion: v1
+        | data:
+        |   password: •••••••• 9b1f04
+        | kind: Secret
+        | metadata:
+        |   name: web
+        | ---
+        | # Source: web/templates/config.yaml
+        | apiVersion: v1
+        | kind: ConfigMap
+        | metadata:
+        |   name: web
+        | data:
+        |   tier: front
+    text: Values and what Secrets hold are hidden. The mark behind the dots differs where the value does.
+    button "Show them": dialog
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-history/compare-same">compare-same</a></summary>
+
+```text
+detailTab "History"
+  dialog "Revision 4 of web, compared"
+    form "with"
+      input "With revision": select, 3, required
+      input "What": select, manifest, required
+    text: There is no difference
+    text: Values and what Secrets hold are hidden. The mark behind the dots differs where the value does.
+    button "Show them": dialog
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-history/compare-shown">compare-shown</a></summary>
+
+```text
+detailTab "History"
+  dialog "Revision 4 of web, compared with 3"
+    diff: Revision 3 → Revision 4
+      before
+        | dsn: pg://a
+      after
+        | dsn: pg://b
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-history/compare-values">compare-values</a></summary>
+
+```text
+detailTab "History"
+  dialog "Revision 4 of web, compared"
+    form "with"
+      input "With revision": select, 3, required
+      input "What": select, values, required
+    diff: Revision 3 → Revision 4
+      before
+        | db:
+        |   dsn: •••••••• c2b790
+        | replicas: •••••••• 4fd210
+      after
+        | db:
+        |   dsn: •••••••• 0e51aa
+        |   tls: true
+        | replicas: •••••••• 4fd210
+    text: Values and what Secrets hold are hidden. The mark behind the dots differs where the value does.
+    button "Show them": dialog
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-history/damaged">damaged</a></summary>
+
+```text
+detailTab "History"
+  table "Revisions that cannot be read": Revision | Secret | Why
+    row: 5 | sh.helm.release.v1.web.v5 | gzip: invalid header
+  table: Revision | Status | Chart | App version | Updated | Description
+    row: 4 | Deployed (ok) | web 1.4.0 | 2.1 | 2026-01-02T03:00:00Z | Upgrade complete
+      button "Compare 4 with…": dialog
+    row: 3 | Failed (error) | web 1.3.0 | 2.1 | 2026-01-01T03:00:00Z | Upgrade "web" failed: timed out waiting for the condition
+      button "Compare 3 with…": dialog
+      button "Roll back to 3…": dialog
+    row: 2 | Superseded | web 1.2.0 | 2.1 | 2026-01-01T03:00:00Z | Upgrade complete
+      button "Compare 2 with…": dialog
+      button "Roll back to 2…": dialog
+    row: 1 | Superseded | web 1.0.0 | 2.1 | 2026-01-01T03:00:00Z | Install complete
+      button "Compare 1 with…": dialog
+      button "Roll back to 1…": dialog
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-history/loading">loading</a></summary>
+
+```text
+detailTab "History"
+  table: loading
+  table: loading
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-history/no-permission">no-permission</a></summary>
+
+```text
+detailTab "History"
+  table: Revision | Status | Chart | App version | Updated | Description
+    row: 4 | Deployed (ok) | web 1.4.0 | 2.1 | 2026-01-02T03:00:00Z | Upgrade complete
+      button "Compare 4 with…": dialog
+    row: 3 | Failed (error) | web 1.3.0 | 2.1 | 2026-01-01T03:00:00Z | Upgrade "web" failed: timed out waiting for the condition
+      button "Compare 3 with…": dialog
+      button "Roll back to 3…": dialog, disabled The cluster does not let you patch Secrets here
+    row: 2 | Superseded | web 1.2.0 | 2.1 | 2026-01-01T03:00:00Z | Upgrade complete
+      button "Compare 2 with…": dialog
+      button "Roll back to 2…": dialog, disabled The cluster does not let you patch Secrets here
+    row: 1 | Superseded | web 1.0.0 | 2.1 | 2026-01-01T03:00:00Z | Install complete
+      button "Compare 1 with…": dialog
+      button "Roll back to 1…": dialog, disabled The cluster does not let you patch Secrets here
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-history/one">one</a></summary>
+
+```text
+detailTab "History"
+  table: Revision | Status | Chart | App version | Updated | Description
+    row: 1 | Deployed (ok) | web 1.0.0 | 2.1 | 2026-01-01T03:00:00Z | Install complete
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-history/read-only">read-only</a></summary>
+
+```text
+detailTab "History"
+  read-only: Read-only mode is on for prod
+  table: Revision | Status | Chart | App version | Updated | Description
+    row: 4 | Deployed (ok) | web 1.4.0 | 2.1 | 2026-01-02T03:00:00Z | Upgrade complete
+      button "Compare 4 with…": dialog
+    row: 3 | Failed (error) | web 1.3.0 | 2.1 | 2026-01-01T03:00:00Z | Upgrade "web" failed: timed out waiting for the condition
+      button "Compare 3 with…": dialog
+      button "Roll back to 3…": dialog
+    row: 2 | Superseded | web 1.2.0 | 2.1 | 2026-01-01T03:00:00Z | Upgrade complete
+      button "Compare 2 with…": dialog
+      button "Roll back to 2…": dialog
+    row: 1 | Superseded | web 1.0.0 | 2.1 | 2026-01-01T03:00:00Z | Install complete
+      button "Compare 1 with…": dialog
+      button "Roll back to 1…": dialog
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-history/revisions">revisions</a></summary>
+
+```text
+detailTab "History"
+  table: Revision | Status | Chart | App version | Updated | Description
+    row: 4 | Deployed (ok) | web 1.4.0 | 2.1 | 2026-01-02T03:00:00Z | Upgrade complete
+      button "Compare 4 with…": dialog
+    row: 3 | Failed (error) | web 1.3.0 | 2.1 | 2026-01-01T03:00:00Z | Upgrade "web" failed: timed out waiting for the condition
+      button "Compare 3 with…": dialog
+      button "Roll back to 3…": dialog
+    row: 2 | Superseded | web 1.2.0 | 2.1 | 2026-01-01T03:00:00Z | Upgrade complete
+      button "Compare 2 with…": dialog
+      button "Roll back to 2…": dialog
+    row: 1 | Superseded | web 1.0.0 | 2.1 | 2026-01-01T03:00:00Z | Install complete
+      button "Compare 1 with…": dialog
+      button "Roll back to 1…": dialog
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-history/roll-back">roll-back</a></summary>
+
+```text
+detailTab "History"
+  dialog "Roll back web to revision 2?"
+    input "Wait until its workloads are ready, at most 5 minutes": toggle
+    input "Do not run its hooks": toggle
+    text: Makes revision 5 of what revision 2 was. 7 objects of the chart stay as they are.
+    table "What happens to its objects (4)": What happens | Kind | Name | Namespace
+      row: Change (info) | Deployment | web | shop
+      row: Create (ok) | Service | web-old | shop
+      row: Delete (error) | Ingress | web | shop
+      row: Keep | PersistentVolumeClaim | web-data | shop
+    section "The changes"
+      diff: Now: revision 4 → Revision 2
+        before
+          | # Source: web/templates/secret.yaml
+          | apiVersion: v1
+          | data:
+          |   password: •••••••• 9b1f04
+          | kind: Secret
+          | metadata:
+          |   name: web
+          | ---
+          | # Source: web/templates/config.yaml
+          | apiVersion: v1
+          | kind: ConfigMap
+          | metadata:
+          |   name: web
+          | data:
+          |   tier: front
+        after
+          | # Source: web/templates/secret.yaml
+          | apiVersion: v1
+          | data:
+          |   password: •••••••• 77ac3e
+          | kind: Secret
+          | metadata:
+          |   name: web
+          | ---
+          | # Source: web/templates/config.yaml
+          | apiVersion: v1
+          | kind: ConfigMap
+          | metadata:
+          |   name: web
+          | data:
+          |   tier: back
+    text: Runs its hooks: Job web-migrate.
+    button "Roll back to revision 2": command
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-history/roll-back-loading">roll-back-loading</a></summary>
+
+```text
+detailTab "History"
+  dialog "Roll back web to revision 2?"
+    input "Wait until its workloads are ready, at most 5 minutes": toggle
+    input "Do not run its hooks": toggle, disabled
+    text: loading
+    text: loading
+    button "Roll back to revision 2": command
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-history/roll-back-to-failed">roll-back-to-failed</a></summary>
+
+```text
+detailTab "History"
+  dialog "Roll back web to revision 3?"
+    input "Wait until its workloads are ready, at most 5 minutes": toggle
+    callout "Revision 3 failed when it was deployed": warn
+    text: Makes revision 5 of what revision 3 was. 
+    text: Nothing in its manifest differs from the latest revision
+    button "Roll back to revision 3": command
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-history/uninstalled">uninstalled</a></summary>
+
+```text
+detailTab "History"
+  table: Revision | Status | Chart | App version | Updated | Description
+    row: 4 | Uninstalled | web 1.4.0 | 2.1 | 2026-01-02T03:00:00Z | Uninstallation complete
+      button "Compare 4 with…": dialog
+      button "Roll back to 4…": dialog
+    row: 3 | Failed (error) | web 1.3.0 | 2.1 | 2026-01-01T03:00:00Z | Upgrade "web" failed: timed out waiting for the condition
+      button "Compare 3 with…": dialog
+      button "Roll back to 3…": dialog
+    row: 2 | Superseded | web 1.2.0 | 2.1 | 2026-01-01T03:00:00Z | Upgrade complete
+      button "Compare 2 with…": dialog
+      button "Roll back to 2…": dialog
+    row: 1 | Superseded | web 1.0.0 | 2.1 | 2026-01-01T03:00:00Z | Install complete
+      button "Compare 1 with…": dialog
+      button "Roll back to 1…": dialog
+```
+
+</details>
+
+### helm-hooks
+
+[helm-hooks.yaml](../../internal/plugin/ui/builtin/helm-hooks.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-hooks/hooks">hooks</a></summary>
+
+```text
+detailTab "Hooks"
+  table: Hook | Runs on | Weight | Last run | Ended | Deleted
+    row: Job/web-migrate | [pre-upgrade] [pre-rollback] | -5 | Succeeded (ok) | 2026-01-02T03:00:09Z | [before-hook-creation]
+    row: Pod/web-test | [test] | 0 | Never | — | —
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-hooks/loading">loading</a></summary>
+
+```text
+detailTab "Hooks"
+  table: loading
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-hooks/none">none</a></summary>
+
+```text
+detailTab "Hooks"
+  table: Hook | Runs on | Weight | Last run | Ended | Deleted
+  empty: This release has no hooks
+```
+
+</details>
+
+### helm-manifest
+
+[helm-manifest.yaml](../../internal/plugin/ui/builtin/helm-manifest.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-manifest/empty">empty</a></summary>
+
+```text
+detailTab "Manifest"
+  form "of"
+    input "Revision": select, 1, required
+  text: This revision has no objects
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-manifest/latest">latest</a></summary>
+
+```text
+detailTab "Manifest"
+  form "of"
+    input "Revision": select, 4, required
+  button "Show what its Secrets hold": dialog
+  code "manifest.yaml": yaml
+    | # Source: web/templates/secret.yaml
+    | apiVersion: v1
+    | data:
+    |   password: ••••••••
+    | kind: Secret
+    | metadata:
+    |   name: web
+    | ---
+    | # Source: web/templates/config.yaml
+    | apiVersion: v1
+    | kind: ConfigMap
+    | metadata:
+    |   name: web
+    | data:
+    |   tier: front
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-manifest/loading">loading</a></summary>
+
+```text
+detailTab "Manifest"
+  form "of"
+    input "Revision": select, disabled
+  text: loading
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-manifest/shown">shown</a></summary>
+
+```text
+detailTab "Manifest"
+  dialog "Manifest of web, revision 4"
+    code "manifest.yaml": yaml
+      | # Source: web/templates/secret.yaml
+      | apiVersion: v1
+      | data:
+      |   password: aHVudGVyMg==
+      | kind: Secret
+      | metadata:
+      |   name: web
+      | ---
+      | # Source: web/templates/config.yaml
+      | apiVersion: v1
+      | kind: ConfigMap
+      | metadata:
+      |   name: web
+      | data:
+      |   tier: front
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-manifest/too-large">too-large</a></summary>
+
+```text
+detailTab "Manifest"
+  form "of"
+    input "Revision": select, 3, required
+  text: This revision is too large to be here
+  button "Show what its Secrets hold": dialog
+```
+
+</details>
+
+### helm-notes
+
+[helm-notes.yaml](../../internal/plugin/ui/builtin/helm-notes.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-notes/loading">loading</a></summary>
+
+```text
+detailTab "Notes"
+  text: loading
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-notes/none">none</a></summary>
+
+```text
+detailTab "Notes"
+  text: The chart has no notes
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-notes/notes">notes</a></summary>
+
+```text
+detailTab "Notes"
+  code: text
+    | Thank you for installing web.
+    | 
+    | Its address:
+    |   kubectl get ingress web
+```
+
+</details>
+
+### helm-overview
+
+[helm-overview.yaml](../../internal/plugin/ui/builtin/helm-overview.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-overview/damaged">damaged</a></summary>
+
+```text
+detailTab "Overview"
+  callout "Revision 5 cannot be read": error, What this page shows is revision 4. Secret sh.helm.release.v1.web.v5 holds no release: gzip: invalid header
+  field "Status": Deployed (ok)
+  field "Revision": 4
+  field "Chart": web 1.4.0
+  field "App version": 2.1
+  field "Updated": 2026-01-02T03:00:00Z
+  field "First installed": 2025-11-02T10:00:00Z
+  field "Namespace": shop
+  field "Last action": Upgrade complete
+  field "About the chart": The web site of the shop
+  field "Home": example.com/web <https://example.com/web>
+  button "Roll back…": navigate
+  button "Run its tests": command, asks Run the tests of web?
+  button "Uninstall…": dialog
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-overview/delete-history">delete-history</a></summary>
+
+```text
+detailTab "Overview"
+  dialog "Delete the history of web?"
+    text: Deletes the 4 revisions that Helm kept. It cannot be rolled back then.
+    button "Delete the history": command
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-overview/deployed">deployed</a></summary>
+
+```text
+detailTab "Overview"
+  field "Status": Deployed (ok)
+  field "Revision": 4
+  field "Chart": web 1.4.0
+  field "App version": 2.1
+  field "Updated": 2026-01-02T03:00:00Z
+  field "First installed": 2025-11-02T10:00:00Z
+  field "Namespace": shop
+  field "Last action": Upgrade complete
+  field "About the chart": The web site of the shop
+  field "Home": example.com/web <https://example.com/web>
+  button "Roll back…": navigate
+  button "Run its tests": command, asks Run the tests of web?
+  button "Uninstall…": dialog
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-overview/failed">failed</a></summary>
+
+```text
+detailTab "Overview"
+  callout "Revision 4 failed": error, Revision 2 is the last that was deployed. Helm says: Upgrade "web" failed: context deadline exceeded
+    button "Show the history": navigate
+  field "Status": Failed (error)
+  field "Revision": 4
+  field "Chart": web 1.4.0
+  field "App version": 2.1
+  field "Updated": 2026-01-02T03:00:00Z
+  field "First installed": 2025-11-02T10:00:00Z
+  field "Namespace": shop
+  field "About the chart": The web site of the shop
+  field "Home": example.com/web <https://example.com/web>
+  button "Roll back…": navigate
+  button "Run its tests": command, asks Run the tests of web?
+  button "Uninstall…": dialog
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-overview/loading">loading</a></summary>
+
+```text
+detailTab "Overview"
+  callout: loading
+  field "Status": Deployed (ok)
+  field "Revision": 4
+  field "Chart": web 1.4.0
+  field "App version": 2.1
+  field "Updated": 2026-01-02T03:00:00Z
+  field "First installed": (loading)
+  field "Namespace": shop
+  field "Last action": (loading)
+  field "About the chart": (loading)
+  field "Home": (loading)
+  callout: loading
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-overview/no-permission">no-permission</a></summary>
+
+```text
+detailTab "Overview"
+  field "Status": Deployed (ok)
+  field "Revision": 4
+  field "Chart": web 1.4.0
+  field "App version": 2.1
+  field "Updated": 2026-01-02T03:00:00Z
+  field "First installed": 2025-11-02T10:00:00Z
+  field "Namespace": shop
+  field "Last action": Upgrade complete
+  field "About the chart": The web site of the shop
+  field "Home": example.com/web <https://example.com/web>
+  button "Roll back…": navigate
+  button "Run its tests": command, disabled The chart has no tests, asks Run the tests of web?
+  button "Uninstall…": dialog, disabled The cluster does not let you delete Secrets here
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-overview/no-secrets">no-secrets</a></summary>
+
+```text
+detailTab "Overview"
+  callout "The Secrets of this release cannot be read": error, data source helm failed: the cluster does not let you read the Secrets of the release
+  field "Status": Deployed (ok)
+  field "Revision": 4
+  field "Chart": web 1.4.0
+  field "App version": 2.1
+  field "Updated": 2026-01-02T03:00:00Z
+  field "Namespace": shop
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-overview/pending">pending</a></summary>
+
+```text
+detailTab "Overview"
+  callout "Helm is in the middle of an action: Pending Upgrade": warn, It began 11 months ago. If nothing runs any more, Helm was interrupted, and refuses an upgrade until the release is rolled back to a revision that was deployed, such as 2.
+  field "Status": Pending Upgrade (info)
+  field "Revision": 4
+  field "Chart": web 1.4.0
+  field "App version": 2.1
+  field "Updated": 2026-01-02T03:00:00Z
+  field "First installed": 2025-11-02T10:00:00Z
+  field "Namespace": shop
+  field "Last action": Preparing upgrade
+  field "About the chart": The web site of the shop
+  field "Home": example.com/web <https://example.com/web>
+  button "Roll back…": navigate
+  button "Run its tests": command, asks Run the tests of web?
+  button "Uninstall…": dialog
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-overview/rolling-back">rolling-back</a></summary>
+
+```text
+detailTab "Overview"
+  callout "Roll back web to revision 2…": info, Helm is at work. This can take minutes, and goes on when you leave this page.
+  field "Status": Deployed (ok)
+  field "Revision": 4
+  field "Chart": web 1.4.0
+  field "App version": 2.1
+  field "Updated": 2026-01-02T03:00:00Z
+  field "First installed": 2025-11-02T10:00:00Z
+  field "Namespace": shop
+  field "Last action": Upgrade complete
+  field "About the chart": The web site of the shop
+  field "Home": example.com/web <https://example.com/web>
+  button "Roll back…": navigate
+  button "Run its tests": command, asks Run the tests of web?
+  button "Uninstall…": dialog
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-overview/tests-failed">tests-failed</a></summary>
+
+```text
+detailTab "Overview"
+  callout "Test web: failed": error, 1 error occurred: pod web-test failed
+  code "Logs of the tests": log
+    | POD LOGS: web-test
+    | connection refused
+  field "Status": Deployed (ok)
+  field "Revision": 4
+  field "Chart": web 1.4.0
+  field "App version": 2.1
+  field "Updated": 2026-01-02T03:00:00Z
+  field "First installed": 2025-11-02T10:00:00Z
+  field "Namespace": shop
+  field "Last action": Upgrade complete
+  field "About the chart": The web site of the shop
+  field "Home": example.com/web <https://example.com/web>
+  button "Roll back…": navigate
+  button "Run its tests": command, asks Run the tests of web?
+  button "Uninstall…": dialog
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-overview/uninstall">uninstall</a></summary>
+
+```text
+detailTab "Overview"
+  dialog "Uninstall web?"
+    input "Keep its history, to roll back to later": toggle
+    input "Do not run its hooks": toggle
+    text: Deletes 2 objects of the cluster, and what they own. What an object has stored outside of the chart, such as the claims of a StatefulSet, stays.
+    table "What happens to its objects (3)": What happens | Kind | Name | Namespace
+      row: Delete (error) | Deployment | web | shop
+      row: Delete (error) | ClusterRole | web | —
+      row: Keep (ok) | PersistentVolumeClaim | web-data | shop
+    text: Helm keeps 1 object, as the chart says.
+    text: Runs its hooks: Job web-cleanup.
+    button "Uninstall": command
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-overview/uninstall-loading">uninstall-loading</a></summary>
+
+```text
+detailTab "Overview"
+  dialog "Uninstall web?"
+    input "Keep its history, to roll back to later": toggle
+    input "Do not run its hooks": toggle, disabled
+    text: loading
+    table: loading
+    button "Uninstall": command
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-overview/uninstalled">uninstalled</a></summary>
+
+```text
+detailTab "Overview"
+  callout "Uninstalled": info, Only its history is left. A rollback to one of its revisions installs it again.
+  field "Status": Uninstalled
+  field "Revision": 4
+  field "Chart": web 1.4.0
+  field "App version": 2.1
+  field "Updated": 2026-01-02T03:00:00Z
+  field "First installed": 2025-11-02T10:00:00Z
+  field "Namespace": shop
+  field "Last action": Uninstallation complete
+  field "About the chart": The web site of the shop
+  field "Home": example.com/web <https://example.com/web>
+  button "Roll back…": navigate
+  button "Delete its history…": dialog
+```
+
+</details>
+
+### helm-resources
+
+[helm-resources.yaml](../../internal/plugin/ui/builtin/helm-resources.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-resources/all-there">all-there</a></summary>
+
+```text
+detailTab "Resources"
+  table "Objects of the release (5)": State | Object | Namespace | Note
+    row: 3/3 (ok) | Deployment/web | shop | —
+    row: CrashLoopBackOff (error) | Pod/debug | shop | —
+    row: Exists | Service/web | shop | —
+    row: Exists | PersistentVolumeClaim/web-data | shop | Helm keeps it when it uninstalls the release
+    row: Exists | ClusterRole/web | — | —
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-resources/loading">loading</a></summary>
+
+```text
+detailTab "Resources"
+  callout: loading
+  table: loading
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-resources/missing">missing</a></summary>
+
+```text
+detailTab "Resources"
+  callout "1 object of 8 is missing in the cluster": error, Somebody deleted what Helm made, or Helm did not get to make it. An upgrade or a rollback makes it again.
+  callout "2 objects could not be read": warn
+  table "Objects of the release (8)": State | Object | Namespace | Note
+    row: Missing (error) | ConfigMap/web | shop | —
+    row: Unknown (warn) {the cluster does not let you read it} | Secret/web | shop | the cluster does not let you read it
+    row: Unknown (warn) {the cluster does not serve this kind} | Widget/web {Kind Widget is not served by this cluster} | shop | the cluster does not serve this kind
+    row: 3/3 (ok) | Deployment/web | shop | —
+    row: CrashLoopBackOff (error) | Pod/debug | shop | —
+    row: Exists | Service/web | shop | —
+    row: Exists | PersistentVolumeClaim/web-data | shop | Helm keeps it when it uninstalls the release
+    row: Exists | ClusterRole/web | — | —
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-resources/none">none</a></summary>
+
+```text
+detailTab "Resources"
+  table "Objects of the release (0)": State | Object | Namespace | Note
+  empty: The release has no objects
+```
+
+</details>
+
+### helm-values
+
+[helm-values.yaml](../../internal/plugin/ui/builtin/helm-values.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-values/computed">computed</a></summary>
+
+```text
+detailTab "Values"
+  form "of"
+    input "Revision": select, 3, required
+    input "With the chart's defaults": toggle, true
+  text: Values may hold passwords, so they are hidden until you ask for them
+  button "Show values": dialog
+  code "values.yaml": yaml
+    | image:
+    |   tag: ••••••••
+    | db:
+    |   dsn: ••••••••
+    | replicas: ••••••••
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-values/hidden">hidden</a></summary>
+
+```text
+detailTab "Values"
+  form "of"
+    input "Revision": select, 4, required
+    input "With the chart's defaults": toggle
+  text: Values may hold passwords, so they are hidden until you ask for them
+  button "Show values": dialog
+  code "values.yaml": yaml
+    | db:
+    |   dsn: ••••••••
+    |   tls: true
+    | replicas: ••••••••
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-values/loading">loading</a></summary>
+
+```text
+detailTab "Values"
+  form "of"
+    input "Revision": select, disabled
+    input "With the chart's defaults": toggle
+  text: loading
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-values/no-secrets">no-secrets</a></summary>
+
+```text
+detailTab "Values"
+  form "of"
+    input "Revision": select, disabled, data source helm failed: the cluster does not let you read the Secrets of the release
+    input "With the chart's defaults": toggle
+  text: error: data source hidden failed: the cluster does not let you read the Secrets of the release
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-values/none">none</a></summary>
+
+```text
+detailTab "Values"
+  form "of"
+    input "Revision": select, 2, required
+    input "With the chart's defaults": toggle
+  text: This revision was given no values: it has the defaults of its chart
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-values/shown">shown</a></summary>
+
+```text
+detailTab "Values"
+  dialog "Values of web, revision 4"
+    code "values.yaml": yaml
+      | db:
+      |   dsn: pg://shop:hunter2@db
+      |   tls: true
+      | replicas: 3
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/helm-values/too-large">too-large</a></summary>
+
+```text
+detailTab "Values"
+  form "of"
+    input "Revision": select, 3, required
+    input "With the chart's defaults": toggle
+  text: This revision is too large to be here. Show its values to read them
+  text: Values may hold passwords, so they are hidden until you ask for them
+  button "Show values": dialog
 ```
 
 </details>
