@@ -409,18 +409,21 @@ depends = ["generate:proto"]
 wait_for = ["native:build"]
 run = '''
 #!/usr/bin/env bash
-set -euo pipefail
-export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOPATH="$(go env GOPATH)" GOMAXPROCS="${GOMAXPROCS:-6}" CGO_ENABLED=1
+set -uo pipefail
+export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOPATH="$(go env GOPATH)" GOMAXPROCS="${GOMAXPROCS:-6}"
 sandbox="$(mktemp -d)"; trap 'rm -rf "$sandbox"' EXIT
 sb() { env -u KUBECONFIG -u DISPLAY -u WAYLAND_DISPLAY HOME="$sandbox" XDG_CONFIG_HOME="$sandbox/.config" \
   XDG_STATE_HOME="$sandbox/.local/state" XDG_DATA_HOME="$sandbox/.local/share" XDG_CACHE_HOME="$sandbox/.cache" \
   DBUS_SESSION_BUS_ADDRESS="unix:path=$sandbox/no-bus" "$@"; }
-sb go test -race -timeout 10m ./internal/ui/...
+bad=0
+internal/testenv/gotest.sh '' ./internal/ui/... || bad=1
 cd internal/native
-sb go test -race -timeout 20m -modfile "$(./gogui.sh)" ./... # ./app alone takes ten on a busy machine
+modfile="$(./gogui.sh)" || exit 1
+../testenv/gotest.sh 'app=4 widgets/list=2' -modfile="$modfile" ./... || bad=1
 # 100,000 pods, which would take the race detector minutes; as native:build
 # does it, without cgo, so little is compiled again.
-CGO_ENABLED=0 sb go test -timeout 5m -modfile "$(./gogui.sh)" -run '^TestChecks1To5$' ./app
+CGO_ENABLED=0 sb go test -timeout 5m -modfile "$modfile" -run '^TestChecks1To5$' ./app || bad=1
+exit $bad
 '''
 
 # Build times are those of the CPU; what a GPU does with a frame is not in them.

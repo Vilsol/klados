@@ -75,6 +75,9 @@ mise run ci
 # ...and report every failure rather than stopping at the first:
 mise run --continue-on-error ci
 
+# The Go tests of ci and native:check run through internal/testenv/gotest.sh: it
+# ends with a verdict of every part (ok, FAILED, MISSING), output in bin/test-logs.
+
 # The merge gate: ci, spike:check, native:check, native:budget, e2e:migration,
 # e2e:browser and e2e:preview
 # one after another, reporting every failure. Run it before merging to main.
