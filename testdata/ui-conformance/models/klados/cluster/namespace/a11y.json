@@ -1,4 +1,10 @@
 [
+  {"role":"note","name":"1 Helm release failed","children":[
+    {"role":"img","name":"Error"},
+    "1 Helm release failed",
+    "web",
+    {"role":"button","name":"Show them"}
+  ]},
   {"role":"region","name":"Needs attention","children":[
     {"role":"heading","name":"Needs attention","level":3},
     {"role":"group","children":[

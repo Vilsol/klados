@@ -1,0 +1,122 @@
+[
+  {"role":"grid","name":"Table","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Revision"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Status"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Chart"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"App version"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Updated"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Description"}
+      ]},
+      {"role":"columnheader","children":[
+        "Actions"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "4"
+      ]},
+      {"role":"gridcell","children":[
+        "Deployed"
+      ]},
+      {"role":"gridcell","children":[
+        "web 1.4.0"
+      ]},
+      {"role":"gridcell","children":[
+        "2.1"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"time","at":"2026-01-02T03:00:00Z"}
+      ]},
+      {"role":"gridcell","children":[
+        "Upgrade complete"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"button","name":"Compare 4 with…"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "3"
+      ]},
+      {"role":"gridcell","children":[
+        "Failed"
+      ]},
+      {"role":"gridcell","children":[
+        "web 1.3.0"
+      ]},
+      {"role":"gridcell","children":[
+        "2.1"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"time","at":"2026-01-01T03:00:00Z"}
+      ]},
+      {"role":"gridcell","children":[
+        "Upgrade \"web\" failed: timed out waiting for the condition"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"button","name":"Compare 3 with…"},
+        {"role":"button","name":"Roll back to 3…","description":"The cluster does not let you patch Secrets here","disabled":true}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "2"
+      ]},
+      {"role":"gridcell","children":[
+        "Superseded"
+      ]},
+      {"role":"gridcell","children":[
+        "web 1.2.0"
+      ]},
+      {"role":"gridcell","children":[
+        "2.1"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"time","at":"2026-01-01T03:00:00Z"}
+      ]},
+      {"role":"gridcell","children":[
+        "Upgrade complete"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"button","name":"Compare 2 with…"},
+        {"role":"button","name":"Roll back to 2…","description":"The cluster does not let you patch Secrets here","disabled":true}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "1"
+      ]},
+      {"role":"gridcell","children":[
+        "Superseded"
+      ]},
+      {"role":"gridcell","children":[
+        "web 1.0.0"
+      ]},
+      {"role":"gridcell","children":[
+        "2.1"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"time","at":"2026-01-01T03:00:00Z"}
+      ]},
+      {"role":"gridcell","children":[
+        "Install complete"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"button","name":"Compare 1 with…"},
+        {"role":"button","name":"Roll back to 1…","description":"The cluster does not let you patch Secrets here","disabled":true}
+      ]}
+    ]}
+  ]}
+]

@@ -4,6 +4,12 @@
     "The API server says that it is not well",
     "Its /readyz check fails. The log of the kube-apiserver names what fails; the state of its control plane is below."
   ]},
+  {"role":"note","name":"7 Helm releases failed","children":[
+    {"role":"img","name":"Error"},
+    "7 Helm releases failed",
+    "api, ingress, queue, shop, web and others",
+    {"role":"button","name":"Show them"}
+  ]},
   {"role":"region","name":"Needs attention","children":[
     {"role":"heading","name":"Needs attention","level":3},
     {"role":"group","children":[

@@ -32,12 +32,12 @@ blocks:
         - {label: Description, value: {text: row.description, maxLines: 0}}
       rowActions:
         - id: compare
-          label: Compare with…
+          label: "Compare ${row.revision} with…"
           when: size(data.helm.revisions) > 1
           dialog: compare
           params: {newer: string(row.revision), than: string(row.than)}
         - id: rollback
-          label: Roll back to it…
+          label: "Roll back to ${row.revision}…"
           when: "!row.latest || row.status == 'Uninstalled'"
           dialog: rollback
           params: {revision: string(row.revision), status: row.status}

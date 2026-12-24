@@ -4116,7 +4116,6 @@ async function helmChecks(browser) {
 /** The page of a Helm release: its tabs, a comparison, a rollback, its tests and an uninstall, against a fake cluster that Helm writes to. */
 async function releaseChecks(browser) {
   const server = await startServer({spec: "pods=2,nodes=1,configmaps=1,secrets=1,namespaces=1,churn=0,bare_kinds=1"});
-  const page = await newPage(browser, server);
   const NS = `${server.api}/api/v1/namespaces/ns-000`;
   const post = async (kind, obj) => {
     const res = await fetch(`${NS}/${kind}`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({apiVersion: "v1", ...obj, metadata: {namespace: "ns-000", ...obj.metadata}})});
@@ -4130,22 +4129,24 @@ async function releaseChecks(browser) {
   const KEEP = "  annotations:\n    helm.sh/resource-policy: keep\n";
   const first = object("ConfigMap", "shop", "data:\n  tier: back\n") + object("ConfigMap", "shop-old", "data:\n  a: b\n");
   const second = object("ConfigMap", "shop", "data:\n  tier: front\n") + object("Secret", "shop", "stringData:\n  password: hunter2\n") + object("ConfigMap", "shop-data", "data:\n  a: b\n", KEEP);
-  const release = (version, status, manifest, config, description) => {
+  const release = (version, status, manifest, config, description, name = "shop") => {
     const at = new Date(Date.now() - (10 - version) * 3_600_000).toISOString();
     const rel = {
-      name: "shop", namespace: "ns-000", version, manifest, config,
+      name, namespace: "ns-000", version, manifest, config,
       info: {first_deployed: "2026-01-02T03:04:05Z", last_deployed: at, status, description, notes: "Thank you for installing shop.\n\nIts address:\n  kubectl get ingress shop"},
       chart: {metadata: {name: "shop", version: `1.${version}.0`, appVersion: "2.1", apiVersion: "v2", description: "The shop of the fake cluster", home: "https://example.com/shop"}, values: {replicas: 1, image: {tag: "2.1"}}},
       hooks: [{name: "shop-test", kind: "Pod", path: "shop/templates/test.yaml", events: ["test"], last_run: {phase: ""}, manifest: "apiVersion: v1\nkind: Pod\nmetadata:\n  name: shop-test\n  annotations:\n    helm.sh/hook: test\nspec:\n  containers:\n    - {name: test, image: busybox}\n"}],
     };
     const inner = gzipSync(JSON.stringify(rel)).toString("base64");
-    return post("secrets", {kind: "Secret", type: "helm.sh/release.v1", data: {release: Buffer.from(inner).toString("base64")}, metadata: {name: `sh.helm.release.v1.shop.v${version}`, labels: {owner: "helm", name: "shop", status, version: String(version)}}});
+    return post("secrets", {kind: "Secret", type: "helm.sh/release.v1", data: {release: Buffer.from(inner).toString("base64")}, metadata: {name: `sh.helm.release.v1.${name}.v${version}`, labels: {owner: "helm", name, status, version: String(version)}}});
   };
+  await release(1, "failed", first, {}, "Release \"broken\" failed: no room", "broken");
   await release(1, "superseded", first, {tier: "back"}, "Install complete");
   await release(2, "deployed", second, {tier: "front", db: {dsn: "postgres://shop:hunter2@db"}}, "Upgrade complete");
   await post("configmaps", {kind: "ConfigMap", metadata: {name: "shop"}, data: {tier: "front"}});
   await post("configmaps", {kind: "ConfigMap", metadata: {name: "shop-data", annotations: {"helm.sh/resource-policy": "keep"}}});
 
+  const page = await newPage(browser, server);
   const tab = (name) => page.getByRole("button", {name, exact: true}).last().click();
   const panel = page.locator("[data-template-tab]:visible");
   const shows = (...texts) => until(`the tab to show ${texts}`, async () => {
@@ -4158,6 +4159,16 @@ async function releaseChecks(browser) {
   const open = () => page.evaluate((hash) => { location.hash = hash; }, `/c/${server.ctx}/helm.v1.releases/ns-000/shop`);
   const dialog = page.getByRole("dialog");
   try {
+    await check("the page of the cluster tells of a release that failed, and leads to it", async () => {
+      await page.getByText("1 Helm release failed").waitFor();
+      await page.getByRole("button", {name: "Show them", exact: true}).click();
+      await until("the release that failed, alone", async () => {
+        const names = (await windowRows(page)).rows.map((r) => r.name);
+        return names.length === 1 && names[0].includes("broken");
+      });
+      assert(!(await page.getByTitle("Create resource").count()), "a release can be created");
+    });
+
     await check("the page of a Helm release says what it is, and its tabs what it has", async () => {
       await open();
       await shows("Deployed", "shop 1.2.0", "The shop of the fake cluster", "Upgrade complete");
@@ -4192,7 +4203,7 @@ async function releaseChecks(browser) {
     await check("two revisions of a release are compared", async () => {
       await tab("History");
       await shows("Install complete", "Superseded");
-      await page.getByRole("button", {name: "Compare with…", exact: true}).first().click();
+      await page.getByRole("button", {name: "Compare 2 with…", exact: true}).click();
       await until("the difference", async () => {
         const text = await dialog.innerText();
         return text.includes("tier: back") && text.includes("tier: front") && !text.includes("hunter2");
@@ -4202,7 +4213,7 @@ async function releaseChecks(browser) {
     });
 
     await check("a rollback says what happens to which object, does it, and says how it went", async () => {
-      await page.getByRole("button", {name: "Roll back to it…", exact: true}).first().click();
+      await page.getByRole("button", {name: "Roll back to 1…", exact: true}).click();
       const text = await until("the plan", async () => {
         const t = await dialog.innerText();
         return t.includes("What happens to its objects (4)") && t.includes("tier: back") && t;
@@ -4249,15 +4260,6 @@ async function releaseChecks(browser) {
       await until("no objects", async () => !(await get("configmaps/shop")) && !(await get("configmaps/shop-old")));
       await until("no history", async () => !(await get("secrets/sh.helm.release.v1.shop.v1")));
       await page.getByText("Uninstalled", {exact: false}).first().waitFor();
-    });
-
-    await check("the page of the cluster tells of a release that failed, and leads to it", async () => {
-      await release(1, "failed", first, {}, "Release \"shop\" failed: no room");
-      await page.evaluate((hash) => { location.hash = hash; }, `/c/${server.ctx}`);
-      await page.getByText("1 Helm release failed").waitFor();
-      await page.getByRole("button", {name: "Show them", exact: true}).click();
-      await until("the release", () => rowByName(page, "shop"));
-      assert(!(await page.getByTitle("Create resource").count()), "a release can be created");
     });
   } finally {
     await page.context().close();

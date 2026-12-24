@@ -1019,8 +1019,15 @@ func (c *Cluster) render(b []byte, o object, meta bool, ct *counter) []byte {
 	if ct != nil {
 		ct.objects.Add(1)
 	}
-	if !meta && c.replacing.Load() {
+	if c.replacing.Load() {
 		if body, ok := c.replacement(o); ok {
+			if meta {
+				var obj struct {
+					Metadata json.RawMessage `json:"metadata"`
+				}
+				_ = json.Unmarshal(body, &obj)
+				body = fmt.Appendf(nil, `{"kind":"PartialObjectMetadata","apiVersion":"meta.k8s.io/v1","metadata":%s}`, obj.Metadata)
+			}
 			return append(b, body...)
 		}
 	}

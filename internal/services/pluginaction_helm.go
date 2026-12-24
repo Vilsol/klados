@@ -52,8 +52,8 @@ type helmReleaseData struct {
 	Home        string    `json:"home"`
 	Deprecated  bool      `json:"deprecated"`
 	Tests       []string  `json:"tests"`
-	CanRollback bool      `json:"canRollback"`
-	// CanUninstall and CanTest: the cluster lets the user.
+	// What the cluster lets the user do.
+	CanRollback  bool        `json:"canRollback"`
 	CanUninstall bool        `json:"canUninstall"`
 	CanTest      bool        `json:"canTest"`
 	Action       *helmAction `json:"action"`

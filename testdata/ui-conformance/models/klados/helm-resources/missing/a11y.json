@@ -1,0 +1,140 @@
+[
+  {"role":"note","name":"1 object of 8 is missing in the cluster","children":[
+    {"role":"img","name":"Error"},
+    "1 object of 8 is missing in the cluster",
+    "Somebody deleted what Helm made, or Helm did not get to make it. An upgrade or a rollback makes it again."
+  ]},
+  {"role":"note","name":"2 objects could not be read","children":[
+    {"role":"img","name":"Warning"},
+    "2 objects could not be read"
+  ]},
+  "Objects of the release (8)",
+  {"role":"grid","name":"Objects of the release (8)","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"ascending","children":[
+        {"role":"button","name":"State"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Object"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Namespace"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Note"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Missing"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"ConfigMap/web"}
+      ]},
+      {"role":"gridcell","children":[
+        "shop"
+      ]},
+      {"role":"gridcell","children":[
+        "—"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        {"role":"text","name":"Unknown","description":"the cluster does not let you read it"}
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"Secret/web"}
+      ]},
+      {"role":"gridcell","children":[
+        "shop"
+      ]},
+      {"role":"gridcell","children":[
+        "the cluster does not let you read it"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        {"role":"text","name":"Unknown","description":"the cluster does not serve this kind"}
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"text","name":"Widget/web","description":"Kind Widget is not served by this cluster"}
+      ]},
+      {"role":"gridcell","children":[
+        "shop"
+      ]},
+      {"role":"gridcell","children":[
+        "the cluster does not serve this kind"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "3/3"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"Deployment/web"}
+      ]},
+      {"role":"gridcell","children":[
+        "shop"
+      ]},
+      {"role":"gridcell","children":[
+        "—"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "CrashLoopBackOff"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"Pod/debug"}
+      ]},
+      {"role":"gridcell","children":[
+        "shop"
+      ]},
+      {"role":"gridcell","children":[
+        "—"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Exists"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"Service/web"}
+      ]},
+      {"role":"gridcell","children":[
+        "shop"
+      ]},
+      {"role":"gridcell","children":[
+        "—"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Exists"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"PersistentVolumeClaim/web-data"}
+      ]},
+      {"role":"gridcell","children":[
+        "shop"
+      ]},
+      {"role":"gridcell","children":[
+        "Helm keeps it when it uninstalls the release"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Exists"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"ClusterRole/web"}
+      ]},
+      {"role":"gridcell","children":[
+        "—"
+      ]},
+      {"role":"gridcell","children":[
+        "—"
+      ]}
+    ]}
+  ]}
+]

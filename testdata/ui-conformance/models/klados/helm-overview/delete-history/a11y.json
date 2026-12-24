@@ -1,0 +1,8 @@
+[
+  {"role":"dialog","name":"Delete the history of web?","children":[
+    {"role":"heading","name":"Delete the history of web?","level":2},
+    "Deletes the 4 revisions that Helm kept. It cannot be rolled back then.",
+    {"role":"button","name":"Cancel"},
+    {"role":"button","name":"Delete the history"}
+  ]}
+]

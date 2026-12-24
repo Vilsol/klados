@@ -6,16 +6,19 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/MarvinJWendt/testza"
+	"github.com/go-gui-org/go-gui/gui"
 	chart "helm.sh/helm/v4/pkg/chart/v2"
 	"helm.sh/helm/v4/pkg/release/common"
 	release "helm.sh/helm/v4/pkg/release/v1"
 
 	"github.com/Vilsol/klados/internal/helm"
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/ui/shell"
 	"github.com/Vilsol/klados/internal/ui/uitest"
@@ -90,28 +93,43 @@ func TestAUserAtAHelmRelease(t *testing.T) {
 		})
 	}
 
+	shots := func(name string) {
+		if os.Getenv("NATIVE_SCREENSHOTS") == "" {
+			return
+		}
+		for _, width := range []int{700, 1280} {
+			r.resize(width, 1000)
+			for theme, colours := range map[string]gui.Theme{"light": look.ThemeLight, "dark": look.ThemeDark} {
+				r.w.SetTheme(colours)
+				r.shot(fmt.Sprintf("native-%s-%d-%s", name, width, theme), 1)
+			}
+		}
+		r.w.SetTheme(look.ThemeDark)
+		r.settle()
+	}
+
 	u.check("what the release is", func(u *user) {
 		says(u, "Deployed", "shop 1.2.0", "The shop of the fake cluster")
-		u.client.shot("helm-overview", 1)
+		shots("overview")
 	})
 	u.check("what it has, and what the cluster lacks of it", func(u *user) {
 		u.click("tab", "Notes")
 		says(u, "Thank you for installing shop.")
 		u.click("tab", "Hooks")
 		says(u, "Pod/shop-test")
-		u.client.shot("helm-hooks", 1)
+		shots("hooks")
 		u.click("tab", "Resources")
 		says(u, "1 object of 2 is missing in the cluster", "Secret/shop")
-		u.client.shot("helm-resources", 1)
+		shots("resources")
 	})
 	u.check("values are hidden until the user asks", func(u *user) {
 		u.click("tab", "Manifest")
 		says(u, "password: ••••••••")
 		testza.AssertNotContains(u, u.outline(), "hunter2")
-		u.client.shot("helm-manifest", 1)
+		shots("manifest")
 		u.click("tab", "Values")
 		says(u, "dsn: ••••••••")
-		u.client.shot("helm-values", 1)
+		shots("values")
 		u.click("button", "Show values")
 		says(u, "pg://shop:hunter2@db")
 		u.press("Escape")
@@ -119,33 +137,33 @@ func TestAUserAtAHelmRelease(t *testing.T) {
 	})
 	u.check("the revisions, compared", func(u *user) {
 		u.click("tab", "History")
-		u.sees("button", "Compare with…")
-		u.client.shot("helm-history", 1)
-		u.click("button", "Compare with…")
+		u.sees("button", "Compare 2 with…")
+		shots("history")
+		u.click("button", "Compare 2 with…")
 		says(u, "tier: back", "tier: front")
 		testza.AssertNotContains(u, u.outline(), "hunter2")
-		u.client.shot("helm-compare", 1)
+		shots("compare")
 		u.press("Escape")
 		u.misses("dialog", "Revision 2 of shop, compared")
 	})
 	u.check("a rollback says what it does, and does it", func(u *user) {
-		u.click("button", "Roll back to it…")
+		u.click("button", "Roll back to 1…")
 		says(u, "What happens to its objects (3)", "shop-old")
-		u.client.shot("helm-roll-back", 1)
+		shots("roll-back")
 		u.click("button", "Roll back to revision 1")
 		u.until("the object that it creates", func() bool { return h.has("configmaps/shop-old") })
 		says(u, "Rollback to 1")
 		u.click("tab", "Overview")
 		says(u, "Roll back shop to revision 1: done")
-		u.client.shot("helm-rolled-back", 1)
+		shots("rolled-back")
 	})
 	u.check("an uninstall says what it deletes, and does it", func(u *user) {
 		u.click("button", "Uninstall…")
 		says(u, "Deletes 2 objects of the cluster")
-		u.client.shot("helm-uninstall", 1)
+		shots("uninstall")
 		u.click("button", "Uninstall")
 		u.until("the objects to be gone", func() bool { return !h.has("configmaps/shop") && !h.has("secrets/sh.helm.release.v1.shop.v1") })
 		says(u, "Uninstall shop")
-		u.client.shot("helm-uninstalled", 1)
+		shots("uninstalled")
 	})
 }
