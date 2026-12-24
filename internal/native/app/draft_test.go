@@ -316,25 +316,6 @@ spec:
   replicas: 9
 `
 
-// The fields that others manage are named, and are taken over only if the user
-// says so.
-func TestApply_FieldsOfOthers(t *testing.T) {
-	cluster := two()
-	cluster["prod"].Count[synthetic.GVRDeployments] = 1
-	u, prod := writer(t, cluster)
-	prod.Wrap(managed)
-	u.desk.clipboard = scaled + "---\n" + twoObjects
-	u.press("Ctrl+O", "Ctrl+V", "Ctrl+Enter")
-	u.reads("item", "Deployment ns-000/app-0000000", "would change what others manage: kube-controller-manager: spec.replicas")
-	u.sees("group", "Apply 2 objects to prod?")
-	u.sees("group", "Managed by others: kube-controller-manager: spec.replicas")
-	u.click("checkbox", "Take over a field that another manages")
-	u.click("button", "Apply 3 objects")
-	u.reads("item", "Deployment ns-000/app-0000000", "changed")
-	u.sees("group", "Applied in prod")
-	testza.AssertLen(t, prod.Writes(), 3)
-}
-
 // What the user stops is not sent, and what is on its way is not forgotten.
 func TestApply_Stopped(t *testing.T) {
 	u, prod := writer(t, two())

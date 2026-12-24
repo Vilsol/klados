@@ -14,11 +14,11 @@ import (
 	"github.com/Vilsol/klados/internal/desktop/portal"
 	"github.com/Vilsol/klados/internal/native/look"
 	text "github.com/Vilsol/klados/internal/native/widgets/editor"
-	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/manifest"
 	"github.com/Vilsol/klados/internal/ui/shell"
+	"github.com/Vilsol/klados/internal/ui/yamledit"
 )
 
 const (
@@ -43,10 +43,12 @@ type draft struct {
 
 	text  *text.Editor
 	stage manifest.Stage
-	// at is the item whose changes are shown, and diff shows them, nil for none.
+	// at is the item whose changes are shown, and diff shows those of, nil for none.
 	at   int
-	of   *manifest.Item
+	of   *yamledit.Line
 	diff *text.Editor
+	// seen is what had the keyboard in its parts (kept).
+	seen [2]string
 	// forms are those that plugins have for the kind, and maker is the one that
 	// was chosen.
 	forms []createForm
@@ -228,6 +230,10 @@ func (f *draft) changed(w *gui.Window) {
 	if f.m.Stage != f.stage {
 		if f.stage = f.m.Stage; f.stage != manifest.Sending {
 			f.at = 0
+			if asked := f.m.Asked(); f.stage == manifest.Asking && len(asked) > 0 {
+				f.at = slices.Index(f.m.Items, asked[0])
+				reveal(w, draftID+"rows", f.at)
+			}
 		}
 		f.text.SetEditable(w, f.stage == manifest.Writing && !f.led())
 		if f.leaves == nil {
@@ -474,14 +480,22 @@ func (f *draft) items(w *gui.Window, c *look.Colors, width, height float32) []gu
 		buttons = []look.Button{back}
 	case manifest.Asking:
 		title = verb + " " + objects(n) + " " + map[bool]string{true: "in", false: "to"}[m.Create()] + " " + f.cluster + "?"
-		label := verb + " " + objects(n)
+		label := verb
+		if n > 0 {
+			label += " " + objects(n)
+		}
 		untried := m.Untried()
 		if untried > 0 {
 			label += ", " + map[bool]string{true: "untried", false: fmt.Sprint(untried, " untried")}[untried == n]
 		}
 		do := look.Button{ID: draftID + "send", Label: label, On: true, Off: m.Locked(), Do: func(*gui.Window) { m.Send() }}
-		if n == 0 {
+		switch waits := m.Waits(); {
+		case n == 0 && len(m.Asked()) > 0:
+			title, do.Off = takeOver, "say first what becomes of the fields that others manage"
+		case n == 0:
 			title, do.Off = "None of it can be sent to "+f.cluster, "there is nothing that can be sent"
+		case waits > 0:
+			do.Off = "the cluster is still asked about " + objects(waits)
 		}
 		if locked := m.Locked(); locked != "" {
 			why = "Nothing can be sent: " + locked + "."
@@ -492,7 +506,7 @@ func (f *draft) items(w *gui.Window, c *look.Colors, width, height float32) []gu
 		buttons = []look.Button{{ID: draftID + "stop", Label: "Stop", Says: "Stop: send no more of them", Do: f.escape}}
 	case manifest.Done:
 		title = done + " in " + f.cluster
-		if m.Unsent() {
+		if !m.Complete() {
 			title = "Not all of it was done in " + f.cluster
 			buttons = append(buttons, back)
 		}
@@ -502,8 +516,8 @@ func (f *draft) items(w *gui.Window, c *look.Colors, width, height float32) []gu
 		ID: draftID + "title", Sizing: gui.FillFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive,
 		A11YCfg: gui.A11YCfg{A11YLabel: title}, Content: []gui.View{wrappedStrong(title, c.Fg, 15)},
 	}), wrapped(m.Summary(), c.Muted, 12)}
-	if n := m.Conflicts(); n > 0 && m.Stage == manifest.Asking {
-		content = append(content, f.force(c, n))
+	if m.Stage == manifest.Asking {
+		content = append(content, f.others(c)...)
 	}
 	if n := m.Untried(); n > 0 && m.Stage == manifest.Asking {
 		content = append(content, live(draftID+"untried", untriedNote(n), c.Tones[list.Warn].Text))
@@ -512,7 +526,7 @@ func (f *draft) items(w *gui.Window, c *look.Colors, width, height float32) []gu
 		f.at = min(f.at, len(m.Items)-1)
 		shown := min(len(m.Items), max(int(height*0.35/look.Room(draftRow)), 2))
 		content = append(content, f.list(w, c, width, float32(shown)*look.Room(draftRow)))
-		content = append(content, f.framed(c, f.what(w, c, m.Items[f.at])))
+		content = append(content, f.framed(c, f.what(w, c, m.Items[f.at], width-30, height*0.25)))
 	} else {
 		content = append(content, look.Gap())
 	}
@@ -526,30 +540,17 @@ func untriedNote(n int) string {
 	return fmt.Sprint(n, " objects were not tried, so nobody checked what they change. They would be sent as they are shown.")
 }
 
-func (f *draft) force(c *look.Colors, n int) gui.View {
-	label, rest := fmt.Sprintf("Take over %d fields that others manage", n), "Without it their objects are left out."
-	if n == 1 {
-		label, rest = "Take over a field that another manages", "Without it its object is left out."
-	}
-	ink := c.Tones[list.Warn].Text
-	return f.strip(gui.Toggle(gui.ToggleCfg{ID: draftID + "force", Label: label, Selected: f.m.Force, TextStyleLabel: look.PlainStyle(ink, 13), Size: gui.SomeF(14), Radius: gui.RadiusPx(3), OnClick: func(ctx gui.EventCtx) {
-		f.m.Force = !f.m.Force
-		ctx.Window.InvalidateLayout()
-		ctx.Consume()
-	}}), look.Small(rest, c.Muted))
-}
-
 // sign tells the states apart without their colours.
 func sign(i *manifest.Item) (string, list.Tone) {
 	switch i.State {
 	case manifest.Ready:
 		switch {
+		case i.LeftOut():
+			return "!", list.Warn
 		case i.Trial.Untried != "":
 			return "?", list.Info
 		case !i.Trial.Exists:
 			return "+", list.OK
-		case len(i.Trial.Conflicts) > 0:
-			return "!", list.Warn
 		case i.Trial.Lines == nil:
 			return "=", list.Neutral
 		}
@@ -619,37 +620,42 @@ func (f *draft) list(w *gui.Window, c *look.Colors, width, height float32) gui.V
 	})
 }
 
-// what is the change of one object, or what there is to say in its place.
-func (f *draft) what(w *gui.Window, c *look.Colors, i *manifest.Item) gui.View {
-	if i.Trial.Lines == nil || i.Err != nil {
-		return gui.Column(gui.ContainerCfg{ID: draftID + "says", Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PadAll(14), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Content: []gui.View{
-			live(draftID+"why", i.Title()+" "+i.Says(), c.Muted),
-		}})
+// what is the change of one object, or what there is to say in its place, below
+// what others manage of it.
+func (f *draft) what(w *gui.Window, c *look.Colors, i *manifest.Item, width, height float32) gui.View {
+	var content []gui.View
+	if f.m.Stage == manifest.Asking && slices.Contains(f.m.Asked(), i) {
+		content = f.asks(w, c, i, width, height)
 	}
 	untried := i.Trial.Untried != ""
-	if f.of != i {
-		label := "Changes of "
+	switch {
+	case i.LeftOut() && content != nil: // which says it
+	case len(i.Trial.Lines) == 0, i.Err != nil, i.State == manifest.Waiting, i.LeftOut():
+		content = append(content, gui.Column(gui.ContainerCfg{ID: draftID + "says", Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PadAll(14), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Content: []gui.View{
+			live(draftID+"why", i.Title()+" "+i.Says(), c.Muted),
+		}}))
+	default:
 		if untried {
-			label = "What would be sent of "
+			content = append(content, note(draftID+"why", i.Title()+" "+i.Says(), list.Info, c))
 		}
-		f.of, f.diff = i, text.NewDiff(i.Trial.Lines, text.Options{ID: draftID + "diff", Label: label + i.Title()})
+		if lines := &i.Trial.Lines[0]; f.of != lines {
+			label := "Changes of "
+			if untried {
+				label = "What would be sent of "
+			}
+			f.of, f.diff = lines, text.NewDiff(i.Trial.Lines, text.Options{ID: draftID + "diff", Label: label + i.Title()})
+		}
+		content = append(content, f.kept(1, gui.FillFill, look.Room(100), f.diff.View(w)))
 	}
-	if untried {
-		return gui.Column(gui.ContainerCfg{Sizing: gui.FillFill, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Content: []gui.View{
-			note(draftID+"why", i.Title()+" "+i.Says(), list.Info, c), f.diff.View(w),
-		}})
-	}
-	if len(i.Trial.Conflicts) == 0 {
-		return f.diff.View(w)
-	}
-	return gui.Column(gui.ContainerCfg{Sizing: gui.FillFill, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Content: []gui.View{
-		note(draftID+"others", "Managed by others: "+services.Others(i.Trial.Conflicts), list.Warn, c), f.diff.View(w),
-	}})
+	return gui.Column(gui.ContainerCfg{ID: draftID + "what-" + strconv.Itoa(i.Line), Scrollable: true, ScrollMode: gui.ScrollVerticalOnly, Sizing: gui.FillFill, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Content: content})
 }
 
 // question asks whether to give up what was written.
 func (f *draft) question(c *look.Colors) []gui.View {
 	title, text, lose := "Discard what you wrote?", "It was not sent to "+f.cluster+".", "Discard"
+	if slices.ContainsFunc(f.m.Items, (*manifest.Item).Sent) {
+		text = "Not all of it was sent to " + f.cluster + "."
+	}
 	if f.m.Stage == manifest.Sending {
 		title, text, lose = "Leave now?", "Objects are on their way to "+f.cluster+". What was sent may take effect, and the rest is not sent.", "Leave"
 	}

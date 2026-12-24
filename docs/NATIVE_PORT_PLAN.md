@@ -1394,12 +1394,15 @@ Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
   created, changed, so already, failed, uncertain, not sent. Stop, a cluster that
   goes down and one that became read-only end it before the next. None is ever sent
   twice; "Back to the text" and Check show what is there by then.
-- **Fields of others.** The trial names them and who manages them, their objects are
-  left out, and one tick takes the fields over. Only what was named is forced
-  (`services.OthersError`, whose ticket stands for the fields, their managers and
-  values): a conflict that is new since is a failure. The web app asks by the same
-  rules (`ResourceService.ApplyManifest`), only where there is such a conflict, and
-  can leave out the fields alone and apply the rest of the object.
+- **Fields of others.** The trial names them, who manages them, and their values now
+  and after (`ui/manifest/others.go`, drawn by `app/draftothers.go`). The user says
+  for each object, or for all at once, whether it is left out, which it is until
+  then, sent without these fields, or takes them over. For an object without them
+  the cluster is asked once more, so the diff is always the one of what is sent.
+  Only what was named is forced (`services.OthersError`, whose ticket stands for the
+  fields, their managers and values): what others changed or took since is asked
+  about again once the rest was sent. The web app asks by the same rules and in the
+  same words (`ResourceService.ApplyManifest`), with one answer for all objects.
 - **Read-only clusters** have all but the last step, which says why. The gate of the
   connection lets dry runs pass for that, if the call says that it is one
   (`cluster.DryRuns`) and the request has `dryRun=All`; the previews of plugins
@@ -1411,7 +1414,8 @@ Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
   CustomResourceDefinition; a user who may read neither gets no trial either
   (`AppService.keepsDryRuns`, `UntriedError`). Such an object is "not tried", with the
   reason; the question and its button count them, and show all that would be sent.
-  An apply says whether there is one already, and takes nothing over from others.
+  An apply says whether there is one already. If the cluster refuses it for fields of
+  others, the user is asked then.
 - **Nothing typed is lost** without a question: Escape (twice, from within the text),
   Cancel and closing the window ask. With the dialog the text is gone, and it is in no log.
 - **Completion** (Ctrl+Space, or as one types) and hover come from

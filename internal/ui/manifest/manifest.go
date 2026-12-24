@@ -4,7 +4,8 @@
 // as it is typed: its syntax, and against the kinds, their schemas and the
 // namespaces of the cluster. Then the cluster is asked what each object would
 // change (a dry run, which changes nothing), the user is shown that and asked,
-// and the objects go out one after another, each at most once.
+// and the objects go out one after another, each at most once. What becomes of
+// fields that others manage is for the user to say, object by object (Choice).
 //
 // The text holds what the objects hold, the values of Secrets too. It is not
 // for logs, and is gone with the Draft.
@@ -25,6 +26,7 @@ import (
 	"github.com/Vilsol/klados/internal/ui/editor"
 	"github.com/Vilsol/klados/internal/ui/editor/schema"
 	"github.com/Vilsol/klados/internal/ui/yamledit"
+	"github.com/Vilsol/klados/internal/visible"
 )
 
 // Stage of a Draft.
@@ -77,13 +79,24 @@ type Item struct {
 	Line  int
 	State State
 	Err   error
-	// Trial is what it would change, unless its Untried says why the cluster was
-	// not asked.
+	// Trial is what it would change as it is sent now, unless its Untried says why
+	// the cluster was not asked.
 	Trial backend.Trial
+	// Choice is about the Fields. Again: the user was asked before, and something
+	// changed since. Left are fields that an answer to that left out.
+	Choice Choice
+	Again  bool
+	Left   []string
 
 	object map[string]any
 	doc    *yamledit.Doc
-	asked  bool
+	// sends is the object as the user has it now, and all with the Fields, of which
+	// whole is the Trial.
+	sends, all map[string]any
+	whole      backend.Trial
+	end        context.CancelFunc // of the trial that is on its way, nil for none
+	// refused is why the cluster did not take it, if the user is to be asked.
+	refused *services.OthersError
 }
 
 // Title names the object: "Deployment shop/web".
@@ -92,7 +105,7 @@ func (i *Item) Title() string {
 	if i.Namespace != "" {
 		name = i.Namespace + "/" + name
 	}
-	return strings.TrimSpace(i.Kind + " " + name)
+	return visible.Name(strings.TrimSpace(i.Kind + " " + name))
 }
 
 // Options of a Draft.
@@ -122,9 +135,6 @@ type Draft struct {
 	Session *editor.Session
 	Stage   Stage
 	Items   []*Item
-	// Force takes over the fields that others manage. Without it the objects with
-	// a conflict are left out.
-	Force bool
 	// Trouble is why what was asked for last, a check say, did not come to its end,
 	// "" if it did.
 	Trouble string
@@ -140,7 +150,6 @@ type Draft struct {
 	given  string          // the text as it was before the user typed
 	trial  context.Context
 	end    context.CancelFunc // of trial
-	busy   int
 	// waits: a check begins once it is known what the cluster serves.
 	waits   bool
 	stopped bool
@@ -208,9 +217,14 @@ func (d *Draft) Put(text string) {
 	d.Session.Doc.SetCursor(0, false)
 }
 
+// Complete reports whether all of the Items were sent and taken.
+func (d *Draft) Complete() bool {
+	return d.Stage == Done && !slices.ContainsFunc(d.Items, func(i *Item) bool { return i.State != Created && i.State != Changed && i.State != Same })
+}
+
 // Unsent reports whether something that was typed would be lost with the Draft.
 func (d *Draft) Unsent() bool {
-	if d.Stage == Done && !slices.ContainsFunc(d.Items, func(i *Item) bool { return i.State != Created && i.State != Changed && i.State != Same }) {
+	if d.Complete() {
 		return false
 	}
 	text := d.text()
@@ -231,7 +245,7 @@ func (d *Draft) Check() {
 	if d.Stage != Writing || d.Unready() != "" {
 		return
 	}
-	d.Stage, d.Items, d.Force, d.Trouble, d.Session.Refused = Trying, nil, false, "", nil
+	d.Stage, d.Items, d.Trouble, d.Session.Refused = Trying, nil, "", nil
 	d.trial, d.end = context.WithCancel(d.ctx)
 	if d.waits = d.known.Load().kinds == nil; !d.waits {
 		d.begin()
@@ -247,6 +261,7 @@ func (d *Draft) begin() {
 		items, _ := k.items(docs)
 		for _, item := range items {
 			if item.Trial.Untried != "" {
+				item.State = Ready
 				item.Trial.Lines, _ = yamledit.Whole(item.object)
 			}
 		}
@@ -274,42 +289,18 @@ func (d *Draft) read(items []*Item, err error) {
 
 // try asks about the next ones, and then the user.
 func (d *Draft) try() {
+	busy := d.count(func(i *Item) bool { return i.end != nil })
 	for _, item := range d.Items {
-		if item.State != Waiting || item.asked {
+		if item.State != Waiting || item.end != nil || busy == atOnce {
 			continue
 		}
-		if item.Trial.Untried != "" {
-			item.State = Ready
-			continue
+		if d.ask(item); item.end != nil {
+			busy++
 		}
-		if d.busy == atOnce {
-			break
-		}
-		item.asked = true
-		d.busy++
-		ctx := d.trial
-		d.opt.Backend.Try(ctx, d.opt.Context, item.manifest(d.opt.Create), func(t backend.Trial, err error) {
-			d.busy--
-			if down(err) {
-				d.Back()
-				d.Trouble = "The cluster could not be asked: " + err.Error()
-				d.opt.Changed()
-				return
-			}
-			if item.Trial, item.State = t, Ready; err != nil {
-				item.State, item.Err = Barred, item.doc.Locate(err)
-			}
-			d.try()
-			d.opt.Changed()
-		})
 	}
-	if d.busy == 0 {
+	if d.Stage == Trying && d.Waits() == 0 {
 		d.Stage = Asking
 	}
-}
-
-func (i *Item) manifest(create bool) backend.Manifest {
-	return backend.Manifest{GVR: i.GVR, Object: i.object, Create: create}
 }
 
 func down(err error) bool {
@@ -318,14 +309,7 @@ func down(err error) bool {
 }
 
 // Tried is how many Items the cluster was asked about, or are not to be.
-func (d *Draft) Tried() (n int) {
-	for _, item := range d.Items {
-		if item.State != Waiting {
-			n++
-		}
-	}
-	return n
-}
+func (d *Draft) Tried() int { return len(d.Items) - d.Waits() }
 
 // Back goes back to the text, with what is wrong with it.
 func (d *Draft) Back() {
@@ -344,7 +328,7 @@ func (d *Draft) Back() {
 			}
 		}
 	}
-	d.Stage, d.Items, d.Trouble, d.busy, d.waits = Writing, nil, "", 0, false
+	d.Stage, d.Items, d.Trouble, d.waits = Writing, nil, "", false
 	d.opt.Changed()
 }
 
@@ -358,18 +342,10 @@ func (d *Draft) Untried() (n int) {
 	return n
 }
 
-// Conflicts are the fields of others that the Items would change.
-func (d *Draft) Conflicts() (n int) {
-	for _, item := range d.Items {
-		n += len(item.Trial.Conflicts)
-	}
-	return n
-}
-
 // Sendable are the Items that Send sends.
 func (d *Draft) Sendable() (out []*Item) {
 	for _, item := range d.Items {
-		if item.State == Ready && (d.Force || len(item.Trial.Conflicts) == 0) {
+		if item.State == Ready && !item.LeftOut() {
 			out = append(out, item)
 		}
 	}
@@ -382,13 +358,8 @@ func (d *Draft) Locked() string { return d.opt.Locked() }
 // Send sends them, one after another.
 func (d *Draft) Send() {
 	items := d.Sendable()
-	if d.Stage != Asking || len(items) == 0 || d.Locked() != "" {
+	if d.Stage != Asking || len(items) == 0 || d.Waits() > 0 || d.Locked() != "" {
 		return
-	}
-	for _, item := range d.Items {
-		if item.State == Ready && !slices.Contains(items, item) {
-			item.State, item.Err = Barred, errors.New("it has fields that others manage")
-		}
 	}
 	d.Stage, d.stopped = Sending, false
 	d.send(items)
@@ -403,13 +374,16 @@ func (d *Draft) send(items []*Item) {
 		for _, item := range items {
 			item.State = Unsent
 		}
-		d.Stage = Done
+		if d.Stage = Done; !d.stopped {
+			d.askAgain()
+		}
 		return
 	}
 	item := items[0]
 	item.State = Underway
 	d.opt.Backend.Send(d.opt.Window, d.opt.Context, item.manifest(d.opt.Create), item.Trial.Ticket, func(k backend.Kept, err error) {
 		_, unsure := errors.AsType[*cluster.UncertainWriteError](err)
+		others, asks := errors.AsType[*services.OthersError](err)
 		switch {
 		case err == nil && !item.Trial.Exists:
 			item.State = Created
@@ -417,6 +391,8 @@ func (d *Draft) send(items []*Item) {
 			item.State = Same
 		case err == nil:
 			item.State = Changed
+		case asks:
+			item.State, item.refused, err = Unsent, others, errors.New(visible.Name(others.Error()))
 		case unsure:
 			item.State = Unsure
 		case down(err), errors.Is(err, services.ErrReadOnly):
@@ -430,7 +406,7 @@ func (d *Draft) send(items []*Item) {
 			item.Name = k.Name // the cluster may have made one up
 		}
 		d.send(items[1:])
-		if d.Stage == Done && !d.Unsent() && d.opt.Made != nil {
+		if d.Complete() && d.opt.Made != nil {
 			d.opt.Made(d.Items)
 		}
 		d.opt.Changed()
@@ -440,7 +416,7 @@ func (d *Draft) send(items []*Item) {
 // Summary says what the Items come to: "2 new, 1 changed, 3 as they are".
 func (d *Draft) Summary() string {
 	count := map[string]int{}
-	order := []string{"new", "created", "changed", "as they are", "unchanged", "not tried", "with fields of others", "refused", "failed", "uncertain", "not sent"}
+	order := []string{"new", "created", "changed", "as they are", "unchanged", "not tried", "left out", "refused", "failed", "uncertain", "not sent"}
 	for _, item := range d.Items {
 		count[item.word()]++
 	}
@@ -457,12 +433,12 @@ func (i *Item) word() string {
 	switch i.State {
 	case Ready:
 		switch {
+		case i.LeftOut():
+			return "left out"
 		case i.Trial.Untried != "":
 			return "not tried"
 		case !i.Trial.Exists:
 			return "new"
-		case len(i.Trial.Conflicts) > 0:
-			return "with fields of others"
 		case i.Trial.Lines == nil:
 			return "as they are"
 		}
@@ -493,27 +469,28 @@ func (i *Item) Says() string {
 	case Underway:
 		return "on its way"
 	case Ready:
+		out := "would be changed"
 		switch {
+		case i.LeftOut():
+			return "is left out, as it would change what others manage: " + visible.Name(services.Others(i.Fields()))
 		case i.Trial.Untried != "" && i.Trial.Exists:
-			return "not tried, and there is one already: " + i.Trial.Untried
+			out = "not tried, and there is one already: " + i.Trial.Untried
 		case i.Trial.Untried != "":
-			return "not tried: " + i.Trial.Untried
+			out = "not tried: " + i.Trial.Untried
 		case !i.Trial.Exists:
-			return "would be created"
-		case len(i.Trial.Conflicts) > 0:
-			return "would change what others manage: " + services.Others(i.Trial.Conflicts)
+			out = "would be created"
 		case i.Trial.Lines == nil:
-			return "stays as it is"
+			out = "stays as it is"
 		}
-		return "would be changed"
+		return out + i.how()
 	case Barred:
 		return "is left out: " + yamledit.Reason(i.Err)
 	case Created:
 		return "created"
 	case Changed:
-		return "changed"
+		return "changed" + i.how()
 	case Same:
-		return "was so already"
+		return "was so already" + i.how()
 	case Failed:
 		return "failed: " + yamledit.Reason(i.Err)
 	case Unsure:

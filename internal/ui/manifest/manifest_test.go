@@ -271,42 +271,6 @@ func TestApply_Refused(t *testing.T) {
 	testza.AssertEqual(t, []string{"PATCH " + theDeployment, "PATCH " + theNode}, w.a.Writes())
 }
 
-// The fields of others are left to them, unless the user takes them.
-func TestApply_FieldsOfOthers(t *testing.T) {
-	w := write(t, true, Options{})
-	w.status(409, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Conflict","code":409,"message":"Apply failed with 2 conflicts","details":{"causes":[{"reason":"FieldManagerConflict","message":"conflict with \"hpa\" using apps/v1","field":".spec.replicas"},{"reason":"FieldManagerConflict","message":"conflict with \"hpa\" using apps/v1","field":".spec.paused"}]}}`, func(r *http.Request) bool {
-		return r.Method == http.MethodPatch && r.URL.Path == theDeployment && r.URL.Query().Get("force") != "true"
-	})
-	w.types(several)
-	w.checked()
-	testza.AssertEqual(t, "Deployment ns-000/app-0000000 would change what others manage: hpa: spec.replicas, spec.paused", w.says()[0])
-	testza.AssertEqual(t, 2, w.Conflicts())
-	testza.AssertLen(t, w.Sendable(), 2)
-	w.sent()
-	testza.AssertEqual(t, "Deployment ns-000/app-0000000 is left out: it has fields that others manage", w.says()[0])
-	w.Back()
-	w.checked()
-	w.Force = true
-	testza.AssertLen(t, w.Sendable(), 3)
-	w.sent()
-	testza.AssertEqual(t, "1 changed, 2 unchanged", w.Summary())
-}
-
-// Only what was asked about is taken over: fields that somebody took since are
-// not.
-func TestApply_TakenSince(t *testing.T) {
-	w := write(t, true, Options{})
-	w.types(several)
-	w.checked()
-	w.status(409, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Conflict","code":409,"message":"Apply failed with 1 conflict"}`, func(r *http.Request) bool {
-		return r.Method == http.MethodPatch && r.URL.Path == theDeployment && r.URL.Query().Get("force") != "true"
-	})
-	w.Force = true
-	w.sent()
-	testza.AssertEqual(t, "Deployment ns-000/app-0000000 failed: Apply failed with 1 conflict", w.says()[0])
-	testza.AssertEqual(t, "2 created, 1 failed", w.Summary())
-}
-
 func TestApply_StopAndOutage(t *testing.T) {
 	w := write(t, true, Options{})
 	w.types(several)

@@ -93,6 +93,12 @@ func TestTryApply_NamesWhoManagesWhat(t *testing.T) {
 	must(t, err)
 	testza.AssertEqual(t, []services.FieldConflict{{Field: "spec.replicas", Manager: "autoscaler", From: "5", To: "2"}}, trial.Conflicts)
 	testza.AssertEqual(t, int32(5), *a.deployment(ns).Spec.Replicas)
+	rest, err := services.Without(deployments, object(t, in(ns, web)), []string{"spec.replicas"})
+	must(t, err)
+	left, err := a.Resource.TryApply(a.id, deployments, rest)
+	must(t, err)
+	testza.AssertLen(t, left.Conflicts, 0)
+	testza.AssertEqual(t, int64(5), left.Result["spec"].(map[string]any)["replicas"])
 
 	_, err = a.Resource.ApplyObject(a.id, deployments, obj, "")
 	testza.AssertTrue(t, apierrors.IsConflict(err))

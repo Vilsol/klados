@@ -337,8 +337,7 @@ func (k kindResolver) find(o *manifestObject) error {
 	case o.Namespace == "":
 		return fmt.Errorf("%s %s has no metadata.namespace", o.Kind, o.Name)
 	}
-	o.object = asStored(gvr, o.object)
-	if err := leaveOut(o.object, o.answer.Left); err != nil {
+	if o.object, err = Without(gvr, o.object, o.answer.Left); err != nil {
 		return err
 	}
 	o.GVR = gvr
