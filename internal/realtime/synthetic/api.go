@@ -150,10 +150,12 @@ func (l *listing) writeTo(w io.Writer) error {
 			b = append(b, ',')
 		}
 		at := len(b)
-		b = l.c.render(b, o, l.meta, l.ct)
+		var rendered counter
+		b = l.c.render(b, o, l.meta, &rendered)
 		if !l.q.labelsMatch(b[at:]) {
 			continue
 		}
+		l.ct.sent(&rendered)
 		n++
 		if _, err := bw.Write(b); err != nil {
 			return err

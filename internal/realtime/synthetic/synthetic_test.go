@@ -271,7 +271,9 @@ func TestHandlerHonoursLabelSelectors(t *testing.T) {
 	}
 	testza.AssertLen(t, names(""), 5)
 	testza.AssertLen(t, names("tier=backend"), 5)
+	sent := c.Stats()["pods list full"].Objects
 	testza.AssertLen(t, names("tier=backend,klados.io/purpose=pvc-browser"), 0)
+	testza.AssertEqual(t, sent, c.Stats()["pods list full"].Objects, "what no selector lets out was not sent")
 	testza.AssertLen(t, names("tier!=backend"), 0)
 
 	res, err := http.Get(srv.URL + "/api/v1/pods?labelSelector=" + url.QueryEscape("a=(b"))
@@ -543,4 +545,16 @@ func TestParseSpecTwinKubeconfig(t *testing.T) {
 	testza.AssertContains(t, cfg.String(), "twin_kubeconfig=true")
 	_, err = synthetic.ParseSpec("pods=10,twin_kubeconfig=maybe")
 	testza.AssertNotNil(t, err)
+}
+
+func TestCreateInANamespace(t *testing.T) {
+	c := synthetic.New(synthetic.Config{Namespaces: 2})
+	srv := httptest.NewServer(c.Handler())
+	defer srv.Close()
+	for namespace, want := range map[string]int{"default": http.StatusCreated, "ns-001": http.StatusCreated, "nowhere": http.StatusNotFound} {
+		res, err := http.Post(srv.URL+"/api/v1/namespaces/"+namespace+"/configmaps?dryRun=All", "application/json", strings.NewReader(`{"metadata": {"name": "a"}}`))
+		testza.AssertNoError(t, err)
+		_ = res.Body.Close()
+		testza.AssertEqual(t, want, res.StatusCode, namespace)
+	}
 }

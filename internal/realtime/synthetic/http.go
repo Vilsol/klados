@@ -617,10 +617,12 @@ func (c *Cluster) serveWatch(w http.ResponseWriter, r *http.Request, q query, me
 		for _, o := range initial.objs {
 			buf = append(buf[:0], `{"type":"ADDED","object":`...)
 			at := len(buf)
-			buf = c.render(buf, o, meta, ct)
+			var rendered counter
+			buf = c.render(buf, o, meta, &rendered)
 			if !q.labelsMatch(buf[at:]) {
 				continue
 			}
+			ct.sent(&rendered)
 			if _, err := out.Write(append(buf, "}\n"...)); err != nil {
 				return
 			}
@@ -659,10 +661,12 @@ func (c *Cluster) serveWatch(w http.ResponseWriter, r *http.Request, q query, me
 		buf = append(buf, typ...)
 		buf = append(buf, `","object":`...)
 		at := len(buf)
-		buf = c.render(buf, o, meta, ct)
+		var rendered counter
+		buf = c.render(buf, o, meta, &rendered)
 		if !q.labelsMatch(buf[at:]) {
 			continue
 		}
+		ct.sent(&rendered)
 		buf = append(buf, "}\n"...)
 		if _, err := out.Write(buf); err != nil {
 			return

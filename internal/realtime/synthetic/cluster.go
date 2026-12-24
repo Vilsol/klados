@@ -615,7 +615,8 @@ func (c *Cluster) create(kind int, namespace string, body map[string]any, dryRun
 	case meta["resourceVersion"] != nil:
 		return nil, errors.New("resourceVersion should not be set on objects to be created")
 	}
-	if _, exists := c.get(kindNamespaces, "", namespace); k.namespaced && !exists {
+	// Every API server has the default one, which is not among the generated ones.
+	if _, exists := c.get(kindNamespaces, "", namespace); k.namespaced && !exists && namespace != "default" {
 		return nil, apierrors.NewNotFound(schemaGR("namespaces"), namespace)
 	}
 	if _, exists := c.get(kind, namespace, name); exists {
