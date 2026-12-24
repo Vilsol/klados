@@ -169,6 +169,29 @@ func TestReflectorAfterResourceVersionsBeganAgain(t *testing.T) {
 	testza.AssertEqual(t, int32(1), tooLarge.Load())
 }
 
+// What a busy API server says to a list is what the list says.
+func TestReflectorSaysThatTheAPIServerIsBusy(t *testing.T) {
+	var busy atomic.Bool
+	busy.Store(true)
+	h := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRPods: 3}, Namespaces: 1}).Handler()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if busy.Load() {
+			w.Header().Set("Retry-After", "1")
+			http.Error(w, "too many requests, please try again later", http.StatusTooManyRequests)
+			return
+		}
+		h.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	conn, err := synthetic.HTTPConnector(srv.URL)
+	testza.AssertNoError(t, err)
+	st := acquire(t, stores(t, conn), synthetic.GVRPods, "")
+	realtimetest.Eventually(t, "the word of it", func() bool { return st.Status().State == realtime.StateError })
+	testza.AssertContains(t, st.Status().Message, "too many requests")
+	busy.Store(false)
+	realtimetest.Eventually(t, "the pods", func() bool { return count(st) == 3 })
+}
+
 func TestRenderedPodLooksLikeTheAppendixPod(t *testing.T) {
 	c := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRPods: 10, synthetic.GVRNodes: 2}, Namespaces: 2})
 	srv := httptest.NewServer(c.Handler())
