@@ -157,7 +157,7 @@
             </button>
             <button
               type="button"
-              class="p-1 mr-2 rounded text-muted hover:text-destructive opacity-0 group-hover:opacity-100 transition-opacity"
+              class="p-1 mr-2 rounded text-muted hover:text-destructive opacity-0 focus-visible:opacity-100 group-hover:opacity-100 transition-opacity"
               title="Delete filter"
               onclick={(e) => { e.stopPropagation(); deleteFilter(filter) }}
             >

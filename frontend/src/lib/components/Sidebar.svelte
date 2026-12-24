@@ -477,7 +477,7 @@
               <button
                 type="button"
                 onclick={() => stopForward(fwd.id)}
-                class="p-0.5 rounded text-muted hover:text-fg opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
+                class="p-0.5 rounded text-muted hover:text-fg opacity-0 focus-visible:opacity-100 group-hover:opacity-100 transition-opacity shrink-0"
                 title="Stop"
                 aria-label="Stop port forward {fwd.id}"
               >
