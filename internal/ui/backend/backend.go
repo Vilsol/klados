@@ -443,6 +443,8 @@ type Kind struct {
 	GVR        string
 	Kind       string
 	Namespaced bool
+	// Unlisted: there is no list of the kind, as of a TokenReview.
+	Unlisted bool
 }
 
 // Object is one object as a watch sees it.
