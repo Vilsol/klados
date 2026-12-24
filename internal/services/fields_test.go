@@ -65,6 +65,33 @@ spec:
 	testza.AssertNil(t, o["spec"])
 }
 
+// Every field is the one that it was before the first was taken out.
+func TestLeaveOut_ItemsByIndex(t *testing.T) {
+	const obj = `
+spec:
+  args: [a, b, c, d, e, f, g, h, i, j, k, l]
+  containers:
+  - {name: a, image: "a:1"}
+  - {name: b, image: "b:1", tty: true}
+  - {name: c, image: "c:1"}
+`
+	for _, c := range []struct {
+		fields []string
+		want   string
+	}{
+		{[]string{"spec.args[0]", "spec.args[2]", "spec.args[10]"}, `["b","d","e","f","g","h","i","j","l"]`},
+		{[]string{"spec.args[10]", "spec.args[2]", "spec.args[0]"}, `["b","d","e","f","g","h","i","j","l"]`},
+		{[]string{"spec.args[1]", `spec.args[="b"]`}, `["a","c","d","e","f","g","h","i","j","k","l"]`},
+	} {
+		o := parsed(t, obj)
+		testza.AssertNoError(t, leaveOut(o, c.fields))
+		testza.AssertEqual(t, c.want, jsonText(fieldValue(o, ".spec.args")), c.fields)
+	}
+	o := parsed(t, obj)
+	testza.AssertNoError(t, leaveOut(o, []string{"spec.containers[0]", "spec.containers[1].image", `spec.containers[name="b"].name`, "spec.containers[1].tty", "spec.containers[2].image"}))
+	testza.AssertEqual(t, `[{},{"name":"c"}]`, jsonText(fieldValue(o, ".spec.containers")))
+}
+
 // Of long values the question has the part that differs.
 func TestShown(t *testing.T) {
 	long := strings.Repeat("x", 5000)

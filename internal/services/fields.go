@@ -1,6 +1,7 @@
 package services
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -111,18 +112,24 @@ func fieldValue(obj map[string]any, field string) any {
 	return nil
 }
 
-// leaveOut takes fields out of obj. One that is not there is an error, unless it
-// went with another.
+// leaveOut takes fields out of obj. One that is not there is an error.
 func leaveOut(obj map[string]any, fields []string) error {
-	for _, field := range fields {
-		if _, ok := stepsTo(obj, "."+field); !ok {
+	paths := make([][]string, len(fields))
+	for i, field := range fields {
+		var ok bool
+		if paths[i], ok = stepsTo(obj, "."+field); !ok {
 			return fmt.Errorf("%s cannot be left out, as it was not found in the object", field)
 		}
 	}
-	for _, field := range fields {
-		if steps, ok := stepsTo(obj, "."+field); ok {
-			without(obj, steps)
-		}
+	// The last item of a list first, and what is in an item before the item, so
+	// that no path changes before its turn.
+	slices.SortFunc(paths, func(a, b []string) int {
+		return slices.CompareFunc(b, a, func(b, a string) int {
+			return cmp.Or(cmp.Compare(len(b), len(a)), strings.Compare(b, a))
+		})
+	})
+	for _, path := range slices.CompactFunc(paths, slices.Equal) {
+		without(obj, path)
 	}
 	return nil
 }
