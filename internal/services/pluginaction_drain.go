@@ -112,18 +112,17 @@ var drainStatus = map[DrainOutcome]ActionStatus{
 	DrainSucceeded: ActionDone, DrainFailed: ActionFailed, DrainCancelled: ActionCancelled, DrainReadOnly: ActionFailed, DrainDisconnected: ActionFailed,
 }
 
-// drainReported brings the operation of a drain up to date.
+// drainReported brings the operation of a drain up to date. Pods that leave at
+// the same time report at the same time: the report is read under the lock of the
+// operations, so that an older one never comes over a newer one.
 func (s *PluginService) drainReported(contextName, nodeName string) {
-	r, ok := s.drain.Report(contextName, nodeName)
-	op := s.runningDrain(contextName, nodeName)
-	if !ok || op == nil {
+	running := s.runningDrain(contextName, nodeName)
+	if running == nil {
 		return
 	}
-	if !r.Active {
-		op.ended(ActionResult{Status: drainStatus[r.Outcome], Message: r.Message})
-		return
-	}
-	s.changeOperation(op.ID, func(op *operation) {
+	var r DrainReport
+	s.changeOperation(running.ID, func(op *operation) {
+		r, _ = s.drain.Report(contextName, nodeName)
 		op.Steps = r.Gone
 		if r.Pods > 0 {
 			done := float64(r.Gone) / float64(r.Pods)
@@ -134,6 +133,9 @@ func (s *PluginService) drainReported(contextName, nodeName string) {
 			op.Message = plainLine(r.Log[n-1], 300)
 		}
 	})
+	if r.Outcome != "" {
+		running.ended(ActionResult{Status: drainStatus[r.Outcome], Message: r.Message})
+	}
 }
 
 func (s *PluginService) runningDrain(contextName, nodeName string) *operation {
