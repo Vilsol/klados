@@ -273,21 +273,30 @@ func desktopMain(assets embed.FS) (err error) {
 	win.RegisterHook(events.Linux.WindowLoadFinished, func(*application.WindowEvent) { confirmRenderer() })
 
 	// Persist main-window geometry so the next launch restores it.
-	saveGeometry := func() {
-		w, h := win.Size()
-		x, y := win.Position()
-		sess.Update(func(s *session.Session) { s.Window = session.WindowState{X: x, Y: y, Width: w, Height: h} })
-		_ = sess.Save()
-	}
-	win.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) { saveGeometry() })
+	win.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) { saveGeometry(win, sess) })
 
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		quitOnSignal(ctx, func() {
-			saveGeometry() // Quit runs no WindowClosing hook
+			saveGeometry(win, sess) // Quit runs no WindowClosing hook
 			app.Quit()
 		}, func() { logFile.Close(errors.New("quitting took too long")) })
 	})
 	return app.Run()
+}
+
+// saveGeometry keeps where the window is. One that is closed already, when a signal
+// comes while klados is quitting, is nowhere: what its closing saved stays.
+func saveGeometry(win interface {
+	Size() (int, int)
+	Position() (int, int)
+}, sess *session.Session) {
+	w, h := win.Size()
+	if w <= 0 || h <= 0 {
+		return
+	}
+	x, y := win.Position()
+	sess.Update(func(s *session.Session) { s.Window = session.WindowState{X: x, Y: y, Width: w, Height: h} })
+	_ = sess.Save()
 }
 
 // quitTimeout is how long klados may take to end after a signal. Helm alone may have
