@@ -9,7 +9,7 @@ import (
 type PodEnricher struct{}
 
 func (e *PodEnricher) Enrich(_ string, obj *unstructured.Unstructured) error {
-	containerStatuses, _, _ := unstructured.NestedSlice(obj.Object, "status", "containerStatuses")
+	containerStatuses := list(obj.Object, "status", "containerStatuses")
 
 	ready := 0
 	restarts := int64(0)
@@ -34,7 +34,7 @@ func (e *PodEnricher) Enrich(_ string, obj *unstructured.Unstructured) error {
 
 	total := len(containerStatuses)
 	if total == 0 {
-		specContainers, _, _ := unstructured.NestedSlice(obj.Object, "spec", "containers")
+		specContainers := list(obj.Object, "spec", "containers")
 		total = len(specContainers)
 	}
 
@@ -42,9 +42,9 @@ func (e *PodEnricher) Enrich(_ string, obj *unstructured.Unstructured) error {
 	_ = unstructured.SetNestedField(obj.Object, restarts, "status", "restartCount")
 	_ = unstructured.SetNestedField(obj.Object, computePodStatus(obj), "status", "statusDisplay")
 
-	specInit, _, _ := unstructured.NestedSlice(obj.Object, "spec", "initContainers")
-	specMain, _, _ := unstructured.NestedSlice(obj.Object, "spec", "containers")
-	specEph, _, _ := unstructured.NestedSlice(obj.Object, "spec", "ephemeralContainers")
+	specInit := list(obj.Object, "spec", "initContainers")
+	specMain := list(obj.Object, "spec", "containers")
+	specEph := list(obj.Object, "spec", "ephemeralContainers")
 	count := int64(len(specInit) + len(specMain) + len(specEph))
 	_ = unstructured.SetNestedField(obj.Object, count, "status", "containerCount")
 	return nil

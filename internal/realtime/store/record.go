@@ -63,7 +63,7 @@ func blank(obj map[string]any, field string) int {
 
 // internMax bounds an interner; past it the tables restart, so values no
 // longer in use cannot accumulate. Records keep the strings they hold.
-const internMax = 1 << 16
+const internMax = 1 << 12
 
 // interner deduplicates the strings and label sets many Records share
 // (namespaces, label keys and values, owner UIDs, status cells). Each ingest
@@ -90,7 +90,7 @@ func (in *interner) decode(raw []byte) (map[string]any, error) {
 }
 
 func (in *interner) str(s string) string {
-	if s == "" || len(s) > 128 {
+	if s == "" || len(s) > 256 {
 		return s
 	}
 	if v, ok := in.strs[s]; ok {
@@ -182,8 +182,8 @@ func (in *interner) ownerUIDs(v any) []string {
 
 func (in *interner) cells(cells []realtime.Cell) []realtime.Cell {
 	for i, c := range cells {
-		if c.Kind() == realtime.CellString && len(c.Str()) <= 64 {
-			cells[i] = realtime.StringCell(in.str(c.Str()))
+		if c.Kind() == realtime.CellString && len(c.Str()) <= 64 || c.Kind() == realtime.CellJSON {
+			cells[i] = c.WithStr(in.str(c.Str()))
 		}
 	}
 	return cells

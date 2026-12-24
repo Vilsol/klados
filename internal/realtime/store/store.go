@@ -4,6 +4,7 @@ import (
 	"context"
 	"hash/maphash"
 	"maps"
+	"runtime"
 	"slices"
 	"strconv"
 	"sync"
@@ -1028,6 +1029,20 @@ func (st *Store) shutdown() {
 	st.mu.Unlock()
 	st.parent.budget.add(-freed)
 	st.parent.kickBudget()
+	if freed > collectAbove {
+		go collect()
+	}
+}
+
+// collectAbove is the size of a Store whose end is worth a collection.
+const collectAbove = 16 << 20
+
+// collect returns the memory of what is gone to the system: in an idle
+// process the next collection is up to two minutes away, and the runtime
+// gives back only what the collection before the last did not need.
+func collect() {
+	runtime.GC()
+	runtime.GC()
 }
 
 // dropObjects switches the Store to rows-only mode (section 3.3): new

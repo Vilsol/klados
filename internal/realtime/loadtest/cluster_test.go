@@ -265,8 +265,12 @@ func TestClusterPage(t *testing.T) {
 	s.run("back", func() { leave = openPage(ctx, t, deps, ids["one"], n) })
 	leave()
 	leaveTwo()
-	for range *minutes {
-		s.run("left for a minute", func() { time.Sleep(time.Minute) })
+	// Without a collection of the test's own, which would hide a missing one.
+	left := time.Now()
+	for time.Since(left) < time.Duration(*minutes)*time.Minute {
+		now, _ := rss(false)
+		fmt.Fprintf(&s.out, "%4.0f s after leaving %7.0f MB rss\n", time.Since(left).Seconds(), float64(now)/1e6)
+		time.Sleep(15 * time.Second)
 	}
 	fmt.Fprintf(&s.out, "%+v\n", deps.Realtime.Engine.Cache.Stats())
 }

@@ -15,8 +15,8 @@ func computePodStatus(obj *unstructured.Unstructured) string {
 		status = reason
 	}
 
-	specInit, _, _ := unstructured.NestedSlice(obj.Object, "spec", "initContainers")
-	initStatuses, _, _ := unstructured.NestedSlice(obj.Object, "status", "initContainerStatuses")
+	specInit := list(obj.Object, "spec", "initContainers")
+	initStatuses := list(obj.Object, "status", "initContainerStatuses")
 
 	initializing := false
 	for i, raw := range initStatuses {
@@ -100,9 +100,15 @@ func computePodStatus(obj *unstructured.Unstructured) string {
 	return status
 }
 
+// list is the list at path, or nil. It is the object's own: only to read.
+func list(obj map[string]any, path ...string) []any {
+	v, _, _ := unstructured.NestedFieldNoCopy(obj, path...)
+	l, _ := v.([]any)
+	return l
+}
+
 func mainStatuses(obj *unstructured.Unstructured) []any {
-	s, _, _ := unstructured.NestedSlice(obj.Object, "status", "containerStatuses")
-	return s
+	return list(obj.Object, "status", "containerStatuses")
 }
 
 func isRestartableInit(specInit []any, i int) bool {
@@ -117,7 +123,7 @@ func isRestartableInit(specInit []any, i int) bool {
 }
 
 func conditionTrue(obj *unstructured.Unstructured, condType string) bool {
-	conds, _, _ := unstructured.NestedSlice(obj.Object, "status", "conditions")
+	conds := list(obj.Object, "status", "conditions")
 	for _, raw := range conds {
 		c, ok := raw.(map[string]any)
 		if !ok {
