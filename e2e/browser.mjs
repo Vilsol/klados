@@ -2957,7 +2957,6 @@ async function secretsPlanChecks(browser) {
     return s["secrets list metadata"]?.requests >= 1 && s;
   }, 10_000).catch(() => ({}));
   const before = payloadBytes(probe);
-  const probed = probe["secrets list metadata"]?.objects ?? 0;
   console.log(`     before the list: ${before} Helm payload bytes served (the connect probe: ${JSON.stringify(probe["secrets list metadata"] ?? null)})`);
   try {
     await openList(page, SECRETS);
@@ -2973,7 +2972,7 @@ async function secretsPlanChecks(browser) {
       const load = server.log().split("\n").filter((l) => l.includes(" rt.load ") && l.includes(`kind=${SECRETS}`)).map((l) => l.replace(/^.*?rt\.load/, "rt.load").replace(/ network_ms.*/, ""));
       console.log(`     ${load.join("\n     ")}`);
       assert(payloadBytes(stats) === before, `the list served ${payloadBytes(stats) - before} Helm payload bytes: ${JSON.stringify(stats)}`);
-      assert(stats["secrets list metadata"]?.objects - probed === 900, `Helm release Secrets not listed as metadata: ${JSON.stringify(stats)}`);
+      assert(load.some((l) => l.includes(" fidelity=metadata ") && l.includes(" items=900 ")), `Helm release Secrets not listed as metadata: ${load.join("; ")}`);
       // Three revisions of one release.
       await filter(page, "release-00007.");
       await waitTotal(page, 3);
@@ -3489,11 +3488,7 @@ async function onDemandChecks(browser) {
     });
 
     await check("opening the drawer of a pod does not start the full sweep", async () => {
-      // The full lists made on connect may still be arriving: count from after them.
-      const mark = await until("the full pods lists made on connect to finish", async () => {
-        const p = await podsFull(server);
-        return p.objects >= 1500 * before.requests && p;
-      }, 30_000);
+      const mark = await podsFull(server);
       await page.locator('[role=grid] [data-row-index] [data-col="Name"]').nth(2).click();
       await page.locator("[role=dialog] [data-live-detail]").waitFor({timeout: 30_000});
       await sleep(3000);
