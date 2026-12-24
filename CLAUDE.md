@@ -29,8 +29,9 @@ go build .
 # Headless server binary (no CGO/Wails — what the Docker image builds)
 go build -tags headless .
 
-# Run the self-hosted web server (serves the embedded SPA + ConnectRPC API)
-./klados serve --addr :8080
+# Run the self-hosted web server (serves the embedded SPA + ConnectRPC API) on
+# 127.0.0.1:8080; it has no login, so --addr :8080 opens it to the network
+./klados serve
 
 # Container image + Kubernetes manifests
 docker build -t klados .        # see deploy/kubernetes/klados.yaml

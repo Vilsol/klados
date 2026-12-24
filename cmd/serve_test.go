@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"embed"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
@@ -13,4 +14,10 @@ func TestServe_OnLoopback(t *testing.T) {
 	} {
 		testza.AssertEqual(t, want, onLoopback(addr), addr)
 	}
+}
+
+// It has no login: who wants others to reach it says so.
+func TestServe_ListensOnThisComputerOnly(t *testing.T) {
+	addr := newServeCmd(embed.FS{}).Flags().Lookup("addr").DefValue
+	testza.AssertTrue(t, onLoopback(addr), addr)
 }
