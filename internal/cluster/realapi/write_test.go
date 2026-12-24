@@ -230,7 +230,10 @@ spec:
   metrics: [{type: Resource, resource: {name: cpu, target: {type: Utilization, averageUtilization: 80}}}]
 `)
 	first := a.asked(text)["HorizontalPodAutoscaler"]
-	testza.AssertEqual(t, []services.FieldConflict{{Field: "spec.targetCPUUtilizationPercentage", Manager: "ops", Hidden: true}}, first.Conflicts)
+	testza.AssertEqual(t, []services.FieldConflict{{Field: "spec.targetCPUUtilizationPercentage", Manager: "ops", Hidden: true, Unnamed: true}}, first.Conflicts)
+	left, err := a.Resource.ApplyManifest(a.id, text, services.ManifestAnswer{Left: []string{first.Conflicts[0].Field}})
+	must(t, err)
+	testza.AssertContains(t, left.Objects[0].Error, "cannot be left out")
 	theirs("20")
 	second := a.asked(text, services.ManifestAnswer{Ticket: first.Ticket})["HorizontalPodAutoscaler"]
 	testza.AssertNotNil(t, second.OthersError, "it was asked about 50, and not about 20")

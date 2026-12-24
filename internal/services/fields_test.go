@@ -91,7 +91,7 @@ func TestQuestionOf_AFieldOfAnotherVersion(t *testing.T) {
 		return questionOf("autoscaling.v2.horizontalpodautoscalers", live, obj, conflict)
 	}
 	q := ask(hpa(50, 1), hpa(80, 0))
-	testza.AssertEqual(t, []FieldConflict{{Field: "spec.targetCPUUtilizationPercentage", Manager: "ops", Hidden: true}}, q.Conflicts)
+	testza.AssertEqual(t, []FieldConflict{{Field: "spec.targetCPUUtilizationPercentage", Manager: "ops", Hidden: true, Unnamed: true}}, q.Conflicts)
 	testza.AssertEqual(t, q.Ticket, ask(hpa(50, 2), hpa(80, 0)).Ticket)
 	testza.AssertNotEqual(t, q.Ticket, ask(hpa(20, 1), hpa(80, 0)).Ticket)
 	testza.AssertNotEqual(t, q.Ticket, ask(hpa(50, 1), hpa(90, 0)).Ticket)

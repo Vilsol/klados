@@ -116,7 +116,7 @@ func fieldValue(obj map[string]any, field string) any {
 func leaveOut(obj map[string]any, fields []string) error {
 	for _, field := range fields {
 		if _, ok := stepsTo(obj, "."+field); !ok {
-			return fmt.Errorf("%s cannot be left out, as it was not found in the object", field)
+			return fmt.Errorf("%s cannot be left out: the object has no field of that name, which may be that of another version of its kind. Remove what stands for it from the text, or take the field over", field)
 		}
 	}
 	for _, field := range fields {

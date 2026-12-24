@@ -319,7 +319,7 @@ func TestApplyManifest_LeavesOutWhatIsThere(t *testing.T) {
 	s := newShared(t, "ConfigMap")
 	s.has("web", "size", "5", "hpa")
 	_, says := s.apply1(s.text("web size: '3'"), services.ManifestAnswer{Left: []string{"data.other"}})
-	testza.AssertEqual(t, []string{"0 web data.other cannot be left out, as it was not found in the object"}, says)
+	testza.AssertEqual(t, []string{"0 web data.other cannot be left out: the object has no field of that name, which may be that of another version of its kind. Remove what stands for it from the text, or take the field over"}, says)
 	testza.AssertLen(t, s.sent, 0)
 }
 

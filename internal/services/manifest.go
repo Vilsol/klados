@@ -49,6 +49,9 @@ type FieldConflict struct {
 	// Hidden: they differ, and are not shown: those of a Secret, what may not be read,
 	// and a field that only another version of the kind has.
 	Hidden bool `json:"hidden,omitempty"`
+	// Unnamed: the object to be applied has no field of that name, as only another
+	// version of the kind does. It can be taken over, and not left out.
+	Unnamed bool `json:"unnamed,omitempty"`
 }
 
 // OthersError is an object that was not applied, as it would change fields that
@@ -518,6 +521,8 @@ func questionOf(gvr string, live, obj map[string]any, err error) *OthersError {
 		if unknown {
 			is, becomes = Settings(live), obj
 		}
+		_, named := stepsTo(obj, "."+c.Field)
+		c.Unnamed = !named
 		line, _ := json.Marshal([]any{c.Field, c.Manager, is, becomes})
 		all = append(all, string(line))
 		if c.Hidden = live == nil || gvr == gvrSecrets || unknown; !c.Hidden {

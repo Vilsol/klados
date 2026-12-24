@@ -8,6 +8,8 @@ export interface FieldConflict {
   to?: string;
   /** They differ, and are not shown. */
   hidden?: boolean;
+  /** Only another version of the kind has a field of that name: it cannot be left out. */
+  unnamed?: boolean;
 }
 
 export interface ApplyResult {
