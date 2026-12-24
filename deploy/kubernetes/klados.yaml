@@ -3,7 +3,7 @@
 # Auth model: none at the app layer — expose it ONLY on a private network
 # (e.g. the Tailscale operator, below). Anyone who can reach the Service has
 # whatever cluster access the ServiceAccount / imported kubeconfigs grant,
-# including pod exec.
+# including pod exec. docs/SERVE.md says what to put in front of it.
 apiVersion: v1
 kind: Namespace
 metadata:
