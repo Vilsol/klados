@@ -24,8 +24,8 @@ type RevisionDiff struct {
 }
 
 // DiffRevisions builds a per-section unified diff between two revisions of
-// the same release. Values are masked before diffing so secrets never leak
-// into the UI.
+// the same release. Values and the data of Secrets are
+// masked before diffing so secrets never leak into the UI.
 func (b *Backend) DiffRevisions(ctx context.Context, contextName, namespace, releaseName string, from, to int) (RevisionDiff, error) {
 	secrets, _, err := b.secretLister.ListSecrets(ctx, contextName, namespace, "", "name="+releaseName)
 	if err != nil {
@@ -52,25 +52,26 @@ func (b *Backend) DiffRevisions(ctx context.Context, contextName, namespace, rel
 		return RevisionDiff{}, fmt.Errorf("%w: %d", ErrRevisionNotFound, to)
 	}
 	out := RevisionDiff{}
-	out.Values = diffYAMLValues(relFrom.Config, relTo.Config)
-	out.ComputedValues = diffComputedValues(relFrom, relTo)
-	out.Manifest = unifiedDiff(strings.TrimSpace(relFrom.Manifest), strings.TrimSpace(relTo.Manifest))
+	mask := tagged()
+	out.Values = diffYAMLValues(relFrom.Config, relTo.Config, mask)
+	out.ComputedValues = diffComputedValues(relFrom, relTo, mask)
+	out.Manifest = unifiedDiff(strings.TrimSpace(maskSecrets(relFrom.Manifest, mask)), strings.TrimSpace(maskSecrets(relTo.Manifest, mask)))
 	return out, nil
 }
 
-func diffYAMLValues(a, b map[string]any) string {
-	am := MaskValues(deepCopyMap(a))
-	bm := MaskValues(deepCopyMap(b))
+func diffYAMLValues(a, b map[string]any, mask func(any) string) string {
+	am := maskValues(deepCopyMap(a), mask)
+	bm := maskValues(deepCopyMap(b), mask)
 	aYAML, _ := yaml.Marshal(am)
 	bYAML, _ := yaml.Marshal(bm)
 	return unifiedDiff(strings.TrimRight(string(aYAML), "\n"), strings.TrimRight(string(bYAML), "\n"))
 }
 
-func diffComputedValues(a, b *release.Release) string {
+func diffComputedValues(a, b *release.Release, mask func(any) string) string {
 	am := computeValues(a)
 	bm := computeValues(b)
-	aYAML, _ := yaml.Marshal(MaskValues(am))
-	bYAML, _ := yaml.Marshal(MaskValues(bm))
+	aYAML, _ := yaml.Marshal(maskValues(am, mask))
+	bYAML, _ := yaml.Marshal(maskValues(bm, mask))
 	return unifiedDiff(strings.TrimRight(string(aYAML), "\n"), strings.TrimRight(string(bYAML), "\n"))
 }
 
