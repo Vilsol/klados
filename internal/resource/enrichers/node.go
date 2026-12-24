@@ -2,6 +2,7 @@ package enrichers
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -20,16 +21,18 @@ func (e *NodeEnricher) Enrich(contextName string, obj *unstructured.Unstructured
 	conditions, _, _ := unstructured.NestedSlice(obj.Object, "status", "conditions")
 
 	readyStatus := "Unknown"
-	ready, total := 0, len(conditions)
+	good, total := 0, len(conditions)
 	for _, c := range conditions {
 		cMap, ok := c.(map[string]any)
 		if !ok {
 			continue
 		}
-		if s, _ := cMap["status"].(string); s == "True" {
-			ready++
+		// Ready is the one condition of a node that is good when true.
+		t, _ := cMap["type"].(string)
+		if s, _ := cMap["status"].(string); s == "True" && t == "Ready" || s == "False" && t != "Ready" {
+			good++
 		}
-		if t, _ := cMap["type"].(string); t == "Ready" {
+		if t == "Ready" {
 			if s, _ := cMap["status"].(string); s == "True" {
 				readyStatus = "Ready"
 			} else {
@@ -38,7 +41,7 @@ func (e *NodeEnricher) Enrich(contextName string, obj *unstructured.Unstructured
 		}
 	}
 	_ = unstructured.SetNestedField(obj.Object, readyStatus, "status", "readyStatus")
-	_ = unstructured.SetNestedField(obj.Object, fmt.Sprintf("%d/%d", ready, total), "status", "conditionsSummary")
+	_ = unstructured.SetNestedField(obj.Object, fmt.Sprintf("%d/%d", good, total), "status", "conditionsSummary")
 
 	labels := obj.GetLabels()
 	var roles []string
@@ -47,6 +50,7 @@ func (e *NodeEnricher) Enrich(contextName string, obj *unstructured.Unstructured
 			roles = append(roles, strings.TrimPrefix(k, "node-role.kubernetes.io/"))
 		}
 	}
+	slices.Sort(roles)
 	rolesStr := strings.Join(roles, ",")
 	if rolesStr == "" {
 		rolesStr = "<none>"

@@ -52,6 +52,8 @@ func (e *ServiceEnricher) Enrich(_ string, obj *unstructured.Unstructured) error
 		}
 		if ip, _ := im["ip"].(string); ip != "" {
 			externalIPs = append(externalIPs, ip)
+		} else if host, _ := im["hostname"].(string); host != "" {
+			externalIPs = append(externalIPs, host)
 		}
 	}
 	if len(externalIPs) == 0 {
