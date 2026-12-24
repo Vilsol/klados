@@ -327,7 +327,7 @@ proto/klados/v1/         The API; `buf generate` writes gen/ and frontend/src/ge
 internal/                Go packages (see above and CLAUDE.md)
   ui/, native/           The native client: what does not draw, and what does
 frontend/src/            The web UI: routes/, lib/, api/ (facades over the generated clients), preview/
-packages/                ui (@klados/ui), plugin-sdk
+packages/                ui (@klados/ui)
 apps/docs/               Storybook of packages/ui
 sdk/                     Plugin SDKs: go, js (types, Vite helper), js-ui
 schemas/                 JSON Schemas of plugins; types are generated from them

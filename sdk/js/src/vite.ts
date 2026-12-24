@@ -17,7 +17,7 @@ export interface PluginViteConfigOptions {
  *
  * @example
  * // vite.config.ts
- * import { createPluginViteConfig } from '@klados/plugin-sdk/vite'
+ * import { createPluginViteConfig } from '@klados/plugin-sdk'
  * export default createPluginViteConfig({ entry: 'src/MyTab.svelte' })
  */
 export function createPluginViteConfig(options: PluginViteConfigOptions = {}): UserConfig {
