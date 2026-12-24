@@ -141,3 +141,41 @@ func TestSecond_CorruptOrMissingFile(t *testing.T) {
 	testza.AssertNotNil(t, c.Update(func(c *Config) { c.Theme = "dark" }))
 	unchanged()
 }
+
+// A port-forward that was removed in the second klados does not come back, and
+// listen, because the first one had it on.
+func TestSecond_ARemovedForwardStaysRemoved(t *testing.T) {
+	writeConfig(t, twoForwards)
+	c, err := LoadSecond()
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, c.Update(func(c *Config) {
+		c.PortForwards["k0123456789"] = c.PortForwards["k0123456789"][1:]
+	}))
+	_, err = c.Reread(true)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, map[string]bool{"b": false}, enabled(owns(t)))
+}
+
+// What protects a cluster holds if either klados set it, whatever the other one set.
+func TestSecond_WhatProtectsHolds(t *testing.T) {
+	const own = `{"schemaVersion":1,"clusters":{"k1":{"accentColor":"#112233"}}}`
+	on, off := true, false
+	protects := func(b *bool) *ClusterPrefs {
+		return &ClusterPrefs{ReadOnly: b, VolumeBrowser: &VolumeBrowserConfig{ReadOnly: b, PromptBeforeSpawn: b}}
+	}
+	for _, takesOver := range []bool{false, true} {
+		for _, set := range []struct{ first, second *bool }{{&off, &on}, {&on, &off}, {nil, &on}, {&on, nil}} {
+			writeConfig(t, own)
+			c, err := LoadSecond()
+			testza.AssertNoError(t, err)
+			testza.AssertNoError(t, c.Update(func(c *Config) { c.Clusters["k1"] = protects(set.second) }))
+			testza.AssertNoError(t, owns(t).Update(func(c *Config) { c.Clusters["k1"] = protects(set.first) }))
+			_, err = c.Reread(takesOver)
+			testza.AssertNoError(t, err)
+			got := c.ResolveForCluster("k1")
+			testza.AssertTrue(t, got.ReadOnly)
+			testza.AssertTrue(t, *got.VolumeBrowser.ReadOnly)
+			testza.AssertTrue(t, *got.VolumeBrowser.PromptBeforeSpawn)
+		}
+	}
+}

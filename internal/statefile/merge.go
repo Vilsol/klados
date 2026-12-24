@@ -4,14 +4,16 @@ import (
 	"bytes"
 	"encoding/json"
 	"reflect"
+	"slices"
 )
 
 // Merge is one JSON value out of two that were both made from base. Value by
 // value, the change of first holds, and the change of second where first has none.
 // What first removed and second changed stays: something may be running by it. Of a
-// list of strings, or of objects with an "id", each element is a value of its own;
-// any other list is one value.
-func Merge(base, first, second []byte) ([]byte, error) {
+// list of strings, or of objects with an "id" or a "name", each element is a value
+// of its own; any other list is one value. A flag in protects that either one
+// switched on is on.
+func Merge(base, first, second []byte, protects ...string) ([]byte, error) {
 	var trees [3]any
 	for i, data := range [][]byte{base, first, second} {
 		d := json.NewDecoder(bytes.NewReader(data))
@@ -20,45 +22,77 @@ func Merge(base, first, second []byte) ([]byte, error) {
 			return nil, err
 		}
 	}
-	return json.Marshal(mergeValue(trees[0], trees[1], trees[2]))
-}
-
-// mergeValue has nil for a value that is not there.
-func mergeValue(base, first, second any) any {
-	switch {
-	case reflect.DeepEqual(first, base), first == nil && !reflect.DeepEqual(second, base):
-		return second
-	case second == nil:
-		return first
-	}
-	if f, ok := first.(map[string]any); ok {
-		if s, ok := second.(map[string]any); ok {
-			b, _ := base.(map[string]any)
-			out := map[string]any{}
-			for _, in := range []map[string]any{f, s} {
-				for key := range in {
-					if v := mergeValue(b[key], f[key], s[key]); v != nil {
-						out[key] = v
-					}
+	b, _ := trees[0].(map[string]any)
+	f, _ := trees[1].(map[string]any)
+	s, _ := trees[2].(map[string]any)
+	for key, was := range b {
+		// A file leaves out what is empty, and each member of these is a value.
+		if _, ok := was.(map[string]any); ok && (f[key] == nil) != (s[key] == nil) {
+			for _, side := range []map[string]any{f, s} {
+				if side != nil && side[key] == nil {
+					side[key] = map[string]any{}
 				}
 			}
-			return out
 		}
+	}
+	return json.Marshal(merger(protects).value(trees[0], trees[1], trees[2]))
+}
+
+type merger []string
+
+// value has nil for a value that is not there.
+func (m merger) value(base, first, second any) any {
+	switch {
+	case reflect.DeepEqual(first, base):
+		return second
+	case reflect.DeepEqual(second, base):
+		return first
 	}
 	fk, f := elements(first)
 	sk, s := elements(second)
-	if f == nil || s == nil {
-		return first
-	}
 	_, b := elements(base)
+	switch emptied := len(b) > 0 && (f != nil || s != nil); {
+	case first == nil && !emptied:
+		return second
+	case second == nil && !emptied:
+		return first
+	case first != nil && second != nil && (f == nil || s == nil):
+		return m.members(base, first, second)
+	}
 	out := []any{}
 	for _, key := range append(fk, sk...) {
-		if v := mergeValue(b[key], f[key], s[key]); v != nil {
+		v := f[key]
+		if v == nil || b[key] != nil {
+			v = m.value(b[key], f[key], s[key])
+		}
+		if v != nil {
 			out = append(out, v)
 		}
 		delete(f, key) // a key of both comes twice
 		delete(s, key)
 		delete(b, key)
+	}
+	return out
+}
+
+func (m merger) members(base, first, second any) any {
+	f, ok := first.(map[string]any)
+	s, too := second.(map[string]any)
+	if !ok || !too {
+		return first
+	}
+	b, _ := base.(map[string]any)
+	out := map[string]any{}
+	for _, in := range []map[string]any{f, s} {
+		for key := range in {
+			v := m.value(b[key], f[key], s[key])
+			if s[key] == true && b[key] != true && slices.Contains(m, key) {
+				v = true
+			}
+			if v != nil {
+				out[key] = v
+			}
+		}
 	}
 	return out
 }
@@ -73,7 +107,9 @@ func elements(v any) (keys []string, byKey map[string]any) {
 	for _, e := range list {
 		key, _ := e.(string)
 		if object, ok := e.(map[string]any); ok {
-			key, _ = object["id"].(string)
+			if key, _ = object["id"].(string); key == "" {
+				key, _ = object["name"].(string)
+			}
 		}
 		if _, twice := byKey[key]; twice || key == "" {
 			return nil, nil
