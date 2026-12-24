@@ -116,7 +116,8 @@ Read through the GitHub API on 2026-12-20:
 - MIT; 207 stars, 18 forks, 13 open issues; created 1 March 2026; not
   archived.
 - Last release v0.101.0 on 1 December. Fifteen releases between 15 October
-  and 1 December, none in the 19 days since, while commits continue.
+  and 1 December, none in the 19 days since, while commits continue. (v0.102.0
+  followed on 22 December; klados is on it, 5.2.1.)
 - **The bus factor has improved since the spike report.** Of the last 400
   commits on `main` (20 December back into November), 229 are by Olaf
   Sabatschus (`ollex`), 159 by Mike Ward (`mike-ward`, the original author)
@@ -730,7 +731,7 @@ See 1.3. In short: MIT; nine months old; very active; a second regular
 contributor since September 2026 who now writes more commits than the
 founder; frequent breaking changes (58 breaking changelog entries over 32
 releases, `docs/NATIVE_UI_SPIKE.md` section 7); a release roughly every three
-days through October and November, then a pause since 1 December; two bugs
+days through October and November, then a pause until 22 December; two bugs
 hit in one day of spike work, neither reported. The second contributor
 lowers the bus-factor risk. It does not lower the churn risk.
 
@@ -743,6 +744,67 @@ lowers the bus-factor risk. It does not lower the churn risk.
 | Settings klados forces | No network access from the toolkit: go-gui's markdown fetches mermaid diagrams from a remote service by default (`gui/markdown_mermaid.go`, plugin UI spec 1.4); klados turns that off and a test checks it |
 | Taking upstream | Not on every release. One task per upgrade, about every 4 to 6 weeks or when a fix is needed: rebase the branch on the new tag, read the breaking entries of the changelog against the widget surface lists (the editor and terminal READMEs list every go-gui API they touch), run the native checks, the conformance suite and the toolkit-free test, regenerate the screenshot gallery |
 | Who reviews | An independent review agent reads the upstream diff for the touched surface and for anything that opens network, file or process access. The owner reads the summary and runs a 4K smoke test before the bump merges |
+
+#### 5.2.1 From 0.101.0 to 0.102.0 (24 December 2026)
+
+klados builds on 0.102.0 without a change of its code; go-glyph is still 1.31.0. The
+page of the release on GitHub ends in the middle of the list, at the limit of 125,000
+characters: read `CHANGELOG.md` in the module.
+
+**Of the 17 breaking entries none broke klados.** Eleven are of the data grid, the date
+and number fields and locales, which it does not use. What shows here, of these and of
+the others:
+
+| Change | Here |
+|---|---|
+| `OnMouseLeave` has the pointer in the shape's coordinates | None of klados' handlers reads it |
+| A `Text` of one line shows a line break as a space (it drew the lines over what is below) | An error of several lines in a one-line place stays in it |
+| Deprecated, gone in the next minor release: `Toggle` (now `Checkbox`), `ListBox`, `AccessRoleComboBox` (now `...Combobox`) | Renamed |
+| A focused button has a second ring inside its edge, in the colour of its label | Off (`look.theme`): klados' border already shows on every fill, and only what is a stock `gui.Button` would have had two |
+| A line that falls on half a pixel goes to the lower one | The borders of some tables are one pixel lower, the text stays |
+| Scroll bars have a name | 47 new lines in 21 goldens of `app/testdata/a11y`: the nodes were there, and the goldens leave out what has no name |
+
+**Better without our doing:** on X11 an input method that is slow, hangs, restarts or
+starts after klados no longer costs the input or the window; a wheel that reaches the
+end of an inner list does not go on with the page around it; a scroll bar with nothing
+to scroll no longer takes the click for what is under it; a dialog takes the theme of
+its own window; the frame's buffers are kept in large windows. Nothing of klados' own
+could go for it. `DialogCfg.CurtainColor` could dim the window behind a dialog as
+`App.scrim` does, but would be set in six places for one function of nine lines.
+
+**The patches.** All eight of go-gui are still needed.
+
+| Patch | On 0.102.0 |
+|---|---|
+| `gogui/0001` first size on Wayland, `0002` presented frames, `shell/0001` AT-SPI registration | Apply as they are |
+| `0001` back and forward, `0002` name of a dialog, `0003` password | Apply as they are. The third is a leak that is still there: the accessibility tree has the text of a password field (tried on 0.102.0 without patches; the line is the same in go-gui's main) |
+| `0004` AT-SPI protocol | Its table of roles was fitted to the new role of a toggle button |
+| `0005` text | The same for the role Terminal, on four systems; `ContainerCfg` has a file of its own now; one renamed function |
+
+**#1680, the new AT-SPI bridge**, was merged into go-gui's main on 24 December and is
+in no release. When one has it:
+
+- **It replaces** `shell/0001` and most of `0004`: registration, signatures and
+  properties, the numbers of roles, direct children, the window as a frame, and the
+  events for focus, names, values and children. It also names a button by the text in
+  it, and #1664 beside it keeps a session bus that hangs from holding up the start.
+- **Of `0004` stays** what it does not have: an object that keeps its path when the tree
+  around it changes (there it is the index of the node with its role, so a row
+  that is inserted makes other objects of all behind it), that a widget can take the
+  focus and taking it for a client (`GrabFocus` answers no), places in the parent, the
+  roles of a switch and of a password, and an icon being no node.
+- **`0005` stays whole**: it has no `Text` and says so. The part in `backend/atspi`
+  (about 500 lines) has to be written again on its objects; `gui/a11y_text.go` and
+  the widgets do not change.
+- **`0003` matters more then**: the bridge of 0.102.0 reaches no client, the new one does,
+  so every go-gui app gives its passwords to whatever listens on that bus. The owner
+  should tell go-gui.
+- The move is a job of its own, with `readertest` and `mise run native:atspi` as its
+  check. Before it, offer upstream the stable objects (`A11yNode.ID`): the rest stands
+  on them, and it is small.
+
+The same release will have #1679: the window of an input method's candidates opens at
+the caret for methods that draw their own preedit.
 
 ### 5.3 Exit plan
 
@@ -793,7 +855,7 @@ None of these is known to be true. Each is checked early in the stages.
 | Custom widgets | The editor, terminal and log view expose their text (6.6) | N8.1 |
 | Screen reader tests | None by a screen reader. klados' go over a private bus, with a client of their own and with libatspi | 6.6 |
 | Today's app | 111 `aria-*` attributes and 69 `role` attributes; the list is a `role=grid`; xterm's screen reader mode is off by default | [count], [spike] |
-| IME | go-gui: text-input-v3 on Wayland, IBus on X11; the editor and terminal spikes wired preedit and commit; never exercised; no surrounding text on Wayland | [spike] |
+| IME | go-gui: text-input-v3 on Wayland, IBus and fcitx on X11 (fcitx 4, and coming back after the daemon restarts, since 0.102); the editor and terminal spikes wired preedit and commit; never exercised; no surrounding text on Wayland | [spike] |
 | Internationalisation | The app is English only; plugins have string tables (plugin UI T49), asked for by `LANG` | [count] |
 | Bidi | go-text's bidi is incomplete (issue #316); the editor has no RTL | [spike] |
 | Fonts | go-glyph as released scans font directories, without fontconfig; with no fonts there it draws no text and logs nothing. klados brings its own (6.5) | [spike], N8.5 |
@@ -871,8 +933,8 @@ one.
 
 ### 6.6 Screen readers, as built (N8.1, N8.2)
 
-**What was there.** go-gui 0.101 (and its main of today) has an AT-SPI bridge that no
-client can read: names and parents are properties in the protocol and were methods of
+**What was there.** go-gui up to 0.102 has an AT-SPI bridge that no client can read
+(its main has a new one since 24 December, 5.2.1): names and parents are properties in the protocol and were methods of
 other names, references and rectangles went out as loose values, events with an
 interface and a signature that libatspi throws away, a button had the number of a
 progress bar, there was no window and so no active one, and an object was the index
