@@ -150,7 +150,7 @@ type ClusterInfo interface {
 }
 
 // AccessRechecker is a ClusterInfo that can ask again what the user may do,
-// since he may have been granted it meanwhile; OnChange follows. Stores call it
+// since they may have been granted it meanwhile; OnChange follows. Stores call it
 // when a scope is opened that they take for forbidden.
 type AccessRechecker interface{ RecheckAccess(context string) }
 
