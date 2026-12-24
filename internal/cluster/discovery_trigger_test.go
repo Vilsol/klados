@@ -142,7 +142,7 @@ func TestWatchCRDs_ChangeBetweenWatches(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		m.watchCRDs(conn.Context(), conn)
+		m.watchKinds(conn.Context(), conn, crdGVR)
 	}()
 	defer func() {
 		conn.CloseForTest()

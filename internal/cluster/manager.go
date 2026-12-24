@@ -20,7 +20,6 @@ import (
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
@@ -1091,7 +1090,8 @@ func (m *Manager) Activate(ctx context.Context, contextRef string) error {
 	}
 	m.refresh(conn)
 	go m.startHealthPoller(monitorCtx, conn)
-	go m.watchCRDs(monitorCtx, conn)
+	go m.watchKinds(monitorCtx, conn, crdGVR)
+	go m.watchKinds(monitorCtx, conn, apiServiceGVR)
 
 	slox.Info(m.ctx, "cluster monitoring activated", "context", conn.Name, "id", conn.ID)
 	return nil
@@ -1483,6 +1483,8 @@ type APIResource struct {
 	Subresources   ResourceSubresources      `json:"subresources"`
 	PrinterColumns []AdditionalPrinterColumn `json:"printerColumns,omitempty"`
 	ScaleSpec      *ScaleSubresourceSpec     `json:"scaleSpec,omitempty"`
+	// Unlisted: there is no list of the kind, as of a TokenReview.
+	Unlisted bool `json:"unlisted,omitempty"`
 }
 
 // ResourceSubresources captures which well-known subresources are supported.
@@ -1561,6 +1563,7 @@ func (m *Manager) discoverResources(conn *Connection, crds *map[string]CRDMetada
 				Kind:         r.Kind,
 				Namespaced:   r.Namespaced,
 				Subresources: subs[r.Name],
+				Unlisted:     len(r.Verbs) > 0 && !slices.Contains(r.Verbs, "list"),
 			})
 		}
 	}
@@ -1699,11 +1702,6 @@ func parseGroupVersion(gv string) (groupVersion, error) {
 func (m *Manager) fetchCRDMetadata(conn *Connection) (map[string]CRDMetadata, error) {
 	if conn.Dynamic == nil {
 		return map[string]CRDMetadata{}, nil
-	}
-	crdGVR := schema.GroupVersionResource{
-		Group:    "apiextensions.k8s.io",
-		Version:  "v1",
-		Resource: "customresourcedefinitions",
 	}
 	list, err := conn.Dynamic.Resource(crdGVR).List(conn.connCtx, metav1.ListOptions{})
 	if err != nil {

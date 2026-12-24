@@ -202,7 +202,7 @@ func (s *Shell) kindCommands(snap *state.Snapshot) []Command {
 	in(snap.Custom)
 	// Those that the sidebar leaves out, such as endpoints.
 	for _, k := range snap.Kinds {
-		if !listed[k.GVR] {
+		if !listed[k.GVR] && !k.Unlisted {
 			add(state.SidebarKind{GVR: k.GVR, Label: k.Kind, Available: true}, "")
 		}
 	}

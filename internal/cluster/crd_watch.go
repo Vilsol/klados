@@ -13,6 +13,13 @@ import (
 	"k8s.io/apimachinery/pkg/watch"
 )
 
+// What says that an API server has other kinds than before: a CRD, or an API
+// group that an extension API server serves.
+var (
+	crdGVR        = schema.GroupVersionResource{Group: "apiextensions.k8s.io", Version: "v1", Resource: "customresourcedefinitions"}
+	apiServiceGVR = schema.GroupVersionResource{Group: "apiregistration.k8s.io", Version: "v1", Resource: "apiservices"}
+)
+
 // crdRediscoverDebounce coalesces bursts of CRD changes (e.g. installing a
 // helm chart with 20 CRDs) into one discovery pass. Var for tests.
 var crdRediscoverDebounce = 2 * time.Second
@@ -21,14 +28,10 @@ var crdRediscoverDebounce = 2 * time.Second
 // proxy that ends each one at once. Var for tests.
 var crdWatchPause = 5 * time.Second
 
-// watchCRDs keeps resource discovery current while a connection stays healthy:
-// without it, CRDs installed at runtime only appear after a reconnect.
-func (m *Manager) watchCRDs(ctx context.Context, conn *Connection) {
-	crdGVR := schema.GroupVersionResource{
-		Group:    "apiextensions.k8s.io",
-		Version:  "v1",
-		Resource: "customresourcedefinitions",
-	}
+// watchKinds keeps resource discovery current while a connection stays healthy:
+// without it, what is installed at runtime only appears after a reconnect. gvr
+// is what it watches, CRDs or APIServices.
+func (m *Manager) watchKinds(ctx context.Context, conn *Connection, gvr schema.GroupVersionResource) {
 	var debounce *time.Timer
 	defer func() {
 		if debounce != nil {
@@ -36,7 +39,7 @@ func (m *Manager) watchCRDs(ctx context.Context, conn *Connection) {
 		}
 	}()
 
-	// The CRDs as last seen, by uid, to notice a change made between a watch
+	// The objects as last seen, by uid, to notice a change made between a watch
 	// that ended and the list that follows it; nil before the first list.
 	var seen map[string]string
 	// Where the next watch goes on; "" lists first. CRDs with their schemas are
@@ -57,10 +60,10 @@ func (m *Manager) watchCRDs(ctx context.Context, conn *Connection) {
 
 	for conn.link.awaitReady(ctx) == nil {
 		if version == "" {
-			list, err := conn.Dynamic.Resource(crdGVR).List(ctx, metav1.ListOptions{})
+			list, err := conn.Dynamic.Resource(gvr).List(ctx, metav1.ListOptions{})
 			if err != nil {
 				if k8serrors.IsForbidden(err) {
-					slox.Info(m.ctx, "no permission to watch CRDs, runtime CRD changes won't auto-refresh", "context", conn.Name, "id", conn.ID)
+					slox.Info(m.ctx, "no permission to watch what adds kinds, they won't auto-refresh", "resource", gvr.Resource, "context", conn.Name, "id", conn.ID)
 					return
 				}
 				if conn.link.ready() {
@@ -79,13 +82,13 @@ func (m *Manager) watchCRDs(ctx context.Context, conn *Connection) {
 		}
 
 		began := time.Now()
-		wi, err := conn.Dynamic.Resource(crdGVR).Watch(ctx, metav1.ListOptions{
+		wi, err := conn.Dynamic.Resource(gvr).Watch(ctx, metav1.ListOptions{
 			ResourceVersion:     version,
 			AllowWatchBookmarks: true,
 		})
 		if err != nil {
 			if k8serrors.IsForbidden(err) {
-				slox.Info(m.ctx, "no permission to watch CRDs, runtime CRD changes won't auto-refresh", "context", conn.Name, "id", conn.ID)
+				slox.Info(m.ctx, "no permission to watch what adds kinds, they won't auto-refresh", "resource", gvr.Resource, "context", conn.Name, "id", conn.ID)
 				return
 			}
 			version = ""

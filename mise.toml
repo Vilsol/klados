@@ -335,6 +335,20 @@ if [ -n "$leaks" ]; then
 fi
 '''
 
+# Not part of ci. klados against a genuine kube-apiserver and etcd, which the
+# tests start on loopback and stop (internal/cluster/realapi): what the fake API
+# server of the other tests is held against. Linux; the binaries are those of
+# nixpkgs. Extra arguments go to `go test`: `mise run test:realapi -run TestApply`.
+[tasks."test:realapi"]
+description = "klados against a real kube-apiserver and etcd (Linux, needs nix, not in ci)"
+depends = ["generate:proto"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+bins="$(nix build --no-link --print-out-paths --inputs-from . 'nixpkgs#kubernetes^out' 'nixpkgs#etcd_3_5^out' | sed 's|$|/bin|' | paste -sd:)"
+PATH="$bins:$PATH" go test -race -count=1 -timeout 20m -tags realapi ./internal/cluster/realapi "$@"
+'''
+
 # Generates into a temporary directory, so it changes no file another check is
 # reading and works with uncommitted changes.
 [tasks."ci:plugin-types"]

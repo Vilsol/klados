@@ -185,7 +185,7 @@ func TestWatchCRDs_GoesOnWithoutAList(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		m.watchCRDs(ctx, conn)
+		m.watchKinds(ctx, conn, crdGVR)
 	}()
 	next := func() opened {
 		select {
