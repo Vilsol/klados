@@ -362,6 +362,9 @@ func TestImages_HostileSVG(t *testing.T) {
 	testza.AssertTrue(t, time.Since(start) < 5*time.Second, time.Since(start).String())
 	testza.AssertNotNil(t, r.hears(gui.AccessRoleImage, "Logo"))
 	testza.AssertTrue(t, r.reads("Tangle"))
+	r.set(page(fieldsOf("0", "Logo", `{"t":"image","src":"/plugins/x/assets/logo.svg","alt":"Logo"}`, "Again", `{"t":"image","src":"/plugins/x/assets/logo.svg","alt":"Again"}`)))
+	r.frames(3)
+	testza.AssertLen(t, r.p.drawings, 2)
 }
 
 func TestTabs(t *testing.T) {

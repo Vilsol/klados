@@ -3785,14 +3785,18 @@ Example: 4.8.3.
    a narrow window. The dialog's own button creates it, the way of any
    other object: with what the user may do, not the plugin. The form's submit button is
    not drawn. "Check" asks the cluster with a dry run (`TryCreateResource`), or
-   says why it cannot be tried; the native client always does before it asks.
+   says why it cannot be tried; the native client always does before it asks. What is
+   created is the YAML as it stood at the click: when the check of the form made another
+   one, the user is asked to look at that first.
 2. **Which side wins.** While the form leads, the YAML follows it and cannot be edited. The
    user takes it over ("YAML", "Edit the YAML"); from then on the form changes nothing of
    it, and leads again only after they agree to lose what they wrote.
 3. **The kind** that `apply` makes must be `gvr`, a constant, and the manifest must declare
    `create` on it. The dialog names the kind and whose form it is; the template has a
    label and its blocks.
-4. **A `sensitive` input** stands as "•••" in the YAML, which can then be read only. klados
+4. **A `sensitive` input** stands as "•••" in the YAML, and so does whatever else is another
+   value because of it (all of `data` when it decides which fields that has). The YAML can
+   then be read only, and there is none when it decides over the whole object. klados
    makes the object on the server with the plugin's `apply` (4.10.6), after its question.
    Such an object needs the plugin's permission at that moment too.
 5. **`steps`** have their own last button, which goes the way of 4 as well.

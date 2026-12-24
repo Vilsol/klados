@@ -682,18 +682,33 @@ func sizeOf(file string) image.Config {
 	return size
 }
 
+// drawingFile is a file of an image as it is now. Many rows may have the same.
+type drawingFile struct {
+	path     string
+	size     int64
+	modified time.Time
+}
+
 // drawing is an SVG file as klados writes it, "" if it is not to be drawn.
-func drawing(file string) string {
+func (p *Panel) drawing(file string) string {
 	f, err := os.Open(file)
 	if err != nil {
 		return ""
 	}
 	defer f.Close()
-	src, err := io.ReadAll(io.LimitReader(f, ui.MaxPicture+1))
+	fi, err := f.Stat()
 	if err != nil {
 		return ""
 	}
-	return ui.Drawing(string(src))
+	key := drawingFile{file, fi.Size(), fi.ModTime()}
+	svg, done := p.drawings[key]
+	if !done {
+		if src, err := io.ReadAll(io.LimitReader(f, ui.MaxPicture+1)); err == nil {
+			svg = ui.Drawing(string(src))
+		}
+		p.drawings[key] = svg
+	}
+	return svg
 }
 
 func (at Place) image(d *model.ValueImage, more string) gui.View {
@@ -714,7 +729,7 @@ func (at Place) image(d *model.ValueImage, more string) gui.View {
 	}
 	info := gui.A11YCfg{A11YLabel: alt, A11YDescription: more}
 	if strings.EqualFold(filepath.Ext(file), ".svg") {
-		svg := memo(at, d, "svg", func() string { return at.ink(drawing(file)) })
+		svg := memo(at, d, "svg", func() string { return at.ink(at.Panel.drawing(file)) })
 		if svg == "" {
 			return none()
 		}
