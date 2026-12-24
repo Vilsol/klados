@@ -321,28 +321,37 @@ func imagesOf(template corev1.PodTemplateSpec) (out []string) {
 	return out
 }
 
+// selectedBy lists what a workload's selector matches, as the revisions of the
+// workload do, and not the thousands of others that a namespace can have.
+func selectedBy(selector *metav1.LabelSelector) metav1.ListOptions {
+	selects, err := metav1.LabelSelectorAsSelector(selector)
+	if selector == nil || err != nil {
+		return metav1.ListOptions{} // whose they are is checked in any case
+	}
+	return metav1.ListOptions{LabelSelector: selects.String()}
+}
+
 func (s *ResourceService) GetRolloutHistory(contextName, gvr, namespace, name string) ([]RolloutRevision, error) {
 	conn, err := s.appService.ClusterManager().GetConnection(contextName)
 	if err != nil {
 		return nil, err
 	}
 
+	apps := conn.Clientset.AppsV1()
 	switch gvr {
 	case "apps.v1.deployments":
-		obj, err := s.engine.Get(s.ctx, contextName, gvr, namespace, name)
+		deploy, err := apps.Deployments(namespace).Get(s.ctx, name, metav1.GetOptions{})
 		if err != nil {
 			return nil, err
 		}
-		uid, _, _ := nestedString(obj, "metadata", "uid")
-
-		rsList, err := conn.Clientset.AppsV1().ReplicaSets(namespace).List(s.ctx, metav1.ListOptions{})
+		rsList, err := apps.ReplicaSets(namespace).List(s.ctx, selectedBy(deploy.Spec.Selector))
 		if err != nil {
 			return nil, err
 		}
 		var revisions []RolloutRevision
 		for _, rs := range rsList.Items {
 			for _, ref := range rs.OwnerReferences {
-				if ref.UID == types.UID(uid) {
+				if ref.UID == deploy.UID {
 					revStr := rs.Annotations["deployment.kubernetes.io/revision"]
 					rev, _ := strconv.ParseInt(revStr, 10, 64)
 					revisions = append(revisions, RolloutRevision{
@@ -358,20 +367,29 @@ func (s *ResourceService) GetRolloutHistory(contextName, gvr, namespace, name st
 		return revisions, nil
 
 	case "apps.v1.statefulsets", "apps.v1.daemonsets":
-		obj, err := s.engine.Get(s.ctx, contextName, gvr, namespace, name)
-		if err != nil {
-			return nil, err
+		var owner types.UID
+		var selector *metav1.LabelSelector
+		if gvr == "apps.v1.statefulsets" {
+			sts, err := apps.StatefulSets(namespace).Get(s.ctx, name, metav1.GetOptions{})
+			if err != nil {
+				return nil, err
+			}
+			owner, selector = sts.UID, sts.Spec.Selector
+		} else {
+			ds, err := apps.DaemonSets(namespace).Get(s.ctx, name, metav1.GetOptions{})
+			if err != nil {
+				return nil, err
+			}
+			owner, selector = ds.UID, ds.Spec.Selector
 		}
-		uid, _, _ := nestedString(obj, "metadata", "uid")
-
-		crList, err := conn.Clientset.AppsV1().ControllerRevisions(namespace).List(s.ctx, metav1.ListOptions{})
+		crList, err := apps.ControllerRevisions(namespace).List(s.ctx, selectedBy(selector))
 		if err != nil {
 			return nil, err
 		}
 		var revisions []RolloutRevision
 		for _, cr := range crList.Items {
 			for _, ref := range cr.OwnerReferences {
-				if ref.UID == types.UID(uid) {
+				if ref.UID == owner {
 					var data struct {
 						Spec struct {
 							Template corev1.PodTemplateSpec `json:"template"`
@@ -432,7 +450,7 @@ func (s *ResourceService) rollbackToRevision(contextName, gvr, namespace, name s
 		if err := sameObject(sts, uid); err != nil {
 			return err
 		}
-		patch, err := s.controllerRevisionData(apps, namespace, sts.UID, revision)
+		patch, err := s.controllerRevisionData(apps, namespace, sts.UID, sts.Spec.Selector, revision)
 		if err != nil {
 			return err
 		}
@@ -447,7 +465,7 @@ func (s *ResourceService) rollbackToRevision(contextName, gvr, namespace, name s
 		if err := sameObject(ds, uid); err != nil {
 			return err
 		}
-		patch, err := s.controllerRevisionData(apps, namespace, ds.UID, revision)
+		patch, err := s.controllerRevisionData(apps, namespace, ds.UID, ds.Spec.Selector, revision)
 		if err != nil {
 			return err
 		}
@@ -473,7 +491,7 @@ func (s *ResourceService) rollbackDeployment(apps appsv1client.AppsV1Interface, 
 		return fmt.Errorf("cannot roll back a paused deployment; resume it first")
 	}
 
-	rsList, err := apps.ReplicaSets(namespace).List(s.ctx, metav1.ListOptions{})
+	rsList, err := apps.ReplicaSets(namespace).List(s.ctx, selectedBy(deploy.Spec.Selector))
 	if err != nil {
 		return err
 	}
@@ -527,8 +545,8 @@ func (s *ResourceService) rollbackDeployment(apps appsv1client.AppsV1Interface, 
 // controllerRevisionData returns the strategic merge patch stored in the
 // owner's ControllerRevision, for the owner alone. Its template carries
 // "$patch": "replace", which only a strategic merge patch honours.
-func (s *ResourceService) controllerRevisionData(apps appsv1client.AppsV1Interface, namespace string, owner types.UID, revision int64) ([]byte, error) {
-	crList, err := apps.ControllerRevisions(namespace).List(s.ctx, metav1.ListOptions{})
+func (s *ResourceService) controllerRevisionData(apps appsv1client.AppsV1Interface, namespace string, owner types.UID, selector *metav1.LabelSelector, revision int64) ([]byte, error) {
+	crList, err := apps.ControllerRevisions(namespace).List(s.ctx, selectedBy(selector))
 	if err != nil {
 		return nil, err
 	}
