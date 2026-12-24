@@ -588,6 +588,18 @@ depends = ["spike:gogui:build"]
 dir = "spikes/nativeui/gogui"
 run = 'nix develop "path:$PWD/..#gogui" -c ../../../bin/klados-spike-gogui --fake-cluster "${SPIKE_FAKE_CLUSTER:-pods=100000,churn=1000}"'
 
+[tasks."spike:wailsgpu:build"]
+description = "Build the FluidUI (Wails v3.2.0) spike into bin/klados-spike-wailsgpu (no cgo, patches/ applied)"
+depends = ["generate:proto"]
+dir = "spikes/nativeui/wailsgpu"
+run = "./build.sh"
+
+[tasks."spike:wailsgpu"]
+description = "Run the FluidUI spike against the fake cluster"
+depends = ["spike:wailsgpu:build"]
+dir = "spikes/nativeui/wailsgpu"
+run = 'nix develop "path:$PWD/..#wailsgpu" -c ../../../bin/klados-spike-wailsgpu --fake-cluster "${SPIKE_FAKE_CLUSTER:-pods=100000,churn=1000}"'
+
 [tasks."spike:qt:build"]
 description = "Build the Qt 6 spike into bin/klados-spike-qt (cgo, miqt; the first build compiles the Qt bindings, minutes)"
 depends = ["generate:proto"]
