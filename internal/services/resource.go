@@ -1,6 +1,7 @@
 package services
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -744,6 +745,10 @@ func (s *ResourceService) ApplyManifest(contextName, yamlContent string) ([]reso
 }
 
 func (s *ResourceService) applyManifest(contextName, yamlContent string) ([]resource.ApplyResult, error) {
+	conn, err := s.appService.ClusterManager().GetConnection(contextName)
+	if err != nil {
+		return nil, err
+	}
 	discovered, err := s.appService.ClusterManager().DiscoverResources(contextName)
 	if err != nil && len(discovered) == 0 {
 		return nil, fmt.Errorf("discover resources: %w", err)
@@ -778,11 +783,12 @@ func (s *ResourceService) applyManifest(contextName, yamlContent string) ([]reso
 			continue
 		}
 
-		gvr, resolveErr := resolveGVR(discovered, apiVersion, kind)
+		served, resolveErr := servedKind(discovered, apiVersion, kind)
 		if resolveErr != nil {
 			results = append(results, resource.ApplyResult{Error: resolveErr.Error()})
 			continue
 		}
+		gvr := served.GVR
 
 		// Read-only may have been turned on since the last object.
 		if refused := s.appService.CheckWritable(contextName, applyingManifest); refused != nil {
@@ -791,6 +797,13 @@ func (s *ResourceService) applyManifest(contextName, yamlContent string) ([]reso
 		}
 
 		obj := &unstructured.Unstructured{Object: raw}
+		switch {
+		case !served.Namespaced:
+			unstructured.RemoveNestedField(raw, "metadata", "namespace")
+		case obj.GetNamespace() == "":
+			// As kubectl does.
+			obj.SetNamespace(cmp.Or(conn.Namespace, metav1.NamespaceDefault))
+		}
 		result, applyErr := s.engine.Apply(s.ctx, contextName, gvr, obj)
 		if applyErr != nil {
 			results = append(results, resource.ApplyResult{GVR: gvr, Error: applyErr.Error()})
@@ -802,7 +815,7 @@ func (s *ResourceService) applyManifest(contextName, yamlContent string) ([]reso
 	return results, nil
 }
 
-func resolveGVR(resources []cluster.APIResource, apiVersion, kind string) (string, error) {
+func servedKind(resources []cluster.APIResource, apiVersion, kind string) (cluster.APIResource, error) {
 	var group, version string
 	if idx := strings.LastIndex(apiVersion, "/"); idx != -1 {
 		group = apiVersion[:idx]
@@ -817,10 +830,10 @@ func resolveGVR(resources []cluster.APIResource, apiVersion, kind string) (strin
 	prefix := fmt.Sprintf("%s.%s.", groupKey, version)
 	for _, r := range resources {
 		if r.Kind == kind && strings.HasPrefix(r.GVR, prefix) {
-			return r.GVR, nil
+			return r, nil
 		}
 	}
-	return "", fmt.Errorf("no resource found for kind %q (apiVersion: %q)", kind, apiVersion)
+	return cluster.APIResource{}, fmt.Errorf("no resource found for kind %q (apiVersion: %q)", kind, apiVersion)
 }
 
 func nestedString(obj map[string]any, path ...string) (string, bool, error) {
