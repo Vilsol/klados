@@ -1,5 +1,7 @@
 # The native terminal and log view on go-gui
 
+> **A spike of December 2026, kept as a record**; `mise run spike:check` still builds it. The terminal and the log view moved into the product: `internal/ui/term`, `internal/ui/logview`, `internal/native/widgets/term` and `logview`.
+
 The second large custom widget a native klados needs, after the YAML
 editor (`../editor`): the exec terminal and the logs panel. It is built the
 way the editor is, so that it can move into the product. Research and

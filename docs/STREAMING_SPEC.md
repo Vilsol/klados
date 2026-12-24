@@ -1,5 +1,7 @@
 # Streaming Enhancements
 
+> **Status: a design of April 2026, built, kept as a record.** Port-forwards were redone since, see `docs/port-forwarding.md`; their page uses `DataTable`. A shell runs through `env TERM=xterm-256color`, so a container without `env` gets none.
+
 ## Context
 
 The streaming subsystem (port-forwarding, logs, exec) has several gaps: port-forwards are ephemeral and lost on restart, there's no centralized management view, log viewing is single-pod only, and terminal clear/reset doesn't flush scrollback. This spec covers five enhancements that share code proximity in the streaming layer.

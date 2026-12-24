@@ -1,5 +1,7 @@
 # Missing v2 Resource Types
 
+> **Status: a design of April 2026, built, kept as a record.** Descriptors and enrichers are as named here; the detail panels are templates now, in `internal/plugin/ui/builtin/` (`docs/BUILTIN_PANELS.md`).
+
 ## Context
 
 Klados has well-established patterns for adding resource types: a `Descriptor` in `builtin.go` (columns, detail panels, actions), optional enrichers for computed display fields, and frontend detail panel components registered in `ResourceDetail.svelte`. The existing pipeline auto-renders list views from descriptors and routes detail views through the panel map.

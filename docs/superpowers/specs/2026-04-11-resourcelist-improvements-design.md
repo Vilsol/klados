@@ -1,5 +1,7 @@
 # ResourceList Improvements Design
 
+> **Status: a design of 2026-04-11, kept as a record.** Built, then replaced: `ResourceList.svelte` is gone, the list is `ViewList` and `ViewTable` in `frontend/src/lib/realtime/components/`.
+
 **Date:** 2026-04-11
 **Scope:** `frontend/src/lib/components/ResourceList.svelte`
 **Issues:** 3 user-reported + 4 discovered during review

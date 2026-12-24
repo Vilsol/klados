@@ -19,6 +19,7 @@ import (
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/session"
 	"github.com/Vilsol/klados/internal/session/sessiontest"
+	"github.com/Vilsol/klados/internal/testenv"
 	"k8s.io/client-go/tools/clientcmd"
 )
 
@@ -873,6 +874,47 @@ func TestReconnectLast_RetriesByID(t *testing.T) {
 	testza.AssertEqual(t, "https://b.invalid:6443", conn.Config.Host)
 	_, err = app.clusterMgr.GetConnection(idFrom(t, app.clusterMgr, "prod", a))
 	testza.AssertNotNil(t, err, "a.yaml's prod, which the name now means, was never connected")
+}
+
+// Which cluster klados connects when it starts is what the settings say; those
+// of the native client are in its session.
+func TestStartup_BeginsAsConfigured(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("KUBECONFIG", writeFile(t, dir, "a.yaml", multiContextKubeconfig("https://a.invalid:6443", "one", "two")))
+	writeStateFiles(t, `{"schemaVersion":1}`, `{"schemaVersion":1}`)
+	first, _ := startApp(t)
+	one, two := idFrom(t, first.clusterMgr, "one", filepath.Join(dir, "a.yaml")), idFrom(t, first.clusterMgr, "two", filepath.Join(dir, "a.yaml"))
+	for _, tc := range []struct{ behavior, chosen, own, want string }{
+		{"", two, "", one},
+		{"last", two, "", one},
+		{"chooser", two, "", ""},
+		{"specific", two, "", two},
+		{"specific", "", "", ""},
+		{"specific", two, `,"settings":{"":{"startupBehavior":"last"}}`, one},
+	} {
+		writeStateFiles(t, `{"schemaVersion":1,"startupBehavior":"`+tc.behavior+`","startupCluster":"`+tc.chosen+`"}`,
+			`{"schemaVersion":1,"connectedClusters":["`+one+`"],"lastActiveContext":"`+one+`"`+tc.own+`}`)
+		cfg, err := config.Load()
+		testza.AssertNoError(t, err)
+		ctx, cancel := context.WithCancel(context.Background())
+		app := NewAppService(cfg, sessiontest.Load(t), ctx, nil, nil)
+		app.DisablePortForwarding()
+		testza.AssertNoError(t, app.Startup(ctx))
+		var last string
+		app.session.Read(func(s *session.Session) { last = s.LastActiveContext })
+		testza.AssertEqual(t, tc.want, last, tc)
+		if tc.want != "" {
+			testenv.Eventually(t, "the cluster to be activated", func() bool { return app.clusterMgr.IsActivated(tc.want) })
+		}
+		for _, id := range []string{one, two} {
+			if id != tc.want {
+				_, err := app.clusterMgr.GetConnection(id)
+				testza.AssertNotNil(t, err, tc)
+			}
+		}
+		_ = app.Shutdown()
+		cancel()
+	}
 }
 
 // The startup reconnect connects by id only: a held name is no reference,

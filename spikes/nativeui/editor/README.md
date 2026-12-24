@@ -1,5 +1,7 @@
 # The native YAML editor on go-gui
 
+> **A spike of December 2026, kept as a record**; `mise run spike:check` still builds it. The editor moved into the product: `internal/ui/editor`, `internal/ui/yamledit`, `internal/ui/yamlview`, `internal/native/widgets/editor`.
+
 This is the first real component of a possible native klados: a YAML editor that should
 survive into the product. It is built in three layers so that the editor logic
 does not depend on go-gui or on klados. The research and the verdict are in

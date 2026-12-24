@@ -87,7 +87,7 @@ type Sink interface {
 	// Upsert adds or updates one object, keyed by its UID. It may block while
 	// the Store's ingest queue is full: that is the backpressure that slows
 	// the reflector (section 5.1). An object without a UID is dropped
-	// (virtual Sources synthesise stable UIDs). An object whose
+	// (Sources synthesise stable UIDs where there are none). An object whose
 	// (namespace, name) belongs to a different live UID replaces that UID in
 	// the same commit. An object whose non-empty resourceVersion equals the
 	// stored one is not recommitted and keeps its Record and Version.
@@ -148,6 +148,11 @@ type ClusterInfo interface {
 	// OnChange calls fn after discovery or permissions of context change.
 	OnChange(fn func(context string)) (cancel func())
 }
+
+// AccessRechecker is a ClusterInfo that can ask again what the user may do,
+// since they may have been granted it meanwhile; OnChange follows. Stores call it
+// when a scope is opened that they take for forbidden.
+type AccessRechecker interface{ RecheckAccess(context string) }
 
 type ListAccess struct {
 	// False when permissions are not known; callers then assume a
@@ -313,8 +318,8 @@ type Record struct {
 	Columns *ColumnSet
 	Cells   []Cell
 	// Stripped object JSON (section 5.3), without klados enricher output.
-	// Nil when the Store is in rows-only mode.
-	Object []byte
+	// None when the Store is in rows-only mode.
+	Object Packed
 	// MetadataOnly is set when a metadata step built the Record: Object
 	// holds apiVersion, kind, metadata and the fields the step's selector
 	// fixes, and Cells follow the step's Partial. Also set in rows-only mode

@@ -1,5 +1,7 @@
 # Cluster Config Pages Implementation Plan
 
+> **Status: a plan of 2026-04-17, kept as a record.** Built: `frontend/src/routes/settings/ClusterSettings.svelte`. A cluster is addressed by its context id now. Do not carry it out again.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make per-cluster settings discoverable (gear icon on cluster list) and expose Metrics config, read-only cluster info, and Disconnect/Forget actions in the existing `ClusterSettings.svelte` page.

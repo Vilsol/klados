@@ -49,6 +49,7 @@ func TestChecks17To19(t *testing.T) {
 	u.client.resize(1900, 800) // for all columns
 	u.click("item", "prod")
 	u.counts(200)
+	u.compiled("item", "guest-echo read ")
 
 	u.check("17 the column of a plugin is after klados' own", func(u *user) {
 		u.click("button", "Name")

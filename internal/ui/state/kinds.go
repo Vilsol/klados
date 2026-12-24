@@ -111,7 +111,8 @@ func groups(kinds []backend.Kind) []Group {
 	return out
 }
 
-// customResources is the tree of every kind that is in no fixed group.
+// customResources is the tree of every kind that has a list and is in no fixed
+// group.
 func customResources(kinds []backend.Kind) []Node {
 	fixed := map[string]bool{}
 	for _, g := range sidebar {
@@ -121,7 +122,7 @@ func customResources(kinds []backend.Kind) []Node {
 	}
 	root := &trie{}
 	for _, k := range kinds {
-		if fixed[k.GVR] || slices.ContainsFunc(internal, func(p string) bool { return strings.HasPrefix(k.GVR, p) }) {
+		if k.Unlisted || fixed[k.GVR] || slices.ContainsFunc(internal, func(p string) bool { return strings.HasPrefix(k.GVR, p) }) {
 			continue
 		}
 		parts := strings.Split(k.GVR, ".")

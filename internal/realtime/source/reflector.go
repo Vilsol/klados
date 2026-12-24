@@ -13,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	utilnet "k8s.io/apimachinery/pkg/util/net"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/apimachinery/pkg/watch"
@@ -523,7 +524,19 @@ func (h *health) isLive() bool {
 	return h.everLive
 }
 
+// uidOf is what the Store knows u by. An extension API server may give its
+// objects no UID (metrics.k8s.io does not): they go by their names.
+func uidOf(u *unstructured.Unstructured) string {
+	if uid := u.GetUID(); uid != "" {
+		return string(uid)
+	}
+	return u.GetNamespace() + "/" + u.GetName()
+}
+
 func (lw *listerWatcher) upsert(u *unstructured.Unstructured) {
+	if u.GetUID() == "" {
+		u.SetUID(types.UID(uidOf(u)))
+	}
 	if lw.d == nil {
 		lw.sink.Upsert(u)
 		lw.h.upserted()
@@ -716,7 +729,7 @@ func (s *reflectorStore) Delete(obj any) error {
 		if final {
 			rv = u.GetResourceVersion()
 		}
-		s.lw.sink.Delete(string(u.GetUID()), rv)
+		s.lw.sink.Delete(uidOf(u), rv)
 	}
 	return nil
 }

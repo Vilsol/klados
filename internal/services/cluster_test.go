@@ -10,6 +10,7 @@ import (
 	"github.com/MarvinJWendt/testza"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/metrics"
 	"github.com/Vilsol/klados/internal/session"
 	"github.com/Vilsol/klados/internal/session/sessiontest"
 	"github.com/Vilsol/klados/internal/volumebrowser"
@@ -19,6 +20,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
+	kfake "k8s.io/client-go/kubernetes/fake"
 )
 
 func noopLogger() *slog.Logger {
@@ -400,4 +402,29 @@ func TestGetClusterInfo_ConfiguredPrometheus(t *testing.T) {
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, "http://prometheus.example.com", info.PrometheusURL)
 	testza.AssertEqual(t, "configured", info.PrometheusSource)
+}
+
+func TestGetClusterInfo_SaysWhatIsUsed(t *testing.T) {
+	svc, cfg := setupClusterServiceWithConfig(t)
+	mgr := svc.manager()
+	id := idOf(t, mgr, "test-context")
+	testza.AssertNoError(t, cfg.Update(func(c *config.Config) {
+		c.Clusters = map[string]*config.ClusterPrefs{id: {Metrics: &config.MetricsConfig{PrometheusURL: "http://mine"}}}
+	}))
+	conn := &cluster.Connection{Clientset: kfake.NewSimpleClientset()}
+	conn.Status = cluster.StatusConnected
+	mgr.SetConnectionForTest(id, conn)
+	want := func(server CapabilityState, url, source string) {
+		t.Helper()
+		info, err := svc.GetClusterInfo(id)
+		testza.AssertNoError(t, err)
+		testza.AssertEqual(t, []string{string(server), url, source}, []string{string(info.MetricsServer), info.PrometheusURL, info.PrometheusSource})
+	}
+	want(CapabilityUnknown, "http://mine", "configured") // nothing is detected yet
+	mgr.SetMetricsCapability(id, metrics.MetricsCapability{HasPrometheus: true, PrometheusURL: "http://mine"})
+	want(CapabilityUnavailable, "http://mine", "configured")
+	mgr.SetMetricsCapability(id, metrics.MetricsCapability{HasMetricsServer: true, HasPrometheus: true, PrometheusURL: "http://other"})
+	want(CapabilityAvailable, "http://other", "detected")
+	mgr.SetMetricsCapability(id, metrics.MetricsCapability{HasMetricsServer: true})
+	want(CapabilityAvailable, "", "")
 }

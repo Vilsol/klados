@@ -45,10 +45,10 @@ func (p *ObjectPane) YAML() string {
 		return "# " + StateName(st.State) + ": no object yet"
 	case rec.Version == p.version:
 		return p.yaml
-	case rec.Object == nil:
+	case rec.Object.None():
 		p.yaml = "# rows-only Store: no object bytes"
 	default:
-		out, err := yaml.JSONToYAML(rec.Object)
+		out, err := yaml.JSONToYAML(rec.Object.JSON())
 		if err != nil {
 			p.yaml = "# " + err.Error()
 		} else {

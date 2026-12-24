@@ -1,5 +1,7 @@
 # Log Viewer Ergonomics
 
+> **Status: a design of 2026-04-29, kept as a record.** Built: `packages/ui/src/lib/VirtualLogViewer.svelte`.
+
 **Date:** 2026-04-29
 **Component:** `packages/ui/package/VirtualLogViewer.svelte`
 **Scope:** Search quality bugs + ergonomic improvements. No backend changes.

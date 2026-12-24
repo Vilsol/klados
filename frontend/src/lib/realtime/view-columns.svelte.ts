@@ -62,7 +62,9 @@ export class ViewColumns {
   #saveTimer: ReturnType<typeof setTimeout> | null = null;
 
   async load(gvr: string): Promise<void> {
-    this.#cancelSave();
+    if (this.#saveTimer !== null) {
+      this.#save();
+    }
     this.#gvr = gvr;
     const [prefs, compact] = await Promise.all([GetColumnPrefs(gvr), GetCompactRows()]);
     if (this.#gvr !== gvr) {

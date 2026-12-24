@@ -31,7 +31,8 @@ func ownedOf(w *world, uid string) *realtimetest.View {
 
 func deployment(name string, version uint64) *realtime.Record {
 	r := realtimetest.Rec("uid-"+name, name, 1, version)
-	r.Object, _ = json.Marshal(map[string]any{"apiVersion": "apps/v1", "kind": "Deployment", "metadata": map[string]any{"name": name, "namespace": "shop", "uid": "uid-" + name}})
+	raw, _ := json.Marshal(map[string]any{"apiVersion": "apps/v1", "kind": "Deployment", "metadata": map[string]any{"name": name, "namespace": "shop", "uid": "uid-" + name}})
+	r.Object = realtime.Plain(raw)
 	return r
 }
 

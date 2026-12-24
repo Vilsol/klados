@@ -59,7 +59,7 @@ func (d *Drift) Refresh() {
 	}
 	d.reading, d.came = true, false
 	if r := d.object.Record; r != nil {
-		d.seen = r.Object
+		d.seen = r.Object.JSON()
 	}
 	d.backend.ReadDrift(d.ctx, d.ref, func(read backend.Drift, err error) {
 		if d.reading, d.err = false, err; err == nil {
@@ -94,7 +94,7 @@ func (d *Drift) catchUp(back bool) {
 		}
 		return
 	}
-	if later(r.ResourceVersion, d.read.ResourceVersion) && (r.UID != d.read.UID || !sameSettings(d.seen, r.Object)) {
+	if later(r.ResourceVersion, d.read.ResourceVersion) && (r.UID != d.read.UID || !sameSettings(d.seen, r.Object.JSON())) {
 		d.Refresh()
 	}
 }

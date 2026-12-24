@@ -55,11 +55,13 @@ func (m *Manager) SetDiscoveredResourcesForTest(contextRef string, resources []A
 
 // QuickMonitorForTest shortens every wait of the monitors of connections made
 // from now on, for tests on real sockets, which wait for states and not for
-// times. A failed credential plugin is not tried again by itself.
+// times. A failed credential plugin is not tried again by itself. Only silence
+// takes seconds: a server in the test's own process on a busy machine is as
+// silent for a while as one that is gone.
 func (m *Manager) QuickMonitorForTest() {
 	m.timing = monitorTiming{
-		first: 200 * time.Millisecond, silence: 300 * time.Millisecond, confirm: 10 * time.Millisecond,
-		attempt: 300 * time.Millisecond, patient: 600 * time.Millisecond,
+		first: 3 * time.Second, silence: 3 * time.Second, confirm: 10 * time.Millisecond,
+		attempt: 300 * time.Millisecond, patient: 6 * time.Second,
 		interval: 100 * time.Millisecond, retryMin: 10 * time.Millisecond, retryMax: 100 * time.Millisecond,
 		quiet: 50 * time.Millisecond, outage: time.Minute, spacing: 10 * time.Millisecond,
 		credentials: 200 * time.Millisecond, pluginMin: time.Hour, pluginMax: time.Hour,

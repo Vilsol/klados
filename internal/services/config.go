@@ -184,7 +184,7 @@ func (c *ConfigService) SetStartupBehavior(behavior string, cluster string) erro
 	}
 	// The settings page picks a listed context (its id); any other value
 	// (a context of a missing file, a hand-edited one) is stored as given,
-	// never refused. Nothing acts on the startup cluster today.
+	// never refused.
 	return c.config.Update(func(cfg *config.Config) {
 		cfg.StartupBehavior = behavior
 		cfg.StartupCluster = cluster

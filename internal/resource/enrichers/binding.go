@@ -11,7 +11,7 @@ func (e *BindingEnricher) Enrich(_ string, obj *unstructured.Unstructured) error
 	name, _, _ := unstructured.NestedString(obj.Object, "roleRef", "name")
 	_ = unstructured.SetNestedField(obj.Object, kind+"/"+name, "status", "roleRefDisplay")
 
-	subjects, _, _ := unstructured.NestedSlice(obj.Object, "subjects")
+	subjects, _, _ := nestedSlice(obj.Object, "subjects")
 	_ = unstructured.SetNestedField(obj.Object, int64(len(subjects)), "status", "subjectsCount")
 
 	return nil

@@ -10,7 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 pnpm workspace (`pnpm-workspace.yaml`): `frontend/`, `packages/*`, `apps/*`. Use `pnpm install` (not npm).
 
-Tool versions managed by `mise.toml` (wails3, node 25, tinygo, pnpm).
+Tool versions managed by `mise.toml` (Go, node 25, pnpm, buf and the protoc plugins, wails3, tinygo).
 
 ## Build
 
@@ -29,8 +29,9 @@ go build .
 # Headless server binary (no CGO/Wails — what the Docker image builds)
 go build -tags headless .
 
-# Run the self-hosted web server (serves the embedded SPA + ConnectRPC API)
-./klados serve --addr :8080
+# Run the self-hosted web server (serves the embedded SPA + ConnectRPC API) on
+# 127.0.0.1:8080; it has no login, so --addr :8080 opens it to the network
+./klados serve
 
 # Container image + Kubernetes manifests
 docker build -t klados .        # see deploy/kubernetes/klados.yaml
@@ -56,6 +57,11 @@ mise run generate:plugin-types
 # schemas/ui.v1.json, the function tables of docs/PLUGIN_UI.md 5.3 or the
 # conformance suite; internal/plugin/author/reference's test compares them.
 mise run docs:plugin-ui
+
+# The licences of what others made of each product, into the binary, the
+# packages and the settings of both frontends. Fails for a dependency whose
+# licence does not go with Apache-2.0 (build/notices/licence.go); part of ci:
+mise run ci:notices
 
 # Type-check frontend:
 cd frontend && pnpm check
@@ -88,6 +94,10 @@ mise run native:bench    # the native list at 4K over 100,000 pods, headless
 mise run e2e:migration   # old config and session files, built binary
 mise run e2e:browser     # headless Chromium, fake cluster
 mise run e2e:preview     # klados plugin preview --serve, headless Chromium
+# Not in the gate: klados against a real kube-apiserver and etcd on loopback
+# (internal/cluster/realapi; Linux, the binaries come from nixpkgs). Run it after
+# changes of discovery, Sources, writes, or the synthetic API server:
+mise run test:realapi            # ...or with -run TestApply
 
 # Go — packages that don't need CGO (fast)
 go test ./internal/config/ ./internal/session/ ./internal/cluster/ ./internal/server/ ./internal/realtime/... -v
@@ -164,7 +174,7 @@ API same-origin.
 | `session/` | State at `$XDG_STATE_HOME/klados/session.json`, debounced 500ms save |
 | `cluster/` | `Manager`: kubeconfig loading, context ids, connect/disconnect, one monitored state per connection (see "Connection state"); discovery emits `discovery:{ctx}:resources` on activation, recovery and CRD changes (`{ctx}` is the context id) |
 | `resource/` | `Registry` (CEL-validated descriptors), `ResourceEngine` (List/Get/Delete), `EnricherRegistry` + per-resource enrichers that inject display fields into unstructured objects |
-| `realtime/` | The list engine: `source/`, `store/`, `projection/` (Projector, cel-go), `view/`, `session/`, `transport/`, `engine/` (wiring, load plans); `api.go` is the contract |
+| `realtime/` | The list engine: `source/`, `store/`, `projection/` (Projector, cel-go), `view/`, `session/`, `transport/`, `engine/` (wiring, load plans), `objectjson/` (reads and writes objects); `api.go` is the contract. A Record's object is packed: ask `rec.Object.JSON()` once |
 | `server/` | The transport: `Hub` (coalescing event bus), ConnectRPC handlers adapting `services/`, WebSocket routes for logs/exec, plugin static serving, SPA serving, `Bootstrap()` service wiring shared by `serve` and desktop |
 | `logs/` | `LogStreamer`: per-container log streaming over WebSocket (log bytes in binary frames, JSON control in text frames), 1024-item buffered channel for backpressure; `Open`, `Lines` and `ReadPage` are the same streams as a Go API, for the native client; `OpenLogs` backs downloads (`GET /download/logs`, desktop `POST /save/logs` via a native save dialog) |
 | `exec/` | `ExecManager`: interactive shell sessions via WebSocket, resize via text JSON frames; `Open` gives the same `Shell` in process |
@@ -174,7 +184,7 @@ API same-origin.
 | `fakecluster/` | `--fake-cluster`: points the process at a synthetic API server alone, for `serve`, the desktop app and the native client |
 | `ui/`, `native/` | The native client, see "Native client" |
 | `volumebrowser/` | Helper pods that mount a volume claim. Each klados holds a lock file while it lives (`sessions.go`), by which another one tells pods in use from leftovers; what has no file is only deleted when the user says so |
-| `plugin/` | Plugin system: wazero Wasm runtime, manifest validation, permission enforcement, Wasm enrichers in the realtime projection, hot reload via fsnotify. `author/` is behind `klados plugin check/preview/test/init`; the page of the preview is `frontend/src/preview`. Nothing of a plugin runs before the user agreed to its permissions (`consent.go`, `services/plugin_consent.go`; kept in `plugins.json` beside `config.json`): a test that puts a plugin into the plugins folder does so before the first start of its sandbox. See [PLUGIN_ARCHITECTURE.md](PLUGIN_ARCHITECTURE.md) for full spec. |
+| `plugin/` | Plugin system: wazero Wasm runtime, manifest validation, permission enforcement, Wasm enrichers in the realtime projection, hot reload via fsnotify. `author/` is behind `klados plugin check/preview/test/init`; the page of the preview is `frontend/src/preview`. Nothing of a plugin runs before the user agreed to its permissions (`consent.go`, `services/plugin_consent.go`; kept in `plugins.json` beside `config.json`): a test that puts a plugin into the plugins folder does so before the first start of its sandbox. See [docs/PLUGIN_ARCHITECTURE.md](docs/PLUGIN_ARCHITECTURE.md) for full spec. |
 
 ### GVR format
 
@@ -188,7 +198,7 @@ Dot-separated: `apps.v1.deployments`, `core.v1.pods`, `networking.k8s.io.v1.ingr
 
 A detail tab of `detailPanels` is a Svelte panel (`panelComponents` in `ResourceDetail.svelte`) or, for the simple ones, a template of klados' own in `internal/plugin/ui/builtin`, which the web app and the native client share; `docs/BUILTIN_PANELS.md` says how to write one. The Overview tab, the overview of a cluster and the banner above the tabs are templates, too.
 
-Adding a new resource type requires: a `Descriptor` in `internal/resource/builtin.go` (optional enricher), and the descriptor is automatically serialized to the frontend via `GetDescriptors()`. Unknown GVRs get a fallback descriptor (Name, Namespace, Age).
+Adding a new resource type requires: a `Descriptor` in `internal/resource/builtin.go` (optional enricher), and the descriptor is automatically serialized to the frontend via `GetDescriptors()`. A kind known from discovery alone gets one with its CRD's printer columns (`internal/resource/discovery_descriptor.go`), any other a fallback (Name, Namespace, Age).
 
 ### Events
 
@@ -273,7 +283,7 @@ Tests render headless in go-gui's test window (`gui.NewTestWindow`). A check of 
 | `lib/registry/index.ts` | `DescriptorRegistry`: loads from Go via `GetDescriptors()`, provides `get(gvr)` with fallback |
 | `lib/registry/loaded.svelte.ts` | Reactive signal (`registryLoaded()`) — gate descriptor lookups behind this |
 | `lib/realtime/` | Session client, view/object/topic stores, `ViewListPage`, `ViewEventStreamPage`, `LiveResourceDetailPage` and the drawer |
-| `routes/routes.ts` | `/ → ClusterList`, `/c/:ctx → ClusterOverview`, `/c/:ctx/:gvr → ViewListPage`, `/c/:ctx/:gvr/:ns/:name → LiveResourceDetailPage`, `/c/:ctx/p/:plugin/:page → PluginPage`; `:ctx` is the context id (`ContextGate`) |
+| `routes/routes.ts` | `/ → ClusterList`, `/c/:ctx → ClusterOverview`, `/c/:ctx/:gvr → ViewListPage`, `/c/:ctx/:gvr/:ns/:name → LiveResourceDetailPage`, `/c/:ctx/events → ViewEventStreamPage`, `/c/:ctx/port-forwards → PortForwardPage`, `/c/:ctx/p/:plugin/:page → PluginPage`; `:ctx` is the context id (`ContextGate`) |
 
 ### Namespace selection
 

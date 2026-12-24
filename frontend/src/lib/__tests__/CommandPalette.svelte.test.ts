@@ -145,6 +145,40 @@ describe("CommandPalette", () => {
     expect(Connect).not.toHaveBeenCalledWith("prod");
   });
 
+  describe("the arrow keys", () => {
+    const selected = () => screen.getAllByRole("option").findIndex((o) => o.getAttribute("aria-selected") === "true");
+    const key = (k: string) => fireEvent.keyDown(screen.getByLabelText("Command palette search"), {key: k});
+    const connect = {id: "ka", name: "prod", displayName: "prod", status: 0};
+
+    it("go down the list as it is on the screen, and tell a screen reader", async () => {
+      mockListDiscoveryGVRs.mockReturnValue([]);
+      clusterStore.contexts = [connect] as unknown as KubeContext[];
+      render(CommandPalette, {props: {open: true}});
+      const n = (await screen.findAllByRole("option")).length;
+      expect(n).toBeGreaterThan(3);
+      const went = [selected()];
+      for (let i = 1; i < n; i++) {
+        await key("ArrowDown");
+        went.push(selected());
+        const option = document.getElementById(screen.getByRole("combobox").getAttribute("aria-activedescendant") ?? "");
+        expect(option?.getAttribute("aria-selected")).toBe("true");
+      }
+      expect(went).toEqual([...Array(n).keys()]);
+    });
+
+    it("keep what they led to while the list changes", async () => {
+      clusterStore.contexts = [connect, {...connect, id: "kb", displayName: "dev"}, {...connect, id: "kc", displayName: "test"}] as unknown as KubeContext[];
+      render(CommandPalette, {props: {open: true}});
+      await fireEvent.input(screen.getByLabelText("Command palette search"), {target: {value: "Connect to"}});
+      await key("ArrowDown");
+      await key("ArrowDown");
+      clusterStore.connectionStatus = {ka: "connected"};
+      await tick();
+      await key("Enter");
+      await waitFor(() => expect(Connect).toHaveBeenCalledWith("kc"));
+    });
+  });
+
   it("opens Apply Manifest and Create Resource pinned to the cluster viewed when the palette opened", async () => {
     // A twin of the same name: the pin is the id, never the name.
     clusterStore.contexts = [

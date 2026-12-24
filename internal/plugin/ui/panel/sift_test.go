@@ -24,7 +24,8 @@ blocks:
 
 func ownedBy(name string, version uint64, owners ...string) *realtime.Record {
 	r := realtimetest.Rec("uid-"+name, name, 1, version)
-	r.Object, _ = json.Marshal(map[string]any{"metadata": map[string]any{"name": name}, "spec": map[string]any{"owners": owners}})
+	raw, _ := json.Marshal(map[string]any{"metadata": map[string]any{"name": name}, "spec": map[string]any{"owners": owners}})
+	r.Object = realtime.Plain(raw)
 	return r
 }
 

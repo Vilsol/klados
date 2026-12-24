@@ -253,8 +253,17 @@ func TestParkedChoices(t *testing.T) {
 		testza.AssertFalse(t, app.ReadOnly(bID))
 	}
 	applied()
+	testza.AssertLen(t, app.mergedByThemselves(), 0)
 	start()
 	applied()
+	said := func(texts ...string) {
+		t.Helper()
+		testza.AssertLen(t, app.mergedByThemselves(), 1)
+		for _, text := range append(texts, "As you chose in an earlier run: ", `kept for "prod"`) {
+			testza.AssertContains(t, app.mergedByThemselves()[0].Text, text)
+		}
+	}
+	said("Into prod · c.yaml", "No longer read-only: prod · b.yaml.")
 	now, err := os.ReadFile(path)
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, string(file), string(now))
@@ -277,6 +286,7 @@ func TestParkedChoices(t *testing.T) {
 	start()
 	testza.AssertLen(t, app.config.HeldNames(), 0)
 	testza.AssertFalse(t, app.ReadOnly(cID))
+	said("Deleted: ", "No longer read-only: ")
 }
 
 // Beside a config.json of a newer klados nothing is changed, and that is said.

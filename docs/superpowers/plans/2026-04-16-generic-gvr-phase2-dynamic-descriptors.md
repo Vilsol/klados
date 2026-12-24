@@ -1,5 +1,7 @@
 # Generic GVR Phase 2 — Dynamic Descriptor Generation Implementation Plan
 
+> **Status: a plan of 2026-04-16, kept as a record.** Built. Descriptors of discovered kinds come from the server now (`internal/resource/discovery_descriptor.go`), and most panels are templates (`docs/BUILTIN_PANELS.md`). Do not carry it out again.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** When the frontend receives the enriched discovery payload from Phase 1, auto-generate Descriptors for every GVR that has no built-in or plugin descriptor. Each generated descriptor contains columns derived from `additionalPrinterColumns`, actions/panels conditioned on subresources, and the universal panels (Events, Conditions, Metadata, Drift, Related, YAML, Overview).

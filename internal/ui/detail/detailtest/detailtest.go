@@ -144,7 +144,7 @@ func meta(object []byte) named {
 func (c *Cluster) records(gvr string, is func(named, []byte) bool) (out []*realtime.Record) {
 	for _, o := range c.Objects[gvr] {
 		if m := meta(o); is(m, o) {
-			out = append(out, &realtime.Record{UID: m.UID, Namespace: m.Namespace, Name: m.Name, ResourceVersion: m.ResourceVersion, Version: c.version, Labels: m.Labels, Annotations: m.Annotations, Object: o})
+			out = append(out, &realtime.Record{UID: m.UID, Namespace: m.Namespace, Name: m.Name, ResourceVersion: m.ResourceVersion, Version: c.version, Labels: m.Labels, Annotations: m.Annotations, Object: realtime.Plain(o)})
 		}
 	}
 	return out
@@ -174,7 +174,7 @@ func (c *Cluster) ReadPart(ctx context.Context, ref realtime.ObjectRef, path str
 		}
 		part, err := backend.Part{}, errors.New("the cluster cannot be reached")
 		if found := c.records(ref.GVR, func(m named, _ []byte) bool { return m.Name == ref.Name && m.Namespace == ref.Namespace }); c.State != "down" && len(found) > 0 {
-			part, err = inproc.PartOf(found[0].Object, ref.GVR, path)
+			part, err = inproc.PartOf(found[0].Object.JSON(), ref.GVR, path)
 		}
 		fn(part, err)
 	})

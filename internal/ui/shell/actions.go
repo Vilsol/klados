@@ -242,7 +242,7 @@ type storage struct {
 }
 
 func bodyOf(o *Object) (b body) {
-	_ = json.Unmarshal(o.Detail.Record.Object, &b) // what cannot be read is left to the user
+	_ = json.Unmarshal(o.Detail.Record.Object.JSON(), &b) // what cannot be read is left to the user
 	return b
 }
 

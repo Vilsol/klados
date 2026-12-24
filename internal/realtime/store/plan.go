@@ -450,7 +450,7 @@ func (st *Store) heldVisible(uid string) bool {
 // putEntry makes rec s's entry for its UID.
 func (t *tx) putEntry(s *step, prev, rec *realtime.Record) {
 	if t.st.rowsOnly.Load() {
-		rec.Object = nil
+		rec.Object = realtime.Packed{}
 	}
 	rec.Version = realtime.NextVersion()
 	s.entries[rec.UID] = rec

@@ -46,11 +46,9 @@ func (c *Config) ResolveForCluster(ctxName string) ResolvedPrefs {
 		r.ContainerStateColors = &cp
 	}
 
-	if c.Metrics != nil {
-		if m, ok := c.Metrics[ctxName]; ok {
-			cp := *m
-			r.Metrics = &cp
-		}
+	if m := c.Metrics[ctxName]; m != nil {
+		cp := *m
+		r.Metrics = &cp
 	}
 
 	if ctxName == "" {

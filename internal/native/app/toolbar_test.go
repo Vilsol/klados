@@ -292,6 +292,7 @@ func TestToolbar_Expand(t *testing.T) {
 	u.press("Enter")
 	u.sees("group", "1 of 1  ·  0 done  ·  1 failed")
 	testza.AssertContains(t, u.client.texts(), "new size 5Gi must be larger than current size 10Gi")
+	u.isAt("button", "Close") // until all is over it is Stop
 	u.press("Enter")
 	testza.AssertLen(t, s.list(), 0)
 	u.click("button", "Expand")
@@ -384,6 +385,7 @@ func TestToolbar_OfWhatWasReplaced(t *testing.T) {
 	u.press("Tab", "Enter")
 	u.sees("group", "1 of 1  ·  0 done  ·  1 replaced")
 	testza.AssertContains(t, u.client.texts(), "another object has taken its name, which was not touched")
+	u.isAt("button", "Close")
 	u.press("Enter")
 	u.sees("group", "The object was deleted and created again under this name. This is the new one.")
 

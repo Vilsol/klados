@@ -7,7 +7,7 @@ import (
 type CronJobEnricher struct{}
 
 func (e *CronJobEnricher) Enrich(_ string, obj *unstructured.Unstructured) error {
-	active, _, _ := unstructured.NestedSlice(obj.Object, "status", "active")
+	active, _, _ := nestedSlice(obj.Object, "status", "active")
 	_ = unstructured.SetNestedField(obj.Object, int64(len(active)), "status", "activeCount")
 	return nil
 }

@@ -97,3 +97,15 @@ func TestErrors_CanBeCopied(t *testing.T) {
 	testza.AssertEqual(t, "The export failed\nno space left on device", u.desk.clipboard)
 	u.misses("group", "The export failed. no space left on device")
 }
+
+// A webhook may refuse a change with any number of words, which must not push
+// what closes the toast off the window.
+func TestErrors_OfAnyLengthFit(t *testing.T) {
+	u := start(t, uitest.New(t, two()))
+	for _, why := range []string{strings.Repeat("denied by policy ", 300), strings.Repeat("denied\n", 300)} {
+		u.client.tell(u.w, "error", "The change failed", why)
+		u.sees("button", "Dismiss")
+		u.click("button", "Copy")
+		testza.AssertEqual(t, "The change failed\n"+strings.TrimSpace(why), u.desk.clipboard)
+	}
+}

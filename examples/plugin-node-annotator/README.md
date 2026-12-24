@@ -92,14 +92,16 @@ They run the klados of this repository, `bin/klados` (`go build -tags headless -
 ```bash
 cp -r . ~/.local/share/klados/plugins/node-annotator
 ```
+klados asks on its plugins page before it runs it.
 
-**Sideload (OCI archive):** run `mise run pack` then install `node-annotator-0.1.0.oci.tar.gz` via the klados Plugin Management page.
+**Sideload (OCI archive):** run `mise run pack` then install `node-annotator-0.1.0.oci.tar.gz` on klados' plugins page, or with `klados plugin install`.
 
 ## Permissions
 
 The plugin declares the following permissions in `manifest.json`:
 
-- `resources`: `core/v1/nodes` — list, get, watch (used by the detail tab to load all nodes); `core/v1/configmaps` — create (the maintenance note in the create dialog)
+- `resources`: `core/v1/nodes` — list, get, watch, and patch (the annotation of "Mark checked"); `core/v1/configmaps` — create (the maintenance note in the create dialog)
+- `metrics`: the PromQL query of the detail tab
 - `storage`: key/value storage (the annotation prefix and the last taint report)
 - `events`: lifecycle events (`cluster:connected` is logged)
 

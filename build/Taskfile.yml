@@ -34,6 +34,9 @@ tasks:
     sources:
       - "**/*"
       - exclude: node_modules/**/*
+      - exclude: third-party.json
+      - ../go.mod
+      - ../build/notices/*.go
     generates:
       - dist/**/*
     deps:
@@ -44,6 +47,7 @@ tasks:
             ref: .BUILD_FLAGS
     cmds:
       - pnpm run {{.BUILD_COMMAND}}
+      - '{{if ne .DEV "true"}}go run -C .. ./build/notices klados{{end}}'
     env:
       PRODUCTION: '{{if eq .DEV "true"}}false{{else}}true{{end}}'
     vars:

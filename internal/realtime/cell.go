@@ -49,6 +49,13 @@ func (c Cell) Time() time.Time     { return time.Unix(0, int64(c.n)).UTC() }
 func (c Cell) JSON() []byte        { return []byte(c.s) }
 func (c Cell) IsState() bool       { return c.kind >= CellPending }
 func (c Cell) IsNull() bool        { return c.kind == CellNull }
+
+// WithStr is c with s, which is equal to its own text, in its place.
+func (c Cell) WithStr(s string) Cell {
+	c.s = s
+	return c
+}
+
 func BoolCell(b bool) Cell {
 	if b {
 		return Cell{kind: CellBool, n: 1}

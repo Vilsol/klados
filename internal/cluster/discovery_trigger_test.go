@@ -11,6 +11,7 @@ import (
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/adrg/xdg"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -113,8 +114,8 @@ func crdNamed(name string) *unstructured.Unstructured {
 	}}
 }
 
-// A CRD installed while no watch was open (a watch that timed out, an
-// outage) is found by the next list.
+// A CRD installed while no watch was open is found by the next list, when the
+// server cannot go on from the old watch (a long outage).
 func TestWatchCRDs_ChangeBetweenWatches(t *testing.T) {
 	gvr := schema.GroupVersionResource{Group: "apiextensions.k8s.io", Version: "v1", Resource: "customresourcedefinitions"}
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{gvr: "CustomResourceDefinitionList"})
@@ -136,11 +137,12 @@ func TestWatchCRDs_ChangeBetweenWatches(t *testing.T) {
 	m.SetConnectionForTest("c", conn)
 	orig := crdRediscoverDebounce
 	crdRediscoverDebounce = time.Millisecond
+	crdWatchPause = 0
 
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		m.watchCRDs(conn.Context(), conn)
+		m.watchKinds(conn.Context(), conn, crdGVR)
 	}()
 	defer func() {
 		conn.CloseForTest()
@@ -152,16 +154,20 @@ func TestWatchCRDs_ChangeBetweenWatches(t *testing.T) {
 		}
 		<-done
 		crdRediscoverDebounce = orig
+		crdWatchPause = 5 * time.Second
 	}()
 
 	first := <-open
 	_, err := dyn.Resource(gvr).Create(context.Background(), crdNamed("things.xyz.io"), metav1.CreateOptions{})
 	testza.AssertNoError(t, err)
+	tooOld := &k8serrors.NewResourceExpired("too old").ErrStatus
+	first.Error(tooOld)
 	first.Stop()
 	second := <-open
 	<-discovered
 
 	// An unchanged list after the next watch triggers nothing.
+	second.Error(tooOld)
 	second.Stop()
 	third := <-open
 	testza.AssertLen(t, discovered, 0)

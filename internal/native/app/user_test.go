@@ -242,6 +242,21 @@ func (u *user) outline() string {
 	return out.String()
 }
 
+// compiled waits until something of the role says what a plugin's program
+// computed. Compiling that is no step of the user's: on a machine with other
+// work it takes longer than one may.
+func (u *user) compiled(role, says string) {
+	u.Helper()
+	was := u.patience
+	u.patience = 5 * time.Minute
+	u.until("the plugin's program", func() bool {
+		return slices.ContainsFunc(u.look(), func(h thing) bool {
+			return h.role == role && strings.Contains(h.Value+h.Description, says)
+		})
+	})
+	u.patience = was
+}
+
 // until draws frames until done.
 func (u *user) until(what string, done func() bool) {
 	u.Helper()

@@ -212,7 +212,8 @@ func (v *Views) release(fam *family, m *member) {
 		slox.Debug(v.ctx, "rt.view.release", "fam", fam.d.id, "member", m.key, "refs", m.refs, "family_refs", fam.refs,
 			"grace_s", v.opts.Grace.Seconds())
 	}
-	if m.refs == 0 && v.opts.Grace > 0 && !v.closed && v.families[fam.key] == fam {
+	// One that is forbidden has nothing to keep, and opened again it asks again.
+	if m.refs == 0 && v.opts.Grace > 0 && m.Status().State != realtime.StateForbidden && !v.closed && v.families[fam.key] == fam {
 		// Timers are compared by identity, so a release, re-acquire and
 		// release within the grace period keeps the View a full period.
 		var timer *time.Timer

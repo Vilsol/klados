@@ -1,7 +1,8 @@
 # YAML Schema Completion — Supplementary CompletionSource
 
+> **Status: a design of 2026-04-13, kept as a record.** Built: `packages/codemirror-yaml-completion`.
+
 **Date**: 2026-04-13
-**Status**: Design approved
 
 ## Problem
 

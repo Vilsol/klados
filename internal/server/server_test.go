@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,9 +11,13 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/MarvinJWendt/testza"
 	"github.com/gorilla/websocket"
 
+	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
+	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
 	"github.com/Vilsol/klados/internal/services"
 )
 
@@ -215,6 +220,41 @@ func TestServe_HostUnrestricted(t *testing.T) {
 	testza.AssertEqual(t, http.StatusForbidden, resp.StatusCode)
 }
 
+// klados serve on loopback: a page of evil.example that points its name at
+// 127.0.0.1 could import a kubeconfig whose credential plugin is any command.
+func TestServe_OnLoopbackRejectsDNSRebinding(t *testing.T) {
+	opts := serveOptions()
+	opts.KnownHostsOnly = true
+	opts.AllowedOrigins = []string{"https://klados.example"}
+	srv := startTestServer(t, opts)
+	status := func(host, origin string) int {
+		return doRequest(t, srv, httpProbes[1], http.Header{"Host": {host}, "Origin": {origin}}).StatusCode
+	}
+
+	for _, p := range httpProbes {
+		resp := doRequest(t, srv, p, http.Header{"Host": {foreignHost(srv)}, "Origin": {"http://" + foreignHost(srv)}})
+		testza.AssertEqual(t, http.StatusForbidden, resp.StatusCode, p.path)
+	}
+	for _, path := range wsPaths {
+		resp, err := dialWS(srv, path, http.Header{"Host": {foreignHost(srv)}, "Origin": {"http://" + foreignHost(srv)}})
+		testza.AssertNotNil(t, err, path)
+		testza.AssertEqual(t, http.StatusForbidden, resp.StatusCode, path)
+	}
+	for _, host := range []string{"localhost:9000", "127.0.0.1:9000", "[::1]:9000", "klados.example"} {
+		testza.AssertEqual(t, http.StatusOK, status(host, "http://"+host), host)
+	}
+	testza.AssertEqual(t, http.StatusForbidden, status("localhost.evil.example", "http://localhost.evil.example"))
+	testza.AssertEqual(t, http.StatusForbidden, status("", "http://evil.example"))
+}
+
+func TestServe_IsNotFramedByOtherSites(t *testing.T) {
+	srv := startTestServer(t, serveOptions())
+	for _, path := range []string{"/", "/c/ctx"} {
+		resp := doRequest(t, srv, probe{method: http.MethodGet, path: path}, nil)
+		testza.AssertEqual(t, "SAMEORIGIN", resp.Header.Get("X-Frame-Options"), path)
+	}
+}
+
 func TestDesktop_RequiresToken(t *testing.T) {
 	srv := startTestServer(t, desktopOptions())
 
@@ -278,5 +318,28 @@ func TestDesktop_TokenQuerySetsCookie(t *testing.T) {
 		resp, err := dialWS(srv, path, header)
 		testza.AssertNoError(t, err, path)
 		testza.AssertEqual(t, http.StatusSwitchingProtocols, resp.StatusCode, path)
+	}
+}
+
+// Quitting the app closes the server: a page's event stream, which never ends
+// by itself, does not hold that up.
+func TestStop_EndsEventStreams(t *testing.T) {
+	srv := startTestServer(t, Options{})
+	events := kladosv1connect.NewEventServiceClient(connect.NewClient(connecthttp.NewTransport(&http.Client{Transport: &http.Transport{}}, fmt.Sprintf("http://127.0.0.1:%d", srv.Port()))))
+	stream, err := events.Subscribe(t.Context(), &kladosv1.SubscribeRequest{Topics: []string{AllTopics}})
+	testza.AssertNoError(t, err)
+	_, err = stream.Receive()
+	testza.AssertNoError(t, err)
+
+	testza.AssertNoError(t, srv.Stop())
+	_, err = stream.Receive()
+	testza.AssertErrorIs(t, err, io.EOF) // not cut off when Shutdown gave up
+}
+
+func TestStart_RefusesHalfATLSPair(t *testing.T) {
+	for _, opts := range []Options{{TLSCertFile: "cert.pem"}, {TLSKeyFile: "key.pem"}, {TLSCertFile: "missing.pem", TLSKeyFile: "missing.pem"}} {
+		opts.Addr = "127.0.0.1:0"
+		srv := New(t.Context(), NewHub(t.Context()), Deps{App: &services.AppService{}}, opts)
+		testza.AssertNotNil(t, srv.Start(t.Context()))
 	}
 }

@@ -393,6 +393,7 @@ func TestStopAndAnOutage(t *testing.T) {
 	release()
 	u.sees("group", "30 of 30  ·  8 done  ·  22 not begun")
 	testza.AssertLen(t, deleted(prod), 8)
+	u.isAt("button", "Close")
 	u.press("Escape")
 	u.misses("dialog", "…")
 	u.counts(22)

@@ -1,5 +1,7 @@
 # Three UX Improvements — Design
 
+> **Status: a design of 2026-04-28, kept as a record.** Built. The bulk dialog is `ViewBulkDialog.svelte` now.
+
 **Date:** 2026-04-28
 **Scope:** three independent frontend-only feature slices, bundled because each is too small to warrant its own spec/plan cycle.
 

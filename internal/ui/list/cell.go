@@ -11,6 +11,7 @@ import (
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/tone"
+	"github.com/Vilsol/klados/internal/visible"
 )
 
 // Kind is how a cell is drawn.
@@ -301,8 +302,9 @@ func (c *Cell) Fit(width float32, measure func(string) float32) string {
 	return c.fitted
 }
 
-// Cut is s, or as much of its start as fits width with an ellipsis.
+// Cut is s on one line, or as much of its start as fits width with an ellipsis.
 func Cut(s string, width float32, measure func(string) float32) string {
+	s = visible.Line(s)
 	if s == "" || measure(s) <= width {
 		return s
 	}

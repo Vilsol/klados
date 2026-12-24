@@ -1,5 +1,7 @@
 # Pod Death Forensics Implementation Plan
 
+> **Status: a plan of 2026-07-15, kept as a record.** Built: `internal/resource/enrichers/pod_status.go`; the banner is a template, `internal/plugin/ui/builtin/pod-diagnosis.yaml`. Do not carry it out again.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make it easy to see *why* a pod died — surface kubectl-accurate status (OOMKilled, CrashLoopBackOff, Evicted…) in the pod list, decode exit codes on container cards, and aggregate pod-level failures + warning events into one banner on the detail page.

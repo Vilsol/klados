@@ -1,5 +1,7 @@
 # Liveness Fixes (Critical + High) Implementation Plan
 
+> **Status: a plan of 2026-07-02, kept as a record.** Done, then replaced: the realtime engine took the place of the watcher, and a monitor of each connection that of the health check (`internal/cluster/monitor.go`). Do not carry it out again.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Fix findings #1–#9 from `docs/2026-07-02-liveness-audit.md` so the app recovers from network outages, laptop sleep, cert rotation, and kubeconfig changes without a restart.

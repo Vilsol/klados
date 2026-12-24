@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"crypto/subtle"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -63,6 +64,10 @@ type Options struct {
 	// localhost on the bound port. Origin alone cannot stop DNS rebinding,
 	// where Origin and Host both carry the attacker's domain.
 	LoopbackOnly bool
+	// KnownHostsOnly rejects every request whose Host is a name other than
+	// localhost and the hosts of AllowedOrigins. Another site can point a name
+	// of its own here, but neither an address nor localhost.
+	KnownHostsOnly bool
 	// AuthToken, when set, is required on every request: as the TokenParam
 	// query parameter on a window's first load, which stores it in a cookie,
 	// or as that cookie on everything after.
@@ -106,16 +111,15 @@ type Server struct {
 
 	httpSrv *http.Server
 	port    int
-
-	// stopping ends the event streams, which end by nothing else: Stop would
-	// wait for them.
-	stopping context.Context
-	stop     context.CancelFunc
+	// closing ends with Stop, and with it the event streams, which end by nothing
+	// else: Stop would wait for them.
+	closing context.Context
+	close   context.CancelFunc
 }
 
 func New(ctx context.Context, hub *Hub, deps Deps, opts Options) *Server {
 	s := &Server{hub: hub, deps: deps, opts: opts, ctx: ctx}
-	s.stopping, s.stop = context.WithCancel(context.WithoutCancel(ctx))
+	s.closing, s.close = context.WithCancel(context.WithoutCancel(ctx))
 	return s
 }
 
@@ -125,6 +129,12 @@ func (s *Server) Start(ctx context.Context) error {
 	addr := s.opts.Addr
 	if addr == "" {
 		addr = "127.0.0.1:0"
+	}
+	useTLS := s.opts.TLSCertFile != "" || s.opts.TLSKeyFile != ""
+	if useTLS { // half a pair is no reason to serve without
+		if _, err := tls.LoadX509KeyPair(s.opts.TLSCertFile, s.opts.TLSKeyFile); err != nil {
+			return fmt.Errorf("TLS certificate and key: %w", err)
+		}
 	}
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -162,7 +172,9 @@ func (s *Server) Start(ctx context.Context) error {
 	if s.opts.LoopbackOnly {
 		handler = s.loopbackOnly(handler)
 	}
-	useTLS := s.opts.TLSCertFile != "" && s.opts.TLSKeyFile != ""
+	if s.opts.KnownHostsOnly {
+		handler = s.knownHostsOnly(handler)
+	}
 	if useTLS {
 		// net/http enables HTTP/2 automatically on TLS listeners (ALPN).
 		s.httpSrv = &http.Server{
@@ -204,10 +216,13 @@ func (s *Server) Stop() error {
 	if s.httpSrv == nil {
 		return nil
 	}
-	s.stop()
+	s.close()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	return s.httpSrv.Shutdown(shutdownCtx)
+	if err := s.httpSrv.Shutdown(shutdownCtx); !errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	return s.httpSrv.Close()
 }
 
 func (s *Server) registerConnect(mux *http.ServeMux) {
@@ -222,7 +237,7 @@ func (s *Server) connectServer() *connect.Server {
 		interceptors = append(interceptors, clusterInterceptor(s.deps.App))
 	}
 	server := connect.NewServer(interceptors...)
-	kladosv1connect.RegisterEventServiceHandler(server, &EventHandler{hub: s.hub, stopping: s.stopping})
+	kladosv1connect.RegisterEventServiceHandler(server, NewEventHandler(s.closing, s.hub))
 	kladosv1connect.RegisterAppServiceHandler(server, NewAppHandler(s.deps.App, s.opts.Capabilities, s.opts.Desktop))
 	kladosv1connect.RegisterWindowServiceHandler(server, NewWindowHandler(s.opts.Desktop))
 	kladosv1connect.RegisterClusterServiceHandler(server, NewClusterHandler(s.deps.Cluster))
@@ -372,6 +387,8 @@ func (s *Server) registerStatic(mux *http.ServeMux) {
 	// Registered without a method so it stays strictly less specific than the
 	// Connect service patterns ("/klados.v1.X/"), which ServeMux requires.
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		// In a frame of another site a user would click in klados unseen.
+		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -421,6 +438,31 @@ func (s *Server) loopbackOnly(next http.Handler) http.Handler {
 			return
 		}
 		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) knownHostsOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.hostKnown(r.Host) {
+			slox.Warn(s.ctx, "rejected request for unknown host", "host", r.Host, "path", r.URL.Path)
+			http.Error(w, "host not allowed: klados serves this computer only; behind a proxy, name its address with --allowed-origin", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) hostKnown(hostport string) bool {
+	host := (&url.URL{Host: hostport}).Hostname()
+	if net.ParseIP(host) != nil || strings.EqualFold(host, "localhost") {
+		return true
+	}
+	return slices.ContainsFunc(s.opts.AllowedOrigins, func(allowed string) bool {
+		if allowed == "*" {
+			return true
+		}
+		u, err := url.Parse(allowed)
+		return err == nil && u.Hostname() != "" && strings.EqualFold(u.Hostname(), host)
 	})
 }
 

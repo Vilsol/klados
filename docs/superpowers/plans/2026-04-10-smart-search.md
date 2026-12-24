@@ -1,5 +1,7 @@
 # Smart Search & Saved Filters Implementation Plan
 
+> **Status: a plan of 2026-04-10, kept as a record.** Built: `SmartSearch.svelte`, `frontend/src/lib/search/`. The server filters now, and `column:` came later. Saved filters: `docs/saved-filters.md`. Do not carry it out again.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Replace the separate search input and AnnotationFilter in ResourceList with a unified tokenized smart search bar that supports `label:`, `annotation:`, `name:`, `namespace:` qualifiers with autocomplete, negation, and saved filter integration.

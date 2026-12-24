@@ -294,7 +294,7 @@ func (v *viewSource) Query(q tmpl.ViewQuery) ([]map[string]any, int, error) {
 	rows := make([]map[string]any, 0, len(win.Records))
 	for _, rec := range win.Records {
 		var m map[string]any
-		if rec.Object == nil || json.Unmarshal(rec.Object, &m) != nil {
+		if rec.Object.None() || json.Unmarshal(rec.Object.JSON(), &m) != nil {
 			continue
 		}
 		if q.Filter != nil {

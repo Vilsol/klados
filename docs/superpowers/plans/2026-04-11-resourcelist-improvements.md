@@ -1,5 +1,7 @@
 # ResourceList Improvements Implementation Plan
 
+> **Status: a plan of 2026-04-11, kept as a record.** Built, then replaced: `ResourceList.svelte` is gone, the list is `ViewList` and `ViewTable` in `frontend/src/lib/realtime/components/`. Do not carry it out again.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Fix 7 issues in ResourceList.svelte — sticky column styling, column resize jump, number sorting, horizontal scrolling, context menu overflow, gridTemplateCols cleanup, and delete button guard.

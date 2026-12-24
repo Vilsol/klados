@@ -1,7 +1,8 @@
 # Cluster Events Page Rework — Design
 
+> **Status: a design of 2026-04-15, kept as a record.** Built, then moved to the realtime engine: `ViewEventStreamPage.svelte` in `frontend/src/lib/realtime/components/`.
+
 **Date:** 2026-04-15
-**Status:** Draft for review
 **Scope:** `frontend/src/routes/EventStreamPage.svelte` and related shared components.
 
 ## Goals

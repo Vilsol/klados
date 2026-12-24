@@ -9,6 +9,7 @@
   import {BULK_CONFIRM_THRESHOLD, type BulkOp, type BulkParams, type BulkResult, type Post, runBulk, summarize} from "../bulk";
   import {SubscriptionError} from "../client";
   import TypedConfirm from "$lib/components/TypedConfirm.svelte";
+  import {visibleName} from "$lib/utils/visible";
   import {bulkDeleteConsequence, bulkDeleteNeedsTyping} from "$lib/utils/delete-impact";
   import type {ViewSelection} from "../view-selection.svelte";
 
@@ -41,7 +42,7 @@
   let typedCount = $state("");
   let pairs = $state<[string, string][]>([]);
   let removeText = $state("");
-  let replicas = $state(1);
+  let replicas = $state<number | null>(1);
 
   // The selection is frozen when the dialog opens: what it shows is exactly what runs.
   $effect(() => {
@@ -80,7 +81,7 @@
       case "delete":
         return {force};
       case "scale":
-        return {replicas};
+        return {replicas: replicas ?? undefined};
       default:
         return {
           set: Object.fromEntries(pairs.filter(([k]) => k.trim()).map(([k, v]) => [k.trim(), v])),
@@ -88,7 +89,7 @@
         };
     }
   });
-  const hasChanges = $derived(op === "delete" || op === "scale" || Object.keys(params.set ?? {}).length > 0 || (params.remove ?? []).length > 0);
+  const hasChanges = $derived(op === "delete" || (op === "scale" && Number.isInteger(replicas) && (replicas ?? -1) >= 0) || Object.keys(params.set ?? {}).length > 0 || (params.remove ?? []).length > 0);
   // A delete above a few objects, or of a kind whose deletion takes more with
   // it, asks for the count to be typed; other large operations for a tick.
   const typedDelete = $derived(op === "delete" && !!keys && bulkDeleteNeedsTyping(gvr, keys.length));
@@ -148,7 +149,7 @@
         {#if keys && keys.length > 0}
           <ul class="text-xs font-mono text-muted space-y-0.5" data-bulk-sample>
             {#each keys.slice(0, 5) as k (k.uid)}
-              <li>{k.namespace ? `${k.namespace}/` : ""}{k.name}</li>
+              <li class="break-words">{visibleName(k.namespace ? `${k.namespace}/${k.name}` : k.name)}</li>
             {/each}
             {#if keys.length > 5}
               <li>… and {(keys.length - 5).toLocaleString()} more</li>
@@ -200,7 +201,7 @@
               <ul class="mt-2 border border-border rounded divide-y divide-border text-xs max-h-48 overflow-auto">
                 {#each problems as p (p.uid)}
                   <li class="px-2 py-1 flex gap-2" data-bulk-problem={p.status}>
-                    <span class="truncate flex-1">{p.namespace ? `${p.namespace}/` : ""}{p.name}</span>
+                    <span class="truncate flex-1">{visibleName(p.namespace ? `${p.namespace}/${p.name}` : p.name)}</span>
                     <span class="text-destructive truncate max-w-64" title={p.error}>{p.status === "replaced" ? "replaced since selection, not touched" : p.error}</span>
                   </li>
                 {/each}

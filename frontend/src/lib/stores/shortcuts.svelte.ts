@@ -18,6 +18,9 @@ export interface ShortcutDef {
 
 function buildKeyCombo(e: KeyboardEvent): string {
   const parts: string[] = [];
+  // Ctrl with a key of a Cyrillic or Greek layout means the Latin letter there.
+  const latin = e.ctrlKey && !e.altKey && e.key.length === 1 && e.key > "\u007f" ? /^Key([A-Z])$/.exec(e.code)?.[1] : undefined;
+  const key = latin ?? e.key;
   if (e.ctrlKey) {
     parts.push("Control");
   }
@@ -29,7 +32,7 @@ function buildKeyCombo(e: KeyboardEvent): string {
     // in the key value (e.g., Shift+/ produces e.key="?", so the combo
     // should be "?" not "Shift+?"). Only include Shift for letters/digits
     // and non-printable keys.
-    const isShiftedSymbol = e.key.length === 1 && !/[a-zA-Z0-9]/.test(e.key);
+    const isShiftedSymbol = key.length === 1 && !/[a-zA-Z0-9]/.test(key);
     if (!isShiftedSymbol) {
       parts.push("Shift");
     }
@@ -37,8 +40,8 @@ function buildKeyCombo(e: KeyboardEvent): string {
   if (e.metaKey) {
     parts.push("Meta");
   }
-  if (!["Control", "Alt", "Shift", "Meta"].includes(e.key)) {
-    parts.push(e.key);
+  if (!["Control", "Alt", "Shift", "Meta"].includes(key)) {
+    parts.push(key);
   }
   return parts.join("+");
 }
@@ -136,7 +139,8 @@ export class ShortcutStore {
         // Unbound shortcut — opt-in only, never matches.
         continue;
       }
-      if (combo !== effective) {
+      // Caps Lock turns the letter's case, Shift is named by itself.
+      if (combo.toLowerCase() !== effective.toLowerCase()) {
         continue;
       }
       const modes = def.modes ?? ["normal"];

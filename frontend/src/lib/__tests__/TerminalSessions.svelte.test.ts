@@ -131,6 +131,24 @@ describe("TerminalPanel sessions", () => {
     expect(sessionTabs()).toHaveLength(1);
   });
 
+  it("removing a session before the shown one keeps the shown one", async () => {
+    exec.OpenExecSession.mockResolvedValueOnce("C");
+    await openTwoSessions();
+    await fireEvent.click(screen.getByLabelText("New terminal session"));
+    await waitFor(() => socketFor("C"));
+    const tabs = () => screen.getAllByLabelText("Remove session").map((x) => x.closest("button") as HTMLButtonElement);
+    await fireEvent.click(tabs()[1]);
+    await fireEvent.click(screen.getAllByLabelText("Remove session")[0]);
+    await waitFor(() => expect(tabs().map((t) => t.className.includes("text-accent"))).toEqual([true, false]));
+  });
+
+  it("says why another session could not be opened", async () => {
+    await openTwoSessions();
+    exec.OpenExecSession.mockRejectedValueOnce(new Error("pods is forbidden"));
+    await fireEvent.click(screen.getByLabelText("New terminal session"));
+    expect((await screen.findByRole("alert")).textContent).toContain("pods is forbidden");
+  });
+
   it("a session that ends on the server stays open with a message and does not end the others", async () => {
     await openTwoSessions();
     socketFor("A").receive("$ ");

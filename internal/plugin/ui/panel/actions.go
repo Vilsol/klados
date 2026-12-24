@@ -178,7 +178,7 @@ func (in *inputs) size() int {
 	}
 	add := func(r *reading) {
 		for _, rec := range r.recs {
-			n += len(rec.Object) * decodedSize
+			n += rec.Object.Len() * decodedSize
 		}
 	}
 	if in.object != nil {
@@ -314,7 +314,7 @@ func (e *evaluation) Row(ctx context.Context, table string, row services.ActionR
 // name by now.
 func (e *evaluation) rowObject(ctx context.Context, ref ui.ObjectRef, rec *realtime.Record) (map[string]any, error) {
 	if rec.Fidelity() == realtime.FidelityFull {
-		return decode(rec.Object)
+		return decode(rec.Object.JSON())
 	}
 	changed := make(chan struct{}, 1)
 	r := e.in.m.sources.object(ref, nil, func() { signal(changed) })
@@ -326,7 +326,7 @@ func (e *evaluation) rowObject(ctx context.Context, ref ui.ObjectRef, rec *realt
 		case err == nil && (len(r.recs) == 0 || r.recs[0].UID != rec.UID):
 			return nil, nil
 		case err == nil:
-			return decode(r.recs[0].Object)
+			return decode(r.recs[0].Object.JSON())
 		}
 		select {
 		case <-changed:

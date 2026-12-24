@@ -399,8 +399,8 @@ func TestPlanIgnoredMetadataRequestsStillEndCorrect(t *testing.T) {
 			t.Errorf("%d payload bytes in the ignored metadata list, want every payload", n)
 		}
 		for _, rec := range r.records(t, synthetic.GVRSecrets) {
-			if strings.HasPrefix(rec.Name, "sh.helm.") != (rec.Fidelity() == realtime.FidelityMetadata) || bytes.Contains(rec.Object, []byte(`"release"`)) {
-				t.Errorf("%s: %v, %s", rec.Name, rec.Fidelity(), rec.Object)
+			if strings.HasPrefix(rec.Name, "sh.helm.") != (rec.Fidelity() == realtime.FidelityMetadata) || bytes.Contains(rec.Object.JSON(), []byte(`"release"`)) {
+				t.Errorf("%s: %v, %s", rec.Name, rec.Fidelity(), rec.Object.JSON())
 			}
 		}
 	})

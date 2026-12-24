@@ -22,7 +22,7 @@ func TestObjectWatchBelowNeedUsesADedicatedStore(t *testing.T) {
 	s.SetBudget(st.(*store.Store).Bytes() / 2)
 	realtimetest.Eventually(t, "rows-only", func() bool {
 		r := st.GetByName("a", "p3")
-		return st.(*store.Store).RowsOnly() && r != nil && r.Object == nil
+		return st.(*store.Store).RowsOnly() && r != nil && r.Object.None()
 	})
 	objs := store.NewObjects(s, f.Proj)
 	ref := realtime.ObjectRef{Context: "c", GVR: "core.v1.pods", Namespace: "a", Name: "p3"}

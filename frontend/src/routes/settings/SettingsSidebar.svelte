@@ -16,6 +16,7 @@
     {id: "keybindings", label: "Keybindings"},
     {id: "filters", label: "Filters"},
     {id: "columns", label: "Columns"},
+    {id: "licences", label: "Open source licences"},
   ];
 
   let plugins = $state<Array<{name: string}>>([]);

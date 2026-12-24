@@ -1,5 +1,7 @@
 # Generic GVR Phase 4 — Conditions & Health Implementation Plan
 
+> **Status: a plan of 2026-04-16, kept as a record.** Built. Descriptors of discovered kinds come from the server now (`internal/resource/discovery_descriptor.go`), and most panels are templates (`docs/BUILTIN_PANELS.md`). Do not carry it out again.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Implement three coordinated features: the `ConditionsPanel` (detail page tab showing `status.conditions[]`), the `HealthBadge` (list page column synthesizing condition state into a color indicator), and the `ValidationWarningBanner` (detail page banner surfacing problematic conditions).

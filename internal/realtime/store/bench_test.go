@@ -100,7 +100,7 @@ func benchIngest(b *testing.B, gen *generator, gvr string, cols []string, n int)
 	sample := 0
 	for i := 0; i < n; i += 97 {
 		if r := st.GetByName(namespaceOf(gen, i), nameOf(gen, i)); r != nil {
-			stored += len(r.Object)
+			stored += r.Object.Size()
 			sample++
 		}
 	}

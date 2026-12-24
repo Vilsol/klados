@@ -203,6 +203,22 @@ describe("TerminalPanel (terminal-pending lifecycle)", () => {
     bottomPanelStore.closeTab(tabId);
   });
 
+  it.each([
+    ["no node takes it", {phase: "Pending", conditions: [{type: "PodScheduled", status: "False", reason: "Unschedulable", message: "0/3 nodes are available"}]}, 65_000, "0/3 nodes are available"],
+    ["it crashes", {phase: "Running", containerStatuses: [{name: "browser", ready: false, state: {waiting: {reason: "CrashLoopBackOff", message: "back-off"}}}]}, 65_000, "back-off"],
+    ["it failed", {phase: "Failed", reason: "Evicted", message: "The node was low on resource"}, 0, "The node was low on resource"],
+  ])("offers a way out when %s", async (_, status, after, message) => {
+    vi.useFakeTimers();
+    render(TerminalPanel, {
+      props: {obj: {...podObj, metadata: {}, status}, ctxName: "ctx", namespace: "ns1", name: "p", tabId: "t", tabKind: "terminal-pending", managedId: "m"},
+    });
+    await vi.advanceTimersByTimeAsync(after);
+    vi.useRealTimers();
+    expect(screen.getByTestId("pending-error")).toBeTruthy();
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.getByText("Delete & Retry")).toBeTruthy();
+  });
+
   it("renders error block with Delete and Delete & Retry after stuck ImagePullBackOff", async () => {
     vi.useFakeTimers();
     const now = Date.UTC(2026, 0, 1, 12, 0, 0);

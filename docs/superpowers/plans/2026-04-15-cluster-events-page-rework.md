@@ -1,5 +1,7 @@
 # Cluster Events Page Rework — Implementation Plan
 
+> **Status: a plan of 2026-04-15, kept as a record.** Built, then moved to the realtime engine: `ViewEventStreamPage.svelte` in `frontend/src/lib/realtime/components/`. Do not carry it out again.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Rework the `core.v1.events` stream page to match the rest of the app: shared `DataTable`/`DetailDrawer` primitives, proper filtering and grouping, a severity sparkline, and click-through to per-event and per-involved-object detail.

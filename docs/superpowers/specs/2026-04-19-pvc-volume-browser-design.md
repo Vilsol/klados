@@ -1,6 +1,7 @@
 # PVC Volume Browser — Design
 
-**Status:** draft
+> **Status: a design of 2026-04-19, kept as a record.** Built: `internal/volumebrowser`, `VolumeBrowserDialog.svelte`. How pods of other klados are told from leftovers came later (`sessions.go`).
+
 **Date:** 2026-04-19
 
 ## Goal

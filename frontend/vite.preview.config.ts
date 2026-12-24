@@ -2,6 +2,7 @@ import path from "node:path";
 import {svelte} from "@sveltejs/vite-plugin-svelte";
 import tailwindcss from "@tailwindcss/vite";
 import {defineConfig} from "vite";
+import {thirdParty} from "./scripts/third-party.mjs";
 
 const src = path.resolve(import.meta.dirname, "src");
 
@@ -11,7 +12,7 @@ export default defineConfig({
   root: path.join(src, "preview"),
   base: "./",
   publicDir: false,
-  plugins: [svelte(), tailwindcss()],
+  plugins: [svelte(), tailwindcss(), thirdParty({add: true})],
   resolve: {
     alias: {
       $lib: path.join(src, "lib"),

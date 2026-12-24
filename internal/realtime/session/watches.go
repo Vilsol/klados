@@ -107,10 +107,10 @@ func (s *session) flushWatches() (blocked bool, err error) {
 			state.Version = rec.Version
 			state.Cells = toCells(rec, cols, w.cells)
 			if w.includeObject {
-				state.ObjectJson = rec.Object
-				state.ObjectUnavailable = rec.Object == nil
+				state.ObjectJson = rec.Object.JSON()
+				state.ObjectUnavailable = rec.Object.None()
 				state.Fidelity = objectFidelity(rec.Fidelity())
-				if rec.Object != nil {
+				if !rec.Object.None() {
 					state.RedactedFields = w.redacted
 				}
 			}

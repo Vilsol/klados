@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -21,6 +22,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/discovery"
 	appsv1client "k8s.io/client-go/kubernetes/typed/apps/v1"
 
 	"github.com/Vilsol/klados/internal/cluster"
@@ -103,14 +105,14 @@ type ListResult struct {
 }
 
 func (s *ResourceService) ListResources(contextName, gvr, namespace string) ([]map[string]any, error) {
-	namespace = s.sanitizeNamespace(gvr, namespace)
+	namespace = s.sanitizeNamespace(contextName, gvr, namespace)
 	items, _, err := s.engine.List(s.ctx, contextName, gvr, namespace)
 	return items, err
 }
 
 // ListResourcesWithVersion returns list items along with the list's ResourceVersion.
 func (s *ResourceService) ListResourcesWithVersion(contextName, gvr, namespace string) (*ListResult, error) {
-	namespace = s.sanitizeNamespace(gvr, namespace)
+	namespace = s.sanitizeNamespace(contextName, gvr, namespace)
 	items, rv, err := s.engine.List(s.ctx, contextName, gvr, namespace)
 	if err != nil {
 		return nil, err
@@ -119,39 +121,42 @@ func (s *ResourceService) ListResourcesWithVersion(contextName, gvr, namespace s
 }
 
 func (s *ResourceService) GetResource(contextName, gvr, namespace, name string) (map[string]any, error) {
-	namespace = s.sanitizeNamespace(gvr, namespace)
+	namespace = s.sanitizeNamespace(contextName, gvr, namespace)
 	return s.engine.Get(s.ctx, contextName, gvr, namespace, name)
 }
 
 // GetResourceRaw is the object as the API server has it, with no enricher or
 // plugin fields: what an editor shows and a full replace sends back.
 func (s *ResourceService) GetResourceRaw(contextName, gvr, namespace, name string) (map[string]any, error) {
-	namespace = s.sanitizeNamespace(gvr, namespace)
+	namespace = s.sanitizeNamespace(contextName, gvr, namespace)
 	return s.engine.GetRaw(s.ctx, contextName, gvr, namespace, name)
 }
 
 func (s *ResourceService) DeleteResource(contextName, gvr, namespace, name string) error {
 	return s.write(contextName, "deleting a resource", func(s *ResourceService, id string) error {
-		return s.engine.Delete(s.ctx, id, gvr, s.sanitizeNamespace(gvr, namespace), name)
+		return s.engine.Delete(s.ctx, id, gvr, s.sanitizeNamespace(id, gvr, namespace), name)
 	})
 }
 
 // sanitizeNamespace strips the namespace for cluster-scoped resources to prevent
 // the dynamic client from hitting invalid namespaced API paths.
-// sanitizeNamespace strips the namespace for cluster-scoped resources to prevent
-// the dynamic client from hitting invalid namespaced API paths.
-func (s *ResourceService) sanitizeNamespace(gvr, namespace string) string {
-	if namespace == "" || s.registry == nil {
-		return namespace
+func (s *ResourceService) sanitizeNamespace(contextName, gvr, namespace string) string {
+	if namespace == "" {
+		return ""
 	}
-	if desc, ok := s.registry.Get(gvr); ok && desc.ClusterScoped {
+	if s.registry != nil {
+		if desc, ok := s.registry.Get(gvr); ok && desc.ClusterScoped {
+			return ""
+		}
+	}
+	if s.appService != nil && s.appService.ClusterManager().ClusterScoped(contextName, gvr) {
 		return ""
 	}
 	return namespace
 }
 
 func (s *ResourceService) ListAPIResources(contextName string) ([]cluster.APIResource, error) {
-	discovered, err := s.appService.ClusterManager().DiscoverResources(contextName)
+	discovered, err := s.appService.ClusterManager().Resources(contextName)
 	if err != nil && len(discovered) == 0 {
 		return nil, err
 	}
@@ -184,25 +189,25 @@ func (s *ResourceService) TemplateRegistry() *resource.TemplateRegistry {
 
 func (s *ResourceService) CreateResource(contextName, gvr, namespace string, obj map[string]any) (map[string]any, error) {
 	return writeObject(s, contextName, "creating a resource", func(s *ResourceService, id string) (map[string]any, error) {
-		return s.engine.Create(s.ctx, id, gvr, namespace, obj)
+		return s.engine.Create(s.ctx, id, gvr, s.sanitizeNamespace(id, gvr, namespace), obj)
 	})
 }
 
 func (s *ResourceService) UpdateResource(contextName, gvr, namespace string, obj map[string]any) (map[string]any, error) {
 	return writeObject(s, contextName, "updating a resource", func(s *ResourceService, id string) (map[string]any, error) {
-		return s.engine.Update(s.ctx, id, gvr, namespace, obj)
+		return s.engine.Update(s.ctx, id, gvr, s.sanitizeNamespace(id, gvr, namespace), obj)
 	})
 }
 
 func (s *ResourceService) UpdateResourceRaw(contextName, gvr, namespace string, obj map[string]any) (map[string]any, error) {
 	return writeObject(s, contextName, "saving YAML", func(s *ResourceService, id string) (map[string]any, error) {
-		return s.engine.UpdateRaw(s.ctx, id, gvr, namespace, obj)
+		return s.engine.UpdateRaw(s.ctx, id, gvr, s.sanitizeNamespace(id, gvr, namespace), obj)
 	})
 }
 
 func (s *ResourceService) ForceDeleteResource(contextName, gvr, namespace, name string) error {
 	return s.write(contextName, "force-deleting a resource", func(s *ResourceService, id string) error {
-		return s.engine.ForceDelete(s.ctx, id, gvr, namespace, name)
+		return s.engine.ForceDelete(s.ctx, id, gvr, s.sanitizeNamespace(id, gvr, namespace), name)
 	})
 }
 
@@ -321,28 +326,37 @@ func imagesOf(template corev1.PodTemplateSpec) (out []string) {
 	return out
 }
 
+// selectedBy lists what a workload's selector matches, as the revisions of the
+// workload do, and not the thousands of others that a namespace can have.
+func selectedBy(selector *metav1.LabelSelector) metav1.ListOptions {
+	selects, err := metav1.LabelSelectorAsSelector(selector)
+	if selector == nil || err != nil {
+		return metav1.ListOptions{} // whose they are is checked in any case
+	}
+	return metav1.ListOptions{LabelSelector: selects.String()}
+}
+
 func (s *ResourceService) GetRolloutHistory(contextName, gvr, namespace, name string) ([]RolloutRevision, error) {
 	conn, err := s.appService.ClusterManager().GetConnection(contextName)
 	if err != nil {
 		return nil, err
 	}
 
+	apps := conn.Clientset.AppsV1()
 	switch gvr {
 	case "apps.v1.deployments":
-		obj, err := s.engine.Get(s.ctx, contextName, gvr, namespace, name)
+		deploy, err := apps.Deployments(namespace).Get(s.ctx, name, metav1.GetOptions{})
 		if err != nil {
 			return nil, err
 		}
-		uid, _, _ := nestedString(obj, "metadata", "uid")
-
-		rsList, err := conn.Clientset.AppsV1().ReplicaSets(namespace).List(s.ctx, metav1.ListOptions{})
+		rsList, err := apps.ReplicaSets(namespace).List(s.ctx, selectedBy(deploy.Spec.Selector))
 		if err != nil {
 			return nil, err
 		}
 		var revisions []RolloutRevision
 		for _, rs := range rsList.Items {
 			for _, ref := range rs.OwnerReferences {
-				if ref.UID == types.UID(uid) {
+				if ref.UID == deploy.UID {
 					revStr := rs.Annotations["deployment.kubernetes.io/revision"]
 					rev, _ := strconv.ParseInt(revStr, 10, 64)
 					revisions = append(revisions, RolloutRevision{
@@ -358,20 +372,29 @@ func (s *ResourceService) GetRolloutHistory(contextName, gvr, namespace, name st
 		return revisions, nil
 
 	case "apps.v1.statefulsets", "apps.v1.daemonsets":
-		obj, err := s.engine.Get(s.ctx, contextName, gvr, namespace, name)
-		if err != nil {
-			return nil, err
+		var owner types.UID
+		var selector *metav1.LabelSelector
+		if gvr == "apps.v1.statefulsets" {
+			sts, err := apps.StatefulSets(namespace).Get(s.ctx, name, metav1.GetOptions{})
+			if err != nil {
+				return nil, err
+			}
+			owner, selector = sts.UID, sts.Spec.Selector
+		} else {
+			ds, err := apps.DaemonSets(namespace).Get(s.ctx, name, metav1.GetOptions{})
+			if err != nil {
+				return nil, err
+			}
+			owner, selector = ds.UID, ds.Spec.Selector
 		}
-		uid, _, _ := nestedString(obj, "metadata", "uid")
-
-		crList, err := conn.Clientset.AppsV1().ControllerRevisions(namespace).List(s.ctx, metav1.ListOptions{})
+		crList, err := apps.ControllerRevisions(namespace).List(s.ctx, selectedBy(selector))
 		if err != nil {
 			return nil, err
 		}
 		var revisions []RolloutRevision
 		for _, cr := range crList.Items {
 			for _, ref := range cr.OwnerReferences {
-				if ref.UID == types.UID(uid) {
+				if ref.UID == owner {
 					var data struct {
 						Spec struct {
 							Template corev1.PodTemplateSpec `json:"template"`
@@ -432,7 +455,7 @@ func (s *ResourceService) rollbackToRevision(contextName, gvr, namespace, name s
 		if err := sameObject(sts, uid); err != nil {
 			return err
 		}
-		patch, err := s.controllerRevisionData(apps, namespace, sts.UID, revision)
+		patch, err := s.controllerRevisionData(apps, namespace, sts.UID, sts.Spec.Selector, revision)
 		if err != nil {
 			return err
 		}
@@ -447,7 +470,7 @@ func (s *ResourceService) rollbackToRevision(contextName, gvr, namespace, name s
 		if err := sameObject(ds, uid); err != nil {
 			return err
 		}
-		patch, err := s.controllerRevisionData(apps, namespace, ds.UID, revision)
+		patch, err := s.controllerRevisionData(apps, namespace, ds.UID, ds.Spec.Selector, revision)
 		if err != nil {
 			return err
 		}
@@ -473,7 +496,7 @@ func (s *ResourceService) rollbackDeployment(apps appsv1client.AppsV1Interface, 
 		return fmt.Errorf("cannot roll back a paused deployment; resume it first")
 	}
 
-	rsList, err := apps.ReplicaSets(namespace).List(s.ctx, metav1.ListOptions{})
+	rsList, err := apps.ReplicaSets(namespace).List(s.ctx, selectedBy(deploy.Spec.Selector))
 	if err != nil {
 		return err
 	}
@@ -527,8 +550,8 @@ func (s *ResourceService) rollbackDeployment(apps appsv1client.AppsV1Interface, 
 // controllerRevisionData returns the strategic merge patch stored in the
 // owner's ControllerRevision, for the owner alone. Its template carries
 // "$patch": "replace", which only a strategic merge patch honours.
-func (s *ResourceService) controllerRevisionData(apps appsv1client.AppsV1Interface, namespace string, owner types.UID, revision int64) ([]byte, error) {
-	crList, err := apps.ControllerRevisions(namespace).List(s.ctx, metav1.ListOptions{})
+func (s *ResourceService) controllerRevisionData(apps appsv1client.AppsV1Interface, namespace string, owner types.UID, selector *metav1.LabelSelector, revision int64) ([]byte, error) {
+	crList, err := apps.ControllerRevisions(namespace).List(s.ctx, selectedBy(selector))
 	if err != nil {
 		return nil, err
 	}
@@ -631,22 +654,30 @@ func (s *ResourceService) triggerCronJob(contextName, namespace, name string, ui
 	if err := sameObject(cj, uid); err != nil {
 		return err
 	}
-	ts := time.Now().Unix()
+	ts := time.Now().Unix() // so that of a double click the second is refused
 	suffix := fmt.Sprintf("-manual-%d", ts)
 	maxPrefix := 63 - len(suffix)
 	prefix := name
 	if len(prefix) > maxPrefix {
-		prefix = prefix[:maxPrefix]
+		prefix = strings.TrimRight(prefix[:maxPrefix], "-.")
 	}
 	jobName := prefix + suffix
 
+	annotations := map[string]string{"cronjob.kubernetes.io/instantiate": "manual"}
+	maps.Copy(annotations, cj.Spec.JobTemplate.Annotations)
+	controller := true
 	job := &batchv1.Job{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      jobName,
-			Namespace: namespace,
-			Annotations: map[string]string{
-				"cronjob.kubernetes.io/instantiate": "manual",
-			},
+			Name:        jobName,
+			Namespace:   namespace,
+			Annotations: annotations,
+			Labels:      cj.Spec.JobTemplate.Labels,
+			// As kubectl create job --from has it: BlockOwnerDeletion, which
+			// NewControllerRef sets, takes a permission more.
+			OwnerReferences: []metav1.OwnerReference{{
+				APIVersion: batchv1.SchemeGroupVersion.String(), Kind: "CronJob",
+				Name: cj.Name, UID: cj.UID, Controller: &controller,
+			}},
 		},
 		Spec: cj.Spec.JobTemplate.Spec,
 	}
@@ -682,19 +713,31 @@ func (s *ResourceService) GetTemplates(contextName, gvr string) ([]resource.Temp
 		return templates, nil
 	}
 	if s.appService != nil {
-		conn, err := s.appService.ClusterManager().GetConnection(contextName)
-		if err == nil {
-			ctx := s.ctx
-			if ctx == nil {
-				ctx = context.Background()
-			}
-			t, schemaErr := s.templateReg.GenerateFromSchema(ctx, gvr, conn.Discovery)
-			if schemaErr == nil {
-				return []resource.Template{t}, nil
-			}
+		if t, ok := s.schemaTemplate(contextName, gvr); ok {
+			return []resource.Template{t}, nil
 		}
 	}
 	return []resource.Template{bareSkeletonTemplate(gvr)}, nil
+}
+
+// schemaTemplate is an empty object of a kind that the cluster serves.
+func (s *ResourceService) schemaTemplate(contextName, gvr string) (resource.Template, bool) {
+	resources, err := s.appService.ClusterManager().Resources(contextName)
+	at := slices.IndexFunc(resources, func(r cluster.APIResource) bool { return r.GVR == gvr })
+	if at < 0 {
+		slox.Debug(s.ctx, "template for a kind that was not discovered", "gvr", gvr, "error", err)
+		t, err := resource.SchemaTemplate(gvr, "", true)
+		return t, err == nil
+	}
+	kind := resources[at].Kind
+	spec := true
+	if schema, err := NewSchemaService(s.appService).For(s.ctx).GetSchema(contextName, gvr, kind); err == nil {
+		if properties, ok := schema["properties"].(map[string]any); ok {
+			_, spec = properties["spec"]
+		}
+	}
+	t, err := resource.SchemaTemplate(gvr, kind, spec)
+	return t, err == nil
 }
 
 func (s *ResourceService) GetAllTemplateGVRs(contextName string) ([]string, error) {
@@ -703,19 +746,12 @@ func (s *ResourceService) GetAllTemplateGVRs(contextName string) ([]string, erro
 		seen[gvr] = struct{}{}
 	}
 	if s.appService != nil {
-		conn, err := s.appService.ClusterManager().GetConnection(contextName)
-		if err == nil {
-			lists, discErr := conn.Discovery.ServerPreferredResources()
-			if discErr == nil {
-				for _, list := range lists {
-					for _, res := range list.APIResources {
-						gvrStr, convErr := resource.GVRStringFromAPIResource(list.GroupVersion, res.Name)
-						if convErr == nil {
-							seen[gvrStr] = struct{}{}
-						}
-					}
-				}
-			}
+		resources, err := s.appService.ClusterManager().Resources(contextName)
+		if err != nil {
+			slox.Warn(s.ctx, "using partial discovery results", "context", contextName, "error", err)
+		}
+		for _, r := range resources {
+			seen[r.GVR] = struct{}{}
 		}
 	}
 	out := make([]string, 0, len(seen))
@@ -744,20 +780,24 @@ func (s *ResourceService) ApplyManifest(contextName, yamlContent string) ([]reso
 }
 
 func (s *ResourceService) applyManifest(contextName, yamlContent string) ([]resource.ApplyResult, error) {
-	discovered, err := s.appService.ClusterManager().DiscoverResources(contextName)
-	if err != nil && len(discovered) == 0 {
-		return nil, fmt.Errorf("discover resources: %w", err)
-	}
+	conn, err := s.appService.ClusterManager().GetConnection(contextName)
 	if err != nil {
-		slox.Warn(s.ctx, "using partial discovery results", "context", contextName, "error", err)
+		return nil, err
 	}
+	kinds := kindResolver{disc: conn.Discovery, known: map[string]*metav1.APIResourceList{}}
 
 	decoder := yaml.NewDecoder(strings.NewReader(yamlContent))
 	var results []resource.ApplyResult
 
 	for {
+		var doc yaml.Node
 		var raw map[string]any
-		if err := decoder.Decode(&raw); err != nil {
+		err := decoder.Decode(&doc)
+		if err == nil {
+			asKubernetesReads(&doc)
+			err = doc.Decode(&raw)
+		}
+		if err != nil {
 			if err == io.EOF {
 				break
 			}
@@ -778,10 +818,17 @@ func (s *ResourceService) applyManifest(contextName, yamlContent string) ([]reso
 			continue
 		}
 
-		gvr, resolveErr := resolveGVR(discovered, apiVersion, kind)
-		if resolveErr != nil {
-			results = append(results, resource.ApplyResult{Error: resolveErr.Error()})
+		obj := &unstructured.Unstructured{Object: raw}
+		gvr, namespaced, err := kinds.resolve(apiVersion, kind)
+		if err == nil && namespaced && obj.GetNamespace() == "" {
+			err = fmt.Errorf("%s %s has no metadata.namespace", kind, obj.GetName())
+		}
+		if err != nil {
+			results = append(results, resource.ApplyResult{GVR: gvr, Name: obj.GetName(), Error: err.Error()})
 			continue
+		}
+		if !namespaced {
+			unstructured.RemoveNestedField(raw, "metadata", "namespace")
 		}
 
 		// Read-only may have been turned on since the last object.
@@ -790,7 +837,6 @@ func (s *ResourceService) applyManifest(contextName, yamlContent string) ([]reso
 			continue
 		}
 
-		obj := &unstructured.Unstructured{Object: raw}
 		result, applyErr := s.engine.Apply(s.ctx, contextName, gvr, obj)
 		if applyErr != nil {
 			results = append(results, resource.ApplyResult{GVR: gvr, Error: applyErr.Error()})
@@ -802,25 +848,45 @@ func (s *ResourceService) applyManifest(contextName, yamlContent string) ([]reso
 	return results, nil
 }
 
-func resolveGVR(resources []cluster.APIResource, apiVersion, kind string) (string, error) {
-	var group, version string
-	if idx := strings.LastIndex(apiVersion, "/"); idx != -1 {
-		group = apiVersion[:idx]
-		version = apiVersion[idx+1:]
-	} else {
-		version = apiVersion
+// asKubernetesReads makes strings of what YAML has other types for and JSON
+// has not: dates, and the names of fields.
+func asKubernetesReads(n *yaml.Node) {
+	if n.ShortTag() == "!!timestamp" {
+		n.Tag = "!!str"
 	}
-	groupKey := group
-	if groupKey == "" {
-		groupKey = "core"
+	for i, child := range n.Content {
+		if n.Kind == yaml.MappingNode && i%2 == 0 && child.Kind == yaml.ScalarNode && child.ShortTag() != "!!merge" {
+			child.Tag = "!!str"
+			continue
+		}
+		asKubernetesReads(child)
 	}
-	prefix := fmt.Sprintf("%s.%s.", groupKey, version)
-	for _, r := range resources {
-		if r.Kind == kind && strings.HasPrefix(r.GVR, prefix) {
-			return r.GVR, nil
+}
+
+// kindResolver finds the resources of kinds in any version that is served, not
+// only in the preferred one, and asks for each version once.
+type kindResolver struct {
+	disc  discovery.DiscoveryInterface
+	known map[string]*metav1.APIResourceList
+}
+
+func (k kindResolver) resolve(apiVersion, kind string) (gvr string, namespaced bool, err error) {
+	list := k.known[apiVersion]
+	if list == nil {
+		if list, err = k.disc.ServerResourcesForGroupVersion(apiVersion); err != nil && !errors.IsNotFound(err) {
+			return "", false, fmt.Errorf("reading the kinds of %s: %w", apiVersion, err)
 		}
 	}
-	return "", fmt.Errorf("no resource found for kind %q (apiVersion: %q)", kind, apiVersion)
+	if list != nil {
+		for _, r := range list.APIResources {
+			if r.Kind == kind && !strings.Contains(r.Name, "/") {
+				k.known[apiVersion] = list
+				gvr, err := resource.GVRStringFromAPIResource(apiVersion, r.Name)
+				return gvr, r.Namespaced, err
+			}
+		}
+	}
+	return "", false, fmt.Errorf("no resource found for kind %q (apiVersion: %q)", kind, apiVersion)
 }
 
 func nestedString(obj map[string]any, path ...string) (string, bool, error) {

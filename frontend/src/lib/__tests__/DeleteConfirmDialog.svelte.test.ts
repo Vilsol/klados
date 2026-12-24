@@ -40,6 +40,14 @@ describe("DeleteConfirmDialog", () => {
     expect(onconfirm).toHaveBeenCalledOnce();
   });
 
+  // As an aggregated API server can send it.
+  it("spells out what a name hides", async () => {
+    open("example.com.v1.things", "web\u200b\u202eyas", "shop");
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("Delete web\\u200b\\u202eyas");
+    expect(dialog.textContent).toContain("shop/web\\u200b\\u202eyas in cluster");
+  });
+
   for (const [gvr, name, consequence] of [
     ["core.v1.namespaces", "shop", EVERYTHING],
     ["apiextensions.k8s.io.v1.customresourcedefinitions", "certificates.cert-manager.io", EVERY_OBJECT],

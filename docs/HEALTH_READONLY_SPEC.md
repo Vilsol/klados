@@ -1,5 +1,12 @@
 # Cluster Health Dashboard & Read-only Mode
 
+> **Status: a design of April 2026, built, kept as a record.** What is otherwise today:
+>
+> - There is no page `/c/:ctx/health` and no `HealthSummaryWidget`: health is on the overview of a cluster, the template `internal/plugin/ui/builtin/cluster.yaml`.
+> - Read-only can be set for one cluster, too, and its own setting wins. The server enforces it (`docs/KUBECONFIG_IDENTITY.md`, "Read-only on the server"), not the buttons alone.
+> - Plugin commands run on a read-only cluster, and each of their writes is refused.
+> - There is no WatchManager any more.
+
 ## Context
 
 Two related features: a cluster-level health dashboard showing infrastructure signals that aren't tied to any specific resource, and a read-only mode that can be toggled globally or inferred from detected RBAC permissions. Both inform the same underlying question — "what can this user do in this cluster?" — so they share data flow and UI conventions.

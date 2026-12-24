@@ -7,6 +7,7 @@
   import KeybindingSettings from "./KeybindingSettings.svelte";
   import FilterSettings from "./FilterSettings.svelte";
   import ColumnSettings from "./ColumnSettings.svelte";
+  import LicenceSettings from "./LicenceSettings.svelte";
   import PluginListSettings from "./PluginListSettings.svelte";
   import PluginSettings from "./PluginSettings.svelte";
 
@@ -48,6 +49,8 @@
     <FilterSettings />
   {:else if wild === 'columns'}
     <ColumnSettings />
+  {:else if wild === 'licences'}
+    <LicenceSettings />
   {:else if wild === 'plugins'}
     <PluginListSettings />
   {:else if wild.startsWith('plugins/')}

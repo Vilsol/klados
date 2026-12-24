@@ -101,4 +101,5 @@ func TestCustomResources(t *testing.T) {
 		"  - Thing",
 	}, lines)
 	testza.AssertLen(t, customResources(nil), 0)
+	testza.AssertLen(t, customResources([]backend.Kind{{GVR: "example.com.v1.reviews", Kind: "Review", Unlisted: true}}), 0)
 }
