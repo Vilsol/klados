@@ -1,71 +1,33 @@
-# Feel free to remove those if you don't want/need to use them.
-# Make sure to check the documentation at https://nfpm.goreleaser.com
-#
-# The lines below are called `modelines`. See `:help modeline`
-
-name: "klados"
+# The deb, the rpm and the Arch package; build/linux/Taskfile.yml runs it, and
+# build/linux/check.sh holds what it makes to the binary.
+name: klados
 arch: ${GOARCH}
-platform: "linux"
+platform: linux
 version: "0.0.1"
-section: "default"
-priority: "extra"
-maintainer: ${GIT_COMMITTER_NAME} <${GIT_COMMITTER_EMAIL}>
-description: "A kubernetes observability tool"
-vendor: "Vilsol"
-homepage: "https://wails.io"
-license: "Apache-2.0"
-release: "1"
+section: devel
+maintainer: The klados project <https://github.com/Vilsol/klados/issues>
+description: Kubernetes desktop client
+homepage: https://github.com/Vilsol/klados
+license: Apache-2.0
+
+rpm:
+  buildhost: localhost # not the name of the machine
 
 contents:
-  - src: "./bin/klados"
-    dst: "/usr/local/bin/klados"
-  - src: "./build/appicon.png"
-    dst: "/usr/share/icons/hicolor/128x128/apps/klados.png"
-  - src: "./build/linux/klados.desktop"
-    dst: "/usr/share/applications/klados.desktop"
-  - src: "./LICENSE"
-    dst: "/usr/share/doc/klados/copyright"
-  - src: "./frontend/dist/third-party-notices.txt"
-    dst: "/usr/share/doc/klados/third-party-notices.txt"
+  - {src: ./bin/klados, dst: /usr/bin/klados}
+  - {src: ./build/appicon.png, dst: /usr/share/icons/hicolor/512x512/apps/klados.png}
+  - {src: ./build/linux/klados.desktop, dst: /usr/share/applications/klados.desktop}
+  - {src: ./LICENSE, dst: /usr/share/doc/klados/copyright}
+  - {src: ./frontend/dist/third-party-notices.txt, dst: /usr/share/doc/klados/third-party-notices.txt}
 
-# Default dependencies for Debian 12/Ubuntu 22.04+ with WebKit 4.1
-depends:
-  - libgtk-3-0
-  - libwebkit2gtk-4.1-0
-
-# Distribution-specific overrides for different package formats and WebKit versions
+# GLIBC is the oldest that has what the binary uses, so that a system with an
+# older one refuses the package and not klados its start. WebKitGTK brings the
+# others that it links, with their GSettings schemas.
 overrides:
-  # RPM packages for RHEL/CentOS/AlmaLinux/Rocky Linux (WebKit 4.0)
+  deb:
+    depends: ["libc6 (>= ${GLIBC})", libgtk-3-0, libwebkit2gtk-4.1-0]
   rpm:
-    depends:
-      - gtk3
-      - webkit2gtk4.1
-  
-  # Arch Linux packages (WebKit 4.1)  
+    # By soname, which Fedora, openSUSE and the others all provide.
+    depends: ["libc.so.6(GLIBC_${GLIBC})(64bit)", "libgtk-3.so.0()(64bit)", "libwebkit2gtk-4.1.so.0()(64bit)"]
   archlinux:
-    depends:
-      - gtk3
-      - webkit2gtk-4.1
-
-# scripts section to ensure desktop database is updated after install
-scripts:
-  postinstall: "./build/linux/nfpm/scripts/postinstall.sh"
-  # You can also add preremove, postremove if needed
-  # preremove: "./build/linux/nfpm/scripts/preremove.sh"
-  # postremove: "./build/linux/nfpm/scripts/postremove.sh"
-
-# replaces:
-#   - foobar
-# provides:
-#   - bar
-# depends:
-#   - gtk3
-#   - libwebkit2gtk
-# recommends:
-#   - whatever
-# suggests:
-#   - something-else
-# conflicts:
-#   - not-foo
-#   - not-bar
-# changelog: "changelog.yaml"
+    depends: ["glibc>=${GLIBC}", gtk3, webkit2gtk-4.1]
