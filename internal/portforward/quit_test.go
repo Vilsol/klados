@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,7 +28,8 @@ func pageNotFound(name string) error {
 	return apierrors.NewGenericServerResponse(http.StatusNotFound, "get", schema.GroupResource{Resource: "pods"}, name, "<html>404</html>", 0, true)
 }
 
-// getPod answers the next reads of the pod in the cluster's place.
+// getPod answers reads of the pod in the cluster's place, if answer has an error.
+// It must be called before anything reads from the cluster.
 func (h *harness) getPod(name string, answer func() error) {
 	h.conn.Clientset.(interface {
 		PrependReactor(verb, resource string, fn k8stesting.ReactionFunc)
@@ -58,25 +60,29 @@ func TestDropGone(t *testing.T) {
 	}
 	for name, tc := range map[string]struct {
 		atQuit func(*harness)
+		answer func() error
 		stays  bool
 	}{
-		"still gone":                    {func(*harness) {}, false},
-		"it ended":                      {is(func(p *corev1.Pod) { p.Status.Phase = corev1.PodFailed }), false},
-		"another one of the same name":  {is(func(*corev1.Pod) {}), true},
-		"one that is being replaced":    {is(func(p *corev1.Pod) { p.DeletionTimestamp = &metav1.Time{Time: time.Now()} }), true},
-		"one that a StatefulSet starts": {is(func(p *corev1.Pod) { ownedBy(p, "StatefulSet", "api", "u").Status.Phase = corev1.PodFailed }), true},
-		"the cluster does not answer":   {func(h *harness) { h.getPod("api-7f9c-x2", func() error { return errors.New("connection refused") }) }, true},
-		"a proxy answers":               {func(h *harness) { h.getPod("api-7f9c-x2", func() error { return pageNotFound("api-7f9c-x2") }) }, true},
-		"the answer takes too long": {func(h *harness) {
-			ended := make(chan struct{})
-			h.t.Cleanup(func() { close(ended) })
-			h.getPod("api-7f9c-x2", func() error { <-ended; return nil })
-		}, true},
-		"the cluster was disconnected": {func(h *harness) { h.prov.setConnected(false) }, true},
-		"the user stopped it":          {func(h *harness) { testza.AssertNoError(h.t, h.m.Disable("ctx1", "gone")) }, true},
+		"still gone":                    {nil, nil, false},
+		"it ended":                      {is(func(p *corev1.Pod) { p.Status.Phase = corev1.PodFailed }), nil, false},
+		"another one of the same name":  {is(func(*corev1.Pod) {}), nil, true},
+		"one that is being replaced":    {is(func(p *corev1.Pod) { p.DeletionTimestamp = &metav1.Time{Time: time.Now()} }), nil, true},
+		"one that a StatefulSet starts": {is(func(p *corev1.Pod) { ownedBy(p, "StatefulSet", "api", "u").Status.Phase = corev1.PodFailed }), nil, true},
+		"the cluster does not answer":   {nil, func() error { return errors.New("connection refused") }, true},
+		"a proxy answers":               {nil, func() error { return pageNotFound("api-7f9c-x2") }, true},
+		"the answer takes too long":     {nil, func() error { time.Sleep(dropTimeout + time.Second/2); return nil }, true},
+		"the cluster was disconnected":  {func(h *harness) { h.prov.setConnected(false) }, nil, true},
+		"the user stopped it":           {func(h *harness) { testza.AssertNoError(h.t, h.m.Disable("ctx1", "gone")) }, nil, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t, makePod("web-a", "Running", true, time.Now()), webService(intstr.FromInt32(80)))
+			var quitting atomic.Bool
+			h.getPod("api-7f9c-x2", func() error {
+				if tc.answer != nil && quitting.Load() {
+					return tc.answer()
+				}
+				return nil
+			})
 			h.save(config.SavedPortForward{ID: "service", TargetKind: "selector", TargetGVR: "core.v1.services", TargetName: "web"})
 			h.save(config.SavedPortForward{ID: "gone", TargetKind: "pod", TargetName: "api-7f9c-x2"})
 			h.save(config.SavedPortForward{ID: "lost service", TargetKind: "selector", TargetGVR: "core.v1.services", TargetName: "no-such"})
@@ -89,7 +95,10 @@ func TestDropGone(t *testing.T) {
 			h.waitStatus("stateful", StatusReconnecting)
 			testza.AssertContains(t, h.state("gone").Error, "removed when klados quits")
 
-			tc.atQuit(h)
+			quitting.Store(true)
+			if tc.atQuit != nil {
+				tc.atQuit(h)
+			}
 			h.m.DropGone()
 
 			want := []string{"service", "gone", "lost service", "stateful", "pod"}
