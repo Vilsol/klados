@@ -2,7 +2,7 @@
   import Router from "svelte-spa-router";
   import {routes} from "./routes/routes";
   import Layout from "$lib/components/Layout.svelte";
-  import {Notification, confirmDiscardEdits} from "@klados/ui";
+  import {Notification} from "@klados/ui";
   import CommandPalette from "$lib/components/CommandPalette.svelte";
   import {onMount} from "svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
@@ -193,7 +193,7 @@
           } else {
             // On detail page — navigate back to resource list
             const detail = parseDetailPath(location.hash.slice(1));
-            if (detail && confirmDiscardEdits(document.getElementById("main-content"))) {
+            if (detail) {
               push(paths.list(detail.ctx, detail.gvr));
             }
           }
