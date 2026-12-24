@@ -98,10 +98,10 @@ func CheckHealth(ctx context.Context, conn *Connection) ClusterHealth {
 		}
 	}
 
-	// Component statuses — deprecated API; 404 or empty = not exposed
+	// Component statuses — deprecated API; 404, 403 or empty = not exposed
 	csList, err := conn.Clientset.CoreV1().ComponentStatuses().List(ctx, metav1.ListOptions{})
 	if err != nil {
-		if errors.IsNotFound(err) || errors.IsMethodNotSupported(err) {
+		if errors.IsNotFound(err) || errors.IsMethodNotSupported(err) || errors.IsForbidden(err) {
 			health.Components = []ComponentHealth{}
 		} else {
 			if ctx.Err() == nil {
