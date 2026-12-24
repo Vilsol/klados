@@ -82,6 +82,29 @@ describe("GeneralSettings list loading", () => {
   });
 });
 
+describe("GeneralSettings font size", () => {
+  const slider = () => screen.getByRole("slider") as HTMLInputElement;
+
+  afterEach(() => {
+    document.documentElement.style.removeProperty("font-size");
+  });
+
+  it("is what the page has while none is set", async () => {
+    config = {startupBehavior: "chooser"};
+    document.documentElement.style.setProperty("font-size", "18px");
+    render(GeneralSettings);
+    await waitFor(() => expect((screen.getByRole("radio", {name: "Show cluster chooser"}) as HTMLInputElement).checked).toBe(true));
+    expect(slider().value).toBe("18");
+    expect(screen.getByText("18px")).toBeTruthy();
+  });
+
+  it("is the one that is set", async () => {
+    config = {fontSize: 12};
+    render(GeneralSettings);
+    await waitFor(() => expect(slider().value).toBe("12"));
+  });
+});
+
 describe("GeneralSettings startup cluster", () => {
   beforeEach(() => {
     vi.clearAllMocks();

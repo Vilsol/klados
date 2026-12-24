@@ -284,17 +284,20 @@ func (c *Config) RealtimeSettings() RealtimeConfig {
 	if out.GraceSeconds <= 0 {
 		out.GraceSeconds = DefaultGraceSeconds
 	}
-	out.UserColumns = make(map[string][]UserColumn, len(c.Realtime.UserColumns))
-	for gvr, cols := range c.Realtime.UserColumns {
-		copied := make([]UserColumn, len(cols))
-		for i, col := range cols {
-			copied[i] = col
-			copied[i].Inputs = maps.Clone(col.Inputs)
-		}
-		out.UserColumns[gvr] = copied
-	}
+	out.UserColumns = copyUserColumns(c.Realtime.UserColumns)
 	if v := c.Realtime.Loading.MetadataFirst; v != nil {
 		out.Loading.MetadataFirst = new(*v)
+	}
+	return out
+}
+
+func copyUserColumns(m map[string][]UserColumn) map[string][]UserColumn {
+	out := make(map[string][]UserColumn, len(m))
+	for gvr, cols := range m {
+		out[gvr] = slices.Clone(cols)
+		for i := range cols {
+			out[gvr][i].Inputs = maps.Clone(cols[i].Inputs)
+		}
 	}
 	return out
 }

@@ -48,7 +48,7 @@ func (b *Backend) OpenList(ctx context.Context, id cluster.ContextID, gvr string
 			}
 		})()
 		p.poke()
-		follow(ctx, b, p, func() *resource.Descriptor { return shown(gvr, b.rt.Descriptor(gvr)) }, deepEqual, func(d *resource.Descriptor) {
+		follow(ctx, b, p, func() *resource.Descriptor { return b.shown(gvr) }, deepEqual, func(d *resource.Descriptor) {
 			l.desc = d
 			l.changed()
 		})
@@ -57,10 +57,14 @@ func (b *Backend) OpenList(ctx context.Context, id cluster.ContextID, gvr string
 	return l
 }
 
-// shown is d with the columns a list shows, as the frontend's registry has
-// them: those of d but for the cells of templates, or the ones every kind has,
-// and the controller before the age.
-func shown(gvr string, d *resource.Descriptor) *resource.Descriptor {
+// shown is the descriptor of a kind with the columns a list shows, as the
+// frontend has them: its own but for the cells of templates, or the ones every
+// kind has, the controller before the age, and those of the user.
+func (b *Backend) shown(gvr string) *resource.Descriptor {
+	d := b.rt.Descriptor(gvr)
+	has := func(id string) func(resource.Column) bool {
+		return func(c resource.Column) bool { return c.ColumnID() == id }
+	}
 	out := resource.Descriptor{Columns: resource.FallbackColumns}
 	if d != nil {
 		out = *d
@@ -69,12 +73,17 @@ func shown(gvr string, d *resource.Descriptor) *resource.Descriptor {
 	}
 	out.Columns = slices.DeleteFunc(slices.Clone(out.Columns), func(c resource.Column) bool { return c.TemplateOf != "" })
 	owner := resource.ControlledByColumn
-	if !slices.ContainsFunc(out.Columns, func(c resource.Column) bool { return c.ColumnID() == owner.ColumnID() }) {
+	if !slices.ContainsFunc(out.Columns, has(owner.ColumnID())) {
 		at := slices.IndexFunc(out.Columns, func(c resource.Column) bool { return c.RenderType == resource.RenderAge })
 		if at < 0 {
 			at = len(out.Columns)
 		}
 		out.Columns = slices.Insert(out.Columns, at, owner)
+	}
+	for _, c := range b.rt.UserColumns(gvr) {
+		if id := c.ColumnID(); id != "" && !slices.ContainsFunc(out.Columns, has(id)) {
+			out.Columns = append(out.Columns, c)
+		}
 	}
 	return &out
 }

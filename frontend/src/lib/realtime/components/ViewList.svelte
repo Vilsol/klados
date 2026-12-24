@@ -19,6 +19,7 @@
   import PluginMenuItems from "$lib/plugins/PluginMenuItems.svelte";
   import PluginMenuTemplates from "$lib/plugins/PluginMenuTemplates.svelte";
   import {slotRegistry} from "$lib/plugins/slots.svelte.js";
+  import {preferencesStore} from "$lib/stores/preferences.svelte";
   import {descriptorRegistry} from "$lib/registry/index";
   import {registryLoaded} from "$lib/registry/loaded.svelte";
   import {rowActionsTrack} from "$lib/components/rowActions";
@@ -156,11 +157,11 @@
     return () => clearInterval(id);
   });
 
-  const pluginColumnKey = $derived(
-    JSON.stringify([registryLoaded() && descriptorRegistry.get(gvr).columns, slotRegistry.getListColumns(gvr).map((c) => c.columnId), slotRegistry.getTemplates("listColumn", gvr).map((t) => [t.key, t.column])]),
+  const columnKey = $derived(
+    JSON.stringify([preferencesStore.prefs.userColumns?.[gvr], registryLoaded() && descriptorRegistry.get(gvr).columns, slotRegistry.getListColumns(gvr).map((c) => c.columnId), slotRegistry.getTemplates("listColumn", gvr).map((t) => [t.key, t.column])]),
   );
   $effect(() => {
-    void pluginColumnKey;
+    void columnKey;
     untrack(() => void columns.load(gvr));
   });
 

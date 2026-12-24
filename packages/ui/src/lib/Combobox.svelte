@@ -1,9 +1,9 @@
 <script lang="ts">
   import { Combobox } from 'bits-ui'
-  import { ChevronDown, Check, X } from 'lucide-svelte'
+  import { ChevronDown, Check, Star, X } from 'lucide-svelte'
   import { untrack } from 'svelte'
 
-  type BaseOption = { value: string; label: string }
+  type BaseOption = { value: string; label: string; favorite?: boolean }
 
   type BaseProps = {
     options: BaseOption[]
@@ -217,6 +217,9 @@
                 </span>
               {/if}
               <span class="flex-1 truncate">{opt.label}</span>
+              {#if opt.favorite}
+                <Star size={iconSize} class="shrink-0 text-muted" fill="currentColor" role="img" aria-label="Favorite" />
+              {/if}
               {#if type === 'single' && selected}
                 <Check size={iconSize} class="shrink-0 text-accent" />
               {/if}

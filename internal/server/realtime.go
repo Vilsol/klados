@@ -36,7 +36,9 @@ type Realtime struct {
 	// built-in one, or the one derived from discovery, with plugin columns;
 	// nil while no cluster is known to have the kind. Shared: never modify it.
 	Descriptor func(gvr string) *resource.Descriptor
-	stop       func()
+	// UserColumns are those that the user added to a kind (config.json).
+	UserColumns func(gvr string) []resource.Column
+	stop        func()
 }
 
 // Close stops the engine; Sessions still open see their Stores go away.
@@ -91,6 +93,7 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 		_, ok := virtual[gvr]
 		return ok
 	}, loading())
+	added := func(gvr string) []resource.Column { return userColumns(cfg.RealtimeSettings().UserColumns[gvr]) }
 	eng := engine.New(ctx, engine.Config{
 		Info:          info,
 		Sources:       sources,
@@ -99,13 +102,11 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 		WrapProjector: enrichment.WrapProjector,
 		WrapStores:    enrichment.WrapStores,
 		WrapObjects:   enrichment.WrapObjects,
-		UserColumns: func(gvr string) []resource.Column {
-			return userColumns(cfg.RealtimeSettings().UserColumns[gvr])
-		},
-		Enrichers: deps.Resource.EnricherRegistry(),
-		Budget:    settings.CacheBudgetBytes,
-		Grace:     time.Duration(settings.GraceSeconds) * time.Second,
-		ViewGrace: viewGrace,
+		UserColumns:   added,
+		Enrichers:     deps.Resource.EnricherRegistry(),
+		Budget:        settings.CacheBudgetBytes,
+		Grace:         time.Duration(settings.GraceSeconds) * time.Second,
+		ViewGrace:     viewGrace,
 	})
 
 	// Every discovery result (connect, recovery, and the CRD watch's
@@ -160,7 +161,7 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 		close(done)
 		wg.Wait()
 	})
-	return &Realtime{Engine: eng, Plans: plans, Info: info, Descriptor: descriptor, stop: stop}
+	return &Realtime{Engine: eng, Plans: plans, Info: info, Descriptor: descriptor, UserColumns: added, stop: stop}
 }
 
 // outputMemory is what rememberConnected needs of plugin.Enrichment.

@@ -37,7 +37,7 @@ func (b *Backend) WatchDetail(ctx context.Context, ref realtime.ObjectRef, fn fu
 		defer func() { drop() }()
 		p.poke()
 		follow(ctx, b, p, func() backend.Detail {
-			if now := shown(ref.GVR, b.rt.Descriptor(ref.GVR)); !reflect.DeepEqual(desc, now) {
+			if now := b.shown(ref.GVR); !reflect.DeepEqual(desc, now) {
 				desc = now
 				var cells []string
 				for _, f := range desc.OverviewFields {

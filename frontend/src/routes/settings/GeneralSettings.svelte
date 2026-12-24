@@ -19,7 +19,8 @@
   import {capabilitiesStore} from "$lib/stores/capabilities.svelte";
 
   let theme = $state<string>("system");
-  let fontSize = $state<number>(14);
+  // While none is set, it is the browser's.
+  let fontSize = $state<number>(Math.round(Number.parseFloat(getComputedStyle(document.documentElement).fontSize)) || 16);
   let startupBehavior = $state<string>("last");
   let startupCluster = $state<string>("");
   let terminalWebGL = $state<boolean>(false);
@@ -37,7 +38,7 @@
       const config = await GetConfig();
       if (config) {
         theme = config.theme || "system";
-        fontSize = config.fontSize || 14;
+        fontSize = config.fontSize || fontSize;
         startupBehavior = config.startupBehavior || "last";
         startupCluster = config.startupCluster || "";
         terminalWebGL = config.terminalWebGL ?? false;

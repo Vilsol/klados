@@ -216,6 +216,17 @@ describe("CreateResourceDialog", () => {
     }
   });
 
+  it("adds no line to the text when Ctrl+Enter creates it", async () => {
+    render(CreateResourceDialog, {props: {open: true, ctxName: "test-ctx", gvr: "core.v1.pods"}});
+    await waitFor(() => expect(document.querySelector(".cm-content")).toBeTruthy());
+    const editor = EditorView.findFromDOM(document.querySelector(".cm-editor") as HTMLElement) as EditorView;
+    editor.dispatch({changes: {from: 0, to: editor.state.doc.length, insert: "kind: Mine"}});
+    const press = new KeyboardEvent("keydown", {key: "Enter", ctrlKey: true, bubbles: true, cancelable: true});
+    editor.contentDOM.dispatchEvent(press);
+    expect(press.defaultPrevented).toBe(true);
+    expect(editor.state.doc.toString()).toBe("kind: Mine");
+  });
+
   it("names the cluster it creates in, and refuses once that cluster left the list", async () => {
     render(CreateResourceDialog, {props: {open: true, ctxName: "test-ctx", gvr: "core.v1.pods"}});
     await tick();

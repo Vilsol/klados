@@ -1246,7 +1246,8 @@ Parallel: {N2.1, N2.3, N2.8}, then {N2.2, N2.4, N2.9}, {N2.5, N2.10, N2.12},
   the five used last, as they were when the picker was opened. The favourites
   are `favoriteNamespaces` of `config.json`, until the user changes them here
   (Ctrl+D or the star): from then on `session-native.json` has them. The web
-  app has favourites in its settings only, and none of the rest.
+  app offers them first, too, changes them in its settings only, and has none
+  of the rest.
 - **Details** (load plans). The settings are those of `config.json`, read at the
   start. The chip says "Loading details 4,000 of 10,000", "Details not loaded",
   "Filter waits for details …" or what is wrong ("Details failing"), in the

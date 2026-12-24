@@ -83,7 +83,7 @@ not used: klados puts it aside and lists it with the kubeconfig problems, on the
 | `clusters.<id>.displayName` | string | none | What klados calls this cluster, instead of the name of its context | Settings, Clusters |
 | `clusters.<id>.accentColor` | string | as `accentColor` | The same for this cluster | Settings, Clusters |
 | `clusters.<id>.compactRows` | boolean | as `compactRows` | The same for this cluster | Settings, Clusters |
-| `clusters.<id>.favoriteNamespaces` | list | empty | Namespaces that the native client offers first | Settings, Clusters |
+| `clusters.<id>.favoriteNamespaces` | list | empty | Namespaces that the menu of namespaces offers first | Settings, Clusters |
 | `clusters.<id>.metrics` | object | none | `{"prometheusUrl": "https://prometheus.example"}`, if klados does not find Prometheus in the cluster | Settings, Clusters |
 | `clusters.<id>.columnPrefs` | object | empty | As `columnPrefs`, and before it for the same kind | |
 | `clusters.<id>.savedFilters` | object | empty | As `savedFilters`, and beside them | Settings, Filters |
@@ -121,10 +121,10 @@ not used: klados puts it aside and lists it with the kubeconfig problems, on the
 | `realtime.cacheBudgetBytes` | number | `1073741824` | How much memory the lists that klados keeps may take, estimated. Below 0 is without a limit | Nowhere |
 | `realtime.graceSeconds` | number | `120` | How long klados keeps a list that nobody looks at. From the next start | Nowhere |
 | `realtime.watchList` | boolean | `false` | Lists arrive as a stream (`sendInitialEvents`) and not in pages. From the next start | Nowhere |
-| `realtime.userColumns.<kind>[].name` | string | | A column of your own, which klados computes for each object. No list shows it yet | Nowhere |
+| `realtime.userColumns.<kind>[].name` | string | | A column of your own, after the others in the list of the kind: `"core.v1.pods": [{"name": "Team", "expr": "metadata.labels.team"}]`. It is sorted, searched and hidden like any other | Nowhere |
 | `realtime.userColumns.<kind>[].expr` | string | | Its value, in CEL: `metadata.name` | Nowhere |
 | `realtime.userColumns.<kind>[].id` | string | the name | | Nowhere |
-| `realtime.userColumns.<kind>[].renderType` | string | | How it is drawn, as in the descriptor of a plugin | Nowhere |
+| `realtime.userColumns.<kind>[].renderType` | string | | How it is drawn: `badge` in the colours of a status, `age` for a time; else as text | Nowhere |
 | `realtime.userColumns.<kind>[].width` | number | | | Nowhere |
 | `realtime.userColumns.<kind>[].align` | string | | | Nowhere |
 | `realtime.userColumns.<kind>[].hidden` | boolean | `false` | | Nowhere |

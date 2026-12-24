@@ -48,9 +48,11 @@ tasks:
       GOOS: darwin
       CGO_ENABLED: 1
       GOARCH: '{{.ARCH | default ARCH}}'
-      CGO_CFLAGS: "-mmacosx-version-min=10.15"
-      CGO_LDFLAGS: "-mmacosx-version-min=10.15"
-      MACOSX_DEPLOYMENT_TARGET: "10.15"
+      # Go 1.26 runs on macOS 12, but Vite and Tailwind build the page for Safari
+      # 16.4, whose web view came with 13.3. The Info.plists say the same.
+      CGO_CFLAGS: "-mmacosx-version-min=13.3"
+      CGO_LDFLAGS: "-mmacosx-version-min=13.3"
+      MACOSX_DEPLOYMENT_TARGET: "13.3"
 
   build:docker:
     summary: Cross-compiles for macOS using Docker (for Linux/Windows hosts)
