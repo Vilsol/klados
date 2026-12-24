@@ -11,6 +11,7 @@
   import {onShortcutAction} from "$lib/stores/shortcutActions";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {serverMessage} from "$lib/utils/errors";
+  import {keepEscape, mayClose} from "$lib/utils/editor-dialog";
 
   interface ApplyResult {
     gvr: string;
@@ -34,6 +35,7 @@
   let results = $state<ApplyResult[]>([]);
   let hasApplied = $state(false);
   let editorContent = $state("");
+  let appliedContent = $state("");
 
   function initEditor(doc = "") {
     view?.destroy();
@@ -65,6 +67,7 @@
       results = [];
       hasApplied = false;
       editorContent = "";
+      appliedContent = "";
     }
   });
 
@@ -126,7 +129,7 @@
   }
 
   const docCount = $derived(
-    editorContent.trim() ? editorContent.split("---").filter((s) => s.trim() && !s.trim().startsWith("#")).length : 0,
+    editorContent.split(/^---.*$/m).filter((doc) => doc.split("\n").some((line) => line.trim() && !line.trim().startsWith("#"))).length,
   );
 
   const editorEmpty = $derived(!editorContent.trim());
@@ -134,6 +137,7 @@
   // The dialog is pinned to the context it was opened for; once that
   // context leaves the list it refuses instead of applying elsewhere.
   const gone = $derived(!clusterStore.byId(ctxName));
+  const readOnly = $derived(!clusterStore.canMutate());
 
   async function applyManifest() {
     if (!view || gone) {
@@ -146,6 +150,9 @@
       const res = await ApplyManifest(ctxName, yaml);
       results = (res ?? []) as ApplyResult[];
       hasApplied = true;
+      if (!results.some((r) => r.error)) {
+        appliedContent = yaml;
+      }
     } catch (e: unknown) {
       notificationStore.push(`Apply failed: ${serverMessage(e)}`, "error");
     } finally {
@@ -158,7 +165,7 @@
       return;
     }
     return onShortcutAction("confirmDialog", () => {
-      if (!applying && !editorEmpty && !gone) {
+      if (!applying && !editorEmpty && !gone && !readOnly) {
         applyManifest();
       }
     });
@@ -178,7 +185,13 @@
   }
 </script>
 
-<Dialog.Root bind:open>
+<Dialog.Root
+  bind:open={() => open, (to) => {
+    if (to || mayClose(!editorEmpty && editorContent !== appliedContent)) {
+      open = to;
+    }
+  }}
+>
   <Dialog.Portal>
     <Dialog.Overlay class="fixed inset-0 bg-black/50 z-40" />
     <Dialog.Content
@@ -188,7 +201,8 @@
       <div class="flex items-center gap-2 px-4 py-3 border-b border-border shrink-0">
         <Dialog.Title class="text-sm font-semibold flex-1 truncate" data-dialog-context={ctxName}>
           Apply Manifest to {clusterStore.label(ctxName)}
-          {#if gone}<span class="ml-2 text-xs font-normal text-destructive" data-dialog-context-gone>This cluster is no longer listed</span>{/if}
+          {#if gone}<span class="ml-2 text-xs font-normal text-destructive" data-dialog-context-gone>This cluster is no longer listed</span>
+          {:else if readOnly}<span class="ml-2 text-xs font-normal text-muted">Read-only: nothing is applied</span>{/if}
         </Dialog.Title>
         <input
           type="file"
@@ -217,7 +231,7 @@
         <button
           type="button"
           onclick={applyManifest}
-          disabled={applying || editorEmpty || gone}
+          disabled={applying || editorEmpty || gone || readOnly}
           class="text-xs px-2.5 py-1 rounded bg-accent text-accent-fg hover:opacity-90 transition-opacity disabled:opacity-50"
         >
           {#if applying}
@@ -231,7 +245,7 @@
         </button>
       </div>
 
-      <div bind:this={container} class="flex-1 overflow-hidden min-h-0"></div>
+      <div bind:this={container} use:keepEscape class="flex-1 overflow-hidden min-h-0"></div>
 
       {#if hasApplied}
         <div class="border-t border-border shrink-0 max-h-48 overflow-y-auto px-4 py-2 flex flex-col gap-1">

@@ -152,4 +152,45 @@ describe("ApplyManifestDialog", () => {
     expect(ApplyManifest).not.toHaveBeenCalled();
     clusterStore.contexts = listed;
   });
+
+  describe("with something in it", () => {
+    const button = () => screen.getAllByRole("button").find((b) => b.textContent?.trim().startsWith("Apply")) as HTMLButtonElement;
+    const title = () => screen.queryByRole("heading", {name: /^Apply Manifest/});
+    async function paste(text: string) {
+      Object.defineProperty(navigator, "clipboard", {value: {readText: async () => text}, writable: true, configurable: true});
+      await fireEvent.click(screen.getByText("Paste from Clipboard"));
+      await waitFor(() => expect(button().textContent).toContain("("));
+    }
+
+    it("asks before it is closed, and not once all of it is applied", async () => {
+      const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+      render(ApplyManifestDialog, {props: {open: true, ctxName: "test-ctx"}});
+      await paste("# of the shop\nkind: ConfigMap\n---\n# nothing\n---\nkind: Secret\n");
+      expect(button().textContent).toContain("2");
+      await fireEvent.click(screen.getByText("Cancel"));
+      await settle();
+      expect([ask.mock.calls.length, !!title()]).toEqual([1, true]);
+
+      vi.mocked(ApplyManifest).mockResolvedValueOnce([{gvr: "v1", namespace: "", name: "x", action: "created", error: ""}] as never);
+      await fireEvent.click(button());
+      await screen.findByText("created");
+      await fireEvent.click(screen.getByText("Cancel"));
+      await waitFor(() => expect(title()).toBeNull());
+      expect(ask).toHaveBeenCalledOnce();
+      ask.mockRestore();
+    });
+
+    it("applies nothing to a cluster that is read-only, and says so before the click", async () => {
+      vi.mocked(ApplyManifest).mockClear();
+      clusterStore.isReadOnly = true;
+      render(ApplyManifestDialog, {props: {open: true, ctxName: "test-ctx"}});
+      await paste("kind: ConfigMap");
+      expect(button().disabled).toBe(true);
+      expect(screen.getByText("Read-only: nothing is applied")).toBeTruthy();
+      pressConfirm();
+      await settle();
+      expect(ApplyManifest).not.toHaveBeenCalled();
+      clusterStore.isReadOnly = false;
+    });
+  });
 });

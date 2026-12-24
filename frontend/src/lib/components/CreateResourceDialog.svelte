@@ -22,6 +22,7 @@
   import {onShortcutAction} from "$lib/stores/shortcutActions";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {serverMessage} from "$lib/utils/errors";
+  import {keepEscape, mayClose} from "$lib/utils/editor-dialog";
   import {getLogger} from "$lib/logger";
   import {renderer} from "$lib/plugins/panels/renderer.svelte";
   import PluginMark from "$lib/plugins/PluginMark.svelte";
@@ -299,6 +300,8 @@
   // The dialog is pinned to the context it was opened for; once that
   // context leaves the list it refuses instead of creating elsewhere.
   const gone = $derived(!clusterStore.byId(ctxName));
+  // Check still works then.
+  const readOnly = $derived(!clusterStore.canMutate());
 
   /** The form is in order, and the YAML is what it comes to. */
   async function formReady(): Promise<boolean> {
@@ -390,14 +393,20 @@
       return;
     }
     return onShortcutAction("confirmDialog", () => {
-      if (!saving && !gone) {
+      if (!saving && !gone && !readOnly) {
         apply();
       }
     });
   });
 </script>
 
-<Dialog.Root bind:open>
+<Dialog.Root
+  bind:open={() => open, (to) => {
+    if (to || mayClose(editorDirty || !!form?.state.unsaved)) {
+      open = to;
+    }
+  }}
+>
   <Dialog.Portal>
     <Dialog.Overlay class="fixed inset-0 bg-black/50 z-40" />
     <Dialog.Content
@@ -407,7 +416,8 @@
       <div class="flex items-center gap-2 px-4 py-3 border-b border-border shrink-0">
         <Dialog.Title class="text-sm font-semibold flex-1 truncate" data-dialog-context={ctxName}>
           Create Resource in {clusterStore.label(ctxName)}
-          {#if gone}<span class="ml-2 text-xs font-normal text-destructive" data-dialog-context-gone>This cluster is no longer listed</span>{/if}
+          {#if gone}<span class="ml-2 text-xs font-normal text-destructive" data-dialog-context-gone>This cluster is no longer listed</span>
+          {:else if readOnly}<span class="ml-2 text-xs font-normal text-muted">Read-only: nothing is created</span>{/if}
         </Dialog.Title>
         <button
           type="button"
@@ -431,7 +441,7 @@
         <button
           type="button"
           onclick={apply}
-          disabled={saving || gone || flow}
+          disabled={saving || gone || readOnly || flow}
           title={flow ? "The last step of the form creates it" : undefined}
           class="text-xs px-2.5 py-1 rounded bg-accent text-accent-fg hover:opacity-90 transition-opacity disabled:opacity-50"
         >
@@ -528,7 +538,7 @@
         {/if}
         <div class="flex-1 min-w-0 min-h-0 flex flex-col">
           {#if following && draft?.error}<p role="status" class="px-4 py-2 text-xs text-muted break-words">No YAML yet: {draft.error}</p>{/if}
-          <div bind:this={container} class="flex-1 min-h-0 overflow-hidden"></div>
+          <div bind:this={container} use:keepEscape class="flex-1 min-h-0 overflow-hidden"></div>
         </div>
       </div>
     </Dialog.Content>
