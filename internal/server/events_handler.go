@@ -15,11 +15,13 @@ var errOverflow = errors.New("event subscriber overflowed; resubscribe and re-li
 
 // EventHandler implements kladosv1connect.EventServiceHandler on top of Hub.
 type EventHandler struct {
-	hub *Hub
+	hub     *Hub
+	closing context.Context
 }
 
-func NewEventHandler(hub *Hub) *EventHandler {
-	return &EventHandler{hub: hub}
+// NewEventHandler returns a handler whose streams end with closing.
+func NewEventHandler(closing context.Context, hub *Hub) *EventHandler {
+	return &EventHandler{hub: hub, closing: closing}
 }
 
 func (e *EventHandler) Publish(
@@ -60,6 +62,9 @@ func (e *EventHandler) Subscribe(
 		return err
 	}
 
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(e.closing, cancel)()
 	err := sub.Run(ctx, func(batch []Event) error {
 		out := &kladosv1.EventBatch{Events: make([]*kladosv1.Event, len(batch))}
 		for i, ev := range batch {

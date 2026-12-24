@@ -116,7 +116,7 @@ func TestEventServiceSubscribeOverConnect(t *testing.T) {
 	hub := NewHub(ctx)
 	mux := http.NewServeMux()
 	server := connect.NewServer()
-	kladosv1connect.RegisterEventServiceHandler(server, NewEventHandler(hub))
+	kladosv1connect.RegisterEventServiceHandler(server, NewEventHandler(t.Context(), hub))
 	connecthttp.Mount(mux, server, connecthttp.WithReadMaxBytes(0))
 	srv := httptest.NewServer(mux)
 	defer srv.Close()

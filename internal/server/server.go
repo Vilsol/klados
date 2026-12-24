@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"crypto/subtle"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -106,10 +107,15 @@ type Server struct {
 
 	httpSrv *http.Server
 	port    int
+	// closing ends with Stop, and the event streams with it.
+	closing context.Context
+	close   context.CancelFunc
 }
 
 func New(ctx context.Context, hub *Hub, deps Deps, opts Options) *Server {
-	return &Server{hub: hub, deps: deps, opts: opts, ctx: ctx}
+	s := &Server{hub: hub, deps: deps, opts: opts, ctx: ctx}
+	s.closing, s.close = context.WithCancel(ctx)
+	return s
 }
 
 func (s *Server) Port() int { return s.port }
@@ -118,6 +124,12 @@ func (s *Server) Start(ctx context.Context) error {
 	addr := s.opts.Addr
 	if addr == "" {
 		addr = "127.0.0.1:0"
+	}
+	useTLS := s.opts.TLSCertFile != "" || s.opts.TLSKeyFile != ""
+	if useTLS { // half a pair is no reason to serve without
+		if _, err := tls.LoadX509KeyPair(s.opts.TLSCertFile, s.opts.TLSKeyFile); err != nil {
+			return fmt.Errorf("TLS certificate and key: %w", err)
+		}
 	}
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -155,7 +167,6 @@ func (s *Server) Start(ctx context.Context) error {
 	if s.opts.LoopbackOnly {
 		handler = s.loopbackOnly(handler)
 	}
-	useTLS := s.opts.TLSCertFile != "" && s.opts.TLSKeyFile != ""
 	if useTLS {
 		// net/http enables HTTP/2 automatically on TLS listeners (ALPN).
 		s.httpSrv = &http.Server{
@@ -197,9 +208,13 @@ func (s *Server) Stop() error {
 	if s.httpSrv == nil {
 		return nil
 	}
+	s.close()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	return s.httpSrv.Shutdown(shutdownCtx)
+	if err := s.httpSrv.Shutdown(shutdownCtx); !errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	return s.httpSrv.Close()
 }
 
 func (s *Server) registerConnect(mux *http.ServeMux) {
@@ -214,7 +229,7 @@ func (s *Server) connectServer() *connect.Server {
 		interceptors = append(interceptors, clusterInterceptor(s.deps.App))
 	}
 	server := connect.NewServer(interceptors...)
-	kladosv1connect.RegisterEventServiceHandler(server, NewEventHandler(s.hub))
+	kladosv1connect.RegisterEventServiceHandler(server, NewEventHandler(s.closing, s.hub))
 	kladosv1connect.RegisterAppServiceHandler(server, NewAppHandler(s.deps.App, s.opts.Capabilities, s.opts.Desktop))
 	kladosv1connect.RegisterWindowServiceHandler(server, NewWindowHandler(s.opts.Desktop))
 	kladosv1connect.RegisterClusterServiceHandler(server, NewClusterHandler(s.deps.Cluster))

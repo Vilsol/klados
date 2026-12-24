@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,9 +11,13 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/MarvinJWendt/testza"
 	"github.com/gorilla/websocket"
 
+	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
+	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
 	"github.com/Vilsol/klados/internal/services"
 )
 
@@ -278,5 +283,28 @@ func TestDesktop_TokenQuerySetsCookie(t *testing.T) {
 		resp, err := dialWS(srv, path, header)
 		testza.AssertNoError(t, err, path)
 		testza.AssertEqual(t, http.StatusSwitchingProtocols, resp.StatusCode, path)
+	}
+}
+
+// Quitting the app closes the server: a page's event stream, which never ends
+// by itself, does not hold that up.
+func TestStop_EndsEventStreams(t *testing.T) {
+	srv := startTestServer(t, Options{})
+	events := kladosv1connect.NewEventServiceClient(connect.NewClient(connecthttp.NewTransport(&http.Client{Transport: &http.Transport{}}, fmt.Sprintf("http://127.0.0.1:%d", srv.Port()))))
+	stream, err := events.Subscribe(t.Context(), &kladosv1.SubscribeRequest{Topics: []string{AllTopics}})
+	testza.AssertNoError(t, err)
+	_, err = stream.Receive()
+	testza.AssertNoError(t, err)
+
+	testza.AssertNoError(t, srv.Stop())
+	_, err = stream.Receive()
+	testza.AssertErrorIs(t, err, io.EOF) // not cut off when Shutdown gave up
+}
+
+func TestStart_RefusesHalfATLSPair(t *testing.T) {
+	for _, opts := range []Options{{TLSCertFile: "cert.pem"}, {TLSKeyFile: "key.pem"}, {TLSCertFile: "missing.pem", TLSKeyFile: "missing.pem"}} {
+		opts.Addr = "127.0.0.1:0"
+		srv := New(t.Context(), NewHub(t.Context()), Deps{App: &services.AppService{}}, opts)
+		testza.AssertNotNil(t, srv.Start(t.Context()))
 	}
 }
