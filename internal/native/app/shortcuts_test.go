@@ -15,7 +15,12 @@ import (
 func TestKeys_NoTwoCommandsHaveTheSame(t *testing.T) {
 	r := open(t, uitest.New(t, two()), 0, 0)
 	of, ids := map[keys.Chord]string{}, map[string]bool{}
+	var groups []string
 	for _, c := range r.commandList() {
+		if len(groups) == 0 || groups[len(groups)-1] != c.group {
+			testza.AssertNotContains(t, groups, c.group, "a group is in one place, for the help: "+c.id)
+			groups = append(groups, c.group)
+		}
 		testza.AssertFalse(t, ids[c.id], c.id)
 		ids[c.id] = true
 		if c.keys != "" {

@@ -73,15 +73,15 @@ func (a *App) commandList() []command {
 		{id: "namespaces", group: navigation, title: "Choose namespaces", keys: "Alt+N", when: inCluster, do: a.openNamespaces},
 		{id: "favorite", group: navigation, title: "Make the kind, or the namespace or cluster in its list, a favourite, or no longer", keys: "Ctrl+D", anywhere: true, when: func() bool { namespace, gvr := a.favorite(); return namespace+gvr+string(a.atCluster()) != "" }, do: a.toggleFavorite},
 		{id: "port-forwards", group: navigation, title: "Show the port-forwards", keys: "Alt+P", when: inCluster, do: func(*gui.Window) { a.sh.OpenPage(shell.Forwards) }},
-		{id: "forward-port", group: resources, title: "Forward a port", when: func() bool { return a.sh.Place().Context != "" && a.sh.NoForwards() == "" }, do: func(w *gui.Window) {
-			a.forward(w, realtime.ObjectRef{Context: string(a.sh.Place().Context), GVR: "core.v1.services", Namespace: a.namespaceNow()}, 0)
-		}},
 		{id: "plugins", group: navigation, title: "Manage plugins", do: a.openPlugins},
 		{id: "back", group: navigation, title: "Go back", keys: "Alt+Left", when: func() bool { return a.sh.CanGoBack() }, do: func(*gui.Window) { a.sh.Back() }},
 		{id: "forward", group: navigation, title: "Go forward", keys: "Alt+Right", when: func() bool { return a.sh.CanGoForward() }, do: func(*gui.Window) { a.sh.Forward() }},
 
 		{id: "create-resource", group: resources, title: "Create an object", keys: "Ctrl+N or Ctrl+Shift+N", when: a.kindsKnown, do: a.openCreate},
 		{id: "apply-manifest", group: resources, title: "Apply a manifest", keys: "Ctrl+O or Ctrl+Shift+A", when: a.kindsKnown, do: a.openApply},
+		{id: "forward-port", group: resources, title: "Forward a port", when: func() bool { return a.sh.Place().Context != "" && a.sh.NoForwards() == "" }, do: func(w *gui.Window) {
+			a.forward(w, realtime.ObjectRef{Context: string(a.sh.Place().Context), GVR: "core.v1.services", Namespace: a.namespaceNow()}, 0)
+		}},
 		{id: "browse-volume-with", group: resources, title: "Browse the volume of the claim with other options", when: func() bool { return a.claim().Name != "" && a.sh.ReadOnly() == "" }, do: func(w *gui.Window) { a.browseWith(w, a.claim()) }},
 		{id: "browse-volume", group: resources, title: "Browse the volume of the claim", when: func() bool { return a.claim().Name != "" && a.sh.ReadOnly() == "" }, do: func(w *gui.Window) { a.browse(w, a.claim()) }},
 		{id: "delete-selected", group: resources, title: "Delete what is selected", keys: "Delete", when: a.inRows, do: func(w *gui.Window) { a.ask(w, services.BulkDelete, a.sh.List().Chosen()) }},
