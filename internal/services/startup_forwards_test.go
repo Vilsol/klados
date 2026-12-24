@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
 
@@ -24,7 +25,6 @@ import (
 	"github.com/Vilsol/klados/internal/portforward"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/session"
-	"github.com/Vilsol/klados/internal/session/sessiontest"
 	"github.com/Vilsol/klados/internal/testenv"
 )
 
@@ -92,10 +92,9 @@ type wholeApp struct {
 
 func startWhole(t *testing.T, before func(*AppService)) wholeApp {
 	t.Helper()
-	cfg, err := config.Load()
-	testza.AssertNoError(t, err)
-	sess := sessiontest.Load(t)
 	ctx, cancel := context.WithCancel(context.Background())
+	cfg, sess, release, err := LoadState(ctx)
+	testza.AssertNoError(t, err)
 	app := NewAppService(cfg, sess, ctx, nil, nil)
 	if before != nil {
 		before(app)
@@ -108,6 +107,7 @@ func startWhole(t *testing.T, before func(*AppService)) wholeApp {
 		testza.AssertNoError(t, w.forwards.Shutdown())
 		testza.AssertNoError(t, app.Shutdown())
 		cancel()
+		release()
 	})
 	t.Cleanup(w.quit)
 	return w
@@ -304,21 +304,7 @@ func TestShutdown_ForgetsForwardsWhosePodIsGone(t *testing.T) {
 	away.net.Silence()
 	app.quit()
 
-	kept := func() map[string][]string {
-		cfg, err := config.Load()
-		testza.AssertNoError(t, err)
-		out := map[string][]string{}
-		cfg.Read(func(c *config.Config) {
-			for id, forwards := range c.PortForwards {
-				for _, f := range forwards {
-					out[id] = append(out[id], f.ID)
-					testza.AssertTrue(t, f.Enabled)
-				}
-			}
-		})
-		return out
-	}
-	testza.AssertEqual(t, map[string][]string{ids["here"]: {replaced.ID, runs.ID, "workload"}, ids["away"]: {unknown.ID}}, kept())
+	testza.AssertEqual(t, map[string][]string{ids["here"]: {replaced.ID, runs.ID, "workload"}, ids["away"]: {unknown.ID}}, forwardsOnFile(t))
 
 	// The pod that came back is forwarded to again.
 	away.net.Restore()
@@ -326,5 +312,75 @@ func TestShutdown_ForgetsForwardsWhosePodIsGone(t *testing.T) {
 	app.awaitForward(t, ids["here"], replaced.ID, portforward.StatusActive)
 	app.awaitForward(t, ids["away"], unknown.ID, portforward.StatusTargetGone)
 	app.quit()
-	testza.AssertEqual(t, map[string][]string{ids["here"]: {replaced.ID, runs.ID, "workload"}}, kept())
+	testza.AssertEqual(t, map[string][]string{ids["here"]: {replaced.ID, runs.ID, "workload"}}, forwardsOnFile(t))
+}
+
+func forwardsOnFile(t *testing.T) map[string][]string {
+	t.Helper()
+	out := map[string][]string{}
+	for id, forwards := range onFile(t).PortForwards {
+		for _, f := range forwards {
+			testza.AssertTrue(t, f.Enabled)
+			out[id] = append(out[id], f.ID)
+		}
+	}
+	return out
+}
+
+// A second klados leaves the saved forwards to the first one, when it starts and
+// when it quits. Once the first has ended it does what a start does.
+func TestSecondKlados_LeavesTheForwardsToTheFirst(t *testing.T) {
+	here := newTunnelCluster(t)
+	testza.AssertNoError(t, here.Delete(synthetic.GVRPods, 1))
+	gone, runs := here.pod(1, 0), here.pod(2, 0)
+	ids := savedState(t, map[string]map[string]string{"{}": {"one": here.net.URL(), "two": here.net.URL()}}, "", "one",
+		map[string][]config.SavedPortForward{"one": {gone}, "two": {runs}})
+	poll := statePoll
+	statePoll = 5 * time.Millisecond
+	t.Cleanup(func() { statePoll = poll })
+	all := map[string][]string{ids["one"]: {gone.ID}, ids["two"]: {runs.ID}}
+	_, kill := startFirst(t)
+
+	var mu sync.Mutex
+	var told []any
+	app := startWhole(t, func(a *AppService) {
+		a.emit = func(topic string, data any) {
+			mu.Lock()
+			defer mu.Unlock()
+			if topic == "app:forwards" {
+				told = append(told, data)
+			}
+		}
+	})
+	testza.AssertTrue(t, app.Second())
+	testenv.Eventually(t, "the last cluster to be opened", func() bool { return app.clusterMgr.IsActivated(ids["one"]) })
+	testza.AssertFalse(t, app.isConnected(ids["two"]))
+	testza.AssertFalse(t, app.context(ids["two"]).ForForwards)
+
+	// Also one that the user starts here is not this klados' to remove.
+	_, err := app.forwards.ConnectSavedForward(ids["one"], gone.ID)
+	testza.AssertNoError(t, err)
+	f := app.awaitForward(t, ids["one"], gone.ID, portforward.StatusTargetGone)
+	testza.AssertEqual(t, "pod "+gone.ID+" no longer exists", f.Error)
+	app.portForwardManager.DropGone()
+	testza.AssertLen(t, app.forwards.ListSavedPortForwards(ids["one"]), 1)
+	testza.AssertEqual(t, all, forwardsOnFile(t))
+	testza.AssertFalse(t, app.isConnected(ids["two"]))
+
+	kill()
+	app.awaitForward(t, ids["two"], runs.ID, portforward.StatusActive)
+	testza.AssertFalse(t, app.Second())
+	testenv.Eventually(t, "the other forward to be this klados' to remove", func() bool {
+		return strings.HasSuffix(app.forward(ids["one"], gone.ID).Error, "removed when klados quits")
+	})
+	testza.AssertTrue(t, app.context(ids["two"]).ForForwards)
+	testza.AssertFalse(t, app.context(ids["one"]).ForForwards)
+	testza.AssertFalse(t, app.clusterMgr.IsActivated(ids["two"]))
+	mu.Lock()
+	testza.AssertEqual(t, []any{[]string{ids["two"]}}, told)
+	mu.Unlock()
+	testza.AssertEqual(t, all, forwardsOnFile(t))
+
+	app.quit()
+	testza.AssertEqual(t, map[string][]string{ids["two"]: {runs.ID}}, forwardsOnFile(t))
 }

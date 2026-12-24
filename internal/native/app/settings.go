@@ -353,7 +353,11 @@ func (a *App) aboutPage() string {
 	case a.prefs.page == prefs.Filters:
 		return "In a list, Alt+F has them."
 	case a.prefs.page == prefs.General:
-		return "What you change here holds in this client, over the config.json of the desktop app, which stays as it is."
+		about := "What you change here holds in this client, over the config.json of the desktop app, which stays as it is."
+		if a.svc.LogFile != "" {
+			about += " The log, for a bug report, is in " + a.svc.LogFile + ". It names your clusters, namespaces and objects."
+		}
+		return about
 	case a.prefs.Of != "":
 		return "For this cluster only, instead of what is set for all."
 	}

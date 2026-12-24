@@ -18,6 +18,7 @@ import (
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
+	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/services"
 )
 
@@ -29,7 +30,7 @@ func startTestServer(t *testing.T, opts Options) *Server {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	opts.Addr = "127.0.0.1:0"
-	srv := New(ctx, NewHub(ctx), Deps{App: &services.AppService{}}, opts)
+	srv := New(ctx, NewHub(ctx), Deps{App: services.NewAppService(config.DefaultConfig(), nil, ctx, nil, nil)}, opts)
 	testza.AssertNoError(t, srv.Start(ctx))
 	t.Cleanup(func() {
 		cancel()

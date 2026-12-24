@@ -31,6 +31,8 @@ type Desktop interface {
 	ClosePanelWindow(panelID string) error
 	// OpenURL opens a URL in the system default browser.
 	OpenURL(url string) error
+	// ShowFile opens the folder of a file in the file manager.
+	ShowFile(path string) error
 	// SaveFile asks where to save a file, offering suggestedName; "" means
 	// the user cancelled.
 	SaveFile(suggestedName string) (string, error)
@@ -114,6 +116,17 @@ func (h *AppHandler) OpenURL(ctx context.Context, req *kladosv1.AppOpenURLReques
 		return nil, connect.NewError(connect.CodeUnimplemented, errDesktopOnly.Error()).WithCause(errDesktopOnly)
 	}
 	if err := h.desktop.OpenURL(req.GetUrl()); err != nil {
+		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+	}
+	return &kladosv1.EmptyResponse{}, nil
+}
+
+// ShowLogFile takes no path from the client, which could open any other.
+func (h *AppHandler) ShowLogFile(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.EmptyResponse, error) {
+	if h.desktop == nil || h.caps.LogFile == "" {
+		return nil, connect.NewError(connect.CodeUnimplemented, errDesktopOnly.Error()).WithCause(errDesktopOnly)
+	}
+	if err := h.desktop.ShowFile(h.caps.LogFile); err != nil {
 		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
 	}
 	return &kladosv1.EmptyResponse{}, nil

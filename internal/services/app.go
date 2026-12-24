@@ -56,6 +56,8 @@ type AppService struct {
 	// run, for the issues panel.
 	merged   []MergeSummary
 	mergedMu deadlock.Mutex
+	// unfollow ends followState.
+	unfollow func()
 }
 
 func NewAppService(cfg *config.Config, sess *session.Session, ctx context.Context, emit func(string, any), on func(string, func([]byte)) func()) *AppService {
@@ -147,15 +149,34 @@ func (a *AppService) Startup(ctx context.Context) error {
 		slox.Warn(a.ctx, "kubeconfig file watching unavailable", "error", err)
 	}
 
+	if a.Second() {
+		following, cancel := context.WithCancel(a.ctx)
+		var done sync.WaitGroup
+		done.Go(func() { a.followState(following) })
+		a.unfollow = func() { cancel(); done.Wait() }
+	}
+
 	var opens string
 	a.session.Read(func(s *session.Session) {
 		if slices.Contains(s.ConnectedClusters, s.LastActiveContext) {
 			opens = s.LastActiveContext
 		}
 	})
+	a.connectClusters(opens)
+
+	return nil
+}
+
+// connectClusters connects the context that klados opens, if any, and those that
+// have a port-forward to run, when it starts and when it takes over from another
+// klados, which had their ports until then.
+func (a *AppService) connectClusters(opens string) {
 	forwards := a.forwardContexts(opens)
 	for _, id := range forwards {
 		a.forForwards.Store(id, true)
+	}
+	if len(forwards) > 0 {
+		a.Emit("app:forwards", forwards)
 	}
 	go a.connectAtStart(opens, forwards, func(d time.Duration) bool {
 		select {
@@ -165,15 +186,14 @@ func (a *AppService) Startup(ctx context.Context) error {
 			return true
 		}
 	})
-
-	return nil
 }
 
-// forwardContexts lists the contexts, but for the one klados opens, with a saved
-// port-forward that was left running, whatever the startup behavior: that says
-// what is on screen. A context that is not listed now is left out.
+// forwardContexts lists the contexts that are not connected, but for the one klados
+// opens, with a saved port-forward that was left running, whatever the startup
+// behavior: that says what is on screen. A context that is not listed now is left
+// out, and a second klados has no such forwards.
 func (a *AppService) forwardContexts(opens string) []string {
-	if a.noPortForwarding || a.askedForwards {
+	if a.noPortForwarding || a.askedForwards || a.Second() {
 		return nil
 	}
 	var ids []string
@@ -181,7 +201,7 @@ func (a *AppService) forwardContexts(opens string) []string {
 	a.config.Read(func(c *config.Config) {
 		for _, kc := range contexts {
 			id := string(kc.ID)
-			if id != opens && slices.ContainsFunc(c.PortForwards[id], func(f config.SavedPortForward) bool { return f.Enabled }) {
+			if id != opens && kc.Status == cluster.StatusDisconnected && slices.ContainsFunc(c.PortForwards[id], func(f config.SavedPortForward) bool { return f.Enabled }) {
 				ids = append(ids, id)
 			}
 		}
@@ -262,6 +282,9 @@ func (a *AppService) Shutdown() error {
 		if err := a.clusterMgr.DisconnectAll(); err != nil {
 			slox.Error(a.ctx, "error disconnecting clusters", "error", err)
 		}
+	}
+	if a.unfollow != nil {
+		a.unfollow()
 	}
 
 	return nil

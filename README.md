@@ -24,6 +24,20 @@ A Kubernetes desktop app. The same UI can be served to a browser with `klados se
 
 All of them, and what is planned, are in [FEATURES.md](FEATURES.md).
 
+## When something goes wrong
+
+The desktop app writes a log, `klados.log`. Settings, General, Log File shows where it is and opens its folder:
+
+| | |
+|---|---|
+| Linux | `$XDG_STATE_HOME/klados/`, which is `~/.local/state/klados/` unless you changed it |
+| macOS | `~/Library/Application Support/klados/` |
+| Windows | `%LOCALAPPDATA%\klados\` |
+
+It has what klados did and what failed, also why it crashed. `klados.old.log` beside it is what came before; together they stay under about 10 MB. A second klados that runs at the same time writes `klados-2.log`, and the native client `klados-native.log`. For more detail start klados from a terminal with `KLADOS_LOG_LEVEL=debug`. `klados serve` writes no file: its log is on stderr.
+
+Attach it when you report a problem, and read it first. klados leaves out credentials and the values of Secrets, but the log names your clusters and their addresses, namespaces, objects and files, and it has whatever your plugins log.
+
 ## Documents
 
 | | |
@@ -36,5 +50,6 @@ All of them, and what is planned, are in [FEATURES.md](FEATURES.md).
 | [docs/NATIVE_PARITY.md](docs/NATIVE_PARITY.md) | The native client (preview): what it has and what it lacks |
 | [docs/port-forwarding.md](docs/port-forwarding.md), [docs/saved-filters.md](docs/saved-filters.md), [docs/BUILTIN_PANELS.md](docs/BUILTIN_PANELS.md) | Single parts |
 | [CLAUDE.md](CLAUDE.md) | Building, testing and conventions |
+| [docs/RELEASING.md](docs/RELEASING.md) | Making a release |
 
 The other files in `docs/`, `spikes/` and `docs/superpowers/` are plans and records of decisions, true for their date.

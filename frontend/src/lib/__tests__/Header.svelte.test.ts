@@ -1,10 +1,11 @@
 import {describe, it, expect, beforeEach, vi} from "vitest";
-import {render, screen, waitFor} from "@testing-library/svelte";
+import {fireEvent, render, screen, waitFor} from "@testing-library/svelte";
 import Header from "$lib/components/Header.svelte";
 import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
 import {Events} from "@wailsio/runtime";
 import {Code, ConnectError} from "@connectrpc/connect";
 import {ListActive} from "$api/github.com/Vilsol/klados/internal/services/drainservice.js";
+import {capabilitiesStore} from "$lib/stores/capabilities.svelte";
 import {preferencesStore} from "$lib/stores/preferences.svelte";
 
 // Mock the bindings used transitively
@@ -58,6 +59,17 @@ describe("Header", () => {
     const note = screen.getByText("Settings not loaded: changes are off");
     expect(note.closest("[data-prefs-unloaded]")?.getAttribute("title")).toContain("connection reset");
     preferencesStore.loadError = null;
+  });
+
+  it("says that another klados saves the settings, and why, for as long as that is so", async () => {
+    render(Header);
+    expect(screen.queryByRole("button", {name: "Settings are not saved: why"})).toBeNull();
+    capabilitiesStore.second = true;
+    const sign = await screen.findByRole("button", {name: "Settings are not saved: why"});
+    await fireEvent.click(sign);
+    expect(await screen.findByText(/If the other one ends first, this one takes over/)).toBeTruthy();
+    capabilitiesStore.second = false;
+    await waitFor(() => expect(screen.queryByRole("button", {name: "Settings are not saved: why"})).toBeNull());
   });
 
   it("shows namespace combobox when connected with namespaces", () => {

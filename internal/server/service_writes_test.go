@@ -101,7 +101,7 @@ var serviceWrites = map[string]serviceWrite{
 		return s.ResumeCronJob(id, "default", "x")
 	}),
 	"ResourceService.ApplyObject": onResource("applying a manifest", func(s *services.ResourceService, id string) error {
-		_, err := s.ApplyObject(id, deploymentGVR, aDeployment(), false)
+		_, err := s.ApplyObject(id, deploymentGVR, aDeployment(), "")
 		return err
 	}),
 	"ResourceService.ApplyManifest": onResource("applying a manifest", func(s *services.ResourceService, id string) error {
@@ -190,13 +190,13 @@ var (
 		"MetricsService": "GetResourceMetrics GetNamespaceMetrics GetListMetrics GetRowMetrics GetPluginMetrics AskMetrics RedetectSources",
 		"PluginService":  "OpenObjectStream RevealSecret",
 		"ResourceService": "ListResources ListResourcesWithVersion GetResource GetResourceRaw ListAPIResources GetRolloutHistory " +
-			"GetTemplates GetAllTemplateGVRs TryApply TryCreate",
+			"GetTemplates GetAllTemplateGVRs TryApply TryManifest TryCreate",
 		"SchemaService": "GetSchema",
 		// Both delete orphans when the settings say so, through CleanupOrphans.
 		"VolumeBrowserService": "ScanOrphans TriggerOrphanScan OnClusterConnected",
 	}
 	localMethods = map[string]string{
-		"AppService": "Startup Shutdown Serve Admit ContextID StateContextID ReadOnly CheckWritable ForceReadOnly DisablePortForwarding ForwardOnlyWhenAsked ImportInto Imported Emit On Ctx " +
+		"AppService": "Startup Shutdown Second Serve Admit ContextID StateContextID ReadOnly CheckWritable ForceReadOnly DisablePortForwarding ForwardOnlyWhenAsked ImportInto Imported Emit On Ctx " +
 			"Config ClusterManager LogStreamer ExecManager PortForwardManager VolumeBrowserManager PluginService SetPluginService " +
 			"SetVolumeBrowserService GetSession SaveUIState LogFrontend SetReadOnly SetLastActiveContext " +
 			"ApplyParked DiscardParked PreviewParked",
@@ -375,10 +375,10 @@ func TestReadOnly_TurnedOnMidwayStopsTheOperation(t *testing.T) {
 `)
 		testza.AssertNoError(t, err)
 		testza.AssertLen(t, a.api.writes(), 1)
-		testza.AssertLen(t, results, 3)
-		testza.AssertEqual(t, "", results[0].Error)
-		testza.AssertEqual(t, "applying a manifest"+refusal, results[1].Error)
-		testza.AssertEqual(t, "applying a manifest"+refusal, results[2].Error)
+		testza.AssertLen(t, results.Objects, 3)
+		testza.AssertEqual(t, "", results.Objects[0].Error)
+		testza.AssertEqual(t, "applying a manifest"+refusal, results.Objects[1].Error)
+		testza.AssertEqual(t, "applying a manifest"+refusal, results.Objects[2].Error)
 	})
 
 	t.Run("a clean-up of orphans", func(t *testing.T) {

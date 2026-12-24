@@ -9,11 +9,12 @@
     SetVolumeBrowser,
     SetRealtimeLoading,
   } from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
+  import {ShowLogFile} from "$api/github.com/Vilsol/klados/internal/services/appservice.js";
   import type {VolumeBrowserConfig as VBConfig} from "$lib/stores/preferences.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {serverMessage} from "$lib/utils/errors";
   import VolumeBrowserSettings from "./VolumeBrowserSettings.svelte";
-  import {Combobox} from "@klados/ui";
+  import {Combobox, copyText} from "@klados/ui";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {capabilitiesStore} from "$lib/stores/capabilities.svelte";
 
@@ -110,6 +111,15 @@
   function setTerminalWebGL(enabled: boolean) {
     terminalWebGL = enabled;
     SetTerminalWebGL(enabled);
+  }
+
+  function showLogFile() {
+    ShowLogFile().catch((e: unknown) => notificationStore.error("Could not open the folder", serverMessage(e)));
+  }
+
+  async function copyLogPath() {
+    await copyText(capabilitiesStore.logFile);
+    notificationStore.push("Path copied", "success");
   }
 </script>
 
@@ -227,4 +237,19 @@
     <h2 class="text-base font-medium text-fg mb-4">Volume Browser</h2>
     <VolumeBrowserSettings bind:value={volumeBrowser} onchange={saveVolumeBrowser} />
   </div>
+
+  {#if capabilitiesStore.logFile}
+    <div>
+      <h2 class="text-base font-medium text-fg mb-4">Log File</h2>
+      <p class="font-mono text-xs text-fg break-all">{capabilitiesStore.logFile}</p>
+      <p class="text-sm text-muted-foreground mt-1">
+        What klados did and what failed, to attach to a bug report. klados leaves out credentials and the values of Secrets, but the log names your
+        clusters, their addresses, namespaces, objects and files, and has whatever plugins log. Read it before you share it.
+      </p>
+      <div class="flex gap-2 mt-3">
+        <button type="button" class="px-3 py-1.5 rounded text-sm border border-border text-fg hover:bg-surface-hover" onclick={showLogFile}>Open folder</button>
+        <button type="button" class="px-3 py-1.5 rounded text-sm border border-border text-fg hover:bg-surface-hover" onclick={copyLogPath}>Copy path</button>
+      </div>
+    </div>
+  {/if}
 </div>

@@ -131,6 +131,7 @@ class ClusterStore {
   private kubeconfigsUnsub: (() => void) | null = null;
   private openUnsub: (() => void) | null = null;
   private noticeUnsub: (() => void) | null = null;
+  private forwardsUnsub: (() => void) | null = null;
   // Live watch on the active context's namespaces so the header dropdown
   // reflects namespaces added/removed out-of-band (kubectl, other tools).
   private liveNs: LiveNamespaces | null = null;
@@ -394,6 +395,17 @@ class ClusterStore {
         notificationStore.push(data.message, "info", {
           actions: [{label: "Kubeconfig problems", onClick: () => this.showIssues()}],
         });
+      });
+    }
+    if (!this.forwardsUnsub) {
+      // Klados is about to connect these for their port-forwards alone, as it
+      // took over from another one. At its start the list says so.
+      this.forwardsUnsub = Events.On("app:forwards", (wailsEvent: {data?: string[]}) => {
+        for (const ctx of this.contexts) {
+          if (wailsEvent.data?.includes(ctx.id)) {
+            ctx.forForwards = true;
+          }
+        }
       });
     }
     if (!this.kubeconfigsUnsub) {

@@ -416,6 +416,9 @@ func (c *ClusterService) ImportKubeconfigContent(content string) ([]cluster.Kube
 		}); err != nil {
 			return nil, err
 		}
+		if c.appService.Second() {
+			removed = nil // the other klados lists them
+		}
 		for _, sp := range removed {
 			if err := os.Remove(sp); err != nil && !os.IsNotExist(err) {
 				slox.Warn(c.ctx, "import: removing superseded kubeconfig failed", "path", sp, "error", err)

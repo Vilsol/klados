@@ -122,8 +122,12 @@ func (a *RESTAPI) List(ctx context.Context, opts metav1.ListOptions, each func(*
 	// The Reflector retries, and says why. client-go would first repeat what the
 	// API server answers with a Retry-After ten times by itself: a busy one's
 	// 429, and the 504 to a resourceVersion of before a restore of etcd, on
-	// which the Reflector lists anew.
-	req := a.client.Get().Resource(a.resource).VersionedParams(&opts, metav1.ParameterCodec).MaxRetries(0)
+	// which the Reflector lists anew. A later page is worth repeating: for the
+	// Reflector it is the list from its beginning.
+	req := a.client.Get().Resource(a.resource).VersionedParams(&opts, metav1.ParameterCodec)
+	if opts.Continue == "" {
+		req = req.MaxRetries(0)
+	}
 	if a.namespace != "" {
 		req = req.Namespace(a.namespace)
 	}

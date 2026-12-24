@@ -454,15 +454,18 @@ func (m *Manager) StopAll() {
 	m.haltAll(ids)
 }
 
+// keepsForwards says whether the saved forwards are this klados'. Those of a second
+// klados are the first one's, and those of OnlyWhenAsked are not in the config.
+func (m *Manager) keepsForwards() bool { return !m.onlyAsked && !m.cfg.Second() }
+
 // dropTimeout is how long quitting may wait for what DropGone asks.
 const dropTimeout = 2 * time.Second
 
 // DropGone removes the saved forwards that ended because their pod is gone. It is
 // for the end of klados, before StopAll. Each cluster is asked again first, as a
-// pod of that name may have come back: without its answer the forward stays. The
-// forwards of OnlyWhenAsked are not kept in the config, and stay.
+// pod of that name may have come back: without its answer the forward stays.
 func (m *Manager) DropGone() {
-	if m.onlyAsked {
+	if !m.keepsForwards() {
 		return
 	}
 	m.mu.Lock()
@@ -647,7 +650,7 @@ func (m *Manager) supervise(ctx context.Context, sup *supervisor, id string) {
 			case errors.As(err, &gone):
 				slox.Warn(m.ctx, "port-forward target gone", "id", id, "error", err)
 				reason := err.Error()
-				if !m.onlyAsked {
+				if m.keepsForwards() {
 					reason += "; this port-forward is removed when klados quits"
 				}
 				m.finish(sup, id, StatusTargetGone, reason)

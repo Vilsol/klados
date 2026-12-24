@@ -467,6 +467,9 @@ The server can do the next six and test a release (`HelmService`); no page offer
 - [ ] `Future` In-app update mechanism
 - [ ] `Future` Changelog display
 
+### Diagnostics
+- [x] `v2` Log file of the desktop app, for bug reports
+
 ### Platform
 - [x] `MVP` Linux (primary)
 - [x] `v2` macOS support

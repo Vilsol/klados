@@ -666,6 +666,15 @@ describe("clusterStore", () => {
       expect(clusterStore.activeContext).toBeNull();
     });
 
+    it("is not opened by itself either when klados takes over from another one", async () => {
+      (clusterStore as unknown as {forwardsUnsub: unknown}).forwardsUnsub = null;
+      mockedListContexts.mockResolvedValue([listed("k1", ConnectionStatus.StatusDisconnected)] as never);
+      await clusterStore.loadContexts();
+      (mockedEventsOn.mock.calls.find((c) => c[0] === "app:forwards")?.[1] as unknown as (e: unknown) => void)({data: ["k1"]});
+      says("k1", "connection", "connected");
+      expect(clusterStore.activeContext).toBeNull();
+    });
+
     it("is one like the others once the user connects it", async () => {
       mockedListContexts.mockResolvedValue([forForwards(ConnectionStatus.StatusError)] as never);
       await clusterStore.loadContexts();

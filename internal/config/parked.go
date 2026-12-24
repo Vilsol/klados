@@ -208,8 +208,12 @@ func (c *Config) inLayers(change func(*Config) error) error {
 	return l.changeFile(change)
 }
 
-// Detached reports whether changes stay in this process (LoadDetached).
-func (c *Config) Detached() bool { return c.detached }
+// Detached reports whether changes never leave this process (LoadDetached).
+func (c *Config) Detached() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.detached && c.theirs == nil
+}
 
 // ParkedMark tells what is parked under name from what may be parked there later.
 func (c *Config) ParkedMark(name string) string {

@@ -25,6 +25,8 @@ import (
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	utilrand "k8s.io/apimachinery/pkg/util/rand"
@@ -650,9 +652,46 @@ func (c *Cluster) create(kind int, namespace string, body map[string]any, dryRun
 	return body, err
 }
 
-// apply is what a server-side apply comes to here, where nobody manages fields: a
-// merge patch, or a create.
-func (c *Cluster) apply(kind int, namespace, name string, body map[string]any, dryRun bool) (stored map[string]any, created bool, err error) {
+// ManagersAnnotation of an object says who manages which of its fields, for an
+// apply that changes them: {"spec.replicas": "autoscaler"}. The API server here
+// knows of no other managers.
+const ManagersAnnotation = "klados-fake/managers"
+
+// fieldsOfOthers refuses what an apply made of before if it changes fields of
+// others, or has them given up with force.
+func fieldsOfOthers(gr schema.GroupResource, name string, before, stored map[string]any, force bool) error {
+	notes, _, _ := unstructured.NestedStringMap(before, "metadata", "annotations")
+	managers := map[string]string{}
+	if json.Unmarshal([]byte(notes[ManagersAnnotation]), &managers) != nil {
+		return nil
+	}
+	conflict := apierrors.NewConflict(gr, name, errors.New("fields are managed by others"))
+	for _, path := range slices.Sorted(maps.Keys(managers)) {
+		was, _, _ := unstructured.NestedFieldNoCopy(before, strings.Split(path, ".")...)
+		is, _, _ := unstructured.NestedFieldNoCopy(stored, strings.Split(path, ".")...)
+		if !reflect.DeepEqual(was, is) {
+			conflict.ErrStatus.Details.Causes = append(conflict.ErrStatus.Details.Causes, metav1.StatusCause{
+				Type: metav1.CauseTypeFieldManagerConflict, Message: fmt.Sprintf("conflict with %q using v1", managers[path]), Field: "." + path,
+			})
+			delete(managers, path)
+		}
+	}
+	if len(conflict.ErrStatus.Details.Causes) == 0 {
+		return nil
+	}
+	if !force {
+		return conflict
+	}
+	left, err := json.Marshal(managers)
+	if err != nil {
+		return err
+	}
+	return unstructured.SetNestedField(stored, string(left), "metadata", "annotations", ManagersAnnotation)
+}
+
+// apply is what a server-side apply comes to here, where nobody manages fields but
+// by the ManagersAnnotation: a merge patch, or a create.
+func (c *Cluster) apply(kind int, namespace, name string, body map[string]any, dryRun, force bool) (stored map[string]any, created bool, err error) {
 	o, found := c.get(kind, namespace, name)
 	if !found {
 		stored, err = c.create(kind, namespace, body, dryRun)
@@ -667,6 +706,9 @@ func (c *Cluster) apply(kind int, namespace, name string, body map[string]any, d
 		return nil, false, err
 	}
 	mergePatch(stored, body)
+	if err := fieldsOfOthers(schemaGR(kinds[kind].resource), name, before, stored, force); err != nil {
+		return nil, false, err
+	}
 	if dryRun || reflect.DeepEqual(before, stored) {
 		return stored, false, nil
 	}

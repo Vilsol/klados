@@ -28,6 +28,14 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () =
   SetRealtimeLoading: (...args: unknown[]) => SetRealtimeLoading(...args),
 }));
 
+const ShowLogFile = vi.hoisted(() => vi.fn());
+
+vi.mock("$api/github.com/Vilsol/klados/internal/services/appservice.js", async (original) => ({
+  ...(await original<object>()),
+  GetCapabilities: vi.fn(() => new Promise(() => undefined)),
+  ShowLogFile,
+}));
+
 import {Code, ConnectError} from "@connectrpc/connect";
 import {notificationStore} from "$lib/stores/notification.svelte";
 import GeneralSettings from "../GeneralSettings.svelte";
@@ -127,5 +135,39 @@ describe("GeneralSettings startup cluster", () => {
     render(GeneralSettings);
     expect(await screen.findByText(note)).toBeTruthy();
     capabilitiesStore.portForwarding = false;
+  });
+});
+
+describe("GeneralSettings log file", () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    config = {};
+    Object.defineProperty(navigator, "clipboard", {value: {writeText}, configurable: true});
+  });
+
+  afterEach(() => {
+    capabilitiesStore.logFile = "";
+    vi.restoreAllMocks();
+  });
+
+  it("is not offered where klados writes none", () => {
+    render(GeneralSettings);
+    expect(screen.queryByText("Log File")).toBeNull();
+  });
+
+  it("has its path, to copy, and a button that opens its folder", async () => {
+    capabilitiesStore.logFile = "/home/me/.local/state/klados/klados.log";
+    const error = vi.spyOn(notificationStore, "error").mockImplementation(() => undefined as never);
+    render(GeneralSettings);
+    expect(screen.getByText("/home/me/.local/state/klados/klados.log")).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("button", {name: "Copy path"}));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("/home/me/.local/state/klados/klados.log"));
+
+    ShowLogFile.mockRejectedValue(new ConnectError("xdg-open: not found", Code.Unknown));
+    await fireEvent.click(screen.getByRole("button", {name: "Open folder"}));
+    await waitFor(() => expect(error).toHaveBeenCalledWith("Could not open the folder", "xdg-open: not found"));
   });
 });
