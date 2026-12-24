@@ -360,11 +360,14 @@ this running whenever klados runs". The manager reconciles toward it:
   context, so a dial hanging on a dead network ignored cancellation. The tunnel
   uses its own dialer that binds the request to the tunnel's context, and
   disconnect and shutdown stop all of a context's forwards in parallel.
-- **Forwards that want the same local port**, on one cluster or on several: the
-  first to be started gets it, however late its cluster answers, and the others
-  wait for it. When klados starts, that is the cluster on screen, then the others
-  in the order they are listed in. One whose cluster cannot be reached, or waits for
-  a login, gives way, and waits in its turn when it is back (`Manager.portFree`).
+- **Forwards that want the same local port**, on one cluster or on several: it
+  belongs to the first that was started, and the others wait and say whose it is.
+  When klados starts, that is the cluster on screen, then the others in the order they
+  are listed in. It keeps the port until it is stopped or its cluster is disconnected
+  (and 10 s longer, as a changed kubeconfig connects anew), also while its cluster
+  cannot be reached, waits for a login, or its pod is gone (`Manager.holderLocked`). A
+  port that went to another cluster by itself would have a database client talk to the
+  wrong one.
 - **A taken port says who has it**, if that can be known: another forward of this
   klados, with its target and cluster, or, on Linux, the program and its process by `/proc` (`holder.go`), but
   not one of another user.
