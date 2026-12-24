@@ -1662,6 +1662,19 @@ func (m *Manager) HasScaleSubresource(contextRef, gvr string) bool {
 	return false
 }
 
+// ClusterScoped reports whether the context's cluster has gvr as a kind without
+// namespaces; false when discovery has not found it.
+func (m *Manager) ClusterScoped(contextRef, gvr string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, r := range m.discoveredResources[ContextID(contextRef)] {
+		if r.GVR == gvr {
+			return !r.Namespaced
+		}
+	}
+	return false
+}
+
 type groupVersion struct{ group, version string }
 
 func parseGroupVersion(gv string) (groupVersion, error) {

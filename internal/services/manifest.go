@@ -64,7 +64,7 @@ func (s *ResourceService) TryCreate(contextName, gvr, namespace string, obj map[
 	if err := s.canTry(contextName, gvr); err != nil {
 		return nil, err
 	}
-	return s.engine.TryCreate(cluster.DryRuns(s.ctx), contextName, gvr, namespace, obj)
+	return s.engine.TryCreate(cluster.DryRuns(s.ctx), contextName, gvr, s.sanitizeNamespace(contextName, gvr, namespace), obj)
 }
 
 // canTry refuses a trial that might write, with an *UntriedError.

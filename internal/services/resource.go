@@ -105,14 +105,14 @@ type ListResult struct {
 }
 
 func (s *ResourceService) ListResources(contextName, gvr, namespace string) ([]map[string]any, error) {
-	namespace = s.sanitizeNamespace(gvr, namespace)
+	namespace = s.sanitizeNamespace(contextName, gvr, namespace)
 	items, _, err := s.engine.List(s.ctx, contextName, gvr, namespace)
 	return items, err
 }
 
 // ListResourcesWithVersion returns list items along with the list's ResourceVersion.
 func (s *ResourceService) ListResourcesWithVersion(contextName, gvr, namespace string) (*ListResult, error) {
-	namespace = s.sanitizeNamespace(gvr, namespace)
+	namespace = s.sanitizeNamespace(contextName, gvr, namespace)
 	items, rv, err := s.engine.List(s.ctx, contextName, gvr, namespace)
 	if err != nil {
 		return nil, err
@@ -121,30 +121,35 @@ func (s *ResourceService) ListResourcesWithVersion(contextName, gvr, namespace s
 }
 
 func (s *ResourceService) GetResource(contextName, gvr, namespace, name string) (map[string]any, error) {
-	namespace = s.sanitizeNamespace(gvr, namespace)
+	namespace = s.sanitizeNamespace(contextName, gvr, namespace)
 	return s.engine.Get(s.ctx, contextName, gvr, namespace, name)
 }
 
 // GetResourceRaw is the object as the API server has it, with no enricher or
 // plugin fields: what an editor shows and a full replace sends back.
 func (s *ResourceService) GetResourceRaw(contextName, gvr, namespace, name string) (map[string]any, error) {
-	namespace = s.sanitizeNamespace(gvr, namespace)
+	namespace = s.sanitizeNamespace(contextName, gvr, namespace)
 	return s.engine.GetRaw(s.ctx, contextName, gvr, namespace, name)
 }
 
 func (s *ResourceService) DeleteResource(contextName, gvr, namespace, name string) error {
 	return s.write(contextName, "deleting a resource", func(s *ResourceService, id string) error {
-		return s.engine.Delete(s.ctx, id, gvr, s.sanitizeNamespace(gvr, namespace), name)
+		return s.engine.Delete(s.ctx, id, gvr, s.sanitizeNamespace(id, gvr, namespace), name)
 	})
 }
 
 // sanitizeNamespace strips the namespace for cluster-scoped resources to prevent
 // the dynamic client from hitting invalid namespaced API paths.
-func (s *ResourceService) sanitizeNamespace(gvr, namespace string) string {
-	if namespace == "" || s.registry == nil {
-		return namespace
+func (s *ResourceService) sanitizeNamespace(contextName, gvr, namespace string) string {
+	if namespace == "" {
+		return ""
 	}
-	if desc, ok := s.registry.Get(gvr); ok && desc.ClusterScoped {
+	if s.registry != nil {
+		if desc, ok := s.registry.Get(gvr); ok && desc.ClusterScoped {
+			return ""
+		}
+	}
+	if s.appService != nil && s.appService.ClusterManager().ClusterScoped(contextName, gvr) {
 		return ""
 	}
 	return namespace
@@ -184,25 +189,25 @@ func (s *ResourceService) TemplateRegistry() *resource.TemplateRegistry {
 
 func (s *ResourceService) CreateResource(contextName, gvr, namespace string, obj map[string]any) (map[string]any, error) {
 	return writeObject(s, contextName, "creating a resource", func(s *ResourceService, id string) (map[string]any, error) {
-		return s.engine.Create(s.ctx, id, gvr, namespace, obj)
+		return s.engine.Create(s.ctx, id, gvr, s.sanitizeNamespace(id, gvr, namespace), obj)
 	})
 }
 
 func (s *ResourceService) UpdateResource(contextName, gvr, namespace string, obj map[string]any) (map[string]any, error) {
 	return writeObject(s, contextName, "updating a resource", func(s *ResourceService, id string) (map[string]any, error) {
-		return s.engine.Update(s.ctx, id, gvr, namespace, obj)
+		return s.engine.Update(s.ctx, id, gvr, s.sanitizeNamespace(id, gvr, namespace), obj)
 	})
 }
 
 func (s *ResourceService) UpdateResourceRaw(contextName, gvr, namespace string, obj map[string]any) (map[string]any, error) {
 	return writeObject(s, contextName, "saving YAML", func(s *ResourceService, id string) (map[string]any, error) {
-		return s.engine.UpdateRaw(s.ctx, id, gvr, namespace, obj)
+		return s.engine.UpdateRaw(s.ctx, id, gvr, s.sanitizeNamespace(id, gvr, namespace), obj)
 	})
 }
 
 func (s *ResourceService) ForceDeleteResource(contextName, gvr, namespace, name string) error {
 	return s.write(contextName, "force-deleting a resource", func(s *ResourceService, id string) error {
-		return s.engine.ForceDelete(s.ctx, id, gvr, namespace, name)
+		return s.engine.ForceDelete(s.ctx, id, gvr, s.sanitizeNamespace(id, gvr, namespace), name)
 	})
 }
 
