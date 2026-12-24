@@ -93,7 +93,9 @@ Serves every list, the detail views and plugin watches (spec: [REALTIME_REDESIGN
 ### Long-lived Operations
 
 - **`internal/exec`** — shells in containers. Each session has an id, its bytes go over `/ws/exec/{id}`, and the frontend can hold the output back.
-- **`internal/logs`** — one stream per container over `/ws/logs/{id}`, with a bounded buffer that slows the reader down; downloads and older lines as well.
+- **`internal/logs`** — the log of one container as a stream, from a line on or with a bounded buffer that slows the reader down; older lines and downloads as well.
+- **`internal/ui/podlogs`** — the logs of a panel, in the web app and in the native client: of a pod, or of all pods that a workload, the jobs of a CronJob or a selector have. It finds the pods, reads their containers, and after an outage, a restart or another pod of the same name goes on behind the last line. Pods that come or go and restarts are notes in the log.
+- **`internal/server/podlogs.go`** — that for the web app, one WebSocket (`/ws/podlogs`) per panel, which carries lines with where they are from, and what there is to say about them. The browser alone keeps the lines (`lib/logs/pod-logs.svelte.ts`), and gets the next message when it has taken the last one, so a slow one leaves lines in the cluster. A new connection says what the browser has, so it goes on without a gap after the browser's machine slept. `/ws/logs/{id}` is the raw stream that plugins open with `ctx.logs`.
 - **`internal/portforward`** — saved forwards are the wanted state, which one supervisor each keeps up ([port-forwarding.md](port-forwarding.md)).
 - **`internal/volumebrowser`** — helper pods that mount a volume claim.
 - **`internal/helm`**, **`internal/metrics`** — Helm releases from their Secrets; Prometheus and metrics-server.
@@ -105,7 +107,7 @@ Serves every list, the detail views and plugin watches (spec: [REALTIME_REDESIGN
 `internal/server` puts them on one HTTP server:
 
 - ConnectRPC handlers for each service, and for events, windows and the realtime Session
-- `/ws/exec/{id}`, `/ws/logs/{id}`, downloads (`/download/…`, `/save/…`), bulk operations (`/bulk/{op}`), JavaScript of trusted plugins (`/plugins/{name}/…`), `/healthz`
+- `/ws/exec/{id}`, `/ws/podlogs`, `/ws/logs/{id}`, downloads (`/download/…`, `/save/…`), bulk operations (`/bulk/{op}`), JavaScript of trusted plugins (`/plugins/{name}/…`), `/healthz`
 - the built SPA, or the Vite dev server when `FRONTEND_DEVSERVER_URL` is set
 - `Hub`, which coalesces events and sends all topics of a window on one stream
 
@@ -226,7 +228,7 @@ App
 │   ├── LiveResourceDetailPage → LiveResourceDetail → ResourceDetail
 │   │   ├── templates of klados' own (Overview and others, see BUILTIN_PANELS.md)
 │   │   ├── LiveYamlEditor, LiveEventsPanel, LiveRelatedPanel, DriftPanel, MetricsTab
-│   │   └── LogsPanel, AggregateLogsPanel, TerminalPanel
+│   │   └── LogsPanel, AggregateLogsPanel (both over PodLogsView), TerminalPanel
 │   └── ClusterList, ClusterOverview, PortForwardPage, PluginPage, SettingsPage, ...
 ├── BottomPanel (logs, terminals and YAML that stay while you navigate, or in windows of their own)
 └── CommandPalette (Ctrl+K), dialogs, notifications

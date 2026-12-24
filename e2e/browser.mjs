@@ -166,6 +166,12 @@ async function source(server, op, index, gvr = PODS) {
   }
 }
 
+/** What the container of a fake pod writes from now on, or that its log begins anew. */
+async function podLog(server, op, pod, lines = "", container = "app") {
+  const res = await fetch(`${server.api}/klados-fake/log/${op}?namespace=ns-000&pod=${pod}&container=${container}`, {method: "POST", body: lines});
+  assert(res.status === 204, `log ${op} ${pod}: ${res.status} ${await res.text()}`);
+}
+
 async function apiStatus(server, name, index) {
   const ns = `ns-${String(index % 40).padStart(3, "0")}`;
   return (await fetch(`${server.api}/api/v1/namespaces/${ns}/pods/${name}`)).status;
@@ -2120,34 +2126,94 @@ async function drawerChecks(browser) {
 
 // klados' own panels that are templates (docs/BUILTIN_PANELS.md), with the
 // objects of the conformance suite: at once, live, and after a delete.
-/** The log of a pod in the bottom panel, while the pod changes and the panel is collapsed. */
+/** Logs in the bottom panel: of a pod whose container restarts, and of a workload whose pods come and go. */
 async function bottomPanelChecks(browser) {
-  const server = await startServer({spec: "pods=20,deployments=2,churn=0"});
+  const server = await startServer({spec: "pods=6,deployments=1,namespaces=1,churn=0"});
   const page = await newPage(browser, server);
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
+  const streams = [];
+  page.on("websocket", (ws) => ws.url().endsWith("/ws/podlogs") && streams.push(ws));
+  const viewLogs = async (name) => {
+    await (await until(`the row of ${name}`, () => rowByName(page, name))).click({button: "right"});
+    await page.getByRole("menuitem", {name: "View logs"}).click();
+  };
+  const lines = page.locator("[data-panel-tab] [role=log]:visible");
+  const shows = (what, ...parts) => until(what, async () => {
+    const text = await lines.innerText();
+    const at = parts.map((p) => text.indexOf(p));
+    return at.every((n, i) => n >= 0 && n > (at[i - 1] ?? -1)) && parts.every((p) => text.split(p).length === 2);
+  }, 10_000);
   try {
-    await check("View logs opens the log of a pod, which begins anew with its container only, and outlasts a collapsed panel", async () => {
+    for (let i = 0; i < 6; i++) {
+      await podLog(server, "write", podName(i), `${podName(i)} is up`);
+      await podLog(server, "write", podName(i), `${podName(i)} has a proxy`, "sidecar");
+    }
+
+    await check("View logs opens the log of a pod, which goes on after its container was restarted, and outlasts a collapsed panel", async () => {
       await openPods(page);
-      await waitTotal(page, 20);
-      const streams = [];
-      page.on("websocket", (ws) => ws.url().includes("/ws/logs/") && streams.push(ws));
-      await (await until("the pod's row", () => rowByName(page, podName(3)))).click({button: "right"});
-      await page.getByRole("menuitem", {name: "View logs"}).click();
-      const lines = page.locator("[data-panel-tab] [role=log]");
-      await lines.waitFor({timeout: 10_000});
-      await until("lines of the log", async () => (await lines.locator(".log-row").count()) > 0, 10_000);
-      // An update of the fake pod restarts its container, whose log begins anew.
+      await waitTotal(page, 6);
+      await viewLogs(podName(3));
+      await shows("the log", `${podName(3)} is up`);
+      // An update of the fake pod counts a restart of its container.
+      await podLog(server, "restart", podName(3));
+      await podLog(server, "write", podName(3), "up again");
       await source(server, "update", 3);
-      await until("the log of the restarted container", () => streams.length === 2, 10_000);
+      await shows("that it goes on", `${podName(3)} is up`, "The container was restarted", "up again");
       await page.getByRole("button", {name: "Collapse panel"}).click();
       await until("the collapsed panel", async () => !(await lines.isVisible()));
+      await podLog(server, "write", podName(3), "while nobody looked");
       await page.getByRole("button", {name: "Expand panel"}).click();
-      await until("lines again", async () => (await lines.locator(".log-row").count()) > 0, 10_000);
+      await shows("all lines again", `${podName(3)} is up`, "up again", "while nobody looked");
       assert(errors.length === 0, `errors on the page: ${errors[0]}`);
-      assert(streams.length === 2 && !streams[1].isClosed(), `${streams.length} log streams, closed: ${streams.map((s) => s.isClosed())}`);
+      assert(streams.length === 1 && !streams[0].isClosed(), `${streams.length} log streams, closed: ${streams.map((s) => s.isClosed())}`);
       await page.keyboard.press("Control+k");
       await page.getByLabel("Command palette search").waitFor({timeout: 5000});
+      await page.keyboard.press("Escape");
+    });
+
+    await check("the logs of a workload follow its pods, and are the same in a window of their own", async () => {
+      await openList(page, "apps.v1.deployments");
+      await waitTotal(page, 1);
+      await viewLogs((await until("the deployment's row", async () => (await windowRows(page)).rows[0])).name);
+      await until("the number of pods", async () => (await page.locator("[data-logs-pods]:visible").innerText()) === "6 pods");
+      await shows("lines with their pod", `[${podName(0)}] [app] ${podName(0)} is up`, `[${podName(5)}] [app] ${podName(5)} is up`);
+      await source(server, "delete", 5);
+      await shows("that a pod is gone", `${podName(5)} is up`, `Gone pod: ${podName(5)}`);
+      await podLog(server, "restart", podName(5));
+      await podLog(server, "restart", podName(5), "", "sidecar");
+      await podLog(server, "write", podName(5), "it is another one");
+      await source(server, "create", 5);
+      await shows("that it is there again", `${podName(5)} is up`, `Gone pod: ${podName(5)}`, "another pod of this name", "it is another one");
+      const [own] = await Promise.all([page.context().waitForEvent("page"), page.getByRole("button", {name: "Pop out to window"}).last().click()]);
+      await until("the logs in their window", async () => /it is another one/.test(await own.locator("[role=log]").innerText()), 10_000);
+      await podLog(server, "write", podName(0), "for the window");
+      await until("a new line in the window", async () => /for the window/.test(await own.locator("[role=log]").innerText()), 10_000);
+      await own.close();
+      assert(errors.length === 0, `errors on the page: ${errors[0]}`);
+    });
+
+    await check("older lines of a log come at its top, which stays in its place, or all at once", async () => {
+      await podLog(server, "write", podName(4), Array.from({length: 2500}, (_, i) => `line ${i} of many`).join("\n"));
+      await openPods(page);
+      await waitTotal(page, 6);
+      await viewLogs(podName(4));
+      await shows("the last lines", "line 2499 of many");
+      const top = () => lines.evaluate((e) => {
+        const at = e.getBoundingClientRect().top;
+        return [...e.querySelectorAll(".log-row")].filter((r) => r.getBoundingClientRect().bottom > at).sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0]?.innerText.trim();
+      });
+      await lines.evaluate((e) => {
+        e.scrollTop = 0;
+      });
+      await until("the first of them", async () => (await top()) === "line 1500 of many");
+      await lines.hover();
+      await page.mouse.wheel(0, -100);
+      await until("older ones", async () => (await page.locator("[data-panel-tab]:visible").getByText("2,000 lines").count()) === 1);
+      const now = await top();
+      assert(/^line (149\d|150\d) of many$/.test(now), `the top is ${now} now`);
+      await page.getByRole("button", {name: "Full history"}).and(page.locator(":visible")).click();
+      await until("the start of the log", async () => (await top()) === `${podName(4)} is up`);
     });
   } finally {
     await page.context().close();
