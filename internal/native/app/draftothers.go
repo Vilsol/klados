@@ -18,7 +18,9 @@ import (
 const (
 	takeOver = "Take over fields that others manage?"
 	notSet   = "not set"
-	differ   = "They differ. The values are not shown."
+	differ   = "They differ. "
+	unshown  = "The values are not shown."
+	unnamed  = "Only another version of the kind has this field, so it can be taken over, and not left out. To leave it as it is, cancel, and remove what stands for it from the text."
 )
 
 // answers are what the user can say of fields that others manage. The words are
@@ -60,15 +62,17 @@ func (f *draft) others(c *look.Colors) []gui.View {
 
 func (f *draft) choose(c *look.Colors, id, of string, items []*manifest.Item) (out []gui.View) {
 	for _, a := range answers {
-		on := true
+		on, off := true, ""
 		for _, i := range items {
-			on = on && i.Choice == a.is
+			if on = on && i.Choice == a.is; a.is == manifest.LeaveFields && i.Unnamed() {
+				off = unnamed
+			}
 		}
 		label := a.label
 		if a.is == manifest.LeaveObject && len(items) > 1 {
 			label = "Leave the objects out"
 		}
-		out = append(out, look.Button{ID: draftID + id + a.id, Label: label, Says: of + ": " + label, Hint: a.then, On: on, Do: func(*gui.Window) { f.m.Choose(a.is, items...) }}.View(c))
+		out = append(out, look.Button{ID: draftID + id + a.id, Label: label, Says: of + ": " + label, Hint: a.then, On: on, Off: off, Do: func(*gui.Window) { f.m.Choose(a.is, items...) }}.View(c))
 	}
 	return out
 }
@@ -119,7 +123,11 @@ func fieldTable(w *gui.Window, c *look.Colors, i *manifest.Item, width, height f
 		field, manager := visible.Name(conflict.Field), visible.Name(conflict.Manager)
 		cells, says := []gui.View{text(field, mono, 1), text(manager, tmpl.Ink{}, 1)}, field+", managed by "+manager
 		if conflict.Hidden {
-			cells, says = append(cells, text(differ, muted, 2)), says+". "+differ
+			why := differ + unshown
+			if conflict.Unnamed {
+				why = differ + unnamed
+			}
+			cells, says = append(cells, text(why, muted, 2)), says+". "+why
 		} else {
 			now, is := of(conflict.From)
 			then, becomes := of(conflict.To)
