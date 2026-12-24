@@ -441,6 +441,9 @@ func (s *Stores) AcquireScope(ctx context.Context, sc realtime.Scope) (realtime.
 	s.coverages[c] = struct{}{}
 	s.mu.Unlock()
 	c.resolve(ctx, "acquire")
+	if info, ok := s.cfg.Info.(realtime.AccessRechecker); ok && c.Current().Status.State == realtime.StateForbidden {
+		info.RecheckAccess(c.scope.Context)
+	}
 	var once sync.Once
 	return c, func() {
 		once.Do(func() {

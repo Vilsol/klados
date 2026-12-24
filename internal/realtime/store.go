@@ -149,6 +149,11 @@ type ClusterInfo interface {
 	OnChange(fn func(context string)) (cancel func())
 }
 
+// AccessRechecker is a ClusterInfo that can ask again what the user may do,
+// since he may have been granted it meanwhile; OnChange follows. Stores call it
+// when a scope is opened that they take for forbidden.
+type AccessRechecker interface{ RecheckAccess(context string) }
+
 type ListAccess struct {
 	// False when permissions are not known; callers then assume a
 	// cluster-wide list is allowed and learn otherwise from a 403.
