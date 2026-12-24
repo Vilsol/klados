@@ -212,7 +212,10 @@ func TestFormEndToEnd(t *testing.T) {
 	installForm(t, strings.Replace(formTab, "- {id: scope, label: Scope, type: select, options: [all, some], default: \"'all'\"}", "- {id: scope, label: What, type: text}", 1))
 	testza.AssertNoError(t, deps.Plugin.ReloadPlugin("panel-test"))
 	for _, v := range views {
-		st := v.until(realtime.PanelLive, `"label":"What"`)
+		v.until(realtime.PanelLive, `"label":"What"`)
+		// The first state of the new form may be from before it has what was typed, as
+		// its inputRev says; the clients pass over it.
+		st := v.until(realtime.PanelLive, fmt.Sprintf(`"inputRev":%d`, rev))
 		testza.AssertEqual(t, int(rev), *formOf(t, st).InputRev)
 		testza.AssertEqual(t, "some", fieldOf(t, st, "scope").Value)
 		typed(v.name, st)
