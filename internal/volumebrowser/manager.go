@@ -12,6 +12,7 @@ import (
 	"github.com/Vilsol/slox"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
@@ -114,7 +115,7 @@ func (m *Manager) Spawn(ctx context.Context, req SpawnRequest, resolvedCfg confi
 	}
 
 	// Collision guard BEFORE creating the pod (fast path).
-	if existing := m.findByPVC(req.ContextName, req.Namespace, req.PVCName); existing != nil {
+	if existing := m.findByPVC(req.ContextName, req.Namespace, req.PVCName); existing != nil && !m.over(ctx, conn, existing) {
 		return nil, fmt.Errorf("%w: %s/%s already has managed pod %s", ErrCollision, req.Namespace, req.PVCName, existing.PodName)
 	}
 
@@ -144,6 +145,24 @@ func (m *Manager) Spawn(ctx context.Context, req SpawnRequest, resolvedCfg confi
 
 	slox.Info(m.ctx, "volumebrowser: spawned pod", "context", req.ContextName, "namespace", req.Namespace, "pvc", req.PVCName, "pod", pod.PodName, "id", pod.ID)
 	return pod, nil
+}
+
+// over drops a pod that has ended, by its deadline or by other hands: nothing
+// can be opened in it any more. The volume may still be held by one that goes.
+func (m *Manager) over(ctx context.Context, conn *cluster.Connection, p *ManagedPod) bool {
+	pod, err := conn.Dynamic.Resource(podGVR).Namespace(p.Namespace).Get(ctx, p.PodName, metav1.GetOptions{})
+	if k8serrors.IsNotFound(err) {
+		m.tracker.Remove(p.ID)
+		return true
+	}
+	if err != nil {
+		return false
+	}
+	phase, _, _ := unstructured.NestedString(pod.Object, "status", "phase")
+	if phase != "Succeeded" && phase != "Failed" {
+		return false
+	}
+	return m.stopPod(ctx, p) == nil
 }
 
 func (m *Manager) findByPVC(ctxName, namespace, pvc string) *ManagedPod {

@@ -414,6 +414,14 @@ class ClusterStore {
           this.permissions[id] = perms;
         });
         this.permUnsubs.push(permUnsub);
+        this.metaUnsubs.push(
+          Events.On(`cluster:${id}:deactivated`, () => {
+            // By another browser: the server keeps one state for all of them.
+            if (this.activeContext === id) {
+              this.activateAgain();
+            }
+          }),
+        );
       }
 
       for (const id of Object.keys(this.connectionStatus)) {

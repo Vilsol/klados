@@ -13,6 +13,8 @@ import (
 	"github.com/MarvinJWendt/testza"
 	"github.com/gorilla/websocket"
 	"k8s.io/client-go/tools/remotecommand"
+
+	"github.com/Vilsol/klados/internal/cluster"
 )
 
 const roReason = `shell closed: cluster "prod" is read-only`
@@ -154,4 +156,31 @@ func TestHandleConn_GuardRefusesAttach(t *testing.T) {
 	_, still := h.m.sessions[id]
 	h.m.mu.Unlock()
 	testza.AssertFalse(t, still, "the session is gone: no second attach")
+}
+
+// Why a shell never began, or broke off, reaches the terminal in full.
+func TestHandleConn_SaysWhyItEnded(t *testing.T) {
+	why := errors.New("cannot exec in a stopped container: " + strings.Repeat("x", 300))
+	message := func(client *websocket.Conn) string {
+		_ = client.SetReadDeadline(time.Now().Add(10 * time.Second))
+		for {
+			kind, data, err := client.ReadMessage()
+			testza.AssertNoError(t, err)
+			if err != nil || kind == websocket.TextMessage {
+				return string(data)
+			}
+		}
+	}
+	h := newExecHarness(t, context.Background(), 0)
+	id, client, _ := h.open(func(_ context.Context, opts remotecommand.StreamOptions) error {
+		_, _ = opts.Stdout.Write([]byte("last words"))
+		return why
+	})
+	testza.AssertEqual(t, `{"message":"`+why.Error()+`","type":"error"}`, message(client))
+	h.waitHandled(id)
+
+	h.m.newExecutor = func(*cluster.Connection, *execSession) (remotecommand.Executor, error) { return nil, why }
+	id, client, _ = h.open(nil)
+	testza.AssertContains(t, message(client), why.Error())
+	h.waitHandled(id)
 }

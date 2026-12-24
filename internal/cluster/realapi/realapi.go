@@ -9,8 +9,6 @@ package realapi
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
@@ -59,11 +57,14 @@ func New(dir string, args ...string) (*Server, error) {
 		defer ln.Close() // all are held until each has its own
 		*p = ln.Addr().(*net.TCPAddr).Port
 	}
-	var err error
-	if s.ca, err = newAuthority(dir); err != nil {
+	etcd, err := newAuthority(dir, "etcd-ca")
+	if err != nil {
 		return nil, err
 	}
-	if err := errors.Join(s.ca.issue("server"), s.ca.issue("etcd"), s.ca.serviceAccountKey()); err != nil {
+	if s.ca, err = newAuthority(dir, "ca"); err != nil {
+		return nil, err
+	}
+	if err := errors.Join(s.ca.issue("server"), etcd.issue("etcd"), s.ca.serviceAccountKey()); err != nil {
 		return nil, err
 	}
 	tokens := fmt.Sprintf("%s-token,%s,1,system:masters\n%s-token,%s,2\n", Admin, Admin, Limited, Limited)
@@ -115,7 +116,7 @@ func (s *Server) StartEtcd() (err error) {
 	client, peer := fmt.Sprintf("https://127.0.0.1:%d", s.etcdPort), fmt.Sprintf("http://127.0.0.1:%d", s.peerPort)
 	s.etcd, err = start(s.path("etcd.log"), "etcd", "--data-dir="+s.path("etcd-data"), "--name=real", "--unsafe-no-fsync",
 		"--listen-client-urls="+client, "--advertise-client-urls="+client,
-		"--cert-file="+s.path("etcd.crt"), "--key-file="+s.path("etcd.key"), "--trusted-ca-file="+s.path("ca.crt"), "--client-cert-auth",
+		"--cert-file="+s.path("etcd.crt"), "--key-file="+s.path("etcd.key"), "--trusted-ca-file="+s.path("etcd-ca.crt"), "--client-cert-auth",
 		"--listen-peer-urls="+peer, "--initial-advertise-peer-urls="+peer, "--initial-cluster=real="+peer)
 	return err
 }
@@ -126,7 +127,7 @@ func (s *Server) StopEtcd() { s.etcd.stop(syscall.SIGKILL) }
 func (s *Server) StartAPI(ctx context.Context) (err error) {
 	s.api, err = start(s.path("apiserver.log"), "kube-apiserver", append([]string{
 		fmt.Sprintf("--etcd-servers=https://127.0.0.1:%d", s.etcdPort),
-		"--etcd-cafile=" + s.path("ca.crt"), "--etcd-certfile=" + s.path("etcd.crt"), "--etcd-keyfile=" + s.path("etcd.key"),
+		"--etcd-cafile=" + s.path("etcd-ca.crt"), "--etcd-certfile=" + s.path("etcd.crt"), "--etcd-keyfile=" + s.path("etcd.key"),
 		"--bind-address=127.0.0.1", "--advertise-address=127.0.0.1", "--endpoint-reconciler-type=none", fmt.Sprintf("--secure-port=%d", s.apiPort),
 		"--cert-dir=" + s.path("certs"), "--tls-cert-file=" + s.path("server.crt"), "--tls-private-key-file=" + s.path("server.key"),
 		"--client-ca-file=" + s.path("ca.crt"), "--token-auth-file=" + s.path("tokens.csv"), "--authorization-mode=RBAC", "--anonymous-auth=false",
@@ -174,30 +175,15 @@ func (s *Server) awaitReady(ctx context.Context) error {
 	}
 }
 
-// RotateCA replaces the authority in the kubeconfig's file and what it issued.
-// Both servers have to be started again; a client set up before trusts neither.
-func (s *Server) RotateCA() error {
-	ca, err := newAuthority(s.dir)
-	if err != nil {
+// RotateCA replaces the authority, in the file that the kubeconfig names too, and
+// the API server's certificate. It takes a start of the API server, and a client
+// that was set up before does not trust it.
+func (s *Server) RotateCA() (err error) {
+	if s.ca, err = newAuthority(s.dir, "ca"); err != nil {
 		return err
 	}
-	s.ca = ca
-	return errors.Join(ca.issue("server"), ca.issue("etcd"))
+	return s.ca.issue("server")
 }
-
-// ServingCertificate is that which the API server shows now.
-func (s *Server) ServingCertificate() (*x509.Certificate, error) {
-	conn, err := tls.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", s.apiPort), &tls.Config{InsecureSkipVerify: true})
-	if err != nil {
-		return nil, err
-	}
-	defer conn.Close()
-	return conn.ConnectionState().PeerCertificates[0], nil
-}
-
-// RotateCertificate gives the API server a new certificate of the same
-// authority, which it takes up by itself within a minute.
-func (s *Server) RotateCertificate() error { return s.ca.issue("server") }
 
 type process struct {
 	cmd  *exec.Cmd

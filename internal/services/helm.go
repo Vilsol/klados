@@ -175,10 +175,16 @@ func (s *HelmService) write(ctx context.Context, ref, action string, fn func(ctx
 // would leave the release half changed.
 func wholeAction(ctx context.Context) context.Context { return cluster.Writing(ctx, nil) }
 
+// rollbackVerbs are what a rollback does with the release's Secrets: it writes a
+// new revision, and then how that and the one before it ended.
+var rollbackVerbs = []string{"create", "update"}
+
 func (s *HelmService) Rollback(ctx context.Context, contextName, namespace, releaseName string, revision int, opts HelmRollbackOpts) error {
 	return s.write(ctx, contextName, "rolling back a Helm release", func(ctx context.Context, id string) error {
-		if err := s.requireAccess(ctx, id, namespace, "patch", "", "secrets"); err != nil {
-			return err
+		for _, verb := range rollbackVerbs {
+			if err := s.requireAccess(ctx, id, namespace, verb, "", "secrets"); err != nil {
+				return err
+			}
 		}
 		return s.actions.Rollback(wholeAction(ctx), id, namespace, releaseName, revision, helm.RollbackOpts{
 			Wait:         opts.Wait,
@@ -269,7 +275,7 @@ func (s *HelmService) GetReleasePermissions(ctx context.Context, contextName, na
 		return ok
 	}
 	return HelmPermissions{
-		CanRollback:    check("patch", "", "secrets"),
+		CanRollback:    !slices.ContainsFunc(rollbackVerbs, func(verb string) bool { return !check(verb, "", "secrets") }),
 		CanUninstall:   check("delete", "", "secrets"),
 		CanTest:        check("create", "", "pods"),
 		CanForceDelete: check("delete", "", "secrets"),
@@ -460,7 +466,7 @@ func (g *engineResourceGetter) ListByLabel(ctx context.Context, contextName, gvr
 	return out, nil
 }
 
-func (g *engineResourceGetter) KnownGVRs(contextName string) []string {
+func (g *engineResourceGetter) Kinds(contextName string) []helm.Kind {
 	if g.cluster == nil {
 		return nil
 	}
@@ -471,12 +477,9 @@ func (g *engineResourceGetter) KnownGVRs(contextName string) []string {
 	if err != nil {
 		slox.Warn(g.ctx, "using partial discovery results", "context", contextName, "error", err)
 	}
-	out := make([]string, 0, len(resources))
-	for _, r := range resources {
-		if !r.Namespaced {
-			continue
-		}
-		out = append(out, r.GVR)
+	out := make([]helm.Kind, len(resources))
+	for i, r := range resources {
+		out[i] = helm.Kind{GVR: r.GVR, Kind: r.Kind, Namespaced: r.Namespaced}
 	}
 	return out
 }

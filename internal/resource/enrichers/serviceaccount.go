@@ -7,7 +7,7 @@ import (
 type ServiceAccountEnricher struct{}
 
 func (e *ServiceAccountEnricher) Enrich(_ string, obj *unstructured.Unstructured) error {
-	secrets, _, _ := unstructured.NestedSlice(obj.Object, "secrets")
+	secrets, _, _ := nestedSlice(obj.Object, "secrets")
 	_ = unstructured.SetNestedField(obj.Object, int64(len(secrets)), "status", "secretsCount")
 	return nil
 }

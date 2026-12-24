@@ -98,7 +98,7 @@ describe("LogViewer wire format", () => {
 
   function mount() {
     const {component} = render(LogViewer, {props: {streamID: "s1", streamingConfig: {port: 1, token: "t", origin: "http://klados.test"}}});
-    const viewer = component as unknown as {visibleText: () => string};
+    const viewer = component as unknown as {visibleText: () => string; loadHistory: () => void};
     return {ws: FakeWebSocket.instances[0], viewer};
   }
 
@@ -143,5 +143,25 @@ describe("LogViewer wire format", () => {
 
     await waitFor(() => expect(screen.getByText("EOF")).toBeTruthy());
     expect(viewer.visibleText()).toBe("last line without newline");
+  });
+
+  it("shows a last line that has no newline", async () => {
+    const {ws, viewer} = mount();
+    ws.receive("one\npanic: the end");
+    ws.control({type: "eof"});
+    await waitFor(() => expect(viewer.visibleText()).toBe("one\npanic: the end"));
+  });
+
+  it("says that older lines could not be read, and may be asked again", async () => {
+    const {ws, viewer} = mount();
+    ws.receive("one\n");
+    await waitFor(() => expect(viewer.visibleText()).toBe("one"));
+    viewer.loadHistory();
+    await screen.findByText(/Loading more logs/);
+    ws.control({type: "history", lines: [], has_more: true, error: "the cluster does not answer"});
+    await screen.findByText(/could not be loaded: the cluster does not answer/);
+    await new Promise((r) => setTimeout(r, 510));
+    viewer.loadHistory();
+    expect(ws.sent).toHaveLength(2);
   });
 });

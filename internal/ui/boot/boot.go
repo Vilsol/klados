@@ -61,7 +61,6 @@ package boot
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -118,7 +117,6 @@ func Start(ctx context.Context, opt Options) (*Services, error) {
 	if err != nil {
 		return nil, fmt.Errorf("loading session: %w", err)
 	}
-	beginWith(cfg, sess)
 	var theirPaths []string
 	sess.Read(func(s *session.Session) {
 		_ = cfg.Update(func(c *config.Config) {
@@ -158,26 +156,6 @@ func Start(ctx context.Context, opt Options) (*Services, error) {
 	var theirs map[string][]config.SavedPortForward
 	_ = cfg.Update(func(c *config.Config) { theirs, c.PortForwards = c.PortForwards, forwards })
 	return &Services{Deps: deps, Hub: hub, Settings: cfg, Layers: layers, TheirForwards: theirs, TheirPaths: theirPaths, Session: sess, AllowsWrites: opt.AllowWrites, LoadsPlugins: opt.Plugins, cancel: cancel}, nil
-}
-
-// beginWith has the client begin as the settings say, if that is not where the last
-// run ended.
-func beginWith(cfg *config.Config, sess *session.Session) {
-	sess.Update(func(s *session.Session) {
-		set := func(path, value string) string {
-			_ = json.Unmarshal(s.Settings[""][path], &value)
-			return value
-		}
-		switch set("startupBehavior", cfg.StartupBehavior) {
-		case "chooser":
-			s.LastActiveContext = ""
-		case "specific":
-			s.LastActiveContext = set("startupCluster", cfg.StartupCluster)
-			if !slices.Contains(s.ConnectedClusters, s.LastActiveContext) {
-				s.ConnectedClusters = append(s.ConnectedClusters, s.LastActiveContext)
-			}
-		}
-	})
 }
 
 // Close stops the services in reverse start order, which disconnects every

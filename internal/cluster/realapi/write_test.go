@@ -34,18 +34,40 @@ spec:
     spec: {containers: [{name: c, image: nginx}]}
 `
 
-// A manifest may say no namespace, and one where there is none.
-func TestApplyManifest_Namespaces(t *testing.T) {
+// A manifest is applied kind by kind as the API server knows them: in a version
+// that is not the preferred one too, and without the namespace of what has none.
+func TestApplyManifest(t *testing.T) {
 	a := connected(t, realapi.Admin)
-	defer func() { must(t, a.kube.AppsV1().Deployments("default").Delete(a.ctx, "web", deleteNow)) }()
-	results, err := a.Resource.ApplyManifest(a.id, web+"---\napiVersion: v1\nkind: Namespace\nmetadata: {name: applied, namespace: default}\n")
-	must(t, err)
-	testza.AssertLen(t, results, 2)
-	for _, r := range results {
-		testza.AssertEqual(t, "", r.Error)
-		testza.AssertEqual(t, "created", r.Action)
+	ns := a.namespace()
+	a.put("apiextensions.k8s.io.v1.customresourcedefinitions", "", `
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: tools.shop.example.com}
+spec:
+  group: shop.example.com
+  scope: Namespaced
+  names: {plural: tools, singular: tool, kind: Tool, listKind: ToolList}
+  versions:
+  - {name: v1, served: true, storage: true, schema: &any {openAPIV3Schema: {type: object, x-kubernetes-preserve-unknown-fields: true}}}
+  - {name: v1beta1, served: true, storage: false, schema: *any}
+`)
+	a.awaitKind("shop.example.com.v1.tools")
+	apply := func(manifest string) string {
+		t.Helper()
+		results, err := a.Resource.ApplyManifest(a.id, manifest)
+		must(t, err)
+		testza.AssertLen(t, results, 1)
+		return results[0].Action + results[0].Error
 	}
-	testza.AssertEqual(t, "default", a.get("apps.v1.deployments", "default", "web").GetNamespace())
+	tool := "apiVersion: shop.example.com/v1beta1\nkind: Tool\nmetadata: {name: saw, namespace: " + ns + "}\nspec: {teeth: 3}\n"
+	testza.AssertEqual(t, "created", apply(tool))
+	testza.AssertEqual(t, "unchanged", apply(tool))
+	testza.AssertEqual(t, "configured", apply(strings.Replace(tool, "3", "4", 1)))
+	testza.AssertEqual(t, "created", apply(in(ns, web)))
+	testza.AssertEqual(t, "unchanged", apply(in(ns, web)))
+	testza.AssertEqual(t, "created", apply("apiVersion: v1\nkind: Namespace\nmetadata: {name: "+ns+"-made, namespace: default}\n"))
+	testza.AssertEqual(t, "Deployment web has no metadata.namespace", apply(web))
+	testza.AssertContains(t, apply(in(ns, strings.Replace(web, "replicas:", "replica:", 1))), "field not declared in schema")
 }
 
 const (
@@ -109,7 +131,8 @@ func owned(kind, name string, uid types.UID) []metav1.OwnerReference {
 	return []metav1.OwnerReference{{APIVersion: "apps/v1", Kind: kind, Name: name, UID: uid, Controller: &yes}}
 }
 
-// The controllers' part of a rollout is written by hand: the revisions.
+// The controllers' part of a rollout is written by hand: the revisions, which
+// have the labels of their pods.
 func TestRollback(t *testing.T) {
 	a := connected(t, realapi.Admin)
 	ns := a.namespace()
@@ -123,13 +146,13 @@ func TestRollback(t *testing.T) {
 		template.Spec.Containers[0].Image = image
 		template.Labels["pod-template-hash"] = "h"
 		_, err := a.kube.AppsV1().ReplicaSets(ns).Create(a.ctx, &appsv1.ReplicaSet{
-			ObjectMeta: metav1.ObjectMeta{Name: []string{"web-1", "web-2"}[i], OwnerReferences: owned("Deployment", "web", d.UID), Annotations: map[string]string{"deployment.kubernetes.io/revision": []string{"1", "2"}[i]}},
+			ObjectMeta: metav1.ObjectMeta{Name: []string{"web-1", "web-2"}[i], Labels: template.Labels, OwnerReferences: owned("Deployment", "web", d.UID), Annotations: map[string]string{"deployment.kubernetes.io/revision": []string{"1", "2"}[i]}},
 			Spec:       appsv1.ReplicaSetSpec{Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "web", "pod-template-hash": "h"}}, Template: template},
 		}, metav1.CreateOptions{})
 		must(t, err)
 		data, err := json.Marshal(map[string]any{"spec": map[string]any{"template": map[string]any{"$patch": "replace", "metadata": template.ObjectMeta, "spec": template.Spec}}})
 		must(t, err)
-		_, err = a.kube.AppsV1().ControllerRevisions(ns).Create(a.ctx, &appsv1.ControllerRevision{ObjectMeta: metav1.ObjectMeta{Name: []string{"r-1", "r-2"}[i], OwnerReferences: owned("StatefulSet", "web", set.UID)}, Revision: int64(i + 1), Data: runtime.RawExtension{Raw: data}}, metav1.CreateOptions{})
+		_, err = a.kube.AppsV1().ControllerRevisions(ns).Create(a.ctx, &appsv1.ControllerRevision{ObjectMeta: metav1.ObjectMeta{Name: []string{"r-1", "r-2"}[i], Labels: template.Labels, OwnerReferences: owned("StatefulSet", "web", set.UID)}, Revision: int64(i + 1), Data: runtime.RawExtension{Raw: data}}, metav1.CreateOptions{})
 		must(t, err)
 	}
 	for _, gvr := range []string{deployments, statefulSets} {

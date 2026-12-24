@@ -105,7 +105,7 @@ func TestHelmService_GetReleasePermissions_Mixed(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	helmSelective(client, func(verb, _, res string) bool {
 		// allow rollback only
-		return verb == "patch" && res == "secrets"
+		return (verb == "create" || verb == "update") && res == "secrets"
 	})
 	svc := newHelmTestService(t, "ctx1", client)
 

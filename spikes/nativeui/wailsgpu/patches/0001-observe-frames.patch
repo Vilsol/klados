@@ -1,0 +1,23 @@
+View.ObserveFrames tells an application of each frame that was drawn. FluidUI has
+the hook (stage.HostOptions.FrameObserver), for its own module only.
+
+--- a/pkg/fluidui/window/observe_frames.go	1970-01-01 00:00:00.000000000 +0000
++++ b/pkg/fluidui/window/observe_frames.go	2026-12-24 00:00:00.000000000 +0000
+@@ -0,0 +1,17 @@
++package window
++
++import (
++	"time"
++
++	"github.com/wailsapp/wails/v3/internal/fluidui/stage"
++	"github.com/wailsapp/wails/v3/internal/fluidui/uihost"
++)
++
++// ObserveFrames calls f on the UI goroutine after each frame, with whether it was
++// painted at all, whether only a part of it was, and the CPU time of layout,
++// painting and recording. What the GPU driver does with it comes after.
++func (v *View) ObserveFrames(f func(painted, partial bool, cpu time.Duration)) {
++	v.Host(uihost.Key{}).FrameObserver = func(m stage.FrameMetrics) {
++		f(m.Repainted, m.Partial, m.CPUSubmissionTime)
++	}
++}

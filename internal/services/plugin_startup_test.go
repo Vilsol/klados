@@ -373,3 +373,10 @@ func TestReloadingAPluginThatIsStillLoading(t *testing.T) {
 	testza.AssertEqual(t, 2, len(svc.ListPlugins()))
 	testza.AssertEqual(t, 2, len(svc.GetPluginListColumns("core.v1.pods")))
 }
+
+// What is off is what the user sees: not a name that no plugin has.
+func TestDisablingWhatIsNotThere(t *testing.T) {
+	svc, cfg := newTestPluginService(t)
+	testza.AssertNotNil(t, svc.DisablePlugin("no-such"))
+	cfg.Read(func(c *config.Config) { testza.AssertLen(t, c.DisabledPlugins, 0) })
+}

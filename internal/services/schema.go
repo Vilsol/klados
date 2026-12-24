@@ -11,7 +11,6 @@ import (
 
 	"github.com/Vilsol/slox"
 	"github.com/adrg/xdg"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/resource"
@@ -42,7 +41,8 @@ func (s *SchemaService) For(ctx context.Context) *SchemaService {
 }
 
 // GetSchema returns the JSON Schema for the given GVR, extracted from the cluster's OpenAPI v3 spec.
-// The schema is cached to disk, for the document that the API server has now, to survive restarts.
+// It is cached on disk by the hash that the cluster publishes of its group version, which
+// changes with a CRD.
 // kind must be the PascalCase resource Kind (e.g. "Deployment") used to locate the schema in OpenAPI.
 func (s *SchemaService) GetSchema(contextName, gvr, kind string) (map[string]any, error) {
 	conn, err := s.appSvc.ClusterManager().GetConnection(contextName)
@@ -52,7 +52,7 @@ func (s *SchemaService) GetSchema(contextName, gvr, kind string) (map[string]any
 
 	// Derive kind from GVR via discovery when not provided.
 	if kind == "" {
-		resources, err := s.appSvc.ClusterManager().DiscoverResources(contextName)
+		resources, err := s.appSvc.ClusterManager().Resources(contextName)
 		if err != nil && len(resources) == 0 {
 			return nil, fmt.Errorf("discover resources: %w", err)
 		}
@@ -71,26 +71,46 @@ func (s *SchemaService) GetSchema(contextName, gvr, kind string) (map[string]any
 	if err != nil {
 		return nil, err
 	}
-	doc, err := s.openAPIPath(conn, parsed.GroupVersion())
-	if err != nil {
-		return nil, err
+
+	var apiPath string
+	if parsed.Group == "" {
+		apiPath = fmt.Sprintf("/openapi/v3/api/%s", parsed.Version)
+	} else {
+		apiPath = fmt.Sprintf("/openapi/v3/apis/%s/%s", parsed.Group, parsed.Version)
 	}
 
-	// Use server URL as a stable cluster identifier (more stable than context name).
-	hash := func(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s)))[:12] }
-	prefix := filepath.Join(xdg.CacheHome, "klados", "schemas", hash(conn.Config.Host)+"-"+strings.ReplaceAll(gvr, "/", "_")+"-")
-	cachePath := prefix + hash(doc) + ".json"
+	rest := conn.Clientset.Discovery().RESTClient()
+	var published struct {
+		Paths map[string]struct {
+			URL string `json:"serverRelativeURL"` // ends in ?hash=
+		} `json:"paths"`
+	}
+	// Without the hash the schema is not cached.
+	if index, err := rest.Get().AbsPath("/openapi/v3").DoRaw(s.ctx); err != nil {
+		slox.Debug(s.ctx, "no list of schemas", "context", contextName, "error", err)
+	} else if err := json.Unmarshal(index, &published); err != nil {
+		slox.Debug(s.ctx, "unreadable list of schemas", "context", contextName, "error", err)
+	}
 
-	if data, err := os.ReadFile(cachePath); err == nil {
-		var schema map[string]any
-		if json.Unmarshal(data, &schema) == nil {
-			return schema, nil
+	// The server's URL is a more stable name of the cluster than its context's.
+	urlHash := fmt.Sprintf("%x", sha256.Sum256([]byte(conn.Config.Host)))[:12]
+	cachePrefix := filepath.Join(xdg.CacheHome, "klados", "schemas", urlHash+"-"+strings.ReplaceAll(gvr, "/", "_")+"-")
+	cachePath := ""
+	if _, hash, ok := strings.Cut(published.Paths[strings.TrimPrefix(apiPath, "/openapi/v3/")].URL, "?hash="); ok {
+		cachePath = cachePrefix + fmt.Sprintf("%x", sha256.Sum256([]byte(hash)))[:16] + ".json"
+		if data, err := os.ReadFile(cachePath); err == nil {
+			var schema map[string]any
+			if json.Unmarshal(data, &schema) == nil {
+				return schema, nil
+			}
 		}
 	}
 
-	body, err := conn.Clientset.Discovery().RESTClient().Get().RequestURI(doc).DoRaw(s.ctx)
+	body, err := rest.Get().
+		AbsPath(apiPath).
+		DoRaw(s.ctx)
 	if err != nil {
-		return nil, fmt.Errorf("fetching schema from %s: %w", doc, err)
+		return nil, fmt.Errorf("fetching schema from %s: %w", apiPath, err)
 	}
 
 	var fullDoc map[string]any
@@ -101,49 +121,21 @@ func (s *SchemaService) GetSchema(contextName, gvr, kind string) (map[string]any
 	schema := extractResourceSchema(fullDoc, parsed.Group, parsed.Version, kind)
 	if schema == nil {
 		// Fallback: return full doc so caller still has something
-		schema = fullDoc
-	} else {
-		bundleSchemaRefs(schema, fullDoc)
+		return fullDoc, nil
 	}
+	bundleSchemaRefs(schema, fullDoc)
 
-	data, _ := json.Marshal(schema)
-	if data != nil {
+	if data, err := json.Marshal(schema); err == nil && cachePath != "" {
+		outdated, _ := filepath.Glob(cachePrefix + "*.json")
+		for _, path := range outdated {
+			_ = os.Remove(path)
+		}
 		if err := os.MkdirAll(filepath.Dir(cachePath), 0o755); err == nil {
-			old, _ := filepath.Glob(prefix + "*.json")
-			for _, path := range old {
-				_ = os.Remove(path)
-			}
 			_ = os.WriteFile(cachePath, data, 0o644)
 		}
 	}
 
 	return schema, nil
-}
-
-// openAPIPath is where the API server has the OpenAPI document of gv: a path with
-// a hash of what is in it, which a changed CRD changes.
-func (s *SchemaService) openAPIPath(conn *cluster.Connection, gv schema.GroupVersion) (string, error) {
-	index, err := conn.Clientset.Discovery().RESTClient().Get().AbsPath("/openapi/v3").DoRaw(s.ctx)
-	if err != nil {
-		return "", fmt.Errorf("fetching the list of schemas: %w", err)
-	}
-	var docs struct {
-		Paths map[string]struct {
-			ServerRelativeURL string `json:"serverRelativeURL"`
-		} `json:"paths"`
-	}
-	if err := json.Unmarshal(index, &docs); err != nil {
-		return "", fmt.Errorf("parsing the list of schemas: %w", err)
-	}
-	path := "apis/" + gv.String()
-	if gv.Group == "" {
-		path = "api/" + gv.Version
-	}
-	doc, ok := docs.Paths[path]
-	if !ok {
-		return "", fmt.Errorf("the API server has no schema of %s", gv)
-	}
-	return doc.ServerRelativeURL, nil
 }
 
 const openAPIRefPrefix = "#/components/schemas/"

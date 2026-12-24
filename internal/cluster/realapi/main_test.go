@@ -18,6 +18,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"sigs.k8s.io/yaml"
 
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/cluster/realapi"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime"
@@ -105,10 +106,20 @@ func connected(t *testing.T, user string) *app {
 
 func (a *app) awaitDiscovery() {
 	a.t.Helper()
-	a.eventually("discovery", func() bool {
-		_, known := a.Realtime.Info.Namespaced(a.id, "core.v1.pods")
+	a.awaitKind(pods)
+}
+
+// awaitKind returns once klados knows gvr.
+func (a *app) awaitKind(gvr string) {
+	a.t.Helper()
+	a.eventually(gvr+" to be discovered", func() bool {
+		_, known := a.Realtime.Info.Namespaced(a.id, gvr)
 		return known
 	})
+}
+
+func (a *app) state() (cluster.ConnectionStatus, *cluster.Problem) {
+	return a.App.ClusterManager().ConnectionState(a.id)
 }
 
 func (a *app) eventually(what string, cond func() bool) {

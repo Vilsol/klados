@@ -112,14 +112,6 @@ func (h *PluginHandler) UseKladosColumns(ctx context.Context, req *kladosv1.Plug
 	return emptyResponse(h.svc.UseKladosColumns(req.GetGvr(), req.GetOn()))
 }
 
-func (h *PluginHandler) PackPlugin(ctx context.Context, req *kladosv1.PluginPackRequest) (*kladosv1.PluginPackResponse, error) {
-	path, err := h.svc.PackPlugin(req.GetPluginDir())
-	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
-	}
-	return &kladosv1.PluginPackResponse{ArchivePath: path}, nil
-}
-
 func (h *PluginHandler) SaveRegistryCredentials(ctx context.Context, req *kladosv1.PluginSaveRegistryCredentialsRequest) (*kladosv1.EmptyResponse, error) {
 	m := req
 	return emptyResponse(h.svc.SaveRegistryCredentials(m.GetHost(), m.GetUsername(), m.GetPassword()))
@@ -127,11 +119,6 @@ func (h *PluginHandler) SaveRegistryCredentials(ctx context.Context, req *klados
 
 func (h *PluginHandler) AddInsecureRegistry(ctx context.Context, req *kladosv1.PluginHostRequest) (*kladosv1.EmptyResponse, error) {
 	return emptyResponse(h.svc.AddInsecureRegistry(req.GetHost()))
-}
-
-func (h *PluginHandler) EmitClusterEvent(ctx context.Context, req *kladosv1.PluginEmitClusterEventRequest) (*kladosv1.EmptyResponse, error) {
-	h.svc.EmitClusterEvent(req.GetEventName(), req.GetPayloadJson())
-	return emptyResponse(nil)
 }
 
 func (h *PluginHandler) GetPluginStorageKey(ctx context.Context, req *kladosv1.PluginStorageKeyRequest) (*kladosv1.PluginStorageValueResponse, error) {

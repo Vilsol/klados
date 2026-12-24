@@ -75,6 +75,9 @@ func (w *PluginWatcher) watchRecursive(dir string) error {
 		if err != nil {
 			return nil
 		}
+		if d.IsDir() && d.Name() == "node_modules" {
+			return filepath.SkipDir // thousands of folders, of which klados uses nothing
+		}
 		if d.IsDir() {
 			return w.watcher.Add(path)
 		}

@@ -18,18 +18,19 @@ import (
 	"time"
 )
 
+// authority issues certificates into dir; its own is <name>.crt.
 type authority struct {
 	dir  string
 	cert *x509.Certificate
 	key  crypto.Signer
 }
 
-func newAuthority(dir string) (*authority, error) {
+func newAuthority(dir, name string) (*authority, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, err
 	}
-	template := certificate("realapi-ca")
+	template := certificate(name)
 	template.IsCA, template.BasicConstraintsValid, template.KeyUsage = true, true, x509.KeyUsageCertSign|x509.KeyUsageDigitalSignature
 	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
 	if err != nil {
@@ -40,7 +41,7 @@ func newAuthority(dir string) (*authority, error) {
 		return nil, err
 	}
 	a := &authority{dir: dir, cert: cert, key: key}
-	return a, a.write("ca.crt", "CERTIFICATE", der)
+	return a, a.write(name+".crt", "CERTIFICATE", der)
 }
 
 func certificate(name string) *x509.Certificate {

@@ -15,7 +15,9 @@ import (
 
 	"github.com/MarvinJWendt/testza"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/cluster/realapi"
@@ -56,7 +58,7 @@ var makeWidgets sync.Once
 func withWidgets(a *app) {
 	a.t.Helper()
 	makeWidgets.Do(func() { a.put("apiextensions.k8s.io.v1.customresourcedefinitions", "", widgets) })
-	a.eventually("the custom kind", func() bool { return a.Realtime.Info.Discovered(a.id, "shop.example.com.v1.widgets") })
+	a.awaitKind("shop.example.com.v1.widgets")
 }
 
 // Every kind that the API server lists opens as a list, and is told from those
@@ -134,7 +136,19 @@ spec: {type: ExternalName, externalName: localhost, ports: [{port: `+port+`}]}`)
 	v := a.view(realtime.Query{Scope: realtime.Scope{GVR: "usage.example.com.v1.podusages"}})
 	a.eventually("the list of the extension", func() bool { return v.Status().State == realtime.StatePolling })
 	a.eventually("its object, which has no UID", func() bool { return rows(v)["a"] != nil })
-	kinds, err := a.Resource.ListAPIResources(a.id)
+
+	// It goes, and its kinds are still known.
+	_, err = services.Patch(a.ctx, "v1.usage.example.com", types.MergePatchType, []byte(`{"spec":{"service":{"name":"nothing"}}}`), metav1.PatchOptions{})
 	must(t, err)
-	testza.AssertTrue(t, slices.ContainsFunc(kinds, func(r cluster.APIResource) bool { return r.GVR == "apps.v1.deployments" }))
+	has := func(gvr string) bool {
+		kinds, err := a.App.ClusterManager().Resources(a.id)
+		must(t, err)
+		return slices.ContainsFunc(kinds, func(r cluster.APIResource) bool { return r.GVR == gvr })
+	}
+	a.eventually("the group to fail", func() bool {
+		_, err := a.App.ClusterManager().DiscoverResources(a.id)
+		return err != nil && strings.Contains(err.Error(), "usage.example.com")
+	})
+	testza.AssertTrue(t, has("usage.example.com.v1.podusages"))
+	testza.AssertTrue(t, has(deployments))
 }
