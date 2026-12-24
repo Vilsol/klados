@@ -26,6 +26,7 @@ func TestMerge(t *testing.T) {
 		"a list emptied by first":           {`{"l":["a"]}`, `{}`, `{"l":["a","b"]}`, `{"l":["b"]}`},
 		"a list emptied by second":          {`{"l":["a"]}`, `{"l":["a","b"]}`, `{}`, `{"l":["b"]}`},
 		"an object emptied by first":        {`{"o":{"a":1}}`, `{}`, `{"o":{"a":1,"b":1}}`, `{"o":{"b":1}}`},
+		"an object removed by second":       {`{"o":{"a":1}}`, `{"o":{"a":1}}`, `{}`, `{}`},
 		"a list of names":                   {`[{"name":"x","v":1}]`, `[{"name":"x","v":1},{"name":"y"}]`, `[{"name":"x","v":2},{"name":"z"}]`, `[{"name":"x","v":2},{"name":"y"},{"name":"z"}]`},
 		"a new one of a name in each":       {`[]`, `[{"name":"x","v":1}]`, `[{"name":"x","w":1}]`, `[{"name":"x","v":1}]`},
 		"an object where there was a value": {`{"a":1}`, `{"a":{"b":1}}`, `{"a":2}`, `{"a":{"b":1}}`},

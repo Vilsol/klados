@@ -26,13 +26,14 @@ func Merge(base, first, second []byte, protects ...string) ([]byte, error) {
 	f, _ := trees[1].(map[string]any)
 	s, _ := trees[2].(map[string]any)
 	for key, was := range b {
+		_, members := was.(map[string]any)
 		// A file leaves out what is empty, and each member of these is a value.
-		if _, ok := was.(map[string]any); ok && (f[key] == nil) != (s[key] == nil) {
-			for _, side := range []map[string]any{f, s} {
-				if side != nil && side[key] == nil {
-					side[key] = map[string]any{}
-				}
-			}
+		switch {
+		case !members:
+		case f != nil && f[key] == nil && s[key] != nil && !reflect.DeepEqual(s[key], was):
+			f[key] = map[string]any{}
+		case s != nil && s[key] == nil && f[key] != nil && !reflect.DeepEqual(f[key], was):
+			s[key] = map[string]any{}
 		}
 	}
 	return json.Marshal(merger(protects).value(trees[0], trees[1], trees[2]))

@@ -140,6 +140,15 @@ func TestSecond_CorruptOrMissingFile(t *testing.T) {
 	testza.AssertEqual(t, "light", c.Theme)
 	testza.AssertNotNil(t, c.Update(func(c *Config) { c.Theme = "dark" }))
 	unchanged()
+
+	// Once that one is gone, there is nothing to protect.
+	c, err = LoadSecond()
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, os.Remove(p))
+	_, err = c.Reread(true)
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, c.Update(func(c *Config) { c.Theme = "dark" }))
+	testza.AssertEqual(t, "dark", owns(t).Theme)
 }
 
 // A port-forward that was removed in the second klados does not come back, and
