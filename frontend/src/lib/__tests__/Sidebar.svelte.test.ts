@@ -81,19 +81,19 @@ describe("Sidebar", () => {
   });
 
   // What an extension API server only lets one create, as its reviews.
-  it("offers no kind that has no list", async () => {
+  const review = {gvr: "example.com.v1.reviews", kind: "Review", unlisted: true};
+  it.each([
+    ["ka", [{gvr: "example.com.v1.widgets", kind: "Widget"}, review], true],
+    ["kb", [review], false],
+  ])("offers no kind that has no list (%s)", async (ctx, kinds, shown) => {
     const {clusterStore} = await import("$lib/stores/cluster.svelte");
     const {ListAPIResources} = await import("$api/github.com/Vilsol/klados/internal/services/resourceservice.js");
-    const widget = {gvr: "example.com.v1.widgets", kind: "Widget"};
-    const review = {gvr: "example.com.v1.reviews", kind: "Review", unlisted: true};
-    for (const [ctx, kinds, shown] of [["ka", [widget, review], true], ["kb", [review], false]] as const) {
-      vi.mocked(ListAPIResources).mockResolvedValue(kinds as never);
-      clusterStore.activeContext = ctx;
-      const {unmount} = render(Sidebar);
-      await waitFor(() => expect([...clusterStore.kindGVRMap.values()]).toContain(review.gvr));
-      expect(screen.queryByText("Custom Resources") !== null).toBe(shown);
-      unmount();
-    }
+    vi.mocked(ListAPIResources).mockResolvedValue(kinds as never);
+    clusterStore.activeContext = ctx;
+    const {unmount} = render(Sidebar);
+    await waitFor(() => expect([...clusterStore.kindGVRMap.values()]).toContain(review.gvr));
+    expect(screen.queryByText("Custom Resources") !== null).toBe(shown);
+    unmount();
     vi.mocked(ListAPIResources).mockResolvedValue([]);
     clusterStore.activeContext = null;
   });
