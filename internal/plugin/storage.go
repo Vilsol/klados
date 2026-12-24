@@ -29,6 +29,9 @@ type PluginStorage struct {
 	path     string
 	dmu      deadlock.Mutex
 	debounce *time.Timer
+	// flushing keeps a write of what was there before from ending after a newer
+	// one, or in the folder of the plugin that comes next.
+	flushing deadlock.Mutex
 	onSet    func(key string)
 	// saved: the file was there. Once it is gone, another klados uninstalled the
 	// plugin, and the folder is that of another one of its name.
@@ -192,6 +195,8 @@ func (s *PluginStorage) Flush() error {
 		s.debounce.Stop()
 	}
 	s.dmu.Unlock()
+	s.flushing.Lock()
+	defer s.flushing.Unlock()
 	s.mu.RLock()
 	data, err := json.MarshalIndent(s.data, "", "  ")
 	s.mu.RUnlock()
