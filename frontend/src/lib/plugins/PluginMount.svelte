@@ -6,7 +6,13 @@
 
   const log = getLogger("plugins");
 
-  let {pluginName, component, componentProps}: {pluginName: string; component: string; componentProps: Record<string, unknown>} = $props();
+  let {pluginName, component, componentProps, failed = "!"}: {
+    pluginName: string;
+    component: string;
+    componentProps: Record<string, unknown>;
+    /** Stands in the place of a component that failed. */
+    failed?: string;
+  } = $props();
 
   const base = $derived(streamingStore.config ? streamingStore.pluginsBaseUrl() : null);
   // Resolved into state rather than through {#await}: the boundary only catches errors from synchronous mounts.
@@ -20,7 +26,7 @@
     loadPluginComponent(pluginName, component, base).then(
       (c) => {
         if (live) {
-          loaded = c as Component<Record<string, unknown>> | null;
+          loaded = (c as Component<Record<string, unknown>> | null) ?? "failed";
         }
       },
       (e: unknown) => {
@@ -41,7 +47,7 @@
 </script>
 
 {#snippet broken()}
-  <span class="text-xs text-muted" title={`Plugin "${pluginName}" failed`} data-plugin-failed={pluginName}>!</span>
+  <span class="text-xs text-muted" title={`Plugin "${pluginName}" failed`} data-plugin-failed={pluginName}>{failed}</span>
 {/snippet}
 
 {#if loaded === "failed"}

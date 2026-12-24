@@ -1,8 +1,8 @@
 <script lang="ts">
   import OwnerChain from "$lib/components/panels/OwnerChain.svelte";
-  import {loadPluginComponent} from "$lib/plugins/loader.js";
   import {renderer} from "$lib/plugins/panels/renderer.svelte";
   import PluginMark from "$lib/plugins/PluginMark.svelte";
+  import PluginMount from "$lib/plugins/PluginMount.svelte";
   import {slotRegistry} from "$lib/plugins/slots.svelte.js";
   import {placed, type TemplateEntry} from "$lib/plugins/template-entry";
   import {streamingStore} from "$lib/stores/streaming.svelte.js";
@@ -54,9 +54,7 @@
     <HostObject type="overview" {target} label="Fields of plugins of {target.name}">
       {#snippet children(s)}
         {#each components as field (field.id)}
-          {#await loadPluginComponent(field.pluginName, field.component, pluginURL) then Cmp}
-            {#if Cmp}<Cmp resource={s.obj} />{/if}
-          {/await}
+          <PluginMount pluginName={field.pluginName} component={field.component} componentProps={{resource: s.obj}} />
         {/each}
       {/snippet}
     </HostObject>
