@@ -64,6 +64,10 @@ type Options struct {
 	// localhost on the bound port. Origin alone cannot stop DNS rebinding,
 	// where Origin and Host both carry the attacker's domain.
 	LoopbackOnly bool
+	// KnownHostsOnly rejects every request whose Host is a name other than
+	// localhost and the hosts of AllowedOrigins. Another site can point a name
+	// of its own here, but neither an address nor localhost.
+	KnownHostsOnly bool
 	// AuthToken, when set, is required on every request: as the TokenParam
 	// query parameter on a window's first load, which stores it in a cookie,
 	// or as that cookie on everything after.
@@ -167,6 +171,9 @@ func (s *Server) Start(ctx context.Context) error {
 	}
 	if s.opts.LoopbackOnly {
 		handler = s.loopbackOnly(handler)
+	}
+	if s.opts.KnownHostsOnly {
+		handler = s.knownHostsOnly(handler)
 	}
 	if useTLS {
 		// net/http enables HTTP/2 automatically on TLS listeners (ALPN).
@@ -380,6 +387,8 @@ func (s *Server) registerStatic(mux *http.ServeMux) {
 	// Registered without a method so it stays strictly less specific than the
 	// Connect service patterns ("/klados.v1.X/"), which ServeMux requires.
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		// In a frame of another site a user would click in klados unseen.
+		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -429,6 +438,31 @@ func (s *Server) loopbackOnly(next http.Handler) http.Handler {
 			return
 		}
 		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) knownHostsOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.hostKnown(r.Host) {
+			slox.Warn(s.ctx, "rejected request for unknown host", "host", r.Host, "path", r.URL.Path)
+			http.Error(w, "host not allowed: klados serves this computer only; behind a proxy, name its address with --allowed-origin", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) hostKnown(hostport string) bool {
+	host := (&url.URL{Host: hostport}).Hostname()
+	if net.ParseIP(host) != nil || strings.EqualFold(host, "localhost") {
+		return true
+	}
+	return slices.ContainsFunc(s.opts.AllowedOrigins, func(allowed string) bool {
+		if allowed == "*" {
+			return true
+		}
+		u, err := url.Parse(allowed)
+		return err == nil && u.Hostname() != "" && strings.EqualFold(u.Hostname(), host)
 	})
 }
 

@@ -5,6 +5,7 @@
   // ask for the name to be typed; others get a plain confirmation.
   import {Dialog} from "bits-ui";
   import {deleteConsequence} from "$lib/utils/delete-impact";
+  import {visibleName} from "$lib/utils/visible";
   import TypedConfirm from "./TypedConfirm.svelte";
 
   let {
@@ -51,13 +52,13 @@
       data-delete-confirm={consequence ? "typed" : "plain"}
     >
       <form onsubmit={confirm} class="flex flex-col gap-4">
-        <Dialog.Title class="text-base font-semibold">Delete {name}</Dialog.Title>
-        <Dialog.Description class="text-sm text-muted flex flex-col gap-2">
+        <Dialog.Title class="text-base font-semibold break-words">Delete {visibleName(name)}</Dialog.Title>
+        <Dialog.Description class="text-sm text-muted flex flex-col gap-2 break-words">
           {#if consequence}
             <span class="text-destructive font-medium">{consequence}</span>
           {/if}
           <span>
-            Deletes {namespace ? `${namespace}/` : ""}{name} in cluster {clusterStore.label(contextName)}. This cannot be undone.
+            Deletes {visibleName(namespace ? `${namespace}/${name}` : name)} in cluster {clusterStore.label(contextName)}. This cannot be undone.
           </span>
         </Dialog.Description>
         {#if consequence}

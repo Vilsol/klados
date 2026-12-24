@@ -13,6 +13,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/metrics"
+	"github.com/Vilsol/klados/internal/visible"
 	"github.com/Vilsol/slox"
 	corev1 "k8s.io/api/core/v1"
 	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
@@ -632,7 +633,7 @@ func (m *Manager) load(extraPaths []string) (changed, restored []string) {
 		kc := KubeContext{
 			ID:          e.id,
 			Name:        e.name,
-			DisplayName: e.name,
+			DisplayName: visible.Name(e.name),
 			SourceLabel: labels[i],
 			Cluster:     kctx.Cluster,
 			User:        kctx.AuthInfo,
@@ -642,7 +643,7 @@ func (m *Manager) load(extraPaths []string) (changed, restored []string) {
 			IsDefault:   e.isDefault,
 		}
 		if labels[i] != "" {
-			kc.DisplayName = e.name + " · " + labels[i]
+			kc.DisplayName += " · " + visible.Name(labels[i])
 		}
 		if e.clusterSource != e.source {
 			kc.ClusterSourcePath = e.clusterSource
@@ -1163,6 +1164,8 @@ func (m *Manager) Deactivate(contextRef string) {
 		cancel()
 	}
 	slox.Info(m.ctx, "cluster monitoring deactivated", "context", conn.Name, "id", conn.ID)
+	// Another browser on this klados may still show it, and activates it again.
+	m.emitTopic(conn.ID, "cluster:%s:deactivated", nil)
 }
 
 // IsActivated reports whether monitoring is running for the given context.
@@ -1785,7 +1788,7 @@ func (m *Manager) displayNameLocked(ref string) string {
 		}
 	}
 	if conn := m.connections[ContextID(ref)]; conn != nil && conn.Name != "" {
-		return conn.Name
+		return visible.Name(conn.Name)
 	}
 	return ref
 }

@@ -220,6 +220,41 @@ func TestServe_HostUnrestricted(t *testing.T) {
 	testza.AssertEqual(t, http.StatusForbidden, resp.StatusCode)
 }
 
+// klados serve on loopback: a page of evil.example that points its name at
+// 127.0.0.1 could import a kubeconfig whose credential plugin is any command.
+func TestServe_OnLoopbackRejectsDNSRebinding(t *testing.T) {
+	opts := serveOptions()
+	opts.KnownHostsOnly = true
+	opts.AllowedOrigins = []string{"https://klados.example"}
+	srv := startTestServer(t, opts)
+	status := func(host, origin string) int {
+		return doRequest(t, srv, httpProbes[1], http.Header{"Host": {host}, "Origin": {origin}}).StatusCode
+	}
+
+	for _, p := range httpProbes {
+		resp := doRequest(t, srv, p, http.Header{"Host": {foreignHost(srv)}, "Origin": {"http://" + foreignHost(srv)}})
+		testza.AssertEqual(t, http.StatusForbidden, resp.StatusCode, p.path)
+	}
+	for _, path := range wsPaths {
+		resp, err := dialWS(srv, path, http.Header{"Host": {foreignHost(srv)}, "Origin": {"http://" + foreignHost(srv)}})
+		testza.AssertNotNil(t, err, path)
+		testza.AssertEqual(t, http.StatusForbidden, resp.StatusCode, path)
+	}
+	for _, host := range []string{"localhost:9000", "127.0.0.1:9000", "[::1]:9000", "klados.example"} {
+		testza.AssertEqual(t, http.StatusOK, status(host, "http://"+host), host)
+	}
+	testza.AssertEqual(t, http.StatusForbidden, status("localhost.evil.example", "http://localhost.evil.example"))
+	testza.AssertEqual(t, http.StatusForbidden, status("", "http://evil.example"))
+}
+
+func TestServe_IsNotFramedByOtherSites(t *testing.T) {
+	srv := startTestServer(t, serveOptions())
+	for _, path := range []string{"/", "/c/ctx"} {
+		resp := doRequest(t, srv, probe{method: http.MethodGet, path: path}, nil)
+		testza.AssertEqual(t, "SAMEORIGIN", resp.Header.Get("X-Frame-Options"), path)
+	}
+}
+
 func TestDesktop_RequiresToken(t *testing.T) {
 	srv := startTestServer(t, desktopOptions())
 

@@ -343,6 +343,24 @@ describe("clusterStore", () => {
     expect(clusterStore.connectionStatus.k1).toBe("connected");
   });
 
+  // Two browsers on one klados serve: the server has one state for both.
+  it("has the server activate the viewed context again when another browser left it", async () => {
+    mockedListContexts.mockResolvedValue([
+      {id: "k1", name: "prod", status: ConnectionStatus.StatusConnected},
+      {id: "k2", name: "dev", status: ConnectionStatus.StatusConnected},
+    ] as never);
+    await clusterStore.loadContexts();
+    await clusterStore.setActiveContext("k1");
+    mockedActivate.mockClear();
+    const left = (id: string) =>
+      mockedEventsOn.mock.calls.filter(([topic]) => topic === `cluster:${id}:deactivated`).at(-1)![1]({} as never);
+
+    left("k2");
+    left("k1");
+
+    await vi.waitFor(() => expect(mockedActivate).toHaveBeenCalledExactlyOnceWith("k1"));
+  });
+
   it("activates the cluster on screen, too, when a list says first that it is connected", async () => {
     mockedListContexts.mockResolvedValue([{id: "k1", name: "prod", status: ConnectionStatus.StatusDisconnected}] as never);
     await clusterStore.loadContexts();

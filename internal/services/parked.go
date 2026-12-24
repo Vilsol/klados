@@ -238,10 +238,14 @@ func (a *AppService) autoMerge(name, id string, withTabs bool) {
 	if err := a.mergeParked(name, id, withTabs); err != nil {
 		return
 	}
-	a.mergedMu.Lock()
-	a.merged = append(a.merged, summary)
-	a.mergedMu.Unlock()
+	a.tellMerged(summary)
 	a.Emit("app:notice", map[string]string{"level": "info", "kind": "parked", "context": id, "message": summary.Text})
+}
+
+func (a *AppService) tellMerged(did MergeSummary) {
+	a.mergedMu.Lock()
+	defer a.mergedMu.Unlock()
+	a.merged = append(a.merged, did)
 }
 
 // parkedNames lists every name with parked state in either file, or held.
@@ -327,10 +331,17 @@ func (a *AppService) repeatChoices(start bool) {
 			}
 			continue
 		}
-		if c.Into == "" {
-			_ = a.discardLocked(name)
-		} else if _, loaded := a.clusterMgr.Resolve(c.Into); loaded {
-			_ = a.mergeParked(name, c.Into, start)
+		did, do := a.summarize(name, c.Into), a.discardLocked
+		if c.Into != "" {
+			if _, loaded := a.clusterMgr.Resolve(c.Into); !loaded {
+				continue
+			}
+			do = func(name string) error { return a.mergeParked(name, c.Into, start) }
+		}
+		if do(name) == nil {
+			// The file may have come to keep the same again since then.
+			did.Text = "As you chose in an earlier run: " + did.Text
+			a.tellMerged(did)
 		}
 	}
 }
@@ -657,8 +668,8 @@ func (a *AppService) PreviewParked(name, ref string) (MergeSummary, error) {
 	return a.summarize(name, id), nil
 }
 
-// mergedByThemselves lists the parked entries merged with nobody choosing
-// in this run.
+// mergedByThemselves lists the parked entries merged or discarded with nobody
+// choosing in this run.
 func (a *AppService) mergedByThemselves() []MergeSummary {
 	a.mergedMu.Lock()
 	defer a.mergedMu.Unlock()

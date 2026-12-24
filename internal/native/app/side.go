@@ -28,7 +28,7 @@ func (a *App) newSide() {
 	side := &a.sh.Sidebar
 	a.svc.Session.Read(func(s *session.Session) {
 		if s.SidebarWidth > 0 {
-			a.sideWidth = float32(s.SidebarWidth)
+			a.sideWidth = min(max(float32(s.SidebarWidth), minSide), maxSide)
 		}
 		side.Hidden, side.Open, side.Favorites = s.SidebarCollapsed, maps.Clone(s.SidebarOpen), slices.Clone(s.FavoriteKinds)
 	})
