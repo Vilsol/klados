@@ -20,6 +20,7 @@ import (
 	"github.com/go-gui-org/go-gui/gui"
 	"k8s.io/apimachinery/pkg/labels"
 
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/logview"
 	"github.com/Vilsol/klados/internal/realtime"
@@ -290,6 +291,8 @@ func (v *View) start() string {
 	switch {
 	case reading:
 		return "Reading older lines…"
+	case v.Model.OlderErr() != nil && !log.Follow():
+		return "Older lines could not be read: " + cluster.Cause(v.Model.OlderErr())
 	case !v.HasText() || log.Follow() || !log.AtStart():
 		return ""
 	case there:
