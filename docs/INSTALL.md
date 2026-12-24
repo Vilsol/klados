@@ -89,8 +89,9 @@ settings of Windows. Your settings stay. They are in these folders:
 
 `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_DATA_HOME` and `XDG_CACHE_HOME` move them, on every system. On Windows
 the web view has a folder of its own, `%APPDATA%\klados.exe`. Imported kubeconfigs have your credentials in them:
-delete the folder with the settings if somebody else gets the computer. The log has no credentials, but the names of your
-clusters, namespaces and objects. Which file is what:
+delete the folder with the settings if somebody else gets the computer. klados keeps credentials out of the
+log, where it knows them in what other programs and the clusters say. The names of your clusters, namespaces and objects
+are in it: read it before you give it to somebody. Which file is what:
 [Files that klados keeps](ARCHITECTURE.md#files-that-klados-keeps).
 
 ## Building it
