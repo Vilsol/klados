@@ -168,7 +168,7 @@ type Manager struct {
 	// namesMu is held from reading the names in the settings until the contexts
 	// have them, so that the newest stay. It is taken before mu.
 	namesMu deadlock.Mutex
-	issues KubeconfigIssues
+	issues  KubeconfigIssues
 	// order is every source of the last load, in load order.
 	order []listedSource
 	// afterDial, when set (tests), runs between a dial and its check.

@@ -37,10 +37,8 @@ message AppOpenURLRequest {
 }
 
 message SaveUIStateRequest {
-  // JSON array of session.TabState — kept opaque so the session schema can
-  // evolve without proto churn.
-  bytes open_tabs_json = 1;
-  int32 active_tab = 2;
+  // Were the tabs of the main window, which it never showed.
+  reserved 1, 2;
   bool sidebar_collapsed = 3;
   int32 terminal_font_size = 4;
   int32 sidebar_width = 5;

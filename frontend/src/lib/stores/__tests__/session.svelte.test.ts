@@ -28,12 +28,12 @@ describe("sessionStore sidebarWidth", () => {
   });
 
   it("restore with undefined sidebarWidth yields SIDEBAR_DEFAULT_WIDTH", () => {
-    sessionStore.restore([], 0, false, undefined, undefined);
+    sessionStore.restore(false, undefined, undefined);
     expect(sessionStore.sidebarWidth).toBe(SIDEBAR_DEFAULT_WIDTH);
   });
 
   it("restore with 9999 clamps to SIDEBAR_MAX_WIDTH", () => {
-    sessionStore.restore([], 0, false, undefined, 9999);
+    sessionStore.restore(false, undefined, 9999);
     expect(sessionStore.sidebarWidth).toBe(SIDEBAR_MAX_WIDTH);
   });
 });

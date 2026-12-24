@@ -111,9 +111,6 @@ go test ./internal/... -v
 # Single Go test
 go test ./internal/cluster/ -run TestLoadKubeconfigs -v
 
-# Integration tests (requires a live cluster)
-go test ./internal/... -v -tags integration
-
 # Frontend
 cd frontend && pnpm test
 
@@ -281,7 +278,7 @@ Tests render headless in go-gui's test window (`gui.NewTestWindow`). A check of 
 | Path | Responsibility |
 |---|---|
 | `lib/stores/cluster.svelte.ts` | `clusterStore` singleton: contexts, `activeContext` (an id; `label(id)` for display), `selectedNamespaces[]` (empty = all namespaces), namespace list, `kubeconfigIssues` (file errors and parked state) |
-| `lib/stores/session.svelte.ts` | Sidebar collapsed state, tab list |
+| `lib/stores/session.svelte.ts` | What `session.json` has of the window: the sidebar, the text size of shells and logs |
 | `lib/stores/notification.svelte.ts` | Toast queue (5s auto-dismiss) |
 | `lib/registry/index.ts` | `DescriptorRegistry`: loads from Go via `GetDescriptors()`, provides `get(gvr)` with fallback |
 | `lib/registry/loaded.svelte.ts` | Reactive signal (`registryLoaded()`) — gate descriptor lookups behind this |

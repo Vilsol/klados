@@ -274,10 +274,8 @@ func (a *AppService) GetSession() (*session.Snapshot, error) {
 	return snap, nil
 }
 
-func (a *AppService) SaveUIState(openTabs []session.TabState, activeTab int, sidebarCollapsed bool, terminalFontSize int, sidebarWidth int) {
+func (a *AppService) SaveUIState(sidebarCollapsed bool, terminalFontSize int, sidebarWidth int) {
 	a.session.Update(func(s *session.Session) {
-		s.OpenTabs = openTabs
-		s.ActiveTab = activeTab
 		s.SidebarCollapsed = sidebarCollapsed
 		s.TerminalFontSize = terminalFontSize
 		s.SidebarWidth = sidebarWidth

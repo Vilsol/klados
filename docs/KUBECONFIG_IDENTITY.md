@@ -852,11 +852,10 @@ page; since task 4 also when any other call names such a context (see
 `SetClusterSavedFilters` now does too (`SavedFilterDropdown.svelte`: a toast,
 the save form stays open; `settings/FilterSettings.svelte`: a toast and the
 stored filters shown again), the one frontend change of the review fixes.
-`SetStartupBehavior` no longer refuses (above). Tab contexts in `SaveUIState` still pass through unchanged (a tab of
-a gone context is the frontend's to show as an error; refusing the whole
-save for one tab would lose the others); a list holds no colliding keys. No
-proto changed. The frontend's tabs of a parked name are not shown until
-they merge.
+`SetStartupBehavior` no longer refuses (above). A list holds no colliding keys. No proto changed. The web app never showed
+its tabs and has none since 2026-12-24: `openTabs` of a `session.json` that an
+older build wrote stay in it as they are, and those of `session-native.json`
+are the native client's.
 
 ### Plugins (task 7)
 
@@ -1133,7 +1132,7 @@ state keys, route rewriting, labels), `frontend/src/lib/stores/cluster.svelte.ts
 - **Keys.** Every value the frontend holds for a context is its id:
   `clusterStore.activeContext`, `connectionStatus`, `namespaces`,
   `selectedNamespaces`, `permissions`, the port-forward store, bottom panel
-  and pop-out tabs, session tabs, view and object queries, bulk bodies,
+  and pop-out tabs, view and object queries, bulk bodies,
   every RPC `context` argument, and every topic it subscribes to
   (`status:<id>:connection`, `metadata:<id>:cluster`,
   `cluster:<id>:permissions`, `discovery:<id>:resources`,
