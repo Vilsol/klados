@@ -8,7 +8,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
-	"log"
+	"net/url"
 	"os"
 	"sync"
 
@@ -36,7 +36,10 @@ type wailsDesktop struct {
 	hub       *server.Hub
 	serverURL string
 	token     string
-	mu        sync.Mutex
+	// opening serialises OpenPanelWindow. A window's hooks, on the main thread
+	// that it waits for, take mu and never this.
+	opening sync.Mutex
+	mu      sync.Mutex
 	// Panel IDs whose window we are closing ourselves (pop-in). The
 	// WindowClosing hook can't tell a programmatic close from the user
 	// clicking the X, and emitting panel:closed for a pop-in would close the
@@ -91,8 +94,8 @@ func (d *wailsDesktop) OpenURL(url string) error {
 }
 
 func (d *wailsDesktop) OpenPanelWindow(panelID, title string) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	d.opening.Lock()
+	defer d.opening.Unlock()
 
 	windowName := fmt.Sprintf("panel-%s", panelID)
 
@@ -106,7 +109,7 @@ func (d *wailsDesktop) OpenPanelWindow(panelID, title string) error {
 		Title:  title,
 		Width:  800,
 		Height: 500,
-		URL:    fmt.Sprintf("%s/?panel=%s&%s=%s", d.serverURL, panelID, server.TokenParam, d.token),
+		URL:    fmt.Sprintf("%s/?panel=%s&%s=%s", d.serverURL, url.QueryEscape(panelID), server.TokenParam, d.token),
 	})
 
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
@@ -150,11 +153,11 @@ func desktopMain(assets embed.FS) error {
 
 	cfg, err := config.Load()
 	if err != nil {
-		log.Fatal("failed to load config:", err)
+		return fmt.Errorf("loading config: %w", err)
 	}
 	sess, err := session.Load()
 	if err != nil {
-		log.Fatal("failed to load session:", err)
+		return fmt.Errorf("loading session: %w", err)
 	}
 
 	caps := server.Capabilities{
