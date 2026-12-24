@@ -1,5 +1,5 @@
 import {fireEvent, screen, waitFor, within} from "@testing-library/svelte";
-import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from "vitest";
+import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {FakeScheduler, type FakeSession, FakeServer, tick} from "$lib/realtime/__tests__/fake";
 import {RealtimeClient} from "$lib/realtime/client";
 import {notificationStore} from "$lib/stores/notification.svelte";
@@ -38,7 +38,8 @@ const flow = (values: Record<string, object> = {}, over: Partial<Dialog> = {}): 
     ...over,
   });
 
-beforeAll(() => import("../PluginDialog.svelte"), 120_000);
+// Loaded here, where no test or hook has to be done in time.
+await import("../PluginDialog.svelte");
 
 let client: RealtimeClient;
 let session: FakeSession;
