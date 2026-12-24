@@ -49,8 +49,8 @@ type AppService struct {
 	servedBy sync.Map
 	// parkMu serialises the changes of parked context state (parked.go).
 	parkMu deadlock.Mutex
-	// merged are the parked entries merged by themselves in this run, for
-	// the issues panel.
+	// merged are the parked entries merged or discarded by themselves in this
+	// run, for the issues panel.
 	merged   []MergeSummary
 	mergedMu deadlock.Mutex
 }

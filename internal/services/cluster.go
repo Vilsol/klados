@@ -230,7 +230,8 @@ func (c *ClusterService) AddKubeconfigPath(path string) ([]cluster.KubeContext, 
 type KubeconfigIssues struct {
 	cluster.KubeconfigIssues
 	Parked []ParkedContext `json:"parked,omitempty"`
-	// Merged are parked entries merged with nobody choosing in this run.
+	// Merged are parked entries merged with nobody choosing in this run, or merged
+	// or discarded as the user chose in an earlier one.
 	Merged []MergeSummary `json:"merged,omitempty"`
 }
 
