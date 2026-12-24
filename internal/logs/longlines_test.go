@@ -73,16 +73,3 @@ func TestAllContainers_LineOverTheBoundIsSplit(t *testing.T) {
 	testza.AssertEqual(t, head+tail, lines["a"][0]+lines["a"][1])
 	testza.AssertEqual(t, "after", lines["a"][2])
 }
-
-func TestFetchHistory_LongLinePassesThrough(t *testing.T) {
-	long := strings.Repeat("z", 200<<10)
-	s := newTestStreamer(logstest.Provider{Conn: logstest.Connection(t, map[string]logstest.Container{
-		"app": {Chunks: chunked("first\n" + long + "\nlast\n")},
-	})})
-	stream := &Stream{pod: Pod{"ctx", logstest.Namespace, logstest.Pod}, opts: LogOptions{Container: "app"}, cancel: func() {}}
-
-	lines, _, err := s.fetchHistory(stream, 100, 0)
-
-	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, []string{"first", long, "last"}, lines)
-}

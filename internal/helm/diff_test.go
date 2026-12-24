@@ -104,3 +104,16 @@ func TestDiffRevisions_MissingRevision(t *testing.T) {
 	_, err := b.DiffRevisions(context.Background(), "ctx1", "default", "a", 1, 99)
 	testza.AssertTrue(t, errors.Is(err, ErrRevisionNotFound))
 }
+
+// The table of the diff grows with the product of what differs, not of the
+// manifests, and is given up when that is too large.
+func TestUnifiedDiff_OfLargeTexts(t *testing.T) {
+	same := strings.Repeat("same\n", 50_000)
+	diff := unifiedDiff(same+"old\nkept\n"+same+"end", same+"new\nkept\n"+same+"end")
+	testza.AssertEqual(t, 100_004, strings.Count(diff, "\n"))
+	testza.AssertContains(t, diff, "  same\n+ new\n- old\n  kept\n  same\n")
+
+	diff = unifiedDiff("a\n"+strings.Repeat("old\n", 50_000), "a\n"+strings.Repeat("new\n", 50_000))
+	testza.AssertTrue(t, strings.HasPrefix(diff, "  a\n- old\n"))
+	testza.AssertEqual(t, 50_000, strings.Count(diff, "+ new\n"))
+}

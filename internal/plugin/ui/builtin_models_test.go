@@ -63,7 +63,7 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 	pod := largePod(100)
 	release := map[string]any{"spec": map[string]any{"revision": int64(n), "status": "deployed", "chart": "web", "chartVersion": "1.0", "appVersion": "1"}, "status": map[string]any{"statusDisplay": "Deployed"}}
 	revisions := list(n, func(i int) map[string]any {
-		return map[string]any{"revision": int64(n - i), "status": "Superseded", "chart": "web", "version": "1.0", "appVersion": "1", "description": "Upgrade complete", "latest": i == 0}
+		return map[string]any{"revision": int64(n - i), "status": "Superseded", "chart": "web", "version": "1.0", "appVersion": "1", "description": "Upgrade complete", "latest": i == 0, "than": int64(n)}
 	})
 	texts := map[string]any{}
 	for i := range n {

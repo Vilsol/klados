@@ -180,6 +180,12 @@ func TestInvokeCommand_RunsOnTheContextGiven(t *testing.T) {
 	}
 	testza.AssertEqual(t, prods[1], got["context"], "the context given, not the first connected")
 	testza.AssertEqual(t, "prod", got["contextName"])
+
+	// Enabled once more, as by a second click: one of it runs.
+	was, _ := svc.runtime("guest-cmd")
+	testza.AssertNoError(t, svc.EnablePlugin("guest-cmd"))
+	testza.AssertErrorIs(t, was.RunCommand(prods[1], "write", true, nil), plugin.ErrClosed)
+	testza.AssertNoError(t, svc.InvokeCommand(prods[1], "guest-cmd", "write"))
 }
 
 func TestEmitClusterEvent_CarriesIDAndName(t *testing.T) {

@@ -22,6 +22,7 @@
             "type": "select",
             "label": "With revision",
             "value": "2",
+            "required": true,
             "options": [
               {
                 "value": "3",
@@ -44,6 +45,7 @@
             "type": "select",
             "label": "What",
             "value": "manifest",
+            "required": true,
             "options": [
               {
                 "value": "manifest",
@@ -71,8 +73,8 @@
             "t": "diff",
             "k": "dialog:compare.1.2",
             "language": "yaml",
-            "left": "# Source: web/templates/secret.yaml\napiVersion: v1\ndata:\n  password: •••••••• (1)\nkind: Secret\nmetadata:\n  name: web\n---\n# Source: web/templates/config.yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: web\ndata:\n  tier: back",
-            "right": "# Source: web/templates/secret.yaml\napiVersion: v1\ndata:\n  password: •••••••• (2)\nkind: Secret\nmetadata:\n  name: web\n---\n# Source: web/templates/config.yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: web\ndata:\n  tier: front",
+            "left": "# Source: web/templates/secret.yaml\napiVersion: v1\ndata:\n  password: •••••••• 77ac3e\nkind: Secret\nmetadata:\n  name: web\n---\n# Source: web/templates/config.yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: web\ndata:\n  tier: back",
+            "right": "# Source: web/templates/secret.yaml\napiVersion: v1\ndata:\n  password: •••••••• 9b1f04\nkind: Secret\nmetadata:\n  name: web\n---\n# Source: web/templates/config.yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: web\ndata:\n  tier: front",
             "leftLabel": "Revision 2",
             "rightLabel": "Revision 4",
             "mode": "split"
@@ -80,7 +82,7 @@
           {
             "t": "text",
             "k": "dialog:compare.1.3",
-            "text": "Values and Secrets are hidden. Where they differ between revisions, a number tells them apart.",
+            "text": "Values and what Secrets hold are hidden. Behind the dots stands a mark, which is another one where the value is.",
             "tone": "neutral"
           },
           {

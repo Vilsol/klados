@@ -179,8 +179,8 @@
             "t": "diff",
             "k": "dialog:rollback.4.0",
             "language": "yaml",
-            "left": "# Source: web/templates/secret.yaml\napiVersion: v1\ndata:\n  password: •••••••• (2)\nkind: Secret\nmetadata:\n  name: web\n---\n# Source: web/templates/config.yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: web\ndata:\n  tier: front",
-            "right": "# Source: web/templates/secret.yaml\napiVersion: v1\ndata:\n  password: •••••••• (1)\nkind: Secret\nmetadata:\n  name: web\n---\n# Source: web/templates/config.yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: web\ndata:\n  tier: back",
+            "left": "# Source: web/templates/secret.yaml\napiVersion: v1\ndata:\n  password: •••••••• 9b1f04\nkind: Secret\nmetadata:\n  name: web\n---\n# Source: web/templates/config.yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: web\ndata:\n  tier: front",
+            "right": "# Source: web/templates/secret.yaml\napiVersion: v1\ndata:\n  password: •••••••• 77ac3e\nkind: Secret\nmetadata:\n  name: web\n---\n# Source: web/templates/config.yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: web\ndata:\n  tier: back",
             "leftLabel": "Now: revision 4",
             "rightLabel": "Revision 2",
             "mode": "split"

@@ -1,5 +1,0 @@
-[
-  {"role":"group","name":"Code","children":[
-    {"role":"code","name":"Thank you for installing web.\n\nIts address:\n  kubectl get ingress web"}
-  ]}
-]

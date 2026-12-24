@@ -47,3 +47,20 @@ func TestBackend_List_ListerError(t *testing.T) {
 	_, _, err := b.List(context.Background(), "ctx1", "default")
 	testza.AssertNotNil(t, err)
 }
+
+// Each Secret holds a whole chart: opening one release reads those of no other.
+func TestBackend_GetReadsOneRelease(t *testing.T) {
+	lister := newFakeSecretLister()
+	lister.put("ctx1", "default", []corev1.Secret{
+		makeReleaseSecret(t, "a", "default", 1, common.StatusDeployed, nil, ""),
+		makeReleaseSecret(t, "a", "default", 2, common.StatusDeployed, nil, ""),
+		makeReleaseSecret(t, "b", "default", 1, common.StatusDeployed, nil, ""),
+	})
+	b := NewBackend(NewClientCache(), lister)
+	obj, err := b.Get(t.Context(), "ctx1", "default", "a")
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, int64(2), obj["spec"].(map[string]any)["revision"])
+	testza.AssertEqual(t, 2, lister.sent)
+	_, err = b.Get(t.Context(), "ctx1", "default", "c")
+	testza.AssertErrorIs(t, err, ErrReleaseNotFound)
+}

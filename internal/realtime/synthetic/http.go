@@ -63,6 +63,8 @@ func (c *Cluster) Handler() http.Handler {
 		})
 		mux.HandleFunc("/apis/"+k.apiVersion()+"/", c.serveResource)
 	}
+	mux.HandleFunc("GET /openapi/v3", c.openAPI)
+	mux.HandleFunc("GET /openapi/v3/", c.openAPI)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/pods/{name}/eviction", c.evict)
 	mux.HandleFunc("GET /api/v1", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, c.resourceList("v1", "")) })
 	mux.HandleFunc("GET /apis/apps/v1", func(w http.ResponseWriter, _ *http.Request) {
@@ -127,6 +129,36 @@ func (c *Cluster) resourceList(groupVersion, group string) map[string]any {
 		resources = append(resources, map[string]any{"name": "pods/eviction", "singularName": "", "kind": "Eviction", "group": "policy", "version": "v1", "namespaced": true, "verbs": []string{"create"}})
 	}
 	return map[string]any{"kind": "APIResourceList", "apiVersion": "v1", "groupVersion": groupVersion, "resources": resources}
+}
+
+// openAPI has no schemas, and says of each kind that the server checks the fields of
+// what it is sent: else Helm wants the schemas, to do it by itself.
+func (c *Cluster) openAPI(w http.ResponseWriter, r *http.Request) {
+	groups, paths := map[string]any{}, map[string]any{}
+	for i, k := range kinds {
+		at := "api/" + k.version
+		if k.group != "" {
+			at = "apis/" + k.apiVersion()
+		}
+		if !c.serves(i) {
+			continue
+		}
+		groups[at] = map[string]string{"serverRelativeURL": "/openapi/v3/" + at}
+		if strings.TrimPrefix(r.URL.Path, "/openapi/v3/") == at {
+			paths["/"+at+"/"+k.resource+"/{name}"] = map[string]any{"patch": map[string]any{
+				"parameters":                      []any{map[string]string{"name": "fieldValidation", "in": "query"}},
+				"x-kubernetes-group-version-kind": map[string]string{"group": k.group, "version": k.version, "kind": k.kind},
+			}}
+		}
+	}
+	switch {
+	case r.URL.Path == "/openapi/v3":
+		writeJSON(w, http.StatusOK, map[string]any{"paths": groups})
+	case len(paths) > 0:
+		writeJSON(w, http.StatusOK, map[string]any{"openapi": "3.0.0", "paths": paths})
+	default:
+		writeStatus(w, apierrors.NewNotFound(schemaGR(r.URL.Path), ""))
+	}
 }
 
 // evict has a pod leave at once: no budget is asked, and none has a grace period.

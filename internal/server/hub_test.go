@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -116,7 +117,7 @@ func TestEventServiceSubscribeOverConnect(t *testing.T) {
 	hub := NewHub(ctx)
 	mux := http.NewServeMux()
 	server := connect.NewServer()
-	kladosv1connect.RegisterEventServiceHandler(server, NewEventHandler(hub))
+	kladosv1connect.RegisterEventServiceHandler(server, &EventHandler{hub: hub, stopping: ctx})
 	connecthttp.Mount(mux, server, connecthttp.WithReadMaxBytes(0))
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
@@ -126,7 +127,7 @@ func TestEventServiceSubscribeOverConnect(t *testing.T) {
 	streamCtx, stopStream := context.WithCancel(ctx)
 	defer stopStream()
 	stream, err := client.Subscribe(streamCtx, &kladosv1.SubscribeRequest{
-		Topics: []string{"status:ctx:connection"},
+		Topics: []string{"status:ctx:connection", "panel:init:1"},
 	})
 	testza.AssertNoError(t, err)
 
@@ -147,11 +148,31 @@ func TestEventServiceSubscribeOverConnect(t *testing.T) {
 
 	// Publish injects into the hub (used for cross-window panel events).
 	_, err = client.Publish(ctx, &kladosv1.PublishRequest{
-		Event: &kladosv1.Event{Name: "status:ctx:connection", PayloadJson: []byte(`"disconnected"`)},
+		Event: &kladosv1.Event{Name: "panel:init:1", PayloadJson: []byte(`"x"`)},
 	})
 	testza.AssertNoError(t, err)
 	published := receiveNonEmpty(t, stream)
-	testza.AssertEqual(t, `"disconnected"`, string(published.Events[0].PayloadJson))
+	testza.AssertEqual(t, `"x"`, string(published.Events[0].PayloadJson))
+
+	// What klados says is klados' to say.
+	_, err = client.Publish(ctx, &kladosv1.PublishRequest{
+		Event: &kladosv1.Event{Name: "status:ctx:connection", PayloadJson: []byte(`"disconnected"`)},
+	})
+	testza.AssertEqual(t, connect.CodePermissionDenied, connect.CodeOf(err))
+}
+
+func TestStopDoesNotWaitForEventStreams(t *testing.T) {
+	srv := startServer(t)
+	testza.AssertNoError(t, srv.Start(srv.ctx))
+	web := &http.Client{Transport: headerTransport{&http.Transport{}, http.Header{"Cookie": {tokenCookie(srv)}}}}
+	client := kladosv1connect.NewEventServiceClient(connect.NewClient(connecthttp.NewTransport(web, fmt.Sprintf("http://127.0.0.1:%d", srv.Port()))))
+	stream, err := client.Subscribe(t.Context(), &kladosv1.SubscribeRequest{Topics: []string{"x"}})
+	testza.AssertNoError(t, err)
+	_, err = stream.Receive()
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, srv.Stop(), "it waits 5 seconds for what does not end, and fails")
+	_, err = stream.Receive()
+	testza.AssertNotNil(t, err)
 }
 
 func receiveNonEmpty(t *testing.T, stream kladosv1connect.EventServiceSubscribeClientStream) *kladosv1.EventBatch {

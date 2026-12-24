@@ -14,11 +14,11 @@ blocks:
   - when: data.owned.unknown > 0
     callout: {tone: warn, title: "${plural(data.owned.unknown, 'object')} could not be read"}
   - table:
-      title: "Objects of revision ${spec.revision} (${total})"
+      title: "Objects of the release (${total})"
       rows: data.owned.resources
       paged: true
       rowKey: "row.kind + '/' + row.namespace + '/' + row.name"
-      empty: This revision has no objects
+      empty: The release has no objects
       columns:
         - label: State
           sortBy: "{'Missing': 0, 'Unknown': 1}[?row.state].orValue(2)"

@@ -17,6 +17,7 @@
           "type": "select",
           "label": "Revision",
           "value": "3",
+          "required": true,
           "options": [
             {
               "value": "4",

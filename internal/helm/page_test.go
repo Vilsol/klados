@@ -2,7 +2,6 @@ package helm
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
@@ -31,77 +30,19 @@ func TestRevisions(t *testing.T) {
 	testza.AssertEqual(t, []int{1, 2, 0}, []int{len(revs), revs[0].Version, len(damaged)})
 }
 
-func TestValuesTexts(t *testing.T) {
-	was := map[string]any{"replicas": 2, "db": map[string]any{"dsn": "pg://u:hunter2@db"}, "env": []any{map[string]any{"name": "PIN", "value": 1234}}}
-	now := map[string]any{"replicas": 2, "db": map[string]any{"dsn": "pg://u:hunter3@db", "tls": true, "ca": ""}, "env": []any{map[string]any{"name": "PIN", "value": 1234}, map[string]any{"name": "B"}}}
-	texts := ValuesTexts([]map[string]any{now, was, nil}, true)
-	testza.AssertContains(t, texts[0], "dsn: pg://u:hunter3@db")
-	testza.AssertEqual(t, "", texts[2])
+// Every value may be secret, whatever its name is.
+func TestValuesText(t *testing.T) {
+	rel := &release.Release{Config: map[string]any{"replicas": 2, "db": map[string]any{"dsn": "pg://u:hunter2@db", "tls": true, "ca": ""}, "env": []any{map[string]any{"name": "PIN", "value": 1234}}}}
+	want := "db:\n  ca: \"\"\n  dsn: ••••••••\n  tls: true\nenv:\n- name: ••••••••\n  value: ••••••••\nreplicas: ••••••••\n"
+	testza.AssertEqual(t, want, ValuesText(rel, false, Masked))
+	testza.AssertContains(t, ValuesText(rel, false, nil), "dsn: pg://u:hunter2@db")
+	testza.AssertEqual(t, "", ValuesText(&release.Release{}, false, Masked))
 
-	want := func(dsn string) string {
-		return "db:\n  ca: \"\"\n  dsn: ••••••••" + dsn + "\n  tls: true\nenv:\n- name: ••••••••\n  value: ••••••••\n- name: ••••••••\nreplicas: ••••••••\n"
-	}
-	testza.AssertEqual(t, want(""), ValuesTexts([]map[string]any{now}, false)[0])
-	texts = ValuesTexts([]map[string]any{now, was, was}, false)
-	testza.AssertEqual(t, want(" (2)"), texts[0])
-	testza.AssertContains(t, texts[1], "dsn: •••••••• (1)\n")
-	testza.AssertEqual(t, texts[1], texts[2])
-	testza.AssertEqual(t, "pg://u:hunter3@db", now["db"].(map[string]any)["dsn"], "the values stay")
-}
-
-const (
-	pageSecret = `---
-# Source: web/templates/secret.yaml
-apiVersion: v1
-kind: Secret
-metadata:
-  name: web
-data:
-  password: aHVudGVyMg==
-stringData:
-  user: admin
-`
-	pageConfig = `---
-# Source: web/templates/config.yaml
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: web
-data:
-  all.yaml: |
-    a: 1
-    ---
-    kind: Secret
-    b: 2
-`
-)
-
-func TestManifestTexts(t *testing.T) {
-	texts, secrets := ManifestTexts([]string{pageSecret + pageConfig, ""}, false)
-	testza.AssertEqual(t, []int{1, 0}, secrets)
-	testza.AssertContains(t, texts[0], "# Source: web/templates/secret.yaml\napiVersion: v1\ndata:\n  password: ••••••••\n")
-	testza.AssertContains(t, texts[0], "  user: ••••••••\n")
-	testza.AssertTrue(t, strings.HasSuffix(texts[0]+"\n", pageConfig), texts[0])
-
-	texts, _ = ManifestTexts([]string{pageSecret + pageConfig}, true)
-	testza.AssertEqual(t, strings.TrimSpace(pageSecret+pageConfig), texts[0])
-
-	texts, _ = ManifestTexts([]string{pageSecret, strings.Replace(pageSecret, "aHVudGVyMg==", "b3RoZXI=", 1)}, false)
-	testza.AssertContains(t, texts[0], "password: •••••••• (2)\n")
-	testza.AssertContains(t, texts[1], "password: •••••••• (1)\n")
-	testza.AssertContains(t, texts[0]+"\n", "user: ••••••••\n")
-
-	for name, doc := range map[string]string{
-		"JSON":       `{"apiVersion":"v1","kind":"Secret","metadata":{"name":"a"},"data":{"k":"aHVudGVyMg=="}}`,
-		"list":       "apiVersion: v1\nkind: List\nitems:\n- kind: Secret\n  data: {k: aHVudGVyMg==}\n",
-		"nameless":   "kind: Secret\ndata: {k: aHVudGVyMg==}\n",
-		"no YAML":    "kind: Secret\ndata: {k: aHVudGVyMg==\n",
-		"in a third": "a: 1\n--- # two\nb: 2\n---\t\nkind: Secret\ndata: {k: aHVudGVyMg==}\n",
-	} {
-		texts, secrets := ManifestTexts([]string{doc}, false)
-		testza.AssertEqual(t, 1, secrets[0], name)
-		testza.AssertNotContains(t, texts[0], "aHVudGVyMg", name)
-	}
+	mask := MaskedApart()
+	text := ValuesText(rel, false, mask)
+	testza.AssertEqual(t, text, ValuesText(rel, false, mask))
+	rel.Config["replicas"] = 3
+	testza.AssertNotEqual(t, text, ValuesText(rel, false, mask))
 }
 
 func TestChanges(t *testing.T) {
@@ -109,7 +50,9 @@ func TestChanges(t *testing.T) {
 		return "---\napiVersion: v1\nkind: " + kind + "\nmetadata:\n  name: " + name + "\n" + more
 	}
 	keep := "  annotations: {helm.sh/resource-policy: keep}\n"
-	from := &release.Release{Namespace: "shop", Manifest: object("Service", "web", "spec: {a: 1}\n") + object("ConfigMap", "gone", "") + object("ConfigMap", "kept", keep) + object("ConfigMap", "same", "  namespace: shop\n") + pageConfig}
+	// A document that is in a text of another one is no object.
+	inText := "---\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: web\ndata:\n  all.yaml: |\n    a: 1\n    ---\n    apiVersion: v1\n    kind: Secret\n    metadata: {name: no}\n"
+	from := &release.Release{Namespace: "shop", Manifest: object("Service", "web", "spec: {a: 1}\n") + object("ConfigMap", "gone", "") + object("ConfigMap", "kept", keep) + object("ConfigMap", "same", "  namespace: shop\n") + inText}
 	to := &release.Release{Namespace: "shop", Manifest: object("ConfigMap", "same", "  namespace: shop\n") + object("Service", "web", "spec: {a: 2}\n") + object("Service", "new", "  namespace: other\n")}
 	say := func(changes []Change) (out []string) {
 		for _, c := range changes {

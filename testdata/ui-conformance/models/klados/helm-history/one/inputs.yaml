@@ -2,7 +2,7 @@ object: klados/helmrelease.json
 patch: {"spec": {"revision": 1}}
 data:
   helm:
-    value: {"revisions": [{"revision": 1, "status": "Deployed", "chart": "web", "version": "1.0.0", "appVersion": "2.1", "updated": "2026-01-01T03:00:00Z", "description": "Install complete", "latest": true}], "damaged": [], "worked": 2, "first": "2025-11-02T10:00:00Z", "chartDescription": "The web site of the shop", "home": "https://example.com/web", "deprecated": false, "tests": ["web-test"], "canRollback": true, "canUninstall": true, "canTest": true, "action": null}
+    value: {"revisions": [{"revision": 1, "status": "Deployed", "chart": "web", "version": "1.0.0", "appVersion": "2.1", "updated": "2026-01-01T03:00:00Z", "description": "Install complete", "latest": true, "than": 4}], "damaged": [], "worked": 2, "first": "2025-11-02T10:00:00Z", "chartDescription": "The web site of the shop", "home": "https://example.com/web", "deprecated": false, "tests": ["web-test"], "canRollback": true, "canUninstall": true, "canTest": true, "action": null}
   plan:
     value: null
   hidden:

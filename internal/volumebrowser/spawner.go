@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"strings"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -109,7 +110,7 @@ func buildPodName(pvc string) (string, error) {
 	if _, err := rand.Read(h); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("klados-pvc-%s-%s", truncate(pvc, 40), hex.EncodeToString(h)), nil
+	return fmt.Sprintf("klados-pvc-%s-%s", strings.TrimRight(truncate(pvc, 40), ".-"), hex.EncodeToString(h)), nil
 }
 
 func truncate(s string, n int) string {
@@ -175,6 +176,7 @@ func buildPodSpec(podName, pvcName, nodeName, sessionUUID, hostLabel, userLabel 
 	spec := map[string]any{
 		"restartPolicy":                 "Never",
 		"terminationGracePeriodSeconds": gracePeriod,
+		"automountServiceAccountToken":  false,
 		"containers":                    []any{container},
 		"volumes": []any{
 			map[string]any{
@@ -215,7 +217,7 @@ func buildPodSpec(podName, pvcName, nodeName, sessionUUID, hostLabel, userLabel 
 	labels := map[string]any{
 		LabelManagedBy: ManagedByValue,
 		LabelPurpose:   PurposeValue,
-		LabelPVC:       pvcName,
+		LabelPVC:       SanitizeLabelValue(pvcName), // may be longer than a label
 		LabelSession:   sessionUUID,
 		LabelHost:      hostLabel,
 		LabelUser:      userLabel,

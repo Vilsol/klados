@@ -17,6 +17,7 @@
           "type": "select",
           "label": "Revision",
           "value": "4",
+          "required": true,
           "options": [
             {
               "value": "4",
@@ -85,7 +86,7 @@
       "t": "code",
       "k": "4",
       "title": "values.yaml",
-      "text": "db:\n  dsn: •••••••• (2)\n  tls: true\nreplicas: ••••••••\n",
+      "text": "db:\n  dsn: ••••••••\n  tls: true\nreplicas: ••••••••\n",
       "language": "yaml",
       "maxLines": 200
     }

@@ -56,7 +56,7 @@ type probe struct {
 var httpProbes = []probe{
 	{http.MethodGet, "/healthz", ""},
 	{http.MethodPost, "/klados.v1.AppService/GetCapabilities", "{}"},
-	{http.MethodPost, "/klados.v1.EventService/Publish", `{"event":{"name":"x"}}`},
+	{http.MethodPost, "/klados.v1.EventService/Publish", `{"event":{"name":"panel:x"}}`},
 	{http.MethodPost, "/log", "hello"},
 	{http.MethodGet, "/plugins/p/index.js", ""},
 	{http.MethodGet, "/", ""},

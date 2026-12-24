@@ -22,6 +22,7 @@
             "t": "table",
             "k": "dialog:uninstall.1.1",
             "source": "paged",
+            "title": "What happens to its objects (3)",
             "total": 3,
             "columns": [
               {

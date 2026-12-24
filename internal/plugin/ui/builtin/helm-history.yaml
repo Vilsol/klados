@@ -6,8 +6,7 @@ label: History
 data:
   helm: {fn: helmRelease}
   plan: {fn: helmPlan, args: {revision: "params.?revision.orValue('')"}, when: "params.?revision.orValue('') != ''"}
-  # What differs is numbered where it is hidden.
-  hidden: {fn: helmTexts, args: {of: "['manifest', 'values', 'computed']"}, when: "size(params) > 0"}
+  hidden: {fn: helmTexts, args: {of: "['manifest', 'values', 'computed']", apart: "true"}, when: "size(params) > 0"}
   left: {fn: helmTexts, args: {of: "[params.of]", revision: params.than, show: "true"}, when: "params.?show.orValue(false)"}
   right: {fn: helmTexts, args: {of: "[params.of]", revision: params.newer, show: "true"}, when: "params.?show.orValue(false)"}
 blocks:
@@ -36,7 +35,7 @@ blocks:
           label: Compare with…
           when: size(data.helm.revisions) > 1
           dialog: compare
-          params: {newer: string(row.revision), than: "string(data.helm.revisions.filter(r, r.revision < row.revision)[?0].orValue(data.helm.revisions.filter(r, r.revision != row.revision)[0]).revision)"}
+          params: {newer: string(row.revision), than: string(row.than)}
         - id: rollback
           label: Roll back to it…
           when: "!row.latest || row.status == 'Uninstalled'"
@@ -79,7 +78,7 @@ dialogs:
               diff: {left: let.left, right: let.right}
               leftLabel: "Revision ${input.than}"
               rightLabel: "Revision ${params.newer}"
-            - text: "Values and Secrets are hidden. Where they differ between revisions, a number tells them apart."
+            - text: "Values and what Secrets hold are hidden. Behind the dots stands a mark, which is another one where the value is."
               tone: neutral
             - actions:
                 - {id: show, label: Show them, icon: eye, dialog: shown, params: {newer: params.newer, than: input.than, of: input.of, show: "true"}}

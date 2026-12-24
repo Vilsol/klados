@@ -17,6 +17,7 @@
           "type": "select",
           "label": "Revision",
           "value": "3",
+          "required": true,
           "options": [
             {
               "value": "4",
@@ -86,7 +87,7 @@
       "t": "code",
       "k": "4",
       "title": "values.yaml",
-      "text": "image:\n  tag: ••••••••\ndb:\n  dsn: •••••••• (1)\nreplicas: ••••••••\n",
+      "text": "image:\n  tag: ••••••••\ndb:\n  dsn: ••••••••\nreplicas: ••••••••\n",
       "language": "yaml",
       "maxLines": 200
     }

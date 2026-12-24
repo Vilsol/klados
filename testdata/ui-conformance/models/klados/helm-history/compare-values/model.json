@@ -22,6 +22,7 @@
             "type": "select",
             "label": "With revision",
             "value": "3",
+            "required": true,
             "options": [
               {
                 "value": "3",
@@ -44,6 +45,7 @@
             "type": "select",
             "label": "What",
             "value": "values",
+            "required": true,
             "options": [
               {
                 "value": "manifest",
@@ -71,8 +73,8 @@
             "t": "diff",
             "k": "dialog:compare.1.2",
             "language": "yaml",
-            "left": "db:\n  dsn: •••••••• (1)\nreplicas: ••••••••\n",
-            "right": "db:\n  dsn: •••••••• (2)\n  tls: true\nreplicas: ••••••••\n",
+            "left": "db:\n  dsn: •••••••• c2b790\nreplicas: •••••••• 4fd210\n",
+            "right": "db:\n  dsn: •••••••• 0e51aa\n  tls: true\nreplicas: •••••••• 4fd210\n",
             "leftLabel": "Revision 3",
             "rightLabel": "Revision 4",
             "mode": "split"
@@ -80,7 +82,7 @@
           {
             "t": "text",
             "k": "dialog:compare.1.3",
-            "text": "Values and Secrets are hidden. Where they differ between revisions, a number tells them apart.",
+            "text": "Values and what Secrets hold are hidden. Behind the dots stands a mark, which is another one where the value is.",
             "tone": "neutral"
           },
           {

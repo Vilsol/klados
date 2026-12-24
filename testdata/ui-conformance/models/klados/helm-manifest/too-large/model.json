@@ -17,6 +17,7 @@
           "type": "select",
           "label": "Revision",
           "value": "3",
+          "required": true,
           "options": [
             {
               "value": "4",
@@ -54,7 +55,7 @@
           "t": "action",
           "k": "3:show",
           "id": "show",
-          "label": "Show the values of 1 Secret",
+          "label": "Show what its Secrets hold",
           "kind": "dialog",
           "intent": "default",
           "icon": "eye",

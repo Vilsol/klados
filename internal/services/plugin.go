@@ -1184,6 +1184,9 @@ func (s *PluginService) DisablePlugin(name string) error {
 	if s.registry == nil {
 		return fmt.Errorf("plugin registry not initialized")
 	}
+	if _, ok := s.dir(name); !ok {
+		return fmt.Errorf("there is no plugin %q", name)
+	}
 	s.setDisabled(name, true)
 	if err := s.unloadPlugin(name, true); err != nil {
 		return err
@@ -1208,11 +1211,8 @@ func (s *PluginService) EnablePlugin(name string) error {
 
 	s.setDisabled(name, false)
 
-	// Remove the disabled entry so Register won't see a duplicate.
-	s.registry.Remove(name)
-	s.mu.Lock()
-	delete(s.pluginDirs, name)
-	s.mu.Unlock()
+	// The disabled entry, or what runs, if it was enabled already.
+	s.unlist(name)
 
 	if err := s.bringUp(dir); err != nil {
 		return fmt.Errorf("loading plugin %q: %w", name, err)
@@ -1484,7 +1484,7 @@ func (s *PluginService) SetPluginSettings(name string, settingsJSON string) erro
 	defer s.lc.Unlock()
 	st, ok := s.storage(name)
 	if !ok {
-		return fmt.Errorf("plugin %q not found", name)
+		return fmt.Errorf("plugin %q keeps no settings: it lacks the permission for storage, or does not run", name)
 	}
 
 	// Validate against the plugin's settings schema if present
@@ -1548,10 +1548,4 @@ func (s *PluginService) AddInsecureRegistry(host string) error {
 		}
 		c.InsecureRegistries = append(c.InsecureRegistries, host)
 	})
-}
-
-// PackPlugin packs a plugin directory into an OCI tar.gz archive.
-// Returns the path to the generated archive.
-func (s *PluginService) PackPlugin(pluginDir string) (string, error) {
-	return plugin.Pack(pluginDir, true)
 }

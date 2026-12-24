@@ -121,7 +121,7 @@ func (h *helmTab) release(revision int, status common.Status, manifest string, v
 		Name: "web", Namespace: "ns-000", Version: revision, Manifest: manifest, Config: values,
 		Chart: &chart.Chart{Metadata: &chart.Metadata{Name: "web", Version: fmt.Sprintf("1.%d.0", revision), APIVersion: "v2"}, Values: map[string]any{"replicas": 1}},
 		Info:  &release.Info{Status: status, LastDeployed: time.Date(2026, 1, revision, 0, 0, 0, 0, time.UTC), Description: "Upgrade complete", Notes: "Welcome\n"},
-		Hooks: []*release.Hook{{Name: "web-test", Kind: "Pod", Events: []release.HookEvent{release.HookTest}, Manifest: "apiVersion: v1\nkind: Pod\nmetadata: {name: web-test}\nspec: {containers: [{name: a, image: a}]}\n"}},
+		Hooks: []*release.Hook{{Name: "web-test", Kind: "Pod", Events: []release.HookEvent{release.HookTest}, Manifest: "apiVersion: v1\nkind: Pod\nmetadata: {name: web-test, annotations: {helm.sh/hook: test}}\nspec: {containers: [{name: a, image: a}]}\n"}},
 	})
 	testza.AssertNoError(h.t, err)
 	h.secret(revision, string(status), data)
@@ -210,10 +210,10 @@ func TestHelmTab_Reads(t *testing.T) {
 	texts := d["texts"].(map[string]any)
 	all, _ := json.Marshal(texts)
 	testza.AssertNotContains(t, string(all), "hunter2")
-	testza.AssertEqual(t, "password: ••••••••\ntier: •••••••• (2)\n", texts["values"].(map[string]any)["2"])
-	testza.AssertEqual(t, "replicas: ••••••••\ntier: •••••••• (1)\n", texts["computed"].(map[string]any)["1"])
+	testza.AssertEqual(t, "password: ••••••••\ntier: ••••••••\n", texts["values"].(map[string]any)["2"])
+	testza.AssertEqual(t, "replicas: ••••••••\ntier: ••••••••\n", texts["computed"].(map[string]any)["1"])
 	testza.AssertEqual(t, "Welcome", texts["notes"].(map[string]any)["2"])
-	testza.AssertEqual(t, map[string]any{"1": 0.0, "2": 1.0}, d["secrets"])
+	testza.AssertEqual(t, map[string]any{"1": false, "2": true}, d["secrets"])
 	d, err = h.data("helmTexts", map[string]any{"of": []string{"values"}, "revision": "2", "show": true})
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, map[string]any{"values": map[string]any{"2": "password: hunter2\ntier: front\n"}}, d["texts"])
@@ -227,7 +227,7 @@ func TestHelmTab_Reads(t *testing.T) {
 		m := r.(map[string]any)
 		states = append(states, fmt.Sprintf("%s/%s %s", m["kind"], m["name"], m["state"]))
 	}
-	testza.AssertEqual(t, []string{"ConfigMap/web ", "Secret/web Missing", "ConfigMap/data "}, states)
+	testza.AssertEqual(t, []string{"ConfigMap/data ", "ConfigMap/web ", "Secret/web Missing"}, states)
 	testza.AssertEqual(t, []any{1.0, 0.0}, []any{d["missing"], d["unknown"]})
 
 	h.cluster.Forbid(synthetic.GVRSecrets, true)
@@ -295,7 +295,9 @@ func TestHelmTab_Uninstalls(t *testing.T) {
 	testza.AssertEqual(t, "Uninstalled", d["revisions"].([]any)[0].(map[string]any)["status"])
 
 	// Its history goes with the second.
-	testza.AssertEqual(t, ActionRunning, h.run(h.click("helm-overview#uninstall", "dialog:uninstall:submit:uninstall", map[string]any{"uninstall": true}, map[string]any{"keepHistory": false})).Status)
+	drainEventually(t, "the next click to be another one", func() bool {
+		return h.run(h.click("helm-overview#uninstall", "dialog:uninstall:submit:uninstall", map[string]any{"uninstall": true}, map[string]any{"keepHistory": false})).Status == ActionRunning
+	})
 	testza.AssertEqual(t, ActionDone, h.ends().Status)
 	testza.AssertNil(t, h.get("secrets/sh.helm.release.v1.web.v1"))
 }
@@ -318,7 +320,12 @@ func TestHelmTab_TestsAndCancel(t *testing.T) {
 	testza.AssertEqual(t, "Has Helm create the test pods of web, and wait until they are done. They stay, unless the chart says else.", res.Confirmation.Effect.Text)
 	testza.AssertNil(t, h.get("pods/web-test"))
 	testza.AssertEqual(t, ActionRunning, h.confirm(req).Status)
-	drainEventually(t, "the test pod", func() bool { return h.get("pods/web-test") != nil })
+	drainEventually(t, "the test pod", func() bool {
+		if op := h.svc.Operations()[0]; op.Status != ActionRunning {
+			t.Fatalf("it ended: %s", op.Result)
+		}
+		return h.get("pods/web-test") != nil
+	})
 	assertRefused(t, RefusedBusy, h.run(h.click("helm-history#rollback", rollBack, map[string]any{"revision": "1", "status": "Superseded"}, map[string]any{"wait": false})))
 
 	testza.AssertNoError(t, h.svc.CancelOperation(h.svc.Operations()[0].ID))

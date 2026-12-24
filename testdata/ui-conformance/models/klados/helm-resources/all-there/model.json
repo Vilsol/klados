@@ -8,7 +8,7 @@
       "t": "table",
       "k": "2",
       "source": "paged",
-      "title": "Objects of revision 4 (5)",
+      "title": "Objects of the release (5)",
       "total": 5,
       "columns": [
         {
@@ -225,7 +225,7 @@
       },
       "search": false,
       "select": "none",
-      "empty": "This revision has no objects"
+      "empty": "The release has no objects"
     }
   ]
 }

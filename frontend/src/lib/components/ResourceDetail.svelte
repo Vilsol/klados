@@ -2,7 +2,7 @@
   import {type Component, type Snippet, untrack} from "svelte";
   import type {DescriptorDef} from "$lib/registry/index";
   import {slotRegistry} from "$lib/plugins/slots.svelte.js";
-  import {loadPluginComponent} from "$lib/plugins/loader.js";
+  import PluginMount from "$lib/plugins/PluginMount.svelte";
   import {renderer} from "$lib/plugins/panels/renderer.svelte";
   import {APP, ownBanner, ownTab, placed} from "$lib/plugins/template-entry";
   import {createPluginContext} from "$lib/plugins/context.js";
@@ -310,14 +310,7 @@
     {#each pluginTabs as pt}
       {#if activePanel === pt.id}
         {#if basePluginURL}
-          {#await loadPluginComponent(pt.pluginName, pt.component, basePluginURL) then Cmp}
-            {#if Cmp}
-              {@const ptCtx = makePluginCtx(pt)}
-              <Cmp resource={obj} ctx={ptCtx} />
-            {:else}
-              <div class="flex items-center justify-center h-full text-sm text-muted">Plugin component failed to load</div>
-            {/if}
-          {/await}
+          <PluginMount pluginName={pt.pluginName} component={pt.component} componentProps={{resource: obj, ctx: makePluginCtx(pt)}} failed="Plugin component failed to load" />
         {:else}
           <div class="h-full bg-surface animate-pulse rounded"></div>
         {/if}

@@ -687,7 +687,7 @@ A trap, a timeout or a guest exit degrades the plugin (see Breaker): it is marke
 
 A template that fails shows it in its own place: a value, a block, a tab. The plugin's settings page lists what was wrong when it was loaded, and the expressions that failed while they were shown, with a count.
 
-Plugin list cells and context-menu items render inside `<svelte:boundary>`: a component that throws shows a small error marker in its own cell and leaves the row and the list intact. A component that fails to load disables the plugin.
+Plugin components render inside `<svelte:boundary>`: a component that throws shows a small error marker in its own cell and leaves the row and the list intact. A component that fails to load shows the same marker and a message; the rest of the plugin goes on, and it is tried again when the plugin is loaded anew.
 
 ### Permission Violations
 

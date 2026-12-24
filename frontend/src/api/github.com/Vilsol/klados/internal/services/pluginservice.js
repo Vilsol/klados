@@ -312,21 +312,12 @@ export function DevelopPlugin(name, on) {
     return plugin.developPlugin({ name, on }).then(() => undefined);
 }
 
-export function PackPlugin(pluginDir) {
-    return plugin.packPlugin({ pluginDir }).then((r) => r.archivePath);
-}
-
 export function SaveRegistryCredentials(host, username, password) {
     return plugin.saveRegistryCredentials({ host, username, password }).then(() => undefined);
 }
 
 export function AddInsecureRegistry(host) {
     return plugin.addInsecureRegistry({ host }).then(() => undefined);
-}
-
-export function EmitClusterEvent(eventName, payload) {
-    const data = payload instanceof Uint8Array ? payload : toJsonBytes(payload);
-    return plugin.emitClusterEvent({ eventName, payloadJson: data }).then(() => undefined);
 }
 
 export function GetPluginStorageKey(pluginName, key) {

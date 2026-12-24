@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,8 +30,6 @@ const (
 	// helmTime is how long Helm waits for hooks, tests and, when it is asked to, for
 	// what it changed.
 	helmTime = 5 * time.Minute
-	// helmReads are the objects of a release that are read at a time.
-	helmReads = 8
 	// helmKept is as much of the logs of its tests as an operation keeps, in bytes.
 	helmKept = 64 << 10
 	// helmTextBytes is how much text of the revisions a tab gets.
@@ -68,6 +68,9 @@ type helmRevision struct {
 	Updated     time.Time `json:"updated,omitzero"`
 	Description string    `json:"description"`
 	Latest      bool      `json:"latest"`
+	// Than is the revision to compare it with first: the one before it, or the
+	// latest for the oldest.
+	Than int `json:"than"`
 }
 
 // helmAction is what klados does with the release now, or did last.
@@ -86,7 +89,8 @@ func (f appFunctions) helm(ctx context.Context, c plugin.DataCall) (any, error) 
 	var args struct {
 		Revision string
 		Of       []string
-		Show     bool
+		// Show: what may be secret is there. Apart: other values have other masks.
+		Show, Apart bool
 	}
 	if err := json.Unmarshal(c.Args, &args); err != nil {
 		return nil, &plugin.DataError{Message: "the tab asks for what there is not"}
@@ -99,7 +103,7 @@ func (f appFunctions) helm(ctx context.Context, c plugin.DataCall) (any, error) 
 	case "helmRelease":
 		return r.release()
 	case "helmTexts":
-		return r.texts(args.Of, args.Revision, args.Show)
+		return r.texts(args.Of, args.Revision, args.Show, args.Apart)
 	case "helmHooks":
 		return r.hooks()
 	case "helmResources":
@@ -126,14 +130,15 @@ func (r helmReader) revisions(revision int) ([]*release.Release, []helm.Damaged,
 	return revs, damaged, nil
 }
 
-// these are the revisions that can be read, all for "", which is at least one.
-func (r helmReader) these(revision string) ([]*release.Release, error) {
+// these are the revisions that can be read, all for "", which is at least one. With
+// latest, one that cannot be read is an error if it is newer than the others.
+func (r helmReader) these(revision string, latest bool) ([]*release.Release, error) {
 	n, _ := strconv.Atoi(revision)
 	revs, damaged, err := r.revisions(n)
 	switch {
 	case err != nil:
 		return nil, err
-	case len(revs) > 0:
+	case len(revs) > 0 && (!latest || len(damaged) == 0 || damaged[0].Revision < revs[0].Version):
 		return revs, nil
 	case len(damaged) > 0:
 		return nil, &plugin.DataError{Message: fmt.Sprintf("Secret %s holds no release that klados can read: %s", damaged[0].Secret, plainLine(damaged[0].Why, 200))}
@@ -145,7 +150,7 @@ func (r helmReader) these(revision string) ([]*release.Release, error) {
 
 // at is a revision, the latest for "".
 func (r helmReader) at(revision string) (*release.Release, error) {
-	revs, err := r.these(revision)
+	revs, err := r.these(revision, true)
 	if err != nil {
 		return nil, err
 	}
@@ -175,6 +180,7 @@ func (r helmReader) release() (any, error) {
 	for i, rel := range revs {
 		rev := revisionOf(rel)
 		rev.Latest = i == 0
+		rev.Than = revs[(i+1)%len(revs)].Version
 		if out.Worked == 0 && i > 0 && (rev.Status == "Deployed" || rev.Status == "Superseded") {
 			out.Worked = rel.Version
 		}
@@ -204,57 +210,48 @@ func (r helmReader) release() (any, error) {
 // texts are what the revisions have, by their numbers: "values", "computed",
 // "manifest" and "notes". There are dots for what may be secret, unless show. As many
 // are there as helmTextBytes has room for, the newest first; left are the others.
-func (r helmReader) texts(of []string, revision string, show bool) (any, error) {
-	revs, err := r.these(revision)
+func (r helmReader) texts(of []string, revision string, show, apart bool) (any, error) {
+	mask := helm.Masked
+	if show {
+		mask = nil
+	} else if apart {
+		mask = helm.MaskedApart()
+	}
+	revs, err := r.these(revision, false)
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]map[string]string{}
-	secrets := map[string]int{}
+	secrets := map[string]bool{}
 	left := []string{}
 	room := helmTextBytes
 	for _, what := range of {
-		var texts []string
-		switch what {
-		case "values", "computed":
-			values := make([]map[string]any, len(revs))
-			for i, rel := range revs {
-				if values[i] = helm.UserValues(rel); what == "computed" {
-					values[i] = helm.ComputedValues(rel)
-				}
-			}
-			texts = helm.ValuesTexts(values, show)
-		case "manifest":
-			manifests := make([]string, len(revs))
-			for i, rel := range revs {
-				manifests[i] = rel.Manifest
-			}
-			var each []int
-			texts, each = helm.ManifestTexts(manifests, show)
-			for i, rel := range revs {
-				secrets[strconv.Itoa(rel.Version)] = each[i]
-			}
-		case "notes":
-			texts = make([]string, len(revs))
-			for i, rel := range revs {
-				if rel.Info != nil {
-					texts[i] = strings.TrimSpace(rel.Info.Notes)
-				}
-			}
-		}
 		out[what] = map[string]string{}
 		for i, rel := range revs {
-			if room -= len(texts[i]); room < 0 && i > 0 {
-				left = append(left, strconv.Itoa(rel.Version))
+			n, text := strconv.Itoa(rel.Version), ""
+			switch what {
+			case "values", "computed":
+				text = helm.ValuesText(rel, what == "computed", mask)
+			case "manifest":
+				text = helm.ManifestText(rel.Manifest, mask)
+				secrets[n] = mask != nil && text != strings.TrimSpace(rel.Manifest)
+			case "notes":
+				if rel.Info != nil {
+					text = strings.TrimSpace(rel.Info.Notes)
+				}
+			}
+			if room -= len(text); room < 0 && i > 0 {
+				left = append(left, n)
 				continue
 			}
-			out[what][strconv.Itoa(rel.Version)] = texts[i]
+			out[what][n] = text
 		}
 	}
 	return struct {
-		Texts   map[string]map[string]string `json:"texts"`
-		Secrets map[string]int               `json:"secrets"`
-		Left    []string                     `json:"left"`
+		Texts map[string]map[string]string `json:"texts"`
+		// Secrets: the manifest has values that are hidden.
+		Secrets map[string]bool `json:"secrets"`
+		Left    []string        `json:"left"`
 	}{out, secrets, left}, nil
 }
 
@@ -277,7 +274,6 @@ func (r helmReader) hooks() (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	kinds := r.kinds()
 	out := []helmHook{}
 	for _, h := range rel.Hooks {
 		if h == nil {
@@ -287,53 +283,19 @@ func (r helmReader) hooks() (any, error) {
 			Name: h.Name, Kind: h.Kind, Weight: h.Weight, Events: []string{}, Policies: []string{},
 			Phase: string(h.LastRun.Phase), Started: h.LastRun.StartedAt, Completed: h.LastRun.CompletedAt,
 		}
-		texts, _ := helm.ManifestTexts([]string{h.Manifest}, false)
-		hook.Manifest = texts[0]
+		hook.Manifest = helm.ManifestText(h.Manifest, helm.Masked)
 		for _, e := range h.Events {
 			hook.Events = append(hook.Events, string(e))
 		}
 		for _, p := range h.DeletePolicies {
 			hook.Policies = append(hook.Policies, string(p))
 		}
-		if docs := helm.Documents(h.Manifest, rel.Namespace); len(docs) > 0 {
-			hook.APIVersion = docs[0].APIVersion
-			_, hook.Namespace, _ = kinds.of(docs[0])
+		if ref, ok := helm.ObjectOf(h.Manifest, rel.Namespace); ok {
+			hook.APIVersion, hook.Namespace = ref.APIVersion, ref.Namespace
 		}
 		out = append(out, hook)
 	}
 	return map[string]any{"hooks": out}, nil
-}
-
-// helmKinds are the kinds of the cluster, by group and kind.
-type helmKinds map[[2]string]cluster.APIResource
-
-func (r helmReader) kinds() helmKinds {
-	out, mgr := helmKinds{}, r.s.appService.ClusterManager()
-	known := mgr.KnownResources(r.id)
-	if known == nil {
-		known, _ = mgr.DiscoverResources(r.id) // what it has is all that there is to know
-	}
-	for _, k := range known {
-		group, _, _ := strings.Cut(strings.TrimSuffix(k.GVR, "."+lastPart(k.GVR)), ".v")
-		out[[2]string{group, k.Kind}] = k
-	}
-	return out
-}
-
-func lastPart(gvr string) string { return gvr[strings.LastIndex(gvr, ".")+1:] }
-
-// of is where the cluster serves an object of a manifest; false for a kind that it
-// does not know.
-func (k helmKinds) of(d helm.Document) (gvr, namespace string, known bool) {
-	group, _, grouped := strings.Cut(d.APIVersion, "/")
-	if !grouped {
-		group = "core"
-	}
-	kind, known := k[[2]string{group, d.Kind}]
-	if !kind.Namespaced {
-		return kind.GVR, "", known
-	}
-	return kind.GVR, d.Namespace, known
 }
 
 type helmResource struct {
@@ -349,50 +311,85 @@ type helmResource struct {
 	Status map[string]any `json:"status"`
 }
 
-// resources are the objects of the latest revision, as the cluster has them.
-func (r helmReader) resources() (any, error) {
-	rel, err := r.at("")
-	if err != nil {
-		return nil, err
+// helmStates keeps what it learns of the objects that it is asked for.
+type helmStates struct {
+	engineResourceGetter
+	mu     sync.Mutex
+	status map[[3]string]map[string]any
+	why    map[[3]string]string
+}
+
+var errNotServed = errors.New("the cluster does not serve this kind")
+
+func (g *helmStates) Kinds(contextName string) []helm.Kind {
+	known := g.cluster.KnownResources(contextName)
+	if known == nil {
+		return g.engineResourceGetter.Kinds(contextName)
 	}
-	kinds, docs := r.kinds(), helm.Documents(rel.Manifest, rel.Namespace)
-	out := make([]helmResource, len(docs))
-	free := make(chan struct{}, helmReads)
-	var wg sync.WaitGroup
-	for i, d := range docs {
-		res := &out[i]
-		*res = helmResource{Kind: d.Kind, APIVersion: d.APIVersion, Namespace: d.Namespace, Name: d.Name, Keep: strings.EqualFold(d.Policy, "keep"), Status: map[string]any{}}
-		gvr, namespace, known := kinds.of(d)
-		if !known {
-			res.State, res.Why = "Unknown", "the cluster does not serve this kind"
-			continue
+	return kindsOf(known)
+}
+
+func (g *helmStates) serves(contextName, gvr string) bool {
+	return slices.ContainsFunc(g.Kinds(contextName), func(k helm.Kind) bool { return k.GVR == gvr })
+}
+
+func (g *helmStates) ListByLabel(ctx context.Context, contextName, gvr, namespace, selector string) ([]map[string]any, error) {
+	if !g.serves(contextName, gvr) {
+		return nil, nil
+	}
+	return g.engineResourceGetter.ListByLabel(ctx, contextName, gvr, namespace, selector)
+}
+
+func (g *helmStates) Exists(ctx context.Context, contextName, gvr, namespace, name string) (bool, error) {
+	obj, err := g.engine.Get(ctx, contextName, gvr, namespace, name)
+	if apierrors.IsNotFound(err) {
+		if g.serves(contextName, gvr) {
+			return false, nil
 		}
-		res.Namespace = namespace
-		free <- struct{}{}
-		wg.Go(func() {
-			defer func() { <-free }()
-			obj, err := r.s.helm.engine.Get(r.ctx, r.id, gvr, namespace, d.Name)
-			switch {
-			case apierrors.IsNotFound(err):
-				res.State = "Missing"
-			case err != nil:
-				res.State, res.Why = "Unknown", plainLine(objectError(err, "it").Error(), 200)
-			default:
-				status, _ := obj["status"].(map[string]any)
-				for _, field := range []string{"phase", "conditions", "statusDisplay", "readyDisplay"} {
-					if v, ok := status[field]; ok {
-						res.Status[field] = v
-					}
-				}
+		err = errNotServed
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	key := [3]string{gvr, namespace, name}
+	if err != nil {
+		if g.why[key] = errNotServed.Error(); !errors.Is(err, errNotServed) {
+			g.why[key] = plainLine(objectError(err, "it").Error(), 200)
+		}
+		return false, err
+	}
+	g.status[key], _ = obj["status"].(map[string]any)
+	return true, nil
+}
+
+// resources are the objects of the latest revision, and what else is marked as the
+// release's, as the cluster has them.
+func (r helmReader) resources() (any, error) {
+	h := r.s.helm
+	states := &helmStates{engineResourceGetter: engineResourceGetter{engine: h.engine, cluster: h.cluster, ctx: r.ctx}, status: map[[3]string]map[string]any{}, why: map[[3]string]string{}}
+	refs, err := h.backend.GetOwnedResources(r.ctx, r.id, r.target.Namespace, r.target.Name, false, states)
+	if err != nil {
+		return nil, &plugin.DataError{Message: plainLine(err.Error(), 300)}
+	}
+	out, missing, unknown := []helmResource{}, 0, 0
+	for _, ref := range refs {
+		key := [3]string{ref.GVR, ref.Namespace, ref.Name}
+		res := helmResource{Kind: ref.Kind, APIVersion: ref.APIVersion, Namespace: ref.Namespace, Name: ref.Name, Keep: strings.EqualFold(ref.ResourcePolicy, "keep"), Status: map[string]any{}}
+		switch {
+		case ref.Unknown:
+			unknown++
+			res.State, res.Why = "Unknown", states.why[key]
+		case !ref.Exists:
+			missing++
+			res.State = "Missing"
+		}
+		for _, field := range []string{"phase", "conditions", "statusDisplay", "readyDisplay"} {
+			if v, ok := states.status[key][field]; ok {
+				res.Status[field] = v
 			}
-		})
+		}
+		out = append(out, res)
 	}
-	wg.Wait()
-	count := map[string]int{}
-	for _, res := range out {
-		count[res.State]++
-	}
-	return map[string]any{"resources": out, "missing": count["Missing"], "unknown": count["Unknown"]}, nil
+	return map[string]any{"resources": out, "missing": missing, "unknown": unknown}, nil
 }
 
 type helmChange struct {
@@ -461,12 +458,14 @@ func (s *PluginService) helmAction(contextName, namespace, name string) *helmAct
 	return nil
 }
 
-// helmCommand is a command on a release: verb and resource are what the user has to
-// be allowed, label names the operation, and run does it and says how it went, also when it was cancelled.
+// helmCommand is a command on a release: verbs on resource are what the user has
+// to be allowed, label names the operation, and run does it and says how it went, also when it was cancelled.
 type helmCommand struct {
-	what, verb, resource string
-	label                func(c *actionCall) string
-	says                 func(c *checkedAction) string
+	what     string
+	verbs    []string
+	resource string
+	label    func(c *actionCall) string
+	says     func(c *checkedAction) string
 	// whole: it cannot be cancelled.
 	whole bool
 	// run ends early once stop did, if it is not whole.
@@ -493,10 +492,12 @@ func (h helmCommand) look(ctx context.Context, s *PluginService, c *checkedActio
 	if a := s.helmAction(id, t.Namespace, t.Name); a != nil && a.Status == ActionRunning {
 		return refusal(RefusedBusy, "klados is not done with this release: %s", a.Label)
 	}
-	if ok, err := s.helm.cluster.CheckAccess(ctx, id, t.Namespace, h.verb, "", h.resource); err != nil {
-		return objectError(err, "what you may do")
-	} else if !ok {
-		return refusal(RefusedPermission, "the cluster does not let you %s %s in %s, which this needs", h.verb, h.resource, called(t.Namespace))
+	for _, verb := range h.verbs {
+		if ok, err := s.helm.cluster.CheckAccess(ctx, id, t.Namespace, verb, "", h.resource); err != nil {
+			return objectError(err, "what you may do")
+		} else if !ok {
+			return refusal(RefusedPermission, "the cluster does not let you %s %s in %s, which this needs", verb, h.resource, called(t.Namespace))
+		}
 	}
 	// What the user was shown was made from this revision.
 	if from, ok := c.act.Effect.Args["from"]; ok {
@@ -568,7 +569,7 @@ func toRevision(c *checkedAction) int {
 }
 
 var helmRollback = helmCommand{
-	what: "rolling back a Helm release", verb: "patch", resource: "secrets", whole: true,
+	what: "rolling back a Helm release", verbs: rollbackVerbs, resource: "secrets", whole: true,
 	label: func(c *actionCall) string {
 		return fmt.Sprintf("Roll back %s to revision %d", c.act.Target.Name, toRevision(c.checkedAction))
 	},
@@ -591,7 +592,7 @@ var helmRollback = helmCommand{
 }
 
 var helmUninstall = helmCommand{
-	what: "uninstalling a Helm release", verb: "delete", resource: "secrets", whole: true,
+	what: "uninstalling a Helm release", verbs: []string{"delete"}, resource: "secrets", whole: true,
 	label: func(c *actionCall) string { return "Uninstall " + c.act.Target.Name },
 	says: func(c *checkedAction) string {
 		return fmt.Sprintf("Has Helm uninstall %s.", called(c.act.Target.Name))
@@ -610,21 +611,26 @@ var helmUninstall = helmCommand{
 }
 
 var helmTest = helmCommand{
-	what: "running Helm tests", verb: "create", resource: "pods",
+	what: "running Helm tests", verbs: []string{"create"}, resource: "pods",
 	label: func(c *actionCall) string { return "Test " + c.act.Target.Name },
 	says: func(c *checkedAction) string {
 		return fmt.Sprintf("Has Helm create the test pods of %s, and wait until they are done. They stay, unless the chart says else.", called(c.act.Target.Name))
 	},
 	run: func(ctx, stop context.Context, h *HelmService, c *actionCall, t *ui.Ref) (string, string, error) {
 		res, err := h.Test(ctx, c.Context, t.Namespace, t.Name, HelmTestOpts{Timeout: int(helmTime.Seconds()), Stop: stop})
-		if err != nil && stop.Err() != nil && ctx.Err() == nil {
+		if stop.Err() != nil && ctx.Err() == nil {
 			if left := h.CleanupTestPods(ctx, c.Context, t.Namespace, t.Name); left != nil {
-				return "Cancelled. Its pods may still run: " + plainLine(left.Error(), 300), res.Logs, err
+				return "Cancelled. Its pods may still run: " + plainLine(left.Error(), 300), res.Logs, context.Canceled
 			}
-			return "Cancelled, and its pods deleted", res.Logs, err
+			return "Cancelled, and its pods deleted", res.Logs, context.Canceled
 		}
-		if err != nil {
+		switch {
+		case err != nil:
 			return "", res.Logs, err
+		case res.Phase == "Failure":
+			return "", res.Logs, errors.New("a test failed")
+		case res.Phase == "None":
+			return "", "", errors.New("the release has no tests")
 		}
 		return "The tests passed", res.Logs, nil
 	},

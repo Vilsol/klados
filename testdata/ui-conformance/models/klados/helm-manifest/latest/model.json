@@ -17,6 +17,7 @@
           "type": "select",
           "label": "Revision",
           "value": "4",
+          "required": true,
           "options": [
             {
               "value": "4",
@@ -49,7 +50,7 @@
           "t": "action",
           "k": "3:show",
           "id": "show",
-          "label": "Show the values of 1 Secret",
+          "label": "Show what its Secrets hold",
           "kind": "dialog",
           "intent": "default",
           "icon": "eye",
@@ -65,7 +66,7 @@
       "t": "code",
       "k": "4",
       "title": "manifest.yaml",
-      "text": "# Source: web/templates/secret.yaml\napiVersion: v1\ndata:\n  password: •••••••• (2)\nkind: Secret\nmetadata:\n  name: web\n---\n# Source: web/templates/config.yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: web\ndata:\n  tier: front",
+      "text": "# Source: web/templates/secret.yaml\napiVersion: v1\ndata:\n  password: ••••••••\nkind: Secret\nmetadata:\n  name: web\n---\n# Source: web/templates/config.yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: web\ndata:\n  tier: front",
       "language": "yaml",
       "maxLines": 200
     }
