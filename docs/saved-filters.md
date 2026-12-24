@@ -14,7 +14,7 @@ type SavedFilter struct {
 }
 ```
 
-Each filter is a named preset combining any of: label selectors, annotation selectors, and a text search string. All fields are optional except `Name`.
+Each filter is a named preset combining any of: label selectors, annotation selectors, and the text of the search box. All fields are optional except `Name`. What is saved from a list is in `search` alone, as it was typed; labels and annotations of their own come from the settings page, a hand edit and builds before 2026-12-24.
 
 ## Storage
 
@@ -53,6 +53,12 @@ for gvr, filters := range cluster.SavedFilters {
     r.SavedFilters[gvr] = append(r.SavedFilters[gvr], CloneSavedFilters(filters)...)
 }
 ```
+
+Until 2026-12-24 the web app wrote the merged list into the scope that a filter was
+saved for, so that `config.json` may have a filter twice. `config.Load` drops what is
+in one list twice, and from a cluster's list what all clusters have (`dropFilterCopies`);
+the file loses it with the next save. Filters that spread from one cluster to all stay
+there: nothing tells them from those that were saved for all.
 
 ## Backend RPCs
 
@@ -93,13 +99,14 @@ interface SavedFilter {
 The bookmark button in the toolbar of a list (`SavedFilterDropdown.svelte`) offers the
 filters of the kind, each with its text. A click puts that text into the search, which
 the user can then change: a filter is a preset and locks nothing.
-`frontend/src/lib/search/serialize.ts` turns a filter into the text (`l:app=web`,
-`ann:key=value`, then `search`) and back.
+`frontend/src/lib/search/serialize.ts` turns a filter into the text: `l:app=web`,
+`ann:"note=two words"`, then `search`. The native client's `search.Saved` writes the
+same, and `saved` in `testdata/search/cases.json` has what both must give.
 
-"Save current filter" asks for a name and for the scope, this cluster or all. Terms
-that are neither a label nor an annotation with a value (`name:`, `namespace:`,
-`column:`, what is negated) are kept in `search` as they were typed. The cross at a
-filter deletes every filter of that name, in both scopes.
+"Save current filter" asks for a name and for the scope, this cluster or all, reads the
+filters of that scope and writes them back with the new one. Both scopes may have a
+filter of one name: the list shows the one of all clusters first, and the cross deletes
+the one it is at.
 
 ## Settings UI
 

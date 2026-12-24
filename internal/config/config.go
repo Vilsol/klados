@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 
 	"github.com/Vilsol/klados/internal/statefile"
 	"github.com/Vilsol/slox"
@@ -186,6 +187,35 @@ type SavedFilter struct {
 	Labels      map[string]string `json:"labels,omitempty"`
 	Annotations map[string]string `json:"annotations,omitempty"`
 	Search      string            `json:"search,omitempty"`
+}
+
+// dropFilterCopies removes what the web app did until December 2026: saving a
+// filter wrote those of all clusters and those of the cluster into the chosen
+// one of the two lists, so that a list showed them twice. Which of the two a
+// copy was saved for is not known, so that of all clusters stays.
+func (c *Config) dropFilterCopies() {
+	without := func(lists map[string][]SavedFilter, all map[string][]SavedFilter) {
+		for gvr, filters := range lists {
+			var kept []SavedFilter
+			for _, f := range filters {
+				same := func(o SavedFilter) bool {
+					return o.Name == f.Name && o.Search == f.Search && maps.Equal(o.Labels, f.Labels) && maps.Equal(o.Annotations, f.Annotations)
+				}
+				if !slices.ContainsFunc(kept, same) && !slices.ContainsFunc(all[gvr], same) {
+					kept = append(kept, f)
+				}
+			}
+			if lists[gvr] = kept; len(kept) == 0 {
+				delete(lists, gvr)
+			}
+		}
+	}
+	without(c.SavedFilters, nil)
+	for _, cp := range c.Clusters {
+		if cp != nil {
+			without(cp.SavedFilters, c.SavedFilters)
+		}
+	}
 }
 
 type SavedPortForward struct {
@@ -388,6 +418,7 @@ func load(detached bool) (*Config, error) {
 		if reflect.ValueOf(cfg.VolumeBrowser).IsZero() { // a file from before there was one
 			cfg.VolumeBrowser = defaultVolumeBrowser()
 		}
+		cfg.dropFilterCopies()
 		cfg.raw = data
 		cfg.checkVersion(p)
 	}
