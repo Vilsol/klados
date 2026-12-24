@@ -33,9 +33,12 @@ func stateFiles() []string {
 // crashAt runs run and records the state files as they were just before
 // its write number n (1-based): what a crash there leaves on disk. It
 // returns how many writes run made, and whether n was reached.
-func crashAt(t *testing.T, n int, run func()) (writes int, snapshot map[string][]byte) {
+func crashAt(t *testing.T, n int, run func()) (int, map[string][]byte) {
 	t.Helper()
+	// The debounced save of the session may be in the hook while run returns.
 	var mu sync.Mutex
+	var writes int
+	var snapshot map[string][]byte
 	statefile.SetBeforeWrite(func(string) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -53,6 +56,8 @@ func crashAt(t *testing.T, n int, run func()) (writes int, snapshot map[string][
 	t.Cleanup(func() { statefile.SetBeforeWrite(nil) })
 	run()
 	statefile.SetBeforeWrite(nil)
+	mu.Lock()
+	defer mu.Unlock()
 	return writes, snapshot
 }
 
