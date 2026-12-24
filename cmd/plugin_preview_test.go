@@ -14,6 +14,7 @@ import (
 	"github.com/MarvinJWendt/testza"
 
 	"github.com/Vilsol/klados/internal/plugin/author"
+	"github.com/Vilsol/klados/internal/testenv"
 )
 
 const shopPod = "{apiVersion: v1, kind: Pod, metadata: {name: web, namespace: shop}, status: {phase: Running}}\n"
@@ -89,6 +90,46 @@ func TestPluginPreview_Serve(t *testing.T) {
 	}
 	testza.AssertContains(t, get("api/about"), `"label":"The pod"`)
 	_ = resp.Body.Close()
+	cancel()
+	testza.AssertNoError(t, <-done)
+}
+
+// saves is somebody who saves a file as soon as they are told where the page is.
+type saves struct {
+	io.Writer
+	file func()
+}
+
+func (s saves) Write(p []byte) (int, error) {
+	s.file()
+	return s.Writer.Write(p)
+}
+
+func TestPluginPreview_ServeMissesNoChange(t *testing.T) {
+	webAssets = fstest.MapFS{"preview/index.html": {Data: []byte("the page")}}
+	t.Cleanup(func() { webAssets = nil })
+	dir := folder(t, podPlugin(`"get"`))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	r, w := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		done <- execute(ctx, newPluginPreviewCmd(), saves{w, func() {
+			write(t, filepath.Join(dir, "ui/pod.yaml"), strings.Replace(podTab, "label: Pod", "label: The pod", 1))
+		}}, dir, "--serve=127.0.0.1:0")
+	}()
+	line, err := bufio.NewReader(r).ReadString('\n')
+	testza.AssertNoError(t, err)
+	testenv.Eventually(t, "the change", func() bool {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, strings.Fields(line)[0]+"api/about", nil)
+		testza.AssertNoError(t, err)
+		resp, err := http.DefaultClient.Do(req)
+		testza.AssertNoError(t, err)
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		testza.AssertNoError(t, err)
+		return strings.Contains(string(body), `"label":"The pod"`)
+	})
 	cancel()
 	testza.AssertNoError(t, <-done)
 }

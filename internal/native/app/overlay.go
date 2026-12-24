@@ -91,6 +91,13 @@ func (a *App) togglePalette(w *gui.Window) {
 	a.openOverlay(w, overlay{kind: overPalette, palette: a.sh.OpenPalette(a.offered(w))})
 }
 
+// reoffer gives the palette, if it is open, what there is to do by now.
+func (a *App) reoffer(w *gui.Window) {
+	if o := a.overlay; o.kind == overPalette && !o.palette.Only && !o.palette.ClustersOnly {
+		o.palette.SetCommands(a.offered(w))
+	}
+}
+
 func (a *App) openSwitcher(w *gui.Window) {
 	a.openOverlay(w, overlay{kind: overPalette, palette: a.sh.OpenSwitcher()})
 }

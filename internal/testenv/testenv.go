@@ -3,6 +3,7 @@
 package testenv
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -22,7 +23,20 @@ func run(m *testing.M) int {
 	}
 	defer os.RemoveAll(home)
 	Isolate(home)
+	if err := sharePlugins(os.Getenv("KLADOS_TEST_WASM")); err != nil {
+		panic(err)
+	}
 	return m.Run()
+}
+
+// sharePlugins keeps the compiled plugins in dir for every test binary that is
+// told of it: with the race detector each takes half a minute to compile.
+func sharePlugins(dir string) error {
+	if dir == "" {
+		return nil
+	}
+	cache := filepath.Join(xdg.CacheHome, "klados")
+	return errors.Join(os.MkdirAll(dir, 0o700), os.MkdirAll(cache, 0o700), os.Symlink(dir, filepath.Join(cache, "wasm")))
 }
 
 // Isolate points HOME, the XDG base directories and the kubeconfig defaults at

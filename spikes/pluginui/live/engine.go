@@ -16,7 +16,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"time"
 
 	"github.com/Vilsol/slox"
@@ -27,6 +26,7 @@ import (
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/server"
 	"github.com/Vilsol/klados/internal/session"
+	"github.com/Vilsol/klados/spikes/pluginui/plugins"
 )
 
 // FakeContext matches cmd.FakeContext.
@@ -58,8 +58,7 @@ type Options struct {
 
 // srcDir is this package's directory.
 func srcDir() string {
-	_, self, _, _ := runtime.Caller(0)
-	return filepath.Dir(self)
+	return filepath.Join(plugins.Spike(), "live")
 }
 
 // BuildGuest compiles guest/ for wasip1 into out with the go on PATH.

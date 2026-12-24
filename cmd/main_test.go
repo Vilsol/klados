@@ -9,6 +9,7 @@ import (
 
 	"github.com/MarvinJWendt/testza"
 
+	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/testenv"
 )
 
@@ -16,6 +17,7 @@ import (
 const asKlados = "KLADOS_TEST_IS_KLADOS"
 
 func TestMain(m *testing.M) {
+	_ = plugin.SetCompilationCacheDir(os.Getenv("KLADOS_TEST_WASM"))
 	if os.Getenv(asKlados) != "" {
 		root := newRoot(embed.FS{})
 		root.SetOut(os.NewFile(3, "stdout"))

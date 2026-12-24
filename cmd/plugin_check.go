@@ -77,10 +77,11 @@ The exit status is 0 when the plugin is in order (warnings do not count without
 			if !watch {
 				return run()
 			}
-			return onEveryChange(cmd.Context(), args[0], func() {
+			return onEveryChange(cmd.Context(), args[0], func() error {
 				if err := run(); err != nil && !errors.Is(err, exitProblems) {
 					fmt.Fprintln(cmd.ErrOrStderr(), err)
 				}
+				return nil
 			})
 		},
 	}
@@ -90,9 +91,9 @@ The exit status is 0 when the plugin is in order (warnings do not count without
 	return cmd
 }
 
-// onEveryChange runs fn now and after each change in dir, until ctx is over or the
-// user interrupts it.
-func onEveryChange(ctx context.Context, dir string, fn func()) error {
+// onEveryChange runs fn now and after each change in dir, also one that comes
+// while fn runs, until fn fails, ctx is over or the user interrupts it.
+func onEveryChange(ctx context.Context, dir string, fn func() error) error {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	changed := make(chan struct{}, 1)
@@ -107,7 +108,9 @@ func onEveryChange(ctx context.Context, dir string, fn func()) error {
 	}
 	defer w.Stop()
 	for {
-		fn()
+		if err := fn(); err != nil {
+			return err
+		}
 		select {
 		case <-ctx.Done():
 			return nil

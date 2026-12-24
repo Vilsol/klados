@@ -1,4 +1,12 @@
+import {configure} from "@testing-library/svelte";
 import {afterAll, vi} from "vitest";
+
+// Of a wait that something hangs in; the default, a second, is over at once on
+// a busy machine.
+const patience = 20_000;
+configure({asyncUtilTimeout: patience});
+const {waitFor} = vi;
+vi.waitFor = (callback, options) => waitFor(callback, typeof options === "number" ? options : {timeout: patience, ...options});
 
 // bits-ui resets body styles on a 24ms timer after the last dialog unmounts;
 // let it fire before jsdom is torn down, or it throws "document is not defined".

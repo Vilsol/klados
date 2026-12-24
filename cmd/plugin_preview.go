@@ -236,26 +236,33 @@ func servePreview(cmd *cobra.Command, dir string, f previewFlags) error {
 	}
 	defer back()
 	ctx := quiet(cmd, f.logs)
-	srv, err := author.NewServer(page, func() (*author.Preview, *plugin.Report, error) { return loadPreview(ctx, dir, f) })
-	if err != nil {
-		return err
-	}
-	defer srv.Close()
-	listener, err := author.Listen(ctx, f.serve)
-	if err != nil {
-		return unreadable{err}
-	}
-	web := &http.Server{Handler: srv.Handler(listener.Addr()), ReadHeaderTimeout: 10 * time.Second}
-	defer web.Close()
-	failed := make(chan error, 1)
-	go func() { failed <- web.Serve(listener) }()
-	fmt.Fprintf(cmd.OutOrStdout(), "http://%s/  (Ctrl+C ends it)\n", listener.Addr())
-	first := true
-	if err := onEveryChange(ctx, dir, func() {
-		if !first {
-			srv.Reload()
+	var srv *author.Server
+	web := &http.Server{ReadHeaderTimeout: 10 * time.Second}
+	defer func() {
+		_ = web.Close()
+		if srv != nil {
+			srv.Close()
 		}
-		first = false
+	}()
+	failed := make(chan error, 1)
+	if err := onEveryChange(ctx, dir, func() error {
+		if srv != nil {
+			srv.Reload()
+			return nil
+		}
+		s, err := author.NewServer(page, func() (*author.Preview, *plugin.Report, error) { return loadPreview(ctx, dir, f) })
+		if err != nil {
+			return err
+		}
+		srv = s
+		listener, err := author.Listen(ctx, f.serve)
+		if err != nil {
+			return unreadable{err}
+		}
+		web.Handler = srv.Handler(listener.Addr())
+		go func() { failed <- web.Serve(listener) }()
+		fmt.Fprintf(cmd.OutOrStdout(), "http://%s/  (Ctrl+C ends it)\n", listener.Addr())
+		return nil
 	}); err != nil {
 		return err
 	}

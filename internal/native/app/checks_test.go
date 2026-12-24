@@ -303,6 +303,7 @@ func TestChecks30And35(t *testing.T) {
 	u.click("item", pod(3))
 	u.press("Ctrl+K")
 	u.types("yaml of the object in the bottom")
+	u.sees("item", "Show the YAML of the object in the bottom panel, too…")
 	u.press("Enter")
 	u.isAt("textarea", "YAML of Pod "+pod(3))
 	u.sees("tab", "YAML of "+secret+", Secret, prod")

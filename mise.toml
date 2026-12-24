@@ -17,6 +17,12 @@ buf = "1.73.0"
 pnpm = "10.33.0"
 go = "1.26.12"
 
+# What go compiles does not depend on where the repository is, so its worktrees
+# share the build cache. Release builds have the flag already; a debugger wants
+# the paths (GOFLAGS= dlv ...).
+[env]
+GOFLAGS = "-trimpath"
+
 # PLUGIN_TYPES_OUT writes the files below another directory (ci:plugin-types).
 # go-jsonschema is not a [tools] entry: mise links a Go tool against the C
 # library of the machine that installs it, and on NixOS the binary stops
@@ -312,28 +318,15 @@ run = [
 # Each test package isolates itself via internal/testenv. As a backstop the
 # tests also run under a throwaway HOME, and anything they leave there besides
 # the go command's own telemetry means a package escaped that isolation.
-# The timeout is per package and there to catch hangs: internal/plugin takes
-# about 5 minutes on a quiet machine and passes Go's default 10 on a busy one.
+# The race detector makes compiling a plugin ten times slower, so the first
+# command does it without, for all of them.
 [tasks."ci:go-test"]
 description = "Go unit tests with the race detector, in a sandboxed HOME"
 depends = ["generate:proto", "ci:embed-placeholder"]
-run = '''
-#!/usr/bin/env bash
-set -euo pipefail
-export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOPATH="$(go env GOPATH)"
-sandbox="$(mktemp -d)"
-trap 'rm -rf "$sandbox"' EXIT
-env -u KUBECONFIG -u DOCKER_CONFIG HOME="$sandbox" \
-  XDG_CONFIG_HOME="$sandbox/.config" XDG_STATE_HOME="$sandbox/.local/state" \
-  XDG_DATA_HOME="$sandbox/.local/share" XDG_CACHE_HOME="$sandbox/.cache" \
-  go test -race -timeout 20m ./...
-leaks="$(find "$sandbox" -mindepth 1 -not -path "$sandbox/.config" -not -path "$sandbox/.config/go" -not -path "$sandbox/.config/go/*")"
-if [ -n "$leaks" ]; then
-  echo "Go tests wrote to the user's HOME/XDG directories; give the package a TestMain calling testenv.Main:" >&2
-  echo "$leaks" >&2
-  exit 1
-fi
-'''
+run = [
+  "KLADOS_TEST_WASM=$PWD/bin/test-wasm CGO_ENABLED=0 go test -count=1 -run '^(TestHostAPISchema|TestOldABIPluginFailsAtLoad)$' ./internal/plugin",
+  "internal/testenv/gotest.sh 'internal/plugin=3 internal/services=4 internal/server=2 cmd=2' ./...",
+]
 
 # Not part of ci. klados against a genuine kube-apiserver and etcd, which the
 # tests start on loopback and stop (internal/cluster/realapi): what the fake API
@@ -455,18 +448,21 @@ depends = ["generate:proto"]
 wait_for = ["native:build"]
 run = '''
 #!/usr/bin/env bash
-set -euo pipefail
-export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOPATH="$(go env GOPATH)" GOMAXPROCS="${GOMAXPROCS:-6}" CGO_ENABLED=1
+set -uo pipefail
+export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOPATH="$(go env GOPATH)" GOMAXPROCS="${GOMAXPROCS:-6}"
 sandbox="$(mktemp -d)"; trap 'rm -rf "$sandbox"' EXIT
 sb() { env -u KUBECONFIG -u DISPLAY -u WAYLAND_DISPLAY HOME="$sandbox" XDG_CONFIG_HOME="$sandbox/.config" \
   XDG_STATE_HOME="$sandbox/.local/state" XDG_DATA_HOME="$sandbox/.local/share" XDG_CACHE_HOME="$sandbox/.cache" \
   DBUS_SESSION_BUS_ADDRESS="unix:path=$sandbox/no-bus" "$@"; }
-sb go test -race -timeout 10m ./internal/ui/...
+bad=0
+internal/testenv/gotest.sh '' ./internal/ui/... || bad=1
 cd internal/native
-sb go test -race -timeout 20m -modfile "$(./gogui.sh)" ./... # ./app alone takes ten on a busy machine
+modfile="$(./gogui.sh)" || exit 1
+../testenv/gotest.sh 'app=4 widgets/list=2' -modfile="$modfile" ./... || bad=1
 # 100,000 pods, which would take the race detector minutes; as native:build
 # does it, without cgo, so little is compiled again.
-CGO_ENABLED=0 sb go test -timeout 5m -modfile "$(./gogui.sh)" -run '^TestChecks1To5$' ./app
+CGO_ENABLED=0 sb go test -timeout 5m -modfile "$modfile" -run '^TestChecks1To5$' ./app || bad=1
+exit $bad
 '''
 
 # Build times are those of the CPU; what a GPU does with a frame is not in them.
@@ -567,7 +563,7 @@ dir = "spikes/pluginui"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOMAXPROCS=6 GOFLAGS=-p=6
+export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOMAXPROCS=6 GOFLAGS="-trimpath -p=6"
 sandbox="$(mktemp -d)"; trap 'rm -rf "$sandbox"' EXIT
 sb() { env -u KUBECONFIG -u DISPLAY -u WAYLAND_DISPLAY HOME="$sandbox" XDG_CONFIG_HOME="$sandbox/.config" \
   XDG_STATE_HOME="$sandbox/.local/state" XDG_DATA_HOME="$sandbox/.local/share" XDG_CACHE_HOME="$sandbox/.cache" \

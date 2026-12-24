@@ -40,9 +40,7 @@ func (a *App) followPlugins(w *gui.Window) {
 	a.added.away = map[string]bool{}
 	a.plugins = plugins.Follow(a.ctx, a.b, func() {
 		a.sh.PluginsChanged()
-		if o := a.overlay; o.kind == overPalette && !o.palette.Only && !o.palette.ClustersOnly {
-			o.palette.SetCommands(a.offered(w))
-		}
+		a.reoffer(w)
 		a.changed(w)
 	})
 	a.createForms = func(gvr string) (out []createForm) {

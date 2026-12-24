@@ -12,6 +12,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
+	"github.com/Vilsol/klados/internal/testenv"
 )
 
 // What the arguments of data sources cost is a part of what the template costs:
@@ -284,9 +285,7 @@ func TestLongDecodeHoldsUpNoOtherPlugin(t *testing.T) {
 	list.mu.Lock()
 	before := w.m.evaluations.Load()
 	w.views.View("apps.v1.deployments").Set(realtimetest.Rec("d1", "one", 1, 1))
-	for w.m.evaluations.Load() == before {
-		time.Sleep(time.Millisecond)
-	}
+	testenv.Eventually(t, "the panel to be computed again", func() bool { return w.m.evaluations.Load() != before })
 	time.Sleep(20 * time.Millisecond)
 	req := tab("t", "web")
 	req.Plugin = "other"

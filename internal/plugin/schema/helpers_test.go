@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -17,14 +16,14 @@ import (
 	k8syaml "sigs.k8s.io/yaml"
 )
 
-// repoRoot is the module root, from this file's location.
+// repoRoot is the module root: a test runs in its package's folder.
 func repoRoot(t *testing.T) string {
 	t.Helper()
-	_, self, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("no caller")
+	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
 	}
-	return filepath.Join(filepath.Dir(self), "..", "..", "..")
+	return root
 }
 
 var (

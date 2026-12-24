@@ -251,7 +251,7 @@ func (u *user) compiled(role, says string) {
 	u.patience = 5 * time.Minute
 	u.until("the plugin's program", func() bool {
 		return slices.ContainsFunc(u.look(), func(h thing) bool {
-			return h.role == role && strings.Contains(h.Value+h.Description, says)
+			return h.role == role && strings.Contains(h.Label+h.Value+h.Description, says)
 		})
 	})
 	u.patience = was

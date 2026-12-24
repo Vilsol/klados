@@ -234,7 +234,7 @@ func TestOperation_AfterTheAnswer(t *testing.T) {
 	got := make(chan ActionResult, 1)
 	go func() { got <- d.svc.RunAction(context.Background(), req) }()
 	<-arrived
-	d.outage.Refuse()
+	d.outage.Silence() // the plugin still waits when the click is answered
 	res := <-got
 	testza.AssertEqual(t, ActionFailed, res.Status, res.Message)
 	close(release)
@@ -245,7 +245,7 @@ func TestOperation_AfterTheAnswer(t *testing.T) {
 		testza.AssertNoError(t, err)
 	}
 	testza.AssertEqual(t, 0, len(d.svc.Operations()))
-	testza.AssertEqual(t, 0, len(d.api.writes))
+	testza.AssertEqual(t, 0, len(d.api.allSent()))
 }
 
 func TestOperation_SaysNoMoreThanItMay(t *testing.T) {

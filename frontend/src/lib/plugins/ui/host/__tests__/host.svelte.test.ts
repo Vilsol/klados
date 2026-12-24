@@ -1,7 +1,7 @@
-import {configure, fireEvent, render, screen, waitFor, within} from "@testing-library/svelte";
+import {fireEvent, render, screen, waitFor, within} from "@testing-library/svelte";
 import {EditorView} from "@codemirror/view";
 import {tick} from "svelte";
-import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from "vitest";
+import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {bottomPanelStore} from "$lib/stores/bottom-panel.svelte";
 import {clusterStore} from "$lib/stores/cluster.svelte";
 import type {Block, PanelModel} from "../../model";
@@ -28,8 +28,6 @@ vi.mock("@xterm/xterm", () => ({
 vi.mock("@xterm/addon-fit", () => ({FitAddon: class { fit = vi.fn(); }}));
 vi.mock("@xterm/addon-clipboard", () => ({ClipboardAddon: class {}}));
 
-configure({asyncUtilTimeout: 5000});
-vi.setConfig({testTimeout: 30_000});
 
 const byContext = new Map<string, FixtureCluster>();
 installClusters(byContext);
@@ -59,7 +57,8 @@ function serve(fixture: ClusterFixture = {}) {
   cluster = new FixtureCluster({objects: {[PODS]: [pod("web-1"), pod("web-2")]}, ...fixture});
   byContext.set("k1", cluster);
 }
-beforeAll(warm, 120_000);
+// Loaded here, where no test or hook has to be done in time.
+await warm();
 beforeEach(() => serve());
 afterEach(() => {
   cluster.close();

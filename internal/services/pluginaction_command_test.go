@@ -34,7 +34,7 @@ func guestWasm(t *testing.T) []byte {
 	guest.once.Do(func() {
 		dir := filepath.Join(xdg.CacheHome, "guest") // testenv's
 		testza.AssertNoError(t, os.MkdirAll(dir, 0o755))
-		testza.AssertNoError(t, plugin.SetCompilationCacheDir(filepath.Join(dir, "compiled")))
+		testza.AssertNoError(t, plugin.SetCompilationCacheDir(filepath.Join(xdg.CacheHome, "klados", "wasm")))
 		buildGuest(t, "guest", filepath.Join(dir, "plugin.wasm"))
 		var err error
 		guest.wasm, err = os.ReadFile(filepath.Join(dir, "plugin.wasm"))

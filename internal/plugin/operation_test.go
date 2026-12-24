@@ -276,6 +276,25 @@ func TestOperationDoesNotOutliveItsPlugin(t *testing.T) {
 	})
 }
 
+// What an operation came to is noted before klados ends.
+func TestOperationsWaitForWhoIsToldOfTheEnd(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		o := plugin.NewOperations()
+		noted := false
+		run := follow("a", &steps{began: time.Now(), answer: func(context.Context, plugin.ActionCall) (plugin.ActionAnswer, error) {
+			return plugin.ActionAnswer{Message: "done"}, nil
+		}}).OperationRun
+		run.Ended = func(plugin.ActionAnswer, error) {
+			time.Sleep(time.Minute)
+			noted = true
+		}
+		o.Start(t.Context(), run)
+		time.Sleep(10 * time.Second)
+		o.Close()()
+		testza.AssertTrue(t, noted)
+	})
+}
+
 // When its cluster is gone the plugin still hears of it, and can write nothing.
 func TestOperationWhoseClusterGoes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

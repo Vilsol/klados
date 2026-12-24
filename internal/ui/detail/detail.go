@@ -65,6 +65,9 @@ func (f *Followed) State(down bool) (Phase, string) {
 		}
 		return message
 	}
+	if down && (f.status.State == realtime.StateDisconnected || f.status.State == realtime.StateError) {
+		return Behind, disconnected // why is said of the connection
+	}
 	switch f.status.State {
 	case realtime.StateForbidden:
 		return Refused, or("You are not allowed to read this object")

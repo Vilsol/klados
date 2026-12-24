@@ -17,6 +17,7 @@ import (
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 	"github.com/Vilsol/klados/internal/services"
+	"github.com/Vilsol/klados/internal/testenv"
 )
 
 func (w *world) knows(st realtime.PanelState) bool {
@@ -312,9 +313,7 @@ func TestKeptStatesAreBoundedInMemory(t *testing.T) {
 		req.Host.Locale = fmt.Sprintf("en-x-%d", i)
 		p, err := w.m.Open(t.Context(), req, func() {})
 		testza.AssertNoError(t, err)
-		for p.Current().Status != realtime.PanelLive {
-			time.Sleep(100 * time.Microsecond)
-		}
+		testenv.Eventually(t, "the panel", func() bool { return p.Current().Status == realtime.PanelLive })
 		model = len(p.Current().Model)
 		p.Close()
 	}
