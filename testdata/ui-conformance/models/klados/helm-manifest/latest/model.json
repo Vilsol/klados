@@ -42,33 +42,39 @@
       "inputRev": 0
     },
     {
-      "t": "actions",
-      "k": "3",
-      "align": "start",
-      "actions": [
+      "t": "group",
+      "k": "1",
+      "blocks": [
         {
-          "t": "action",
-          "k": "3:show",
-          "id": "show",
-          "label": "Show what its Secrets hold",
-          "kind": "dialog",
-          "intent": "default",
-          "icon": "eye",
-          "mutates": false,
-          "dialog": "shown",
-          "params": {
-            "revision": "4"
-          }
+          "t": "actions",
+          "k": "1.2",
+          "align": "start",
+          "actions": [
+            {
+              "t": "action",
+              "k": "1.2:show",
+              "id": "show",
+              "label": "Show what its Secrets hold",
+              "kind": "dialog",
+              "intent": "default",
+              "icon": "eye",
+              "mutates": false,
+              "dialog": "shown",
+              "params": {
+                "revision": "4"
+              }
+            }
+          ]
+        },
+        {
+          "t": "code",
+          "k": "1.3",
+          "title": "manifest.yaml",
+          "text": "# Source: web/templates/secret.yaml\napiVersion: v1\ndata:\n  password: ••••••••\nkind: Secret\nmetadata:\n  name: web\n---\n# Source: web/templates/config.yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: web\ndata:\n  tier: front",
+          "language": "yaml",
+          "maxLines": 200
         }
       ]
-    },
-    {
-      "t": "code",
-      "k": "4",
-      "title": "manifest.yaml",
-      "text": "# Source: web/templates/secret.yaml\napiVersion: v1\ndata:\n  password: ••••••••\nkind: Secret\nmetadata:\n  name: web\n---\n# Source: web/templates/config.yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: web\ndata:\n  tier: front",
-      "language": "yaml",
-      "maxLines": 200
     }
   ]
 }

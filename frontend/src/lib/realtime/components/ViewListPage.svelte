@@ -220,15 +220,17 @@
       {/if}
     {/if}
     <div class="flex-1"></div>
-    <button
-      type="button"
-      onclick={() => globalCreateStore.openDialog({context: ctxName, gvr})}
-      class="flex items-center gap-1 text-xs px-2.5 py-1 rounded border border-border hover:bg-surface-hover transition-colors"
-      title="Create resource"
-    >
-      <Plus size={12} />
-      Create
-    </button>
+    {#if !descriptor?.isVirtual}
+      <button
+        type="button"
+        onclick={() => globalCreateStore.openDialog({context: ctxName, gvr})}
+        class="flex items-center gap-1 text-xs px-2.5 py-1 rounded border border-border hover:bg-surface-hover transition-colors"
+        title="Create resource"
+      >
+        <Plus size={12} />
+        Create
+      </button>
+    {/if}
   </div>
 
   <PluginBanners context={ctxName} {gvr} aimed={pointing.aimed} />

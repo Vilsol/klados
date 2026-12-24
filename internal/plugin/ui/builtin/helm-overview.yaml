@@ -12,6 +12,7 @@ let:
   status: "self.?spec.?status.orValue('')"
   action: "data.helm.?action.orValue(null)"
   latest: "data.helm.revisions[?0].?description.orValue('')"
+  word: "{'deployed': 'Deployed', 'failed': 'Failed', 'superseded': 'Superseded', 'uninstalled': 'Uninstalled', 'uninstalling': 'Uninstalling', 'pending-install': 'Pending Install', 'pending-upgrade': 'Pending Upgrade', 'pending-rollback': 'Pending Rollback'}[?let.status].orValue(let.status)"
   gone: "let.status == 'uninstalled'"
 blocks:
   - when: "sources.helm.state != 'pending' && sources.helm.failed"
@@ -45,7 +46,7 @@ blocks:
         - when: "(let.status.startsWith('pending-') || let.status == 'uninstalling') && (let.action == null || let.action.status != 'running')"
           callout:
             tone: warn
-            title: "Helm is in the middle of an action: ${status.statusDisplay}"
+            title: "Helm is in the middle of an action: ${let.word}"
             body: "It began ${time(spec.deployedAt)}. If nothing runs any more, Helm was interrupted, and refuses an upgrade until the release is rolled back to a revision that was deployed${data.helm.worked > 0 ? ', such as ' + string(data.helm.worked) : ''}."
   - when: let.gone
     callout:
@@ -54,7 +55,7 @@ blocks:
       body: Only its history is left. A rollback to one of its revisions installs it again.
   - fields:
       items:
-        - {label: Status, value: {badge: status.statusDisplay, tone: toneOf(status.statusDisplay)}}
+        - {label: Status, value: {badge: let.word, tone: toneOf(let.word)}}
         - {label: Revision, value: {number: spec.revision}}
         - {label: Chart, value: "spec.chart + ' ' + spec.chartVersion"}
         - {label: App version, value: spec.appVersion}

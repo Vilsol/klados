@@ -37,7 +37,7 @@ const (
 )
 
 // helmFunctions are those of them that an action makes out of date.
-var helmFunctions = []string{"helmRelease", "helmResources"}
+var helmFunctions = []string{"helmRelease", "helmResources", "helmFailed"}
 
 // SetHelm gives klados' own templates the Helm releases.
 func (s *PluginService) SetHelm(h *HelmService) { s.helm = h }
@@ -80,6 +80,31 @@ type helmAction struct {
 	Result string       `json:"result"`
 	Ended  time.Time    `json:"ended,omitzero"`
 	Log    string       `json:"log"`
+}
+
+// helmFailed is what the page of a cluster says of releases that failed, in some
+// namespaces or in all: how many, and the names of the first.
+func (f appFunctions) helmFailed(ctx context.Context, c plugin.DataCall) (any, error) {
+	const named = 5
+	var args struct{ Namespaces []string }
+	_ = json.Unmarshal(c.Args, &args)
+	if f.s.helm == nil {
+		return nil, &plugin.DataError{Message: "there is no Helm"}
+	}
+	failed, err := f.s.helm.failed(cluster.ReadsOnly(cluster.FailFast(ctx)), c.Context)
+	if err != nil {
+		return nil, &plugin.DataError{Message: plainLine(objectError(err, "the Secrets of Helm releases").Error(), 300)}
+	}
+	count, names := 0, []string{}
+	for _, r := range failed {
+		if len(args.Namespaces) > 0 && !slices.Contains(args.Namespaces, r.Namespace) {
+			continue
+		}
+		if count++; count <= named {
+			names = append(names, r.Name)
+		}
+	}
+	return map[string]any{"count": count, "names": names}, nil
 }
 
 func (f appFunctions) helm(ctx context.Context, c plugin.DataCall) (any, error) {
@@ -499,15 +524,17 @@ func (h helmCommand) look(ctx context.Context, s *PluginService, c *checkedActio
 			return refusal(RefusedPermission, "the cluster does not let you %s %s in %s, which this needs", verb, h.resource, called(t.Namespace))
 		}
 	}
+	latest, err := helmReader{s, ctx, id, &plugin.Target{GVR: t.GVR, Namespace: t.Namespace, Name: t.Name}}.at("")
+	if err != nil {
+		return refusal(RefusedObject, "%s", err)
+	}
 	// What the user was shown was made from this revision.
-	if from, ok := c.act.Effect.Args["from"]; ok {
-		latest, err := helmReader{s, ctx, id, &plugin.Target{GVR: t.GVR, Namespace: t.Namespace, Name: t.Name}}.at("")
-		if err != nil {
-			return refusal(RefusedObject, "%s", err)
-		}
-		if fmt.Sprint(from) != strconv.Itoa(latest.Version) {
-			return refusal(RefusedChanged, "the release is at revision %d by now. Nothing was done; look at it again", latest.Version)
-		}
+	if from, ok := c.act.Effect.Args["from"]; ok && fmt.Sprint(from) != strconv.Itoa(latest.Version) {
+		return refusal(RefusedChanged, "the release is at revision %d by now. Nothing was done; look at it again", latest.Version)
+	}
+	c.helmTests = nil
+	for _, h := range helm.HooksOf(latest, release.HookTest) {
+		c.helmTests = append(c.helmTests, called(h.Name))
 	}
 	return nil
 }
@@ -554,8 +581,9 @@ func (s *PluginService) ownOperation(c *actionCall, label string, cancel func())
 
 func (s *PluginService) beginOperation(op *operation) {
 	s.operations.mu.Lock()
-	defer s.operations.mu.Unlock()
 	s.operations.list = append(s.operations.list, op)
+	s.operations.mu.Unlock()
+	s.appService.Emit("plugin:operations", nil)
 }
 
 func chosen(m map[string]any, name string) bool {
@@ -614,7 +642,7 @@ var helmTest = helmCommand{
 	what: "running Helm tests", verbs: []string{"create"}, resource: "pods",
 	label: func(c *actionCall) string { return "Test " + c.act.Target.Name },
 	says: func(c *checkedAction) string {
-		return fmt.Sprintf("Has Helm create the test pods of %s, and wait until they are done. They stay, unless the chart says else.", called(c.act.Target.Name))
+		return fmt.Sprintf("Has Helm run the tests of %s, and waits at most 5 minutes for them: %s. What they create stays, unless the chart says otherwise.", called(c.act.Target.Name), some(c.helmTests))
 	},
 	run: func(ctx, stop context.Context, h *HelmService, c *actionCall, t *ui.Ref) (string, string, error) {
 		res, err := h.Test(ctx, c.Context, t.Namespace, t.Name, HelmTestOpts{Timeout: int(helmTime.Seconds()), Stop: stop})

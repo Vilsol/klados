@@ -1,5 +1,5 @@
 object: klados/helmrelease.json
-patch: {"spec": {"status": "uninstalled"}, "status": {"statusDisplay": "Uninstalled"}}
+patch: {"spec": {"status": "uninstalled"}}
 dialog: "uninstall"
 params: {"uninstall": true}
 data:

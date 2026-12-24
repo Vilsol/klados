@@ -42,28 +42,34 @@
       "inputRev": 1
     },
     {
-      "t": "text",
+      "t": "group",
       "k": "1",
-      "text": "This revision is too large to be here"
-    },
-    {
-      "t": "actions",
-      "k": "3",
-      "align": "start",
-      "actions": [
+      "blocks": [
         {
-          "t": "action",
-          "k": "3:show",
-          "id": "show",
-          "label": "Show what its Secrets hold",
-          "kind": "dialog",
-          "intent": "default",
-          "icon": "eye",
-          "mutates": false,
-          "dialog": "shown",
-          "params": {
-            "revision": "3"
-          }
+          "t": "text",
+          "k": "1.0",
+          "text": "This revision is too large to be here"
+        },
+        {
+          "t": "actions",
+          "k": "1.2",
+          "align": "start",
+          "actions": [
+            {
+              "t": "action",
+              "k": "1.2:show",
+              "id": "show",
+              "label": "Show what its Secrets hold",
+              "kind": "dialog",
+              "intent": "default",
+              "icon": "eye",
+              "mutates": false,
+              "dialog": "shown",
+              "params": {
+                "revision": "3"
+              }
+            }
+          ]
         }
       ]
     }

@@ -78,7 +78,7 @@ dialogs:
               diff: {left: let.left, right: let.right}
               leftLabel: "Revision ${input.than}"
               rightLabel: "Revision ${params.newer}"
-            - text: "Values and what Secrets hold are hidden. Behind the dots stands a mark, which is another one where the value is."
+            - text: "Values and what Secrets hold are hidden. The mark behind the dots differs where the value does."
               tone: neutral
             - actions:
                 - {id: show, label: Show them, icon: eye, dialog: shown, params: {newer: params.newer, than: input.than, of: input.of, show: "true"}}

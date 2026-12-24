@@ -33,8 +33,8 @@
           "sortable": true
         },
         {
-          "id": "why",
-          "label": "Why",
+          "id": "note",
+          "label": "Note",
           "align": "start",
           "width": "auto",
           "sortable": true
@@ -222,6 +222,9 @@
         "offset": 0,
         "count": 5,
         "found": 5
+      },
+      "defaultSort": {
+        "column": "state"
       },
       "search": false,
       "select": "none",

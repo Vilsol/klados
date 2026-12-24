@@ -49,39 +49,45 @@
       "inputRev": 1
     },
     {
-      "t": "text",
-      "k": "1",
-      "text": "This revision is too large to be here. Show its values to read them"
-    },
-    {
       "t": "group",
-      "k": "3",
+      "k": "1",
       "blocks": [
         {
           "t": "text",
-          "k": "3.0",
-          "text": "They may hold passwords, so they are hidden until you ask for them",
-          "tone": "neutral"
+          "k": "1.0",
+          "text": "This revision is too large to be here. Show its values to read them"
         },
         {
-          "t": "actions",
-          "k": "3.1",
-          "align": "start",
-          "actions": [
+          "t": "group",
+          "k": "1.2",
+          "blocks": [
             {
-              "t": "action",
-              "k": "3.1:show",
-              "id": "show",
-              "label": "Show values",
-              "kind": "dialog",
-              "intent": "default",
-              "icon": "eye",
-              "mutates": false,
-              "dialog": "shown",
-              "params": {
-                "of": "values",
-                "revision": "3"
-              }
+              "t": "text",
+              "k": "1.2.0",
+              "text": "Values may hold passwords, so they are hidden until you ask for them",
+              "tone": "neutral"
+            },
+            {
+              "t": "actions",
+              "k": "1.2.1",
+              "align": "start",
+              "actions": [
+                {
+                  "t": "action",
+                  "k": "1.2.1:show",
+                  "id": "show",
+                  "label": "Show values",
+                  "kind": "dialog",
+                  "intent": "default",
+                  "icon": "eye",
+                  "mutates": false,
+                  "dialog": "shown",
+                  "params": {
+                    "of": "values",
+                    "revision": "3"
+                  }
+                }
+              ]
             }
           ]
         }

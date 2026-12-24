@@ -235,6 +235,27 @@ func TestHelmTab_Reads(t *testing.T) {
 	testza.AssertContains(t, err.Error(), "the cluster does not let you read")
 }
 
+// The page of a cluster tells of releases of which nothing newer is better.
+func TestHelmFailed(t *testing.T) {
+	h := newHelmTab(t)
+	failed := func() []helmName {
+		out, err := h.svc.helm.failed(context.Background(), h.id)
+		testza.AssertNoError(t, err)
+		return out
+	}
+	testza.AssertEqual(t, []helmName{}, failed())
+	h.release(3, common.StatusFailed, helmSecond, nil)
+	testza.AssertEqual(t, []helmName{{"ns-000", "web"}}, failed())
+	d, err := h.data("helmFailed", map[string]any{"namespaces": []string{"ns-000"}})
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, map[string]any{"count": 1.0, "names": []any{"web"}}, d)
+	d, err = h.data("helmFailed", map[string]any{"namespaces": []string{"other"}})
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 0.0, d["count"])
+	h.release(4, common.StatusDeployed, helmSecond, nil)
+	testza.AssertEqual(t, []helmName{}, failed())
+}
+
 func TestHelmTab_DamagedSecret(t *testing.T) {
 	h := newHelmTab(t)
 	h.secret(3, "deployed", []byte("H4sI"))
@@ -317,7 +338,7 @@ func TestHelmTab_TestsAndCancel(t *testing.T) {
 	req := h.click("helm-overview", h.testKey(), nil, nil)
 	res := h.run(req)
 	testza.AssertEqual(t, ActionConfirm, res.Status, res.Message)
-	testza.AssertEqual(t, "Has Helm create the test pods of web, and wait until they are done. They stay, unless the chart says else.", res.Confirmation.Effect.Text)
+	testza.AssertEqual(t, "Has Helm run the tests of web, and waits at most 5 minutes for them: web-test. What they create stays, unless the chart says otherwise.", res.Confirmation.Effect.Text)
 	testza.AssertNil(t, h.get("pods/web-test"))
 	testza.AssertEqual(t, ActionRunning, h.confirm(req).Status)
 	drainEventually(t, "the test pod", func() bool {

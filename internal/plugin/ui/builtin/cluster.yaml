@@ -1,4 +1,4 @@
-schema: ui/1.0
+schema: ui/1.1
 slot: page
 id: cluster
 label: "${host.cluster.name}"
@@ -31,6 +31,8 @@ views:
       version: status.nodeInfo.kubeletVersion
     sums: {cpu: status.allocatable.cpu, memory: status.allocatable.memory, pods: status.allocatable.pods}
 data:
+  # Of klados itself (internal/services/pluginaction_helm.go).
+  releases: {fn: helmFailed, args: {namespaces: host.namespaces}}
   cpu: {metric: {query: 'sum(max by (node) (rate(container_cpu_usage_seconds_total{id="/",node!=""}[5m]))) or sum(max by (namespace, pod, container, id) (rate(container_cpu_usage_seconds_total{container!="",container!="POD"}[5m])))'}}
   memory: {metric: {query: 'sum(max by (node) (container_memory_working_set_bytes{id="/",node!=""})) or sum(max by (namespace, pod, container) (container_memory_working_set_bytes{container!="",container!="POD"}))'}}
   nodeCpu: {metric: {query: 'topk(10, max by (node) (rate(container_cpu_usage_seconds_total{id="/",node!=""}[5m])) / max by (node) (machine_cpu_cores{node!=""}))'}}
@@ -51,6 +53,16 @@ blocks:
       tone: error
       title: The API server says that it is not well
       body: "Its ${let.sick.map(p, '/' + p).join(' and ')} ${size(let.sick) == 1 ? 'check fails' : 'checks fail'}. The log of the kube-apiserver names what fails; the state of its control plane is below."
+  - when: "sources.releases.state != 'pending' && !sources.releases.failed"
+    group:
+      blocks:
+        - when: data.releases.count > 0
+          callout:
+            tone: error
+            title: "${plural(data.releases.count, 'Helm release')} failed"
+            body: "${data.releases.names.join(', ')}${data.releases.count > size(data.releases.names) ? ' and others' : ''}"
+            actions:
+              - {id: releases, label: Show them, navigate: {to: list, gvr: helm.v1.releases, search: "column:status=Failed"}}
   - section:
       title: Needs attention
       blocks:

@@ -49,9 +49,15 @@
       "inputRev": 1
     },
     {
-      "t": "text",
-      "k": "2",
-      "text": "Nobody gave this revision values: it has the defaults of its chart"
+      "t": "group",
+      "k": "1",
+      "blocks": [
+        {
+          "t": "text",
+          "k": "1.1",
+          "text": "This revision was given no values: it has the defaults of its chart"
+        }
+      ]
     }
   ]
 }

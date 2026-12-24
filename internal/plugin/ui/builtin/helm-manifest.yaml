@@ -7,10 +7,6 @@ data:
   helm: {fn: helmRelease}
   hidden: {fn: helmTexts, args: {of: "['manifest']"}}
   shown: {fn: helmTexts, when: "params.?revision.orValue('') != ''", args: {of: "['manifest']", revision: params.revision, show: "true"}}
-let:
-  revision: "input.?revision.orValue('') != '' ? input.revision : string(spec.revision)"
-  text: "data.hidden.texts.manifest[?let.revision].orValue('')"
-  secrets: "data.hidden.secrets[?let.revision].orValue(false)"
 blocks:
   - form:
       id: of
@@ -23,18 +19,24 @@ blocks:
           label: Revision
           default: string(spec.revision)
           options: "data.helm.revisions.map(r, {'value': string(r.revision), 'label': string(r.revision) + ' · ' + r.status + ' · ' + r.chart + ' ' + r.version})"
-  - when: let.revision in data.hidden.left
-    text: This revision is too large to be here
-  - when: "let.text == '' && !(let.revision in data.hidden.left)"
-    text: This revision has no objects
-  - when: "let.secrets || let.revision in data.hidden.left"
-    actions:
-      - {id: show, label: "${let.secrets ? 'Show what its Secrets hold' : 'Show it'}", icon: eye, dialog: shown, params: {revision: let.revision}}
-  - when: let.text != ''
-    code: let.text
-    title: manifest.yaml
-    language: yaml
-    maxLines: 200
+  - let:
+      revision: "input.?revision.orValue('') != '' ? input.revision : string(spec.revision)"
+      text: "data.hidden.texts.manifest[?let.revision].orValue('')"
+      secrets: "data.hidden.secrets[?let.revision].orValue(false)"
+    group:
+      blocks:
+        - when: let.revision in data.hidden.left
+          text: This revision is too large to be here
+        - when: "let.text == '' && !(let.revision in data.hidden.left)"
+          text: This revision has no objects
+        - when: "let.secrets || let.revision in data.hidden.left"
+          actions:
+            - {id: show, label: "${let.secrets ? 'Show what its Secrets hold' : 'Show it'}", icon: eye, dialog: shown, params: {revision: let.revision}}
+        - when: let.text != ''
+          code: let.text
+          title: manifest.yaml
+          language: yaml
+          maxLines: 200
 dialogs:
   shown:
     title: "Manifest of ${metadata.name}, revision ${params.revision}"

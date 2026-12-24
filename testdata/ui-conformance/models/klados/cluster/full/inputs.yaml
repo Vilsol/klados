@@ -233,5 +233,19 @@
    "kind": "Pod",
    "namespaced": true
   }
+ },
+ "data": {
+  "releases": {
+   "value": {
+    "count": 7,
+    "names": [
+     "api",
+     "ingress",
+     "queue",
+     "shop",
+     "web"
+    ]
+   }
+  }
  }
 }

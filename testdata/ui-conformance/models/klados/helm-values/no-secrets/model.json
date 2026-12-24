@@ -32,10 +32,16 @@
       "inputRev": 0
     },
     {
-      "t": "text",
+      "t": "group",
       "k": "1",
-      "state": "error",
-      "error": "data source hidden failed: the cluster does not let you read the Secrets of the release"
+      "blocks": [
+        {
+          "t": "text",
+          "k": "1.0",
+          "state": "error",
+          "error": "data source hidden failed: the cluster does not let you read the Secrets of the release"
+        }
+      ]
     }
   ]
 }

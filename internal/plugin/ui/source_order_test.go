@@ -94,3 +94,27 @@ blocks:
 	testza.AssertContains(t, text(nil, DataResult{State: DataUnavailable, Error: "no"}), `"Unknown"`)
 	testza.AssertNotContains(t, text(map[string]any{"ask": false}, DataResult{}), `"state":"pending"`)
 }
+
+// A source for a dialog reads what the dialog was opened with, which the panel
+// itself has not.
+func TestSourcesReadTheParamsOfADialog(t *testing.T) {
+	load := func(schema, dialogs string) *Set {
+		return loadPlugin(t, plugin(t, map[string]string{"ui/t.yaml": "schema: " + schema + `
+slot: detailTab
+id: t
+label: T
+gvr: apps.v1.deployments
+data:
+  one: {fn: stats, when: "params.?n.orValue('') != ''", args: {n: params.n}}
+blocks:
+  - text: A
+` + dialogs}), manifest(t, evalManifest))
+	}
+	const dialogs = "dialogs:\n  d:\n    title: D\n    blocks:\n      - text: \"${string(data.one)}\"\n"
+	testza.AssertContains(t, problemLines(load("ui/1.1", "").Problems), "params is only bound in")
+	testza.AssertContains(t, problemLines(load("ui/1.0", dialogs).Problems), "ui/1.1")
+	set := load("ui/1.1", dialogs)
+	testza.AssertEqual(t, "", problemLines(set.Problems))
+	testza.AssertTrue(t, Sources(t.Context(), set.Templates[0], &Bindings{Object: map[string]any{}})[0].Skip)
+	testza.AssertEqual(t, `{"n":"7"}`, string(Sources(t.Context(), set.Templates[0], &Bindings{Object: map[string]any{}, Params: map[string]any{"n": "7"}})[0].Args))
+}

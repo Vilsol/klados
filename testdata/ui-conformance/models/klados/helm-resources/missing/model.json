@@ -46,14 +46,122 @@
           "sortable": true
         },
         {
-          "id": "why",
-          "label": "Why",
+          "id": "note",
+          "label": "Note",
           "align": "start",
           "width": "auto",
           "sortable": true
         }
       ],
       "rows": [
+        {
+          "k": "ConfigMap/shop/web",
+          "cells": [
+            {
+              "t": "badge",
+              "text": "Missing",
+              "tone": "error",
+              "sort": 0
+            },
+            {
+              "t": "ref",
+              "text": "ConfigMap/web",
+              "ref": {
+                "gvr": "core.v1.configmaps",
+                "kind": "ConfigMap",
+                "namespace": "shop",
+                "name": "web",
+                "text": "ConfigMap/web",
+                "served": true
+              },
+              "sort": "ConfigMap/web"
+            },
+            {
+              "t": "text",
+              "text": "shop",
+              "sort": "shop"
+            },
+            {
+              "t": "text",
+              "state": "empty",
+              "maxLines": 0,
+              "empty": "—"
+            }
+          ]
+        },
+        {
+          "k": "Secret/shop/web",
+          "cells": [
+            {
+              "t": "badge",
+              "text": "Unknown",
+              "tone": "warn",
+              "tooltip": "the cluster does not let you read it",
+              "sort": 1
+            },
+            {
+              "t": "ref",
+              "text": "Secret/web",
+              "ref": {
+                "gvr": "core.v1.secrets",
+                "kind": "Secret",
+                "namespace": "shop",
+                "name": "web",
+                "text": "Secret/web",
+                "served": true
+              },
+              "sort": "Secret/web"
+            },
+            {
+              "t": "text",
+              "text": "shop",
+              "sort": "shop"
+            },
+            {
+              "t": "text",
+              "text": "the cluster does not let you read it",
+              "maxLines": 0,
+              "sort": "the cluster does not let you read it"
+            }
+          ]
+        },
+        {
+          "k": "Widget/shop/web",
+          "cells": [
+            {
+              "t": "badge",
+              "text": "Unknown",
+              "tone": "warn",
+              "tooltip": "the cluster does not serve this kind",
+              "sort": 1
+            },
+            {
+              "t": "ref",
+              "text": "Widget/web",
+              "ref": {
+                "group": "example.com",
+                "kind": "Widget",
+                "namespace": "shop",
+                "name": "web",
+                "text": "Widget/web",
+                "served": false
+              },
+              "tooltip": "Kind Widget is not served by this cluster",
+              "sort": "Widget/web"
+            },
+            {
+              "t": "text",
+              "text": "shop",
+              "sort": "shop"
+            },
+            {
+              "t": "text",
+              "text": "the cluster does not serve this kind",
+              "maxLines": 0,
+              "sort": "the cluster does not serve this kind"
+            }
+          ]
+        },
         {
           "k": "Deployment/shop/web",
           "cells": [
@@ -229,120 +337,15 @@
               "empty": "—"
             }
           ]
-        },
-        {
-          "k": "ConfigMap/shop/web",
-          "cells": [
-            {
-              "t": "badge",
-              "text": "Missing",
-              "tone": "error",
-              "sort": 0
-            },
-            {
-              "t": "ref",
-              "text": "ConfigMap/web",
-              "ref": {
-                "gvr": "core.v1.configmaps",
-                "kind": "ConfigMap",
-                "namespace": "shop",
-                "name": "web",
-                "text": "ConfigMap/web",
-                "served": true
-              },
-              "sort": "ConfigMap/web"
-            },
-            {
-              "t": "text",
-              "text": "shop",
-              "sort": "shop"
-            },
-            {
-              "t": "text",
-              "state": "empty",
-              "maxLines": 0,
-              "empty": "—"
-            }
-          ]
-        },
-        {
-          "k": "Secret/shop/web",
-          "cells": [
-            {
-              "t": "badge",
-              "text": "Unknown",
-              "tone": "warn",
-              "tooltip": "the cluster does not let you read it",
-              "sort": 1
-            },
-            {
-              "t": "ref",
-              "text": "Secret/web",
-              "ref": {
-                "gvr": "core.v1.secrets",
-                "kind": "Secret",
-                "namespace": "shop",
-                "name": "web",
-                "text": "Secret/web",
-                "served": true
-              },
-              "sort": "Secret/web"
-            },
-            {
-              "t": "text",
-              "text": "shop",
-              "sort": "shop"
-            },
-            {
-              "t": "text",
-              "text": "the cluster does not let you read it",
-              "maxLines": 0,
-              "sort": "the cluster does not let you read it"
-            }
-          ]
-        },
-        {
-          "k": "Widget/shop/web",
-          "cells": [
-            {
-              "t": "badge",
-              "text": "Unknown",
-              "tone": "warn",
-              "tooltip": "the cluster does not serve this kind",
-              "sort": 1
-            },
-            {
-              "t": "ref",
-              "text": "Widget/web",
-              "ref": {
-                "group": "example.com",
-                "kind": "Widget",
-                "namespace": "shop",
-                "name": "web",
-                "text": "Widget/web",
-                "served": false
-              },
-              "tooltip": "Kind Widget is not served by this cluster",
-              "sort": "Widget/web"
-            },
-            {
-              "t": "text",
-              "text": "shop",
-              "sort": "shop"
-            },
-            {
-              "t": "text",
-              "text": "the cluster does not serve this kind",
-              "maxLines": 0,
-              "sort": "the cluster does not serve this kind"
-            }
-          ]
         }
       ],
       "window": {
         "offset": 0,
         "count": 8,
         "found": 8
+      },
+      "defaultSort": {
+        "column": "state"
       },
       "search": false,
       "select": "none",

@@ -12,13 +12,42 @@
       "tone": "error"
     },
     {
-      "t": "section",
+      "t": "group",
       "k": "1",
+      "blocks": [
+        {
+          "t": "callout",
+          "k": "1.0",
+          "title": "7 Helm releases failed",
+          "body": "api, ingress, queue, shop, web and others",
+          "tone": "error",
+          "actions": [
+            {
+              "t": "action",
+              "k": "1.0:releases",
+              "id": "releases",
+              "label": "Show them",
+              "kind": "navigate",
+              "intent": "default",
+              "mutates": false,
+              "navigate": {
+                "to": "list",
+                "gvr": "helm.v1.releases",
+                "search": "column:status=Failed"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "2",
       "title": "Needs attention",
       "blocks": [
         {
           "t": "stats",
-          "k": "1.0",
+          "k": "2.0",
           "items": [
             {
               "label": "Nodes not ready",
@@ -30,7 +59,7 @@
               "tone": "error",
               "onClick": {
                 "t": "action",
-                "k": "1.0:0:nodes-that-are-not-ready",
+                "k": "2.0:0:nodes-that-are-not-ready",
                 "id": "nodes-that-are-not-ready",
                 "label": "Nodes that are not ready",
                 "kind": "navigate",
@@ -53,7 +82,7 @@
               "tone": "error",
               "onClick": {
                 "t": "action",
-                "k": "1.0:1:pods-with-a-problem",
+                "k": "2.0:1:pods-with-a-problem",
                 "id": "pods-with-a-problem",
                 "label": "Pods with a problem",
                 "kind": "navigate",
@@ -76,7 +105,7 @@
               "tone": "warn",
               "onClick": {
                 "t": "action",
-                "k": "1.0:2:deployments-that-are-not-ready",
+                "k": "2.0:2:deployments-that-are-not-ready",
                 "id": "deployments-that-are-not-ready",
                 "label": "Deployments that are not ready",
                 "kind": "navigate",
@@ -99,7 +128,7 @@
               "tone": "warn",
               "onClick": {
                 "t": "action",
-                "k": "1.0:5:jobs-that-failed",
+                "k": "2.0:5:jobs-that-failed",
                 "id": "jobs-that-failed",
                 "label": "Jobs that failed",
                 "kind": "navigate",
@@ -122,7 +151,7 @@
               "tone": "warn",
               "onClick": {
                 "t": "action",
-                "k": "1.0:6:volume-claims-that-are-not-bound",
+                "k": "2.0:6:volume-claims-that-are-not-bound",
                 "id": "volume-claims-that-are-not-bound",
                 "label": "Volume claims that are not bound",
                 "kind": "navigate",
@@ -145,7 +174,7 @@
               "tone": "warn",
               "onClick": {
                 "t": "action",
-                "k": "1.0:7:warnings",
+                "k": "2.0:7:warnings",
                 "id": "warnings",
                 "label": "Warnings",
                 "kind": "navigate",
@@ -165,12 +194,12 @@
     },
     {
       "t": "section",
-      "k": "2",
+      "k": "3",
       "title": "Workloads",
       "blocks": [
         {
           "t": "stats",
-          "k": "2.0",
+          "k": "3.0",
           "items": [
             {
               "label": "Pods",
@@ -182,7 +211,7 @@
               "sub": "1,200 running",
               "onClick": {
                 "t": "action",
-                "k": "2.0:0:pods",
+                "k": "3.0:0:pods",
                 "id": "pods",
                 "label": "Pods",
                 "kind": "navigate",
@@ -204,7 +233,7 @@
               "sub": "56 ready",
               "onClick": {
                 "t": "action",
-                "k": "2.0:1:deployments",
+                "k": "3.0:1:deployments",
                 "id": "deployments",
                 "label": "Deployments",
                 "kind": "navigate",
@@ -226,7 +255,7 @@
               "sub": "7 ready",
               "onClick": {
                 "t": "action",
-                "k": "2.0:2:statefulsets",
+                "k": "3.0:2:statefulsets",
                 "id": "statefulsets",
                 "label": "StatefulSets",
                 "kind": "navigate",
@@ -248,7 +277,7 @@
               "sub": "4 ready",
               "onClick": {
                 "t": "action",
-                "k": "2.0:3:daemonsets",
+                "k": "3.0:3:daemonsets",
                 "id": "daemonsets",
                 "label": "DaemonSets",
                 "kind": "navigate",
@@ -270,7 +299,7 @@
               "sub": "2 running",
               "onClick": {
                 "t": "action",
-                "k": "2.0:4:jobs",
+                "k": "3.0:4:jobs",
                 "id": "jobs",
                 "label": "Jobs",
                 "kind": "navigate",
@@ -292,7 +321,7 @@
               "sub": "8 bound",
               "onClick": {
                 "t": "action",
-                "k": "2.0:5:volume-claims",
+                "k": "3.0:5:volume-claims",
                 "id": "volume-claims",
                 "label": "Volume claims",
                 "kind": "navigate",
@@ -310,19 +339,19 @@
     },
     {
       "t": "columns",
-      "k": "3",
+      "k": "4",
       "columns": [
         {
           "width": 1,
           "blocks": [
             {
               "t": "section",
-              "k": "3.c0.0",
+              "k": "4.c0.0",
               "title": "Pods by state",
               "blocks": [
                 {
                   "t": "table",
-                  "k": "3.c0.0.0",
+                  "k": "4.c0.0.0",
                   "source": "rows",
                   "total": 6,
                   "columns": [
@@ -358,7 +387,7 @@
                       ],
                       "onClick": {
                         "t": "action",
-                        "k": "3.c0.0.0[Running]:onRowClick:pods",
+                        "k": "4.c0.0.0[Running]:onRowClick:pods",
                         "id": "pods",
                         "label": "Pods",
                         "kind": "navigate",
@@ -389,7 +418,7 @@
                       ],
                       "onClick": {
                         "t": "action",
-                        "k": "3.c0.0.0[Completed]:onRowClick:pods",
+                        "k": "4.c0.0.0[Completed]:onRowClick:pods",
                         "id": "pods",
                         "label": "Pods",
                         "kind": "navigate",
@@ -420,7 +449,7 @@
                       ],
                       "onClick": {
                         "t": "action",
-                        "k": "3.c0.0.0[CrashLoopBackOff]:onRowClick:pods",
+                        "k": "4.c0.0.0[CrashLoopBackOff]:onRowClick:pods",
                         "id": "pods",
                         "label": "Pods",
                         "kind": "navigate",
@@ -451,7 +480,7 @@
                       ],
                       "onClick": {
                         "t": "action",
-                        "k": "3.c0.0.0[Pending]:onRowClick:pods",
+                        "k": "4.c0.0.0[Pending]:onRowClick:pods",
                         "id": "pods",
                         "label": "Pods",
                         "kind": "navigate",
@@ -482,7 +511,7 @@
                       ],
                       "onClick": {
                         "t": "action",
-                        "k": "3.c0.0.0[Init:Error]:onRowClick:pods",
+                        "k": "4.c0.0.0[Init:Error]:onRowClick:pods",
                         "id": "pods",
                         "label": "Pods",
                         "kind": "navigate",
@@ -513,7 +542,7 @@
                       ],
                       "onClick": {
                         "t": "action",
-                        "k": "3.c0.0.0[Init:0/2]:onRowClick:pods",
+                        "k": "4.c0.0.0[Init:0/2]:onRowClick:pods",
                         "id": "pods",
                         "label": "Pods",
                         "kind": "navigate",
@@ -540,12 +569,12 @@
           "blocks": [
             {
               "t": "section",
-              "k": "3.c1.0",
+              "k": "4.c1.0",
               "title": "Warnings of the last hour",
               "blocks": [
                 {
                   "t": "table",
-                  "k": "3.c1.0.0",
+                  "k": "4.c1.0.0",
                   "source": "rows",
                   "total": 2,
                   "columns": [
@@ -581,7 +610,7 @@
                       ],
                       "onClick": {
                         "t": "action",
-                        "k": "3.c1.0.0[BackOff]:onRowClick:events",
+                        "k": "4.c1.0.0[BackOff]:onRowClick:events",
                         "id": "events",
                         "label": "Events",
                         "kind": "navigate",
@@ -614,7 +643,7 @@
                       ],
                       "onClick": {
                         "t": "action",
-                        "k": "3.c1.0.0[FailedMount]:onRowClick:events",
+                        "k": "4.c1.0.0[FailedMount]:onRowClick:events",
                         "id": "events",
                         "label": "Events",
                         "kind": "navigate",
@@ -646,12 +675,12 @@
     },
     {
       "t": "section",
-      "k": "4",
+      "k": "5",
       "title": "Nodes",
       "blocks": [
         {
           "t": "stats",
-          "k": "4.1",
+          "k": "5.1",
           "items": [
             {
               "label": "Nodes",
@@ -662,7 +691,7 @@
               },
               "onClick": {
                 "t": "action",
-                "k": "4.1:0:nodes",
+                "k": "5.1:0:nodes",
                 "id": "nodes",
                 "label": "Nodes",
                 "kind": "navigate",
@@ -684,7 +713,7 @@
               "tone": "warn",
               "onClick": {
                 "t": "action",
-                "k": "4.1:1:nodes-that-are-ready",
+                "k": "5.1:1:nodes-that-are-ready",
                 "id": "nodes-that-are-ready",
                 "label": "Nodes that are ready",
                 "kind": "navigate",
@@ -707,7 +736,7 @@
               "tone": "warn",
               "onClick": {
                 "t": "action",
-                "k": "4.1:2:nodes-that-take-no-pods",
+                "k": "5.1:2:nodes-that-take-no-pods",
                 "id": "nodes-that-take-no-pods",
                 "label": "Nodes that take no pods",
                 "kind": "navigate",
@@ -724,7 +753,7 @@
         },
         {
           "t": "table",
-          "k": "4.2",
+          "k": "5.2",
           "source": "rows",
           "title": "Busiest nodes",
           "total": 2,
@@ -813,20 +842,20 @@
     },
     {
       "t": "section",
-      "k": "5",
+      "k": "6",
       "title": "Capacity",
       "description": "What all pods of the cluster ask for, of what the nodes have for them",
       "blocks": [
         {
           "t": "columns",
-          "k": "5.0",
+          "k": "6.0",
           "columns": [
             {
               "width": 1,
               "blocks": [
                 {
                   "t": "fields",
-                  "k": "5.0.c0.0",
+                  "k": "6.0.c0.0",
                   "layout": "stack",
                   "items": [
                     {
@@ -910,7 +939,7 @@
               "blocks": [
                 {
                   "t": "fields",
-                  "k": "5.0.c1.0",
+                  "k": "6.0.c1.0",
                   "layout": "stack",
                   "items": [
                     {
@@ -974,18 +1003,18 @@
     },
     {
       "t": "section",
-      "k": "6",
+      "k": "7",
       "title": "Use over time",
       "blocks": [
         {
           "t": "form",
-          "k": "6.0",
+          "k": "7.0",
           "id": "over",
           "layout": "stack",
           "inputs": [
             {
               "t": "input",
-              "k": "6.0:namespace",
+              "k": "7.0:namespace",
               "id": "namespace",
               "type": "namespacePicker",
               "label": "Namespace",
@@ -998,14 +1027,14 @@
         },
         {
           "t": "columns",
-          "k": "6.1",
+          "k": "7.1",
           "columns": [
             {
               "width": 1,
               "blocks": [
                 {
                   "t": "chart",
-                  "k": "6.1.c0.0",
+                  "k": "7.1.c0.0",
                   "kind": "stackedArea",
                   "unit": "cpu",
                   "range": "1h",
@@ -1056,7 +1085,7 @@
               "blocks": [
                 {
                   "t": "chart",
-                  "k": "6.1.c1.0",
+                  "k": "7.1.c1.0",
                   "kind": "stackedArea",
                   "unit": "bytes",
                   "range": "1h",
@@ -1091,12 +1120,12 @@
     },
     {
       "t": "section",
-      "k": "8",
+      "k": "9",
       "title": "Control plane",
       "blocks": [
         {
           "t": "fields",
-          "k": "8.0",
+          "k": "9.0",
           "layout": "grid",
           "items": [
             {
@@ -1116,7 +1145,7 @@
                     "text": "v1.30.8 (1)",
                     "onClick": {
                       "t": "action",
-                      "k": "8.0.1.0:nodes",
+                      "k": "9.0.1.0:nodes",
                       "id": "nodes",
                       "label": "Nodes of this version",
                       "kind": "navigate",
@@ -1133,7 +1162,7 @@
                     "text": "v1.31.2 (5)",
                     "onClick": {
                       "t": "action",
-                      "k": "8.0.1.1:nodes",
+                      "k": "9.0.1.1:nodes",
                       "id": "nodes",
                       "label": "Nodes of this version",
                       "kind": "navigate",
@@ -1180,7 +1209,7 @@
         },
         {
           "t": "table",
-          "k": "8.1",
+          "k": "9.1",
           "source": "rows",
           "title": "Component statuses",
           "total": 2,

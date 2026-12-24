@@ -24,9 +24,15 @@
       "inputRev": 0
     },
     {
-      "t": "text",
+      "t": "group",
       "k": "1",
-      "state": "pending"
+      "blocks": [
+        {
+          "t": "text",
+          "k": "1.0",
+          "state": "pending"
+        }
+      ]
     }
   ]
 }

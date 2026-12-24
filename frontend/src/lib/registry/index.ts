@@ -52,6 +52,8 @@ export interface DescriptorDef {
   detailPanels: string[];
   actions: ActionDef[];
   clusterScoped?: boolean;
+  /** klados makes its objects of others: nobody creates one. */
+  isVirtual?: boolean;
   /** The plugin whose descriptor the columns are from, and whether the user has klados' own instead. */
   columnsOf?: {plugin: string; kladosInstead: boolean};
 }

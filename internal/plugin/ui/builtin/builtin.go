@@ -53,6 +53,7 @@ var (
 	// Functions are the data functions.
 	Functions = map[string]types.DataFunction{
 		"drain":         {Name: "drain", DependsOn: types.DataFunctionDependsOnObject, Refresh: new("15s")},
+		"helmFailed":    {Name: "helmFailed", Refresh: new("1m")},
 		"helmRelease":   {Name: "helmRelease", DependsOn: types.DataFunctionDependsOnObject},
 		"helmTexts":     {Name: "helmTexts", DependsOn: types.DataFunctionDependsOnObject},
 		"helmHooks":     {Name: "helmHooks", DependsOn: types.DataFunctionDependsOnObject},

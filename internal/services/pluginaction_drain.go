@@ -182,7 +182,11 @@ type drainPlanData struct {
 
 func (f appFunctions) Data(ctx context.Context, c plugin.DataCall, _ string) (json.RawMessage, error) {
 	if strings.HasPrefix(c.Fn.Name, "helm") {
-		out, err := f.helm(ctx, c)
+		read := f.helm
+		if c.Fn.Name == "helmFailed" {
+			read = f.helmFailed
+		}
+		out, err := read(ctx, c)
 		if err != nil {
 			return nil, err
 		}

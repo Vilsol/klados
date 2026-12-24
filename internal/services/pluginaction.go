@@ -302,6 +302,8 @@ type checkedAction struct {
 	writes *plugin.Writes
 	// drain is what one would do.
 	drain *DrainPlan
+	// helmTests are the hooks of a release that its tests run.
+	helmTests []string
 }
 
 const (

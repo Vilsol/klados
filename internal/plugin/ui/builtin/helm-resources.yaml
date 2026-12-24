@@ -18,6 +18,7 @@ blocks:
       rows: data.owned.resources
       paged: true
       rowKey: "row.kind + '/' + row.namespace + '/' + row.name"
+      defaultSort: {column: state}
       empty: The release has no objects
       columns:
         - label: State
@@ -28,4 +29,4 @@ blocks:
             tooltip: row.why
         - {label: Object, value: {ref: "refOf({'apiVersion': row.apiVersion, 'kind': row.kind, 'name': row.name}, row.namespace)"}}
         - {label: Namespace, value: row.namespace}
-        - {label: Why, value: {text: "row.keep ? 'Helm keeps it when it uninstalls the release' : row.why", maxLines: 0}}
+        - {label: Note, value: {text: "row.keep ? 'Helm keeps it when it uninstalls the release' : row.why", maxLines: 0}}
