@@ -3,8 +3,10 @@ package helm
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	release "helm.sh/helm/v4/pkg/release/v1"
+	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/yaml"
 
 	chartutil "helm.sh/helm/v4/pkg/chart/common/util"
@@ -27,7 +29,7 @@ type Hook struct {
 // Get returns the latest-revision virtual unstructured object for the named
 // release in (contextName, namespace). Implements resource.VirtualBackend.Get.
 func (b *Backend) Get(ctx context.Context, contextName, namespace, name string) (map[string]any, error) {
-	items, _, err := b.List(ctx, contextName, namespace)
+	items, _, err := b.list(ctx, contextName, namespace, "name="+name)
 	if err != nil {
 		return nil, err
 	}
@@ -69,14 +71,14 @@ func (b *Backend) GetValues(ctx context.Context, contextName, namespace, release
 	return string(out), nil
 }
 
-// GetManifest returns the rendered manifest for a specific revision. Revision
-// <=0 selects the latest.
+// GetManifest returns the rendered manifest for a specific revision, with the
+// data of its Secrets masked. Revision <=0 selects the latest.
 func (b *Backend) GetManifest(ctx context.Context, contextName, namespace, releaseName string, revision int) (string, error) {
 	rel, err := b.releaseAtRevision(ctx, contextName, namespace, releaseName, revision)
 	if err != nil {
 		return "", err
 	}
-	return rel.Manifest, nil
+	return maskSecrets(rel.Manifest, maskedValue), nil
 }
 
 // GetNotes returns the rendered NOTES.txt for a specific revision. Revision
@@ -115,7 +117,7 @@ func (b *Backend) GetHooks(ctx context.Context, contextName, namespace, releaseN
 			Events:   events,
 			Weight:   h.Weight,
 			Phase:    string(h.LastRun.Phase),
-			Manifest: h.Manifest,
+			Manifest: maskSecrets(h.Manifest, maskedValue),
 		}
 		if !h.LastRun.StartedAt.IsZero() {
 			hook.StartedAt = h.LastRun.StartedAt.UTC().Format("2006-01-02T15:04:05Z")
@@ -128,43 +130,43 @@ func (b *Backend) GetHooks(ctx context.Context, contextName, namespace, releaseN
 	return out, nil
 }
 
-// releaseAtRevision finds the requested release revision (or the latest if
-// revision <= 0) by listing the release's secrets and decoding each one.
+// releaseAtRevision reads the requested release revision (or the latest if
+// revision <= 0). A latest one that cannot be read is an error: the one before
+// it is not what runs.
 func (b *Backend) releaseAtRevision(ctx context.Context, contextName, namespace, releaseName string, revision int) (*release.Release, error) {
-	secrets, _, err := b.secretLister.ListSecrets(ctx, contextName, namespace, "", "name="+releaseName)
+	selector := "name=" + releaseName
+	if revision > 0 {
+		selector += fmt.Sprintf(",version=%d", revision)
+	}
+	secrets, _, err := b.secretLister.ListSecrets(ctx, contextName, namespace, "type="+ReleaseSecretType, selector)
 	if err != nil {
 		return nil, fmt.Errorf("helm release lookup: %w", err)
-	}
-	if len(secrets) == 0 {
-		return nil, fmt.Errorf("%w: %s/%s", ErrReleaseNotFound, namespace, releaseName)
 	}
 	flat, err := ReassembleContinuation(secrets)
 	if err != nil {
 		flat = secrets
 	}
-	var best *release.Release
-	for i := range flat {
-		rel, err := DecodeRelease(&flat[i])
-		if err != nil {
-			continue
-		}
-		if revision > 0 {
-			if rel.Version == revision {
-				return rel, nil
-			}
-			continue
-		}
-		if best == nil || rel.Version > best.Version {
-			best = rel
-		}
-	}
-	if best == nil {
+	if len(flat) == 0 {
 		if revision > 0 {
 			return nil, fmt.Errorf("%w: %d", ErrRevisionNotFound, revision)
 		}
 		return nil, fmt.Errorf("%w: %s/%s", ErrReleaseNotFound, namespace, releaseName)
 	}
-	return best, nil
+	version := func(s *corev1.Secret) int {
+		n, _ := strconv.Atoi(s.Labels["version"])
+		return n
+	}
+	best := &flat[0]
+	for i := range flat {
+		if version(&flat[i]) > version(best) {
+			best = &flat[i]
+		}
+	}
+	rel, err := DecodeRelease(best)
+	if err != nil {
+		return nil, fmt.Errorf("reading revision %d of %s/%s: %w", version(best), namespace, releaseName, err)
+	}
+	return rel, nil
 }
 
 // mergedValues returns chart defaults merged with release config. Errors fall

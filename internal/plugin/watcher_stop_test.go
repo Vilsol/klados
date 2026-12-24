@@ -85,3 +85,13 @@ func TestPluginWatcher_FindsWhatWasStored(t *testing.T) {
 	}
 	testza.AssertNoError(t, w.watcher.Close())
 }
+
+func TestPluginWatcher_LeavesNodeModulesAlone(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "my-plugin")
+	testza.AssertNoError(t, os.MkdirAll(filepath.Join(dir, "ui", "node_modules", "svelte"), 0o755))
+	w, err := NewPluginWatcher(t.Context(), func(string) {})
+	testza.AssertNoError(t, err)
+	defer w.Stop()
+	testza.AssertNoError(t, w.Watch("my-plugin", dir))
+	testza.AssertLen(t, w.watcher.WatchList(), 2)
+}

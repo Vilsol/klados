@@ -116,8 +116,10 @@ type Stream struct {
 	cancel context.CancelFunc
 	buf    chan Piece
 
-	// attached: somebody reads one of StartStream, or did. Streamer.mu held.
+	// Of StartStream. attached: somebody reads it, or did. Streamer.mu held.
+	// stop ends also what is asked of a log that has come to its end.
 	attached bool
+	stop     context.CancelFunc
 
 	// Of Lines.
 	parent  context.Context
@@ -162,10 +164,13 @@ func (s *Streamer) StartStream(ctxName, ns, podName string, opts LogOptions) (st
 	if err != nil {
 		return "", err
 	}
-	stream, err := s.Open(cluster.FailFast(context.Background()), Pod{ctxName, ns, podName}, opts)
+	ctx, stop := context.WithCancel(cluster.FailFast(context.Background()))
+	stream, err := s.Open(ctx, Pod{ctxName, ns, podName}, opts)
 	if err != nil {
+		stop()
 		return "", err
 	}
+	stream.stop = stop
 
 	s.mu.Lock()
 	s.streams[id] = stream
@@ -236,10 +241,25 @@ func (s *Streamer) readAllContainers(st *Stream) {
 	}
 
 	var wg sync.WaitGroup
-	for _, c := range pod.Spec.Containers {
-		wg.Go(func() { s.readContainer(st, c.Name) })
+	for _, name := range containers(pod) {
+		wg.Go(func() { s.readContainer(st, name) })
 	}
 	wg.Wait()
+}
+
+// containers are those of a pod that may have a log.
+func containers(pod *corev1.Pod) []string {
+	var names []string
+	for _, c := range pod.Spec.InitContainers {
+		names = append(names, c.Name)
+	}
+	for _, c := range pod.Spec.Containers {
+		names = append(names, c.Name)
+	}
+	for _, c := range pod.Spec.EphemeralContainers {
+		names = append(names, c.Name)
+	}
+	return names
 }
 
 func (s *Streamer) readContainer(st *Stream, container string) {
@@ -318,7 +338,7 @@ func (st *Stream) readRaw(rc io.Reader) error {
 }
 
 // OpenLogs returns a pod's logs as one non-following stream, for downloads.
-// With no container set, every spec container follows the previous one, each
+// With no container set, every container follows the previous one, each
 // line prefixed with [name] as in the live view; containers whose logs cannot
 // be opened are skipped as long as one can.
 func (s *Streamer) OpenLogs(ctx context.Context, ctxName, ns, podName string, opts LogOptions) (io.ReadCloser, error) {
@@ -348,16 +368,16 @@ func (s *Streamer) OpenLogs(ctx context.Context, ctxName, ns, podName string, op
 	var names []string
 	var streams []io.ReadCloser
 	var firstErr error
-	for _, c := range pod.Spec.Containers {
-		rc, err := open(c.Name)
+	for _, name := range containers(pod) {
+		rc, err := open(name)
 		if err != nil {
-			slox.Warn(s.ctx, "log download skipping container", "pod", podName, "container", c.Name, "error", err)
+			slox.Warn(s.ctx, "log download skipping container", "pod", podName, "container", name, "error", err)
 			if firstErr == nil {
 				firstErr = err
 			}
 			continue
 		}
-		names = append(names, c.Name)
+		names = append(names, name)
 		streams = append(streams, rc)
 	}
 	if len(streams) == 0 {
@@ -414,11 +434,11 @@ func (c *lockedConn) WriteMessage(messageType int, data []byte) error {
 // frame is a Piece as a websocket message, nil for none. Log bytes ride binary
 // frames because a read can end inside a multi-byte rune and browsers fail the
 // connection on a text frame that is not valid UTF-8; text frames carry only
-// JSON control messages. The client hears of a container whose log could not be
-// opened; for one that broke off, the end of the stream has to do.
+// JSON control messages. The client hears of a log that could not be opened;
+// for one that broke off, the end of the stream has to do.
 func (st *Stream) frame(p Piece) (messageType int, data []byte) {
 	switch {
-	case p.Err != nil && !p.Broke && p.Container != "":
+	case p.Err != nil && !p.Broke:
 		data, _ = json.Marshal(map[string]any{"type": "error", "message": p.Err.Error()})
 		return textMessage, data
 	case p.Err != nil:
@@ -447,8 +467,11 @@ func (s *Streamer) HandleConn(streamID string, rawConn Conn) {
 	// otherwise wait on a full buffer forever, holding their log requests.
 	defer s.StopStream(streamID)
 
+	var shown shown
+	gone := make(chan struct{})
 	go func() {
 		// A client gone while the log is quiet ends the stream too.
+		defer close(gone)
 		defer stream.cancel()
 		for {
 			_, msg, err := conn.ReadMessage()
@@ -456,24 +479,20 @@ func (s *Streamer) HandleConn(streamID string, rawConn Conn) {
 				return
 			}
 			var req struct {
-				Type        string `json:"type"`
-				Count       int    `json:"count"`
-				AlreadyHave int    `json:"alreadyHave"`
+				Type  string `json:"type"`
+				Count int    `json:"count"`
 			}
 			if err := json.Unmarshal(msg, &req); err != nil {
 				continue
 			}
 			if req.Type == "load_history" && req.Count > 0 {
-				lines, hasMore, err := s.fetchHistory(stream, req.Count, req.AlreadyHave)
+				lines, hasMore, err := s.history(stream, &shown, req.Count)
+				reply := map[string]any{"type": "history", "lines": lines, "has_more": hasMore}
 				if err != nil {
 					slox.Debug(s.ctx, "log history fetch failed", "id", streamID, "error", err)
-					continue
+					reply = map[string]any{"type": "history", "lines": []string{}, "has_more": true, "error": err.Error()}
 				}
-				resp, _ := json.Marshal(map[string]any{
-					"type":     "history",
-					"lines":    lines,
-					"has_more": hasMore,
-				})
+				resp, _ := json.Marshal(reply)
 				_ = conn.WriteMessage(textMessage, resp)
 			}
 		}
@@ -484,6 +503,7 @@ func (s *Streamer) HandleConn(streamID string, rawConn Conn) {
 		if data == nil {
 			continue
 		}
+		shown.add(p)
 		if err := conn.WriteMessage(messageType, data); err != nil {
 			slox.Warn(s.ctx, "log ws write error", "id", streamID, "error", err)
 			return
@@ -491,53 +511,13 @@ func (s *Streamer) HandleConn(streamID string, rawConn Conn) {
 	}
 	_ = conn.WriteMessage(textMessage, []byte(`{"type":"eof"}`))
 
+	// Also a log that has ended has older lines.
+	select {
+	case <-gone:
+	case <-stream.parent.Done():
+	case <-s.ctx.Done():
+	}
 	slox.Debug(s.ctx, "log stream closed", "id", streamID)
-}
-
-func (s *Streamer) fetchHistory(stream *Stream, count, alreadyHave int) ([]string, bool, error) {
-	conn, err := s.connMgr.GetConnection(stream.pod.Context)
-	if err != nil {
-		return nil, false, err
-	}
-
-	tailLines := int64(alreadyHave + count)
-	logOpts := &corev1.PodLogOptions{
-		Container:  stream.opts.Container,
-		TailLines:  &tailLines,
-		Timestamps: true,
-	}
-
-	rc, err := conn.Clientset.CoreV1().Pods(stream.pod.Namespace).GetLogs(stream.pod.Name, logOpts).Stream(cluster.FailFast(context.Background()))
-	if err != nil {
-		return nil, false, err
-	}
-	defer rc.Close()
-
-	var lines []string
-	totalScanned := 0
-	scanner := newLineScanner(rc)
-	for scanner.Scan() {
-		if totalScanned < count {
-			lines = append(lines, scanner.Text())
-		}
-		totalScanned++
-	}
-
-	if int64(totalScanned) >= tailLines {
-		// Normal case: pod has more history beyond what we fetched
-		return lines, true, nil
-	}
-
-	// Pod has fewer lines than tailLines — some lines we kept may already be
-	// in the client's buffer. Only return the genuinely new (oldest) lines.
-	genuinelyNew := totalScanned - alreadyHave
-	if genuinelyNew <= 0 {
-		return []string{}, false, nil
-	}
-	if genuinelyNew < len(lines) {
-		return lines[:genuinelyNew], false, nil
-	}
-	return lines, false, nil
 }
 
 func (s *Streamer) StopStream(streamID string) {
@@ -549,7 +529,7 @@ func (s *Streamer) StopStream(streamID string) {
 	s.mu.Unlock()
 
 	if ok {
-		stream.cancel()
+		stream.stop()
 	}
 }
 
@@ -558,7 +538,7 @@ func (s *Streamer) StopAll() {
 	defer s.mu.Unlock()
 
 	for id, stream := range s.streams {
-		stream.cancel()
+		stream.stop()
 		delete(s.streams, id)
 	}
 }

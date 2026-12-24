@@ -243,6 +243,15 @@ func (l *Loader) LoadPlugin(dir string) (*LoadedPlugin, error) {
 
 	var descriptors []*resource.Descriptor
 	if manifest.Extensions != nil {
+		files := slices.Clone(manifest.Extensions.Descriptors)
+		if manifest.Extensions.Enrichers != nil {
+			files = append(files, manifest.Extensions.Enrichers.Wasm)
+		}
+		for _, relPath := range files {
+			if !filepath.IsLocal(relPath) {
+				return nil, fmt.Errorf("%q is not in the plugin's folder", relPath)
+			}
+		}
 		for _, relPath := range manifest.Extensions.Descriptors {
 			d, err := loadDescriptor(filepath.Join(dir, relPath))
 			if err != nil {

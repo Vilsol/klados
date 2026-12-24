@@ -256,3 +256,22 @@ func TestColumnsThatTakeLongToCompileAreRefused(t *testing.T) {
 	testza.AssertNotNil(t, err)
 	testza.AssertContains(t, err.Error(), "too long to compile")
 }
+
+// A plugin's files are those of its folder, whatever its manifest names.
+func TestLoaderRefusesFilesElsewhere(t *testing.T) {
+	for field, ext := range map[string]map[string]any{
+		"descriptors": {"descriptors": []any{"../elsewhere.yaml"}},
+		"enrichers":   {"enrichers": map[string]any{"wasm": "../elsewhere.wasm", "gvrs": []any{"core.v1.pods"}}},
+	} {
+		t.Run(field, func(t *testing.T) {
+			loader, dir := makeLoader(t)
+			testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "elsewhere.yaml"), []byte("{}"), 0o644))
+			m := validManifest()
+			m["extensions"] = ext
+			writeManifest(t, dir, "myplugin", m)
+			_, errs := loader.Load()
+			testza.AssertLen(t, errs, 1)
+			testza.AssertContains(t, errs[0].Error(), "is not in the plugin's folder")
+		})
+	}
+}

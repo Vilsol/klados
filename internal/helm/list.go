@@ -19,7 +19,6 @@ type secretLister interface {
 // resource engine: List/Get over a synthetic GVR.
 type Backend struct {
 	cache        *ClientCache
-	aggregator   *Aggregator
 	secretLister secretLister
 }
 
@@ -27,7 +26,6 @@ type Backend struct {
 func NewBackend(cache *ClientCache, lister secretLister) *Backend {
 	return &Backend{
 		cache:        cache,
-		aggregator:   NewAggregator(),
 		secretLister: lister,
 	}
 }
@@ -37,7 +35,11 @@ func NewBackend(cache *ClientCache, lister secretLister) *Backend {
 //
 // Return shape mirrors the existing resource engine: ([]map[string]any, resourceVersion, error).
 func (b *Backend) List(ctx context.Context, contextName, namespace string) ([]map[string]any, string, error) {
-	secrets, rv, err := b.secretLister.ListSecrets(ctx, contextName, namespace, "type="+ReleaseSecretType, "")
+	return b.list(ctx, contextName, namespace, "")
+}
+
+func (b *Backend) list(ctx context.Context, contextName, namespace, labelSelector string) ([]map[string]any, string, error) {
+	secrets, rv, err := b.secretLister.ListSecrets(ctx, contextName, namespace, "type="+ReleaseSecretType, labelSelector)
 	if err != nil {
 		return nil, "", fmt.Errorf("helm list: %w", err)
 	}
@@ -48,7 +50,7 @@ func (b *Backend) List(ctx context.Context, contextName, namespace string) ([]ma
 		slox.Warn(ctx, "helm: continuation reassembly failed; falling back to raw secrets", "err", err)
 		reassembled = secrets
 	}
-	out, err := b.aggregator.CollapseSnapshot(reassembled)
+	out, err := NewAggregator().CollapseSnapshot(reassembled)
 	if err != nil {
 		return nil, "", fmt.Errorf("helm collapse: %w", err)
 	}

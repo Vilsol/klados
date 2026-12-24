@@ -1,5 +1,5 @@
 import {describe, it, expect, vi, beforeEach} from "vitest";
-import {render, waitFor} from "@testing-library/svelte";
+import {fireEvent, render, waitFor} from "@testing-library/svelte";
 import {tick} from "svelte";
 
 const {mockOpenPanelWindow, mockClosePanelWindow} = vi.hoisted(() => ({
@@ -25,7 +25,7 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/volumebrowserservice.js
   Stop: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock("@klados/ui", () => ({YAMLEditor: vi.fn()}));
+vi.mock("@klados/ui", () => ({YAMLEditor: vi.fn(), confirmDiscardEdits: () => true}));
 vi.mock("$lib/components/panels/LogsPanel.svelte", () => ({default: vi.fn()}));
 vi.mock("$lib/components/panels/TerminalPanel.svelte", () => ({default: vi.fn()}));
 vi.mock("$lib/components/panels/AggregateLogsPanel.svelte", () => ({default: vi.fn()}));
@@ -62,6 +62,16 @@ describe("BottomPanel pop-in", () => {
     mockOpenPanelWindow.mockClear();
     mockClosePanelWindow.mockClear();
     (Events.On as ReturnType<typeof vi.fn>).mockClear();
+  });
+
+  it("keeps the tab when its window cannot be opened", async () => {
+    const id = addPoppedOutTab();
+    bottomPanelStore.popIn(id);
+    mockOpenPanelWindow.mockRejectedValueOnce(new Error("no window"));
+    const {container} = render(BottomPanel);
+    await fireEvent.click(container.querySelector('[title="Pop out to window"]') as Element);
+    expect(mockOpenPanelWindow).toHaveBeenCalled();
+    await waitFor(() => expect(bottomPanelStore.visibleTabs.map((t) => t.id)).toContain(id));
   });
 
   it("closes the OS window when a tab pops back in", async () => {

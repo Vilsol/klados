@@ -12,6 +12,11 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/pluginservice.js", () =
 }));
 
 import {GetPluginDetailTabs, GetPluginCommands, InvokeCommand} from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
+vi.mock("$lib/plugins/loader.js", async () => {
+  const {default: Probe} = await import("$lib/plugins/__tests__/Probe.svelte");
+  return {loadPluginComponent: vi.fn(async () => Probe)};
+});
+
 import type {PermsSummary} from "$api/github.com/Vilsol/klados/internal/plugin/models.js";
 import {slotRegistry} from "$lib/plugins/slots.svelte.js";
 
@@ -80,6 +85,19 @@ describe("SlotRegistry", () => {
     await slotRegistry.initFromBackend();
     slotRegistry.getCommands()[0].action("kb");
     expect(InvokeCommand).toHaveBeenCalledWith("kb", "my-plugin", "rotate");
+  });
+
+  it("a command with a component shows one of it, until its plugin goes", async () => {
+    vi.mocked(GetPluginCommands).mockResolvedValue([{pluginName: "my-plugin", id: "open", label: "Open", component: "ui.js"}] as never);
+    await slotRegistry.initFromBackend();
+    const shown = () => document.querySelectorAll("[data-probe]").length;
+    slotRegistry.getCommands()[0].action("kb");
+    await vi.waitFor(() => expect(shown()).toBe(1));
+    slotRegistry.getCommands()[0].action("kb");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(shown()).toBe(1);
+    slotRegistry.unregisterPlugin("my-plugin");
+    expect(shown()).toBe(0);
   });
 
   it("initFromBackend replaces existing state on reload", async () => {

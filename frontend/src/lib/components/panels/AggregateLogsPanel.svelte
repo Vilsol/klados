@@ -10,6 +10,7 @@
   import {createVirtualizer} from "@tanstack/svelte-virtual";
   import type {SvelteVirtualizer} from "@tanstack/svelte-virtual";
   import type {KubernetesResource} from "$lib/types";
+  import {selectsLabels} from "$lib/kubernetes/selector";
   import {CONTEXT_GONE_MESSAGE, serverMessage} from "$lib/utils/errors";
 
   let {
@@ -88,13 +89,10 @@
     error = null;
     try {
       const pods = await ListResources(ctxName, "core.v1.pods", namespace);
-      const selector: Record<string, string> = obj.spec?.selector?.matchLabels ?? {};
       if (closed) {
         return;
       }
-      const matched = (pods ?? []).filter((pod: KubernetesResource) =>
-        Object.entries(selector).every(([k, v]) => pod.metadata?.labels?.[k] === v),
-      );
+      const matched = (pods ?? []).filter((pod: KubernetesResource) => selectsLabels(obj, pod.metadata?.labels));
 
       podCount = matched.length;
       if (matched.length === 0) {
@@ -124,12 +122,27 @@
 
         let buf = "";
         const decoder = new TextDecoder();
+        let ended = false;
+        const end = () => {
+          if (ended) {
+            return;
+          }
+          ended = true;
+          if (buf) {
+            store.appendLine(podName, buf);
+          }
+          store.markEnded(podName);
+          ws.close();
+        };
         ws.onmessage = (e) => {
           if (typeof e.data === "string") {
             try {
               const msg = JSON.parse(e.data);
-              if (msg.type === "eof" || msg.type === "error") {
-                store.markEnded(podName);
+              if (msg.type === "error") {
+                store.appendLine(podName, `[error: ${msg.message}]`);
+              }
+              if (msg.type === "eof") {
+                end();
               }
             } catch {
               /* empty */
@@ -144,14 +157,8 @@
             }
           }
         };
-        ws.onclose = () => {
-          if (buf) {
-            store.appendLine(podName, buf);
-            buf = "";
-          }
-          store.markEnded(podName);
-        };
-        ws.onerror = () => store.markEnded(podName);
+        ws.onclose = end;
+        ws.onerror = end;
       }
     } catch (e: unknown) {
       error = serverMessage(e);

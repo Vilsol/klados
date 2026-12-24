@@ -262,6 +262,22 @@ describe("LogsPanel across object updates", () => {
     await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledTimes(2));
   });
 
+  it("restarts All, and only that, when a container starts that had no log yet", async () => {
+    const waiting = version("1");
+    waiting.status.containerStatuses[1].state = {waiting: {reason: "PodInitializing"}} as never;
+    const {rerender} = render(LogsPanelHarness, {props: {obj: waiting, name: "mypod"}});
+    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledOnce());
+    await rerender({obj: version("2")});
+    await new Promise((r) => setTimeout(r, 20));
+    expect(mockStartLogStream).toHaveBeenCalledOnce();
+
+    await rerender({obj: waiting});
+    comboboxProps.current!.value = "";
+    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledTimes(2));
+    await rerender({obj: version("3")});
+    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledTimes(3));
+  });
+
   it("restarts for a different pod", async () => {
     const {rerender} = await mounted();
     await rerender({obj: version("2", {uid: "uid-9"}), name: "otherpod"});
