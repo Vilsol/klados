@@ -852,7 +852,7 @@ func TestPerClusterWrites_UnknownReference(t *testing.T) {
 
 // The startup reconnect retries by id: a reload between two attempts that
 // makes the name mean another file's context does not connect that one.
-func TestReconnectLast_RetriesByID(t *testing.T) {
+func TestConnectAtStart_RetriesByID(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("KUBECONFIG", writeFile(t, dir, "unrelated.yaml", multiContextKubeconfig("https://u.invalid:6443", "unrelated")))
 	// b's prod cannot connect yet: its user is defined nowhere.
@@ -863,7 +863,7 @@ func TestReconnectLast_RetriesByID(t *testing.T) {
 	bID := idFrom(t, app.clusterMgr, "prod", b)
 
 	waits := 0
-	app.reconnectLast(bID, func(time.Duration) bool {
+	app.connectAtStart(bID, nil, func(time.Duration) bool {
 		waits++
 		writeFile(t, dir, "a.yaml", multiContextKubeconfig("https://a.invalid:6443", "prod"))
 		writeFile(t, dir, "b.yaml", multiContextKubeconfig("https://b.invalid:6443", "prod"))
@@ -921,12 +921,12 @@ func TestStartup_BeginsAsConfigured(t *testing.T) {
 
 // The startup reconnect connects by id only: a held name is no reference,
 // so it connects nothing.
-func TestReconnectLast_HeldName(t *testing.T) {
+func TestConnectAtStart_HeldName(t *testing.T) {
 	dir := heldState(t, "missing.yaml", "b.yaml")
 	b := prodFile(t, dir, "b.yaml", "https://b.invalid:6443")
 	app, _ := startApp(t)
 	testza.AssertEqual(t, []string{"prod"}, app.config.HeldNames())
-	app.reconnectLast("prod", func(time.Duration) bool { return false })
+	app.connectAtStart("prod", nil, func(time.Duration) bool { return false })
 	_, err := app.clusterMgr.GetConnection(idFrom(t, app.clusterMgr, "prod", b))
 	testza.AssertNotNil(t, err)
 }

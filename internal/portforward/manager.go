@@ -73,6 +73,7 @@ type ForwardSpec struct {
 
 type ConnectionProvider interface {
 	GetConnection(contextName string) (*cluster.Connection, error)
+	DisplayName(contextName string) string
 }
 
 // endpoint is where a forward listens.
@@ -94,8 +95,10 @@ type supervisor struct {
 }
 
 type forward struct {
-	spec        ForwardSpec
-	sup         *supervisor
+	spec ForwardSpec
+	sup  *supervisor
+	// order counts the starts of supervisors (portFree).
+	order       int
 	attempt     int
 	activeSince time.Time
 	// restart ends the tunnel attempt in flight, if any, so it is redialed.
@@ -105,6 +108,7 @@ type forward struct {
 type Manager struct {
 	mu       deadlock.Mutex
 	forwards map[string]*forward
+	started  int
 	// idLocks serialize "change the saved forward, then halt or ensure" per
 	// ID, so a concurrent operation never acts on a half-applied change.
 	idLocks map[string]*deadlock.Mutex
@@ -173,7 +177,7 @@ func (m *Manager) Start(spec ForwardSpec) (ForwardSpec, error) {
 		}
 	}
 	if spec.LocalPort != 0 {
-		if err := m.checkPort(spec.local()); err != nil {
+		if err := m.portFree(spec.ID, spec.local()); err != nil {
 			return ForwardSpec{}, err
 		}
 	}
@@ -205,7 +209,7 @@ func (m *Manager) Enable(ctxID, id string) (ForwardSpec, error) {
 	}
 	if !m.running(id) && saved.LocalPort != 0 {
 		if _, err := m.connMgr.GetConnection(ctxID); err == nil {
-			if err := m.checkPort(specFromSaved(ctxID, saved).local()); err != nil {
+			if err := m.portFree(id, specFromSaved(ctxID, saved).local()); err != nil {
 				return ForwardSpec{}, err
 			}
 		}
@@ -450,6 +454,70 @@ func (m *Manager) StopAll() {
 	m.haltAll(ids)
 }
 
+// keepsForwards says whether the saved forwards are this klados'. Those of a second
+// klados are the first one's, and those of OnlyWhenAsked are not in the config.
+func (m *Manager) keepsForwards() bool { return !m.onlyAsked && !m.cfg.Second() }
+
+// dropTimeout is how long quitting may wait for what DropGone asks.
+const dropTimeout = 2 * time.Second
+
+// DropGone removes the saved forwards that ended because their pod is gone. It is
+// for the end of klados, before StopAll. Each cluster is asked again first, as a
+// pod of that name may have come back: without its answer the forward stays.
+func (m *Manager) DropGone() {
+	if !m.keepsForwards() {
+		return
+	}
+	m.mu.Lock()
+	var ended []ForwardSpec
+	for _, f := range m.forwards {
+		if f.spec.Status == StatusTargetGone {
+			ended = append(ended, f.spec)
+		}
+	}
+	m.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(cluster.ReadsOnly(cluster.FailFast(m.ctx)), dropTimeout)
+	defer cancel()
+	answers := make(chan *ForwardSpec, len(ended))
+	for _, f := range ended {
+		go func() {
+			if conn, err := m.connMgr.GetConnection(f.ContextName); err == nil && podGone(ctx, conn, f.Namespace, f.TargetName) {
+				answers <- &f
+				return
+			}
+			answers <- nil
+		}()
+	}
+	var gone []*ForwardSpec
+	for range ended {
+		// Not only by ctx: a call that waits for a credential plugin outlasts it.
+		select {
+		case f := <-answers:
+			if f != nil {
+				gone = append(gone, f)
+			}
+		case <-ctx.Done():
+		}
+	}
+	if len(gone) == 0 {
+		return
+	}
+	if err := m.cfg.Update(func(c *config.Config) {
+		for _, f := range gone {
+			setForwards(c, f.ContextName, slices.DeleteFunc(c.PortForwards[f.ContextName], func(s config.SavedPortForward) bool {
+				return s.ID == f.ID && s.Enabled && s.Namespace == f.Namespace && s.TargetName == f.TargetName
+			}))
+		}
+	}); err != nil {
+		slox.Warn(m.ctx, "port-forwards whose pods are gone could not be removed", "error", err)
+		return
+	}
+	for _, f := range gone {
+		slox.Info(m.ctx, "port-forward removed, its pod is gone", "id", f.ID, "context", f.ContextName, "target", f.TargetName)
+	}
+}
+
 func (m *Manager) Cfg() *config.Config {
 	return m.cfg
 }
@@ -479,7 +547,8 @@ func (m *Manager) ensure(ctxID, id string) {
 	sup := &supervisor{cancel: cancel, done: make(chan struct{}), kick: make(chan struct{}, 1)}
 	spec := specFromSaved(ctxID, saved)
 	spec.Status = StatusConnecting
-	m.forwards[id] = &forward{spec: spec, sup: sup}
+	m.started++
+	m.forwards[id] = &forward{spec: spec, sup: sup, order: m.started}
 	m.mu.Unlock()
 
 	slox.Info(m.ctx, "port-forward starting", "id", id, "context", ctxID, "kind", spec.TargetKind, "target", spec.TargetName)
@@ -547,7 +616,7 @@ func (m *Manager) supervise(ctx context.Context, sup *supervisor, id string) {
 		// A taken local port is not transient: client-go dials the API server
 		// before it listens, so wait for the port locally instead of redialing.
 		if spec.LocalPort != 0 {
-			if err := m.checkPort(spec.local()); err != nil {
+			if err := m.portFree(id, spec.local()); err != nil {
 				if !portBusy {
 					slox.Warn(m.ctx, "port-forward local port in use", "id", id, "port", spec.LocalPort, "error", err)
 				}
@@ -580,7 +649,11 @@ func (m *Manager) supervise(ctx context.Context, sup *supervisor, id string) {
 			switch {
 			case errors.As(err, &gone):
 				slox.Warn(m.ctx, "port-forward target gone", "id", id, "error", err)
-				m.finish(sup, id, StatusTargetGone, err.Error())
+				reason := err.Error()
+				if m.keepsForwards() {
+					reason += "; this port-forward is removed when klados quits"
+				}
+				m.finish(sup, id, StatusTargetGone, reason)
 				return
 			case errors.As(err, &perm):
 				slox.Warn(m.ctx, "port-forward failed", "id", id, "error", err)
@@ -917,6 +990,32 @@ func validate(spec ForwardSpec) error {
 		return fmt.Errorf("unknown target kind %q", spec.TargetKind)
 	}
 	return nil
+}
+
+// portFree refuses a local port that is taken, or that a forward started before
+// this one is about to take: when klados starts, forwards of several clusters may
+// want the same, and who gets it goes by the order they are started in and not by
+// which cluster answers first. One that has to try again gives way.
+func (m *Manager) portFree(id string, local endpoint) error {
+	var by *ForwardSpec
+	m.mu.Lock()
+	me := m.forwards[id]
+	for other, f := range m.forwards {
+		if other == id || f.sup == nil || f.spec.local() != local {
+			continue
+		}
+		before := me == nil || me.sup == nil || f.order < me.order
+		if f.spec.Status == StatusActive || f.spec.Status == StatusConnecting && before {
+			spec := f.spec
+			by = &spec
+			break
+		}
+	}
+	m.mu.Unlock()
+	if by != nil {
+		return fmt.Errorf("local port %d is not available: the port-forward of %s on %s has it", local.port, by.TargetName, m.connMgr.DisplayName(by.ContextName))
+	}
+	return m.checkPort(local)
 }
 
 func localPortFree(local endpoint) error {

@@ -116,5 +116,8 @@ func (a *AppService) rereadState(own bool) error {
 			}
 		}
 	}
+	if own {
+		a.connectClusters("")
+	}
 	return nil
 }

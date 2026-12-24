@@ -28,6 +28,7 @@ func (s *PortForwardService) Startup(ctx context.Context) error {
 
 func (s *PortForwardService) Shutdown() error {
 	if s.manager != nil {
+		s.manager.DropGone()
 		s.manager.StopAll()
 	}
 	return nil

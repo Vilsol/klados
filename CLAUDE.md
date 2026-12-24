@@ -178,7 +178,7 @@ API same-origin.
 | `server/` | The transport: `Hub` (coalescing event bus), ConnectRPC handlers adapting `services/`, WebSocket routes for logs/exec, plugin static serving, SPA serving, `Bootstrap()` service wiring shared by `serve` and desktop |
 | `logs/` | `LogStreamer`: per-container log streaming over WebSocket (log bytes in binary frames, JSON control in text frames), 1024-item buffered channel for backpressure; `Open`, `Lines` and `ReadPage` are the same streams as a Go API, for the native client; `OpenLogs` backs downloads (`GET /download/logs`, desktop `POST /save/logs` via a native save dialog) |
 | `exec/` | `ExecManager`: interactive shell sessions via WebSocket, resize via text JSON frames; `Open` gives the same `Shell` in process |
-| `portforward/` | `Manager`: port-forward lifecycle, emits `portforward:{ctx}:{id}` (per-forward) and `portforward:{ctx}:updated` (aggregate) events |
+| `portforward/` | `Manager`: port-forward lifecycle (klados connects every cluster with an enabled forward when it starts, `docs/port-forwarding.md`), emits `portforward:{ctx}:{id}` (per-forward) and `portforward:{ctx}:updated` (aggregate) events |
 | `metrics/` | Metrics collection and aggregation |
 | `services/` | Transport-agnostic service layer (`Startup(ctx)`/`Shutdown()` lifecycle, injected `emit`/`on`) — `AppService` owns `cluster.Manager`; `ResourceService` owns `ResourceEngine` |
 | `fakecluster/` | `--fake-cluster`: points the process at a synthetic API server alone, for `serve`, the desktop app and the native client |

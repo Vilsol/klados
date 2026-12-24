@@ -32,6 +32,8 @@ func (s *slowProvider) GetConnection(name string) (*cluster.Connection, error) {
 	return conn, err
 }
 
+func (s *slowProvider) DisplayName(id string) string { return s.inner.DisplayName(id) }
+
 func (s *slowProvider) arm() {
 	s.mu.Lock()
 	s.armed = true

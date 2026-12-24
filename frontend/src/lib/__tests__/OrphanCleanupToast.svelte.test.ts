@@ -170,10 +170,11 @@ describe("OrphanCleanupToast", () => {
     expect(notificationStore.error).toHaveBeenCalledWith("Failed to clean up orphans on gone (label)", CONTEXT_GONE_MESSAGE);
   });
 
-  it("skips contexts that are not connected", async () => {
+  it("skips contexts that are not connected, or only for their port-forwards", async () => {
     triggerMock.mockResolvedValue([]);
     fakeCluster.contexts = [
       {id: "ctx-disc", name: "ctx-disc", cluster: "", user: "", namespace: "", status: 0},
+      {...connectedCtx("ctx-forwards"), forForwards: true},
       connectedCtx("ctx-ok"),
     ];
 

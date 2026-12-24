@@ -47,6 +47,9 @@ type AppService struct {
 	// servedBy has, for a servedBy, whether the cluster's own API server serves
 	// it (keepsDryRuns).
 	servedBy sync.Map
+	// forForwards has the ids of the contexts that Startup connects for their
+	// port-forwards alone, until a user opens, connects or disconnects them.
+	forForwards sync.Map
 	// parkMu serialises the changes of parked context state (parked.go).
 	parkMu deadlock.Mutex
 	// merged are the parked entries merged or discarded by themselves in this
@@ -156,24 +159,57 @@ func (a *AppService) Startup(ctx context.Context) error {
 		a.unfollow = func() { cancel(); done.Wait() }
 	}
 
-	var last string
-	var known bool
+	var opens string
 	a.session.Read(func(s *session.Session) {
-		last = s.LastActiveContext
-		known = slices.Contains(s.ConnectedClusters, last)
+		if slices.Contains(s.ConnectedClusters, s.LastActiveContext) {
+			opens = s.LastActiveContext
+		}
 	})
-	if last != "" && known {
-		go a.reconnectLast(last, func(d time.Duration) bool {
-			select {
-			case <-a.ctx.Done():
-				return false
-			case <-time.After(d):
-				return true
-			}
-		})
-	}
+	a.connectClusters(opens)
 
 	return nil
+}
+
+// connectClusters connects the context that klados opens, if any, and those that
+// have a port-forward to run, when it starts and when it takes over from another
+// klados, which had their ports until then.
+func (a *AppService) connectClusters(opens string) {
+	forwards := a.forwardContexts(opens)
+	for _, id := range forwards {
+		a.forForwards.Store(id, true)
+	}
+	if len(forwards) > 0 {
+		a.Emit("app:forwards", forwards)
+	}
+	go a.connectAtStart(opens, forwards, func(d time.Duration) bool {
+		select {
+		case <-a.ctx.Done():
+			return false
+		case <-time.After(d):
+			return true
+		}
+	})
+}
+
+// forwardContexts lists the contexts that are not connected, but for the one klados
+// opens, with a saved port-forward that was left running, whatever the startup
+// behavior: that says what is on screen. A context that is not listed now is left
+// out, and a second klados has no such forwards.
+func (a *AppService) forwardContexts(opens string) []string {
+	if a.noPortForwarding || a.askedForwards || a.Second() {
+		return nil
+	}
+	var ids []string
+	contexts := a.clusterMgr.ListContexts()
+	a.config.Read(func(c *config.Config) {
+		for _, kc := range contexts {
+			id := string(kc.ID)
+			if id != opens && kc.Status == cluster.StatusDisconnected && slices.ContainsFunc(c.PortForwards[id], func(f config.SavedPortForward) bool { return f.Enabled }) {
+				ids = append(ids, id)
+			}
+		}
+	})
+	return ids
 }
 
 // beginAsConfigured has klados begin as the settings say, if that is not where
@@ -196,23 +232,42 @@ func (a *AppService) beginAsConfigured() {
 	})
 }
 
-// reconnectLast connects the context that was active when klados last ran,
-// by its id, which a kubeconfig reload between two attempts never makes
-// mean another context. wait sleeps between attempts and says whether to
-// go on.
-func (a *AppService) reconnectLast(id string, wait func(time.Duration) bool) {
-	backoff := 2 * time.Second
-	for attempt := 1; ; attempt++ {
-		err := a.clusterMgr.Connect(a.ctx, id)
-		if err == nil {
-			break
+// connectAtStart connects the context that klados opens, if any, and then those of
+// forwardContexts, by their ids, which a kubeconfig reload between two attempts
+// never makes mean another context. In this order their forwards get a local port
+// that several want. None waits for another: Connect does not wait for its
+// cluster, and one that fails is tried again on its own. wait sleeps between
+// attempts and says whether to go on.
+func (a *AppService) connectAtStart(opens string, forwards []string, wait func(time.Duration) bool) {
+	done := func(id string, attempt int) bool {
+		if _, still := a.forForwards.Load(id); id != opens && !still {
+			return true // the user has decided about it
 		}
-		slox.Warn(a.ctx, "startup reconnect failed", "context", id, "attempt", attempt, "error", err)
-		if attempt >= 5 || !wait(backoff) {
-			return
+		if err := a.clusterMgr.Connect(a.ctx, id); err != nil {
+			slox.Warn(a.ctx, "startup connect failed", "context", id, "attempt", attempt, "error", err)
+			return false
 		}
-		backoff *= 2
+		if id == opens {
+			a.openAtStart(id)
+		}
+		return true
 	}
+	var retries sync.WaitGroup
+	for _, id := range append([]string{opens}, forwards...) {
+		if id == "" || done(id, 1) {
+			continue
+		}
+		retries.Go(func() {
+			backoff := 2 * time.Second
+			for attempt := 2; attempt <= 5 && wait(backoff) && !done(id, attempt); attempt++ {
+				backoff *= 2
+			}
+		})
+	}
+	retries.Wait()
+}
+
+func (a *AppService) openAtStart(id string) {
 	if err := a.clusterMgr.Activate(a.ctx, id); err != nil {
 		slox.Warn(a.ctx, "failed to activate cluster on startup", "id", id, "error", err)
 	}

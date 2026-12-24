@@ -11,12 +11,12 @@
   } from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
   import {ShowLogFile} from "$api/github.com/Vilsol/klados/internal/services/appservice.js";
   import type {VolumeBrowserConfig as VBConfig} from "$lib/stores/preferences.svelte";
-  import {capabilitiesStore} from "$lib/stores/capabilities.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {serverMessage} from "$lib/utils/errors";
   import VolumeBrowserSettings from "./VolumeBrowserSettings.svelte";
   import {Combobox, copyText} from "@klados/ui";
   import {clusterStore} from "$lib/stores/cluster.svelte";
+  import {capabilitiesStore} from "$lib/stores/capabilities.svelte";
 
   let theme = $state<string>("system");
   let fontSize = $state<number>(14);
@@ -178,6 +178,9 @@
         </div>
       {/if}
     </div>
+    {#if capabilitiesStore.portForwarding}
+      <p class="text-sm text-muted mt-2">Clusters with a port-forward that you left running are connected too, and not opened.</p>
+    {/if}
   </div>
 
   <div>

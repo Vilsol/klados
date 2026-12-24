@@ -80,6 +80,9 @@ type KubeContext struct {
 	// context (a split kubeconfig).
 	ClusterSourcePath string `json:"clusterSourcePath,omitempty"`
 	UserSourcePath    string `json:"userSourcePath,omitempty"`
+	// ForForwards: klados connected it when it started, for its port-forwards
+	// alone, and nobody has opened it yet. Set by services.ClusterService.
+	ForForwards bool `json:"forForwards,omitempty"`
 }
 
 // nameDot is between what a context is called and what tells it from another.
