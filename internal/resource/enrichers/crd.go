@@ -10,7 +10,7 @@ import (
 type CRDEnricher struct{}
 
 func (e *CRDEnricher) Enrich(_ string, obj *unstructured.Unstructured) error {
-	versions, _, _ := unstructured.NestedSlice(obj.Object, "spec", "versions")
+	versions, _, _ := nestedSlice(obj.Object, "spec", "versions")
 
 	var versionNames []string
 	var storageVersion string
@@ -39,7 +39,7 @@ func (e *CRDEnricher) Enrich(_ string, obj *unstructured.Unstructured) error {
 		_ = unstructured.SetNestedField(obj.Object, fmt.Sprintf("%s.%s.%s", group, storageVersion, plural), "status", "storageGVR")
 	}
 
-	conditions, _, _ := unstructured.NestedSlice(obj.Object, "status", "conditions")
+	conditions, _, _ := nestedSlice(obj.Object, "status", "conditions")
 	for _, c := range conditions {
 		cm, ok := c.(map[string]any)
 		if !ok {

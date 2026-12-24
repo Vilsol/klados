@@ -16,8 +16,8 @@ func computePodStatus(obj *unstructured.Unstructured) (status string, initializi
 		status = reason
 	}
 
-	specInit, _, _ := unstructured.NestedSlice(obj.Object, "spec", "initContainers")
-	initStatuses, _, _ := unstructured.NestedSlice(obj.Object, "status", "initContainerStatuses")
+	specInit, _, _ := nestedSlice(obj.Object, "spec", "initContainers")
+	initStatuses, _, _ := nestedSlice(obj.Object, "status", "initContainerStatuses")
 
 	for i, raw := range initStatuses {
 		cs, ok := raw.(map[string]any)
@@ -104,7 +104,7 @@ func computePodStatus(obj *unstructured.Unstructured) (status string, initializi
 }
 
 func mainStatuses(obj *unstructured.Unstructured) []any {
-	s, _, _ := unstructured.NestedSlice(obj.Object, "status", "containerStatuses")
+	s, _, _ := nestedSlice(obj.Object, "status", "containerStatuses")
 	return s
 }
 
@@ -121,7 +121,7 @@ func containerNamed(containers []any, name string) map[string]any {
 func isRestartable(c map[string]any) bool { return stringField(c, "restartPolicy") == "Always" }
 
 func conditionTrue(obj *unstructured.Unstructured, condType string) bool {
-	conds, _, _ := unstructured.NestedSlice(obj.Object, "status", "conditions")
+	conds, _, _ := nestedSlice(obj.Object, "status", "conditions")
 	for _, raw := range conds {
 		c, ok := raw.(map[string]any)
 		if !ok {

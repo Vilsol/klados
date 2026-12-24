@@ -10,7 +10,7 @@ import (
 type ServiceEnricher struct{}
 
 func (e *ServiceEnricher) Enrich(_ string, obj *unstructured.Unstructured) error {
-	ports, _, _ := unstructured.NestedSlice(obj.Object, "spec", "ports")
+	ports, _, _ := nestedSlice(obj.Object, "spec", "ports")
 	var portParts []string
 	for _, p := range ports {
 		pm, ok := p.(map[string]any)
@@ -44,7 +44,7 @@ func (e *ServiceEnricher) Enrich(_ string, obj *unstructured.Unstructured) error
 	_ = unstructured.SetNestedField(obj.Object, strings.Join(portParts, ", "), "status", "portsDisplay")
 
 	var externalIPs []string
-	ingresses, _, _ := unstructured.NestedSlice(obj.Object, "status", "loadBalancer", "ingress")
+	ingresses, _, _ := nestedSlice(obj.Object, "status", "loadBalancer", "ingress")
 	for _, ing := range ingresses {
 		im, ok := ing.(map[string]any)
 		if !ok {

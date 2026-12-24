@@ -24,7 +24,7 @@ func (e *JobEnricher) Enrich(_ string, obj *unstructured.Unstructured) error {
 	startTimeStr, _, _ := unstructured.NestedString(obj.Object, "status", "startTime")
 	endTimeStr, _, _ := unstructured.NestedString(obj.Object, "status", "completionTime")
 
-	conditions, _, _ := unstructured.NestedSlice(obj.Object, "status", "conditions")
+	conditions, _, _ := nestedSlice(obj.Object, "status", "conditions")
 	statusDisplay := "Running"
 	for _, c := range conditions {
 		cMap, ok := c.(map[string]any)

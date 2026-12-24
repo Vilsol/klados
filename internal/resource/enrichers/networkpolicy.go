@@ -15,19 +15,19 @@ func (e *NetworkPolicyEnricher) Enrich(_ string, obj *unstructured.Unstructured)
 	policyTypes, _, _ := unstructured.NestedStringSlice(obj.Object, "spec", "policyTypes")
 	_ = unstructured.SetNestedField(obj.Object, strings.Join(policyTypes, ", "), "status", "policyTypesDisplay")
 
-	_, ingressFound, _ := unstructured.NestedSlice(obj.Object, "spec", "ingress")
+	_, ingressFound, _ := nestedSlice(obj.Object, "spec", "ingress")
 	if !ingressFound {
 		_ = unstructured.SetNestedField(obj.Object, "-", "status", "ingressRuleCount")
 	} else {
-		ingress, _, _ := unstructured.NestedSlice(obj.Object, "spec", "ingress")
+		ingress, _, _ := nestedSlice(obj.Object, "spec", "ingress")
 		_ = unstructured.SetNestedField(obj.Object, fmt.Sprintf("%d", len(ingress)), "status", "ingressRuleCount")
 	}
 
-	_, egressFound, _ := unstructured.NestedSlice(obj.Object, "spec", "egress")
+	_, egressFound, _ := nestedSlice(obj.Object, "spec", "egress")
 	if !egressFound {
 		_ = unstructured.SetNestedField(obj.Object, "-", "status", "egressRuleCount")
 	} else {
-		egress, _, _ := unstructured.NestedSlice(obj.Object, "spec", "egress")
+		egress, _, _ := nestedSlice(obj.Object, "spec", "egress")
 		_ = unstructured.SetNestedField(obj.Object, fmt.Sprintf("%d", len(egress)), "status", "egressRuleCount")
 	}
 

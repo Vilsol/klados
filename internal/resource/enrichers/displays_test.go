@@ -1,6 +1,7 @@
 package enrichers_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
@@ -62,6 +63,10 @@ status: {startTime: "2026-01-02T03:00:00Z", completionTime: "2026-01-02T03:01:30
 		{"failed job", &enrichers.JobEnricher{}, "durationDisplay", "2m0s", `
 status: {startTime: "2026-01-02T03:00:00Z", conditions: [{type: Failed, status: "True", lastTransitionTime: "2026-01-02T03:02:00Z"}]}`},
 
+		{"config map of files", &enrichers.ConfigMapEnricher{}, "dataKeysCount", int64(2), `
+data: {a: b}
+binaryData: {c: AAAA}`},
+
 		{"init container in a crash loop", &enrichers.PodEnricher{}, "restartCount", int64(7), crashingInit},
 		{"init container in a crash loop", &enrichers.PodEnricher{}, "readyDisplay", "0/1", crashingInit},
 		{"restarts of finished init containers", &enrichers.PodEnricher{}, "restartCount", int64(1), `
@@ -101,3 +106,19 @@ status:
     - {name: proxy, started: true, ready: false, restartCount: 2, state: {running: {}}}
     - {name: setup, restartCount: 1, state: {terminated: {exitCode: 0}}}
   containerStatuses: [{name: a, ready: true, restartCount: 0, state: {running: {}}}]`
+
+// Reading a pod or a CRD takes no copy of it: the bounds are far below what one
+// of its containers or schemas would take.
+func TestEnrichers_CopyNothing(t *testing.T) {
+	var containers []any
+	schema := map[string]any{}
+	for i := range 200 {
+		name := fmt.Sprint("c", i)
+		schema[name] = map[string]any{"type": "string"}
+		containers = append(containers, map[string]any{"name": name, "image": "i", "env": []any{map[string]any{"name": "a", "value": "b"}}})
+	}
+	pod := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{"containers": containers}}}
+	crd := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{"versions": []any{map[string]any{"name": "v1", "schema": schema}}}}}
+	testza.AssertLess(t, testing.AllocsPerRun(10, func() { _ = (&enrichers.PodEnricher{}).Enrich("", pod) }), 100.0)
+	testza.AssertLess(t, testing.AllocsPerRun(10, func() { _ = (&enrichers.CRDEnricher{}).Enrich("", crd) }), 100.0)
+}

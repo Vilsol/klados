@@ -9,16 +9,16 @@ import (
 type PodEnricher struct{}
 
 func (e *PodEnricher) Enrich(_ string, obj *unstructured.Unstructured) error {
-	specInit, _, _ := unstructured.NestedSlice(obj.Object, "spec", "initContainers")
-	specMain, _, _ := unstructured.NestedSlice(obj.Object, "spec", "containers")
-	specEph, _, _ := unstructured.NestedSlice(obj.Object, "spec", "ephemeralContainers")
+	specInit, _, _ := nestedSlice(obj.Object, "spec", "initContainers")
+	specMain, _, _ := nestedSlice(obj.Object, "spec", "containers")
+	specEph, _, _ := nestedSlice(obj.Object, "spec", "ephemeralContainers")
 	status, initializing := computePodStatus(obj)
 
 	// As kubectl counts: sidecars are containers of the pod like the main
 	// ones, and while it initializes the restarts are those of its init
 	// containers.
 	ready, restarts := 0, int64(0)
-	containerStatuses, _, _ := unstructured.NestedSlice(obj.Object, "status", "containerStatuses")
+	containerStatuses, _, _ := nestedSlice(obj.Object, "status", "containerStatuses")
 	total := max(len(specMain), len(containerStatuses))
 	for _, cs := range containerStatuses {
 		csMap, _ := cs.(map[string]any)
@@ -34,7 +34,7 @@ func (e *PodEnricher) Enrich(_ string, obj *unstructured.Unstructured) error {
 			total++
 		}
 	}
-	initStatuses, _, _ := unstructured.NestedSlice(obj.Object, "status", "initContainerStatuses")
+	initStatuses, _, _ := nestedSlice(obj.Object, "status", "initContainerStatuses")
 	for _, cs := range initStatuses {
 		csMap, _ := cs.(map[string]any)
 		sidecar := isRestartable(containerNamed(specInit, stringField(csMap, "name")))

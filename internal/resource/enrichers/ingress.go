@@ -10,7 +10,7 @@ import (
 type IngressEnricher struct{}
 
 func (e *IngressEnricher) Enrich(_ string, obj *unstructured.Unstructured) error {
-	rules, _, _ := unstructured.NestedSlice(obj.Object, "spec", "rules")
+	rules, _, _ := nestedSlice(obj.Object, "spec", "rules")
 	var hosts []string
 	for _, r := range rules {
 		rm, ok := r.(map[string]any)

@@ -18,7 +18,7 @@ type NodeEnricher struct {
 }
 
 func (e *NodeEnricher) Enrich(contextName string, obj *unstructured.Unstructured) error {
-	conditions, _, _ := unstructured.NestedSlice(obj.Object, "status", "conditions")
+	conditions, _, _ := nestedSlice(obj.Object, "status", "conditions")
 
 	readyStatus := "Unknown"
 	good, total := 0, len(conditions)
@@ -57,7 +57,7 @@ func (e *NodeEnricher) Enrich(contextName string, obj *unstructured.Unstructured
 	}
 	_ = unstructured.SetNestedField(obj.Object, rolesStr, "status", "roles")
 
-	taints, _, _ := unstructured.NestedSlice(obj.Object, "spec", "taints")
+	taints, _, _ := nestedSlice(obj.Object, "spec", "taints")
 	taintSummary := "<none>"
 	if len(taints) > 0 {
 		var effects []string
@@ -81,7 +81,7 @@ func (e *NodeEnricher) Enrich(contextName string, obj *unstructured.Unstructured
 		_ = unstructured.SetNestedField(obj.Object, "Draining", "status", "drainPhase")
 	}
 
-	addresses, _, _ := unstructured.NestedSlice(obj.Object, "status", "addresses")
+	addresses, _, _ := nestedSlice(obj.Object, "status", "addresses")
 	for _, a := range addresses {
 		aMap, ok := a.(map[string]any)
 		if !ok {
