@@ -91,11 +91,10 @@ tasks from their feature tables and says so.
   klados has its own portal client already (`internal/desktop/portal`, 120 lines)
   [code].
 - **IME.** Wired in the editor and terminal spikes, never typed into.
-- **Screen readers.** go-gui has AT-SPI, UIA and NSAccessibility backends,
-  never tested with Orca. Its AT-SPI backend implements `Accessible`,
-  `Action`, `Component` and `Value`, and **no `Text` interface** [source:
-  `gui/backend/atspi/atspi_linux.go` at 6f7a827]. A screen reader can name a
-  widget but cannot read the text inside the editor, terminal or log view.
+- **Screen readers.** go-gui has AT-SPI, UIA and NSAccessibility backends.
+  Its AT-SPI one could be read by no client at all, and had no texts; with
+  klados' patches it can and has (6.6), which libatspi itself confirms. Orca
+  was never run.
 - **macOS and Windows.** No klados spike has run there. go-gui supports
   **Apple silicon only** on macOS; "Intel Macs are not supported" [source:
   README]. Today's release ships a universal macOS build [code
@@ -139,8 +138,8 @@ terminal, plus tests) are the most valuable part of the spikes and survive any
 toolkit change. What is missing is ordinary application work (chrome,
 screens, dialogs, settings), the template renderer, and three things no spike
 has settled: screen readers, IME and platforms other than the owner's. The
-first is the largest risk, because go-gui lacks the AT-SPI interface the
-custom widgets need.
+first was the largest risk, because go-gui lacked the AT-SPI interface the
+custom widgets need; it has one now (6.6).
 
 ---
 
@@ -740,7 +739,7 @@ lowers the bus-factor risk. It does not lower the churn risk.
 | Question | Policy |
 |---|---|
 | Where | A fork repository (`Vilsol/go-gui`) with a `klados` branch: an upstream tag plus carried patches, tagged `vX.Y.Z-klados.N`, used through a `replace` in `go.mod`. Nix and CI fetch it like any module. Needs one push by the owner (decision 5) |
-| What is carried | Only bug fixes and hooks klados needs, each also sent upstream as an issue or a pull request. Today: the Wayland initial-configure fix and the presented-frame hook (`spikes/nativeui/gogui/patches/`), what is in `internal/native/patches`, and fonts of the application in go-glyph (6.5), which wants a fork of its own. Later: the AT-SPI `Text` interface (6.2). Goal: zero carried patches |
+| What is carried | Only bug fixes and hooks klados needs, each also sent upstream as an issue or a pull request. Today: the Wayland initial-configure fix and the presented-frame hook (`spikes/nativeui/gogui/patches/`), what is in `internal/native/patches`, and fonts of the application in go-glyph (6.5), which wants a fork of its own. The largest are the two for AT-SPI (6.6). Goal: zero carried patches |
 | Settings klados forces | No network access from the toolkit: go-gui's markdown fetches mermaid diagrams from a remote service by default (`gui/markdown_mermaid.go`, plugin UI spec 1.4); klados turns that off and a test checks it |
 | Taking upstream | Not on every release. One task per upgrade, about every 4 to 6 weeks or when a fix is needed: rebase the branch on the new tag, read the breaking entries of the changelog against the widget surface lists (the editor and terminal READMEs list every go-gui API they touch), run the native checks, the conformance suite and the toolkit-free test, regenerate the screenshot gallery |
 | Who reviews | An independent review agent reads the upstream diff for the touched surface and for anything that opens network, file or process access. The owner reads the summary and runs a 4K smoke test before the bump merges |
@@ -789,10 +788,10 @@ None of these is known to be true. Each is checked early in the stages.
 | Topic | Known | Marker |
 |---|---|---|
 | Accessibility tree | go-gui builds one (`gui/a11y_tree.go`) and exports it through AT-SPI (Linux), UIA (Windows), NSAccessibility (macOS), and an ARIA mirror on the web | [spike], [source] |
-| AT-SPI interfaces | `Accessible`, `Action`, `Component`, `Value`; **no `Text`** | [source] 6f7a827 |
+| AT-SPI interfaces | As released: `Accessible`, `Action`, `Component`, `Value`, none of them as at-spi2-core defines it, and **no `Text`**. With the patches of 6.6 all of them, `Text` and `EditableText` | [source] 6f7a827, 6.6 |
 | UIA text | No `TextPattern` found by a code search (search, not exhaustive) | [source] |
-| Custom widgets | The editor, terminal and log view expose a role and a label only | [spike] |
-| Screen reader tests | None, anywhere, as far as the spike research found | [spike] |
+| Custom widgets | The editor, terminal and log view expose their text (6.6) | N8.1 |
+| Screen reader tests | None by a screen reader. klados' go over a private bus, with a client of their own and with libatspi | 6.6 |
 | Today's app | 111 `aria-*` attributes and 69 `role` attributes; the list is a `role=grid`; xterm's screen reader mode is off by default | [count], [spike] |
 | IME | go-gui: text-input-v3 on Wayland, IBus on X11; the editor and terminal spikes wired preedit and commit; never exercised; no surrounding text on Wayland | [spike] |
 | Internationalisation | The app is English only; plugin strings get `t()` tables later (plugin UI T49) | [count] |
@@ -827,7 +826,8 @@ becomes harder.
 4. The YAML editor's text, caret and selection are readable through AT-SPI
    `Text` (a fork patch, task N8.1), because editing YAML is the core task.
    The terminal and log view may follow in a later release; xterm's screen
-   reader mode is off by default today.
+   reader mode is off by default today. **Done**, all three (6.6), but for the
+   owner's run with Orca.
 5. IME commits CJK text in inputs and the editor on Wayland and X11 (owner).
 6. Fonts: a UI font and JetBrains Mono embedded, system directories for
    fallback, and a visible warning when no font is found. **Done** (6.5).
@@ -868,6 +868,88 @@ one.
   every character in the client's own texts and every icon that it uses is in
   what is embedded, but for the four scan lines of the VT100.
 - To look at: `NATIVE_SCREENSHOTS=<dir>`, `TestScreensOfFonts` (100%, 150%, 200%).
+
+### 6.6 Screen readers, as built (N8.1, N8.2)
+
+**What was there.** go-gui 0.101 (and its main of today) has an AT-SPI bridge that no
+client can read: names and parents are properties in the protocol and were methods of
+other names, references and rectangles went out as loose values, events with an
+interface and a signature that libatspi throws away, a button had the number of a
+progress bar, there was no window and so no active one, and an object was the index
+of a node, another one after each change. Two patches in `internal/native/patches`,
+each for upstream:
+
+- `0004-atspi-protocol`: the interfaces, signatures and numbers of at-spi2-core. An
+  object keeps its path as long as its widget is there (`A11yNode.ID`). The bridge goes
+  to the bus in the background, builds its tree when a client asks or listens, and
+  tells of a name or a state only who asked for it. An icon is no node.
+- `0005-a11y-text`: `gui.A11yText`, what a widget says of its text: length, a range,
+  caret and selection, the row and the place of a character, the character at a
+  point, replacing a range, what changed. go-gui's inputs have one, a container
+  takes one (`ContainerCfg.A11YText`), `gui.A11yString` is most of one for a text that
+  is a string. On it are AT-SPI's `Text` and `EditableText`. Also `A11YActive`
+  (on which row the keys act), the role Terminal, `Window.Announce`, and live regions
+  with an ID, which are said when they come and when they change, once a second at most.
+
+**Rules.** Offsets are characters (code points); what is one character to a user (an
+accent, an emoji of several code points, CR LF) is one for a question by character. All
+that touches a text runs on the main thread between two frames, and one answer has
+1,048,576 characters at most, so a client asks for a long text in ranges. A password is
+bullets. Nothing is computed for changes unless a client listens, which the registry
+knows.
+
+**What klados gives**
+
+| | Text | Caret | Is said by itself |
+|---|---|---|---|
+| YAML editor, manifests, diffs (`widgets/editor/spoken.go`) | What the rows show: no folded line; folding is told as an edit | The primary one, and its selection | What is wrong with the line of the caret, "9 lines folded", in a comparison "Added" and "Removed", when that changes |
+| Log (`widgets/logview/spoken.go`) | The lines in view, whole (8,192 cells of one) | The line that the user is at: Ctrl+Up and Ctrl+Down walk | While it is followed and has the keyboard: up to three new lines, or how many and the last |
+| Terminal (`widgets/term/spoken.go`) | The rows in view down to the last with something on it | The program's cursor | By the screen reader, as of any terminal |
+| Lists, sidebar, pickers, completions | | The row that the keys act on has the focus; below a field it is its active descendant | |
+
+- What is typed over the bus (`EditableText`: dictation, Orca's own editing) goes the
+  way of a completion: one step for undo, nothing in a text to be read only, and the
+  owner asks about unsaved text as after typing. A terminal takes nothing.
+- A log that is followed changes its text once a second for a client, a terminal ten
+  times a second, however much comes in.
+- What describes a text (its number of lines, whether a log is followed) is there for
+  who asks; a change of it is told without the words, or Orca would say each new line
+  twice.
+- The line and the column are in the line under the text ("Line 12, column 3"), to be
+  read there; said with each step they would be in the way.
+
+**Cost** (`BenchmarkShown20MB`, 20 MB of YAML, 2 cores of a machine under load): nothing
+while no client asks or listens. The first question about a text counts its characters,
+39 ms once; the caret's offset is 11 µs then, a line 6 µs, a key and what it changed
+13 µs, a million characters 0.3 ms. A frame of the list takes 0.19 ms, and 0.22 ms
+while a client that has walked all of the window listens. The budgets of 8.5 hold.
+
+**Tests.** `internal/native/readertest` is a client of the bus: a private `dbus-daemon`
+without services, a registry of its own, and the signature of every answer and event
+checked. The widgets' and `app/reader_test.go` use it, also for a Secret: nothing on
+the bus holds a value before the user reveals it. `mise run native:atspi` runs the
+registry and the library of at-spi2-core (2.58, by nix) on such a bus: against a
+headless window, which libatspi finds, reads and types into, and against the built
+client under Xvfb, which it hears while the keys go through the list, the palette and
+an edit with an error in it (`internal/native/atspi.sh` prints all that is told). The
+second has found what the first cannot, as the test window is none of go-gui's
+backends. No screen reader ran; the owner's ten steps are in
+[NATIVE_ORCA.md](NATIVE_ORCA.md).
+
+**Not there**
+
+- **macOS and Windows.** go-gui's NSAccessibility and UIA backends have names, roles
+  and values. `A11yNode.Text` reaches them and nothing reads it: it wants
+  `NSAccessibilityNavigableStaticText` (with `accessibilitySelectedTextRange`) in
+  `gui/backend/metal/a11y_darwin.go`, and `ITextProvider` with `ITextRangeProvider` in
+  `gui/backend/gl/uia_windows.go`. UIA asks on the thread of the window, so there the
+  calls need no hop. `A11YActive` and the pace of events are missing there too.
+- The numbers beside the text, colours (a level of a log, what is highlighted) and more
+  than one caret are not in the text; a secondary caret is not told of.
+- Rows have no position in the whole list ("3 of 30"), and a list is a panel and not a
+  table: that wants AT-SPI's `Table`.
+- Where the window is on the screen: Wayland does not say, so places are in the window.
+- Moving the caret of a terminal, and selecting in it.
 
 ---
 
@@ -1934,8 +2016,8 @@ display can show of N5.8.
   hidden, since somebody put it there to keep it; one that is back from the last run
   is read from the first look on.
 - **From the list** the menu of a pod opens its log, or that of one of its containers.
-  A screen reader gets the number of lines and the last line in view, or the one
-  that was found, as the log's description, not every line.
+  A screen reader gets the lines in view as text (6.6), and the number of lines and
+  the last line in view, or the one that was found, as the log's description.
 
 #### 7.8.2 The terminal, as built (N5.3)
 
@@ -1988,8 +2070,8 @@ display can show of N5.8.
   is on its way still comes: 1 MB in klados and what the kernels hold on the way,
   which on this machine's loopback was 23 MB. A hidden terminal asks for no frames.
   Scrollback: 100,000 lines or 32 MB a shell.
-- **For a screen reader** the terminal is a text area with the name of the shell and
-  its pod; its description is what there is to know about it, then the line the
+- **For a screen reader** the terminal is a terminal with the name of the shell and
+  its pod, and its rows as text (6.6); its description is what there is to know about it, then the line the
   cursor is in. The end of a shell and the way out are live regions.
 - **Otherwise than in the web app, on purpose:** a shell outlives the page it was
   opened on (there only one in the bottom panel does); the reasons above (there:
@@ -2489,8 +2571,8 @@ folder. **Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestScreensOfPlugins` and
 
 | Task | What | Depends on |
 |---|---|---|
-| N8.1 | AT-SPI `Text` interface in the fork for custom widgets (editor first); sent upstream | 3 |
-| N8.2 | Caret and selection events; an Orca smoke script for the owner | N8.1 |
+| N8.1 | **Done** (6.6), but for sending it upstream. AT-SPI `Text` interface in the fork for custom widgets (editor first) | 3 |
+| N8.2 | **Done** (6.6). Caret and selection events; an Orca smoke script for the owner ([NATIVE_ORCA.md](NATIVE_ORCA.md)), to be run by them | N8.1 |
 | N8.3 | Keyboard-only audit. **Done** (8.4): accessibility projection goldens for every screen | 7 |
 | N8.4 | IME fixes from the owner's tests (Wayland and X11) | owner's test |
 | N8.5 | **Done** (6.5). Embedded fonts, fallback check, no-font warning | 1 |
@@ -2598,8 +2680,8 @@ dialogs, an edit, events, applying, creating, plugins, a shell and the bottom
 panel. A lost role or name, or a button that went, is a line that changes. After a
 change that is meant: `go test -run TestAccessibility -modfile "$(./gogui.sh)"
 ./app -update` in `internal/native`, and read the diff. Texts on a button or a tab
-are not in them, as its name counts; icons there are characters for private use,
-which go-gui hands to a screen reader as text (for N8.1). Still without a golden:
+are not in them, as its name counts, and neither are icons, which are characters for
+private use and no nodes any more (6.6). Still without a golden:
 the volume browser, drains, windows of their own.
 
 ### 8.5 Performance budgets [proposed, from measured numbers]
@@ -2673,7 +2755,7 @@ Ranked by how likely they are times how much they would cost.
 
 | # | Risk | What would retire it |
 |---|---|---|
-| 1 | **Accessibility regresses.** go-gui's AT-SPI has no `Text` interface; the list, editor, terminal and log view are custom canvases a screen reader cannot read | The shell spike's research; N8.1 as an early prototype (it can move to stage 3 if the shell spike finds it hard); Orca on the owner's machine |
+| 1 | **Accessibility regresses.** The list, editor, terminal and log view are custom canvases. On Linux a screen reader can read them (6.6), by two patches that are not upstream; on macOS and Windows it has names and roles alone | The shell spike's research; N8.1 as an early prototype (it can move to stage 3 if the shell spike finds it hard); Orca on the owner's machine |
 | 2 | **Toolkit churn and longevity.** A breaking release every few weeks; two local patches; bugs in common paths. Better since a second contributor arrived | The fork policy (5.2); the surface lists; toolkit-free cores; the frozen web app as the exit |
 | 3 | **Coupling to the plugin UI plan.** Stage 4 waits on about 12 plugin UI tasks; the panel manager may be built Session-only | Ask now for an in-process panel API in T11; schedule stage 4 after T11, T16, T29 merge |
 | 4 | **IME** on Wayland is untested (no surrounding text) | The owner's 15-minute fcitx5 test before stage 2 |
