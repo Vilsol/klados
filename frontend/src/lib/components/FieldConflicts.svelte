@@ -21,7 +21,7 @@
         <th scope="row" class="text-start font-mono font-normal break-words pe-3 py-1">{visibleName(c.field)}</th>
         <td class="break-words pe-3 py-1">{visibleName(c.manager)}</td>
         {#if c.hidden}
-          <td colspan="2" class="text-muted py-1">They differ. The values are not shown.</td>
+          <td colspan="2" class="text-muted py-1">They differ. {c.unnamed ? "Only another version of the kind has this field, so it can be taken over, and not left out. To leave it as it is, cancel, and remove what stands for it from the text." : "The values are not shown."}</td>
         {:else}
           <td class="pe-3 py-1">{@render value(c.from)}</td>
           <td class="py-1">{@render value(c.to)}</td>

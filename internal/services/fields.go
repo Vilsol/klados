@@ -125,7 +125,7 @@ func leaveOut(obj map[string]any, fields []string) error {
 	for i, field := range fields {
 		var ok bool
 		if paths[i], ok = stepsTo(obj, "."+field); !ok {
-			return fmt.Errorf("%s cannot be left out, as it was not found in the object", field)
+			return fmt.Errorf("%s cannot be left out: the object has no field of that name, which may be that of another version of its kind. Remove what stands for it from the text, or take the field over", field)
 		}
 	}
 	// The last item of a list first, and what is in an item before the item, so

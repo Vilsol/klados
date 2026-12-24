@@ -27,6 +27,7 @@ A server build (`-tags headless`, the Docker image) has no desktop app.
 |---|---|---|
 | `--addr` | `127.0.0.1:8080` | Where it listens. klados has no login: read [SERVE.md](SERVE.md) before you open it to others |
 | `--allowed-origin` | none | An address that browsers open klados at, if it is not that of `--addr`: `https://klados.example.com`. Several with commas |
+| `--allowed-host` | none | A host name that klados answers to: `klados.example.com`, or `localhost` for that one alone. Several with commas. With it any other name is refused, except those of `--allowed-origin`, `localhost` and IP addresses. With `--addr` on this computer alone it is so without the flag, too |
 | `--tls-cert`, `--tls-key` | none | Files with a certificate and its key, for HTTPS. Both or none |
 | `--no-assets` | `false` | The API without the web page |
 

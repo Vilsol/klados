@@ -42,7 +42,9 @@ func init() {
 func TestFile_HasTheCrashOfALibrary(t *testing.T) {
 	dir := t.TempDir()
 	testza.AssertNotNil(t, inChild(t, dir, "abort").Run())
-	testza.AssertContains(t, read(t, filepath.Join(dir, "klados", "klados.log")), "\nSIGABRT: abort")
+	_, f := toFile(t, dir)
+	f.Close(nil)
+	testza.AssertContains(t, read(t, f.Path()), `msg="klados crashed" reason="SIGABRT: abort`)
 }
 
 func TestFile_GoesOnAfterAFullDisk(t *testing.T) {

@@ -112,7 +112,7 @@ Serves every list, the detail views and plugin watches (spec: [REALTIME_REDESIGN
 | | Desktop app | `klados serve` |
 |---|---|---|
 | Address | `127.0.0.1`, a random port | `--addr`, default `127.0.0.1:8080` |
-| Who may call | requests to that loopback address with the token of this launch | whoever reaches it: klados has no login of its own, put one in front. On loopback only requests for an address, `localhost` or the host of an `--allowed-origin` |
+| Who may call | requests to that loopback address with the token of this launch | whoever reaches it: klados has no login of its own, put one in front. On loopback, and anywhere with `--allowed-host`, only requests for an address, `localhost`, or the host of an `--allowed-host` or `--allowed-origin` |
 | Port-forwards | yes | no: they would listen on the server |
 | File dialogs, OS windows | native (`server.Desktop`) | file inputs, `window.open` |
 
@@ -290,7 +290,7 @@ Plugins add columns, tabs, pages, actions, commands and more. A plugin is a mani
 | `$XDG_CONFIG_HOME/klados/kubeconfigs/` | Imported kubeconfigs; those of the native client are in `kubeconfigs-native/` |
 | `$XDG_STATE_HOME/klados/session.json` | Connected clusters, the last one, namespace per cluster, sidebar, window size and place |
 | `$XDG_STATE_HOME/klados/session-native.json` | The same and the settings of the native client, which does not write `config.json` |
-| `$XDG_STATE_HOME/klados/klados.log`, `klados.old.log` | The log of the desktop app (`internal/logging/file.go`): what stderr has, and Go's crash output. 5 MB each. The next process at the same time writes `klados-2.log`, the native client `klados-native.log`; the `.lock` beside each says that it is taken |
+| `$XDG_STATE_HOME/klados/klados.log`, `klados.old.log` | The log of the desktop app (`internal/logging/file.go`): what stderr has, without what is private, and what Go said when the run before crashed. 5 MB each. In a crash Go writes into `klados.crash.log`, as nothing can be left out then; the next start takes that into the log and empties it. The next process at the same time writes `klados-2.log`, the native client `klados-native.log`; the `.lock` beside each says that it is taken |
 | `config.json.lock`, `session.json.lock`, beside them | Held by the klados that has the two files, see below |
 | `$XDG_STATE_HOME/klados/webkit-renderer.json` | See "Linux webview renderer" |
 | `$XDG_STATE_HOME/klados/volume-browsers/`, `$XDG_DATA_HOME/klados/plugin-owners/` | Locks, by which several klados on one computer know of each other |
@@ -301,7 +301,8 @@ At the start klados shows the list of clusters and connects the one that was act
 
 **Several klados at once** (two windows, `klados serve` or `task dev` beside the app) are fine, but each saves the whole of `config.json` and `session.json`, so only one of them may (`internal/services/state.go`):
 
-- The first has both files, by a lock that the system lets go of with the process, also after a crash. It is `flock`, which NFS and Windows have too; between two machines with one network home it works if that has locks. Where no lock can be, klados logs a warning and saves as if it were alone.
+- The first has both files, by a lock that the system lets go of with the process, also after a crash. It is `flock`, which NFS and Windows have too; between two machines with one network home it works if that has locks. Where no lock can be, klados logs a warning, and takes in before each save what another one may have saved.
+- It has a mark in the lock files, and looks for it before each save. If it is gone, somebody removed a lock file, or a network home let go of the lock and another klados took it. Then the first one takes in what was saved meanwhile, of two changes of one value its own, and locks the files again, or is the second klados from then on if another one has them.
 - Any other is a **second klados**: it works as usual, but what is changed in it stays in its memory. The header says "Settings not saved", with the reason (`GetCapabilities.second`, topic `app:second`), and the log says it too.
 - It looks at `config.json` every two seconds and takes in what the first one saved. A value that was changed in the second stays, until the first changes the same one (`statefile.Rules.Merge`): read-only, set in the second, does not go off because the first saved a column width. What protects a cluster (read-only, asking before a volume browser starts) is on if either switched it on.
 - The saved port-forwards are off in it, as the first one has their local ports. The user can start one.

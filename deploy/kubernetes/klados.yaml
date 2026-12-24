@@ -134,6 +134,10 @@ spec:
           # Put the name of your own image here: no image of klados is published.
           # Build and push it as docs/SERVE.md says. This one exists nowhere.
           image: registry.invalid/klados:1
+          # The names that klados answers to, besides IP addresses: a web site could
+          # point any other at the port-forward of whoever visits it. Add those that you
+          # expose it under, such as klados,klados.example.ts.net.
+          args: ["--allowed-host", "localhost"]
           ports:
             - name: http
               containerPort: 8080
@@ -174,7 +178,7 @@ metadata:
   name: klados
   namespace: klados
   # With the Tailscale operator installed, uncomment to expose on the
-  # tailnet instead of a LoadBalancer:
+  # tailnet instead of a LoadBalancer, and add the name to --allowed-host above:
   # annotations:
   #   tailscale.com/expose: "true"
   #   tailscale.com/hostname: "klados"

@@ -52,7 +52,7 @@ func (i *Item) without() []string {
 func (i *Item) LeftOut() bool { return len(i.Fields()) > 0 && i.Choice == LeaveObject }
 
 func (i *Item) manifest(create bool) backend.Manifest {
-	return backend.Manifest{GVR: i.GVR, Object: i.sends, Create: create}
+	return backend.Manifest{GVR: i.GVR, Object: i.sends, Create: create, Left: i.without()}
 }
 
 // ask asks the cluster what would become of the Item as the user has it now.

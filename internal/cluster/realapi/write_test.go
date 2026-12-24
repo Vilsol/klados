@@ -100,9 +100,9 @@ func TestTryApply_NamesWhoManagesWhat(t *testing.T) {
 	testza.AssertLen(t, left.Conflicts, 0)
 	testza.AssertEqual(t, int64(5), left.Result["spec"].(map[string]any)["replicas"])
 
-	_, err = a.Resource.ApplyObject(a.id, deployments, obj, "")
+	_, err = a.Resource.ApplyObject(a.id, deployments, obj, services.ManifestAnswer{})
 	testza.AssertTrue(t, apierrors.IsConflict(err))
-	_, err = a.Resource.ApplyObject(a.id, deployments, obj, trial.Ticket)
+	_, err = a.Resource.ApplyObject(a.id, deployments, obj, services.ManifestAnswer{Ticket: trial.Ticket})
 	must(t, err)
 	testza.AssertEqual(t, int32(2), *a.deployment(ns).Spec.Replicas)
 }
@@ -236,7 +236,10 @@ spec:
   metrics: [{type: Resource, resource: {name: cpu, target: {type: Utilization, averageUtilization: 80}}}]
 `)
 	first := a.asked(text)["HorizontalPodAutoscaler"]
-	testza.AssertEqual(t, []services.FieldConflict{{Field: "spec.targetCPUUtilizationPercentage", Manager: "ops", Hidden: true}}, first.Conflicts)
+	testza.AssertEqual(t, []services.FieldConflict{{Field: "spec.targetCPUUtilizationPercentage", Manager: "ops", Hidden: true, Unnamed: true}}, first.Conflicts)
+	left, err := a.Resource.ApplyManifest(a.id, text, services.ManifestAnswer{Left: []string{first.Conflicts[0].Field}})
+	must(t, err)
+	testza.AssertContains(t, left.Objects[0].Error, "cannot be left out")
 	theirs("20")
 	second := a.asked(text, services.ManifestAnswer{Ticket: first.Ticket})["HorizontalPodAutoscaler"]
 	testza.AssertNotNil(t, second.OthersError, "it was asked about 50, and not about 20")

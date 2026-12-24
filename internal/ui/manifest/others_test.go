@@ -2,6 +2,7 @@ package manifest
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -218,6 +219,33 @@ func TestApply_LeftOutWithTrouble(t *testing.T) {
 	testza.AssertEqual(t, Asking, w.Stage)
 	testza.AssertEqual(t, "1 refused", w.Summary())
 	testza.AssertLen(t, w.a.Writes(), 0)
+}
+
+// An object that somebody deleted since is not made again without the fields that
+// were left out: neither when it is sent, nor when the cluster is asked again.
+func TestApply_LeftOutOfWhatIsGone(t *testing.T) {
+	w := write(t, true, Options{})
+	w.has("web", "size: '5'", map[string]string{"size": "hpa"})
+	w.types(configMap("web", "size: '3', mine: x"))
+	w.checked()
+	web := w.Items[0]
+	w.chosen(LeaveFields, web)
+	rec := httptest.NewRecorder()
+	w.a.API.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, pathOf("web"), nil))
+	testza.AssertEqual(t, http.StatusOK, rec.Code)
+
+	w.sent()
+	testza.AssertEqual(t, "ConfigMap ns-000/web failed: "+services.ErrGone.Error(), w.says()[0])
+	testza.AssertLen(t, w.a.Writes(), 0)
+
+	w.has("web", "size: '5'", map[string]string{"size": "hpa"})
+	w.Back()
+	w.checked()
+	web = w.Items[0]
+	w.a.API.Handler().ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodDelete, pathOf("web"), nil))
+	w.chosen(LeaveFields, web)
+	testza.AssertEqual(t, "ConfigMap ns-000/web is left out: "+services.ErrGone.Error(), w.says()[0])
+	testza.AssertLen(t, w.Sendable(), 0)
 }
 
 // What goes wrong with the second look is said, and nothing is asked in vain.

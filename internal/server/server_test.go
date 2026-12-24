@@ -248,6 +248,37 @@ func TestServe_OnLoopbackRejectsDNSRebinding(t *testing.T) {
 	testza.AssertEqual(t, http.StatusForbidden, status("", "http://evil.example"))
 }
 
+// Behind Docker's -p 127.0.0.1:8080:8080 or kubectl port-forward klados listens on every
+// address, and cannot tell that only this computer reaches it. AllowedHosts says so.
+func TestServe_AllowedHostsRejectDNSRebinding(t *testing.T) {
+	opts := serveOptions()
+	opts.AllowedHosts = []string{"klados.internal"}
+	opts.AllowedOrigins = []string{"https://klados.example"}
+	srv := startTestServer(t, opts)
+	from := func(host string) http.Header {
+		return http.Header{"Host": {host}, "Origin": {"http://" + host}}
+	}
+	for host, want := range map[string]int{
+		"evil.example": http.StatusForbidden, "evil.example:8080": http.StatusForbidden,
+		"klados.internal.evil.example": http.StatusForbidden, "evil.klados.internal:8080": http.StatusForbidden,
+		"klados.internal": http.StatusOK, "Klados.Internal:8080": http.StatusOK, "klados.example": http.StatusOK,
+		"localhost": http.StatusOK, "localhost:8080": http.StatusOK, "127.0.0.1": http.StatusOK, "127.0.0.1:8080": http.StatusOK,
+		"[::1]": http.StatusOK, "[::1]:8080": http.StatusOK, "10.0.0.7:8080": http.StatusOK, // of a pod, for its probe
+	} {
+		for _, p := range []probe{httpProbes[0], httpProbes[1], httpProbes[5]} {
+			testza.AssertEqual(t, want, doRequest(t, srv, p, from(host)).StatusCode, host+p.path)
+		}
+		for _, path := range wsPaths {
+			resp, err := dialWS(srv, path, from(host))
+			testza.AssertEqual(t, want == http.StatusOK, err == nil, host+path)
+			testza.AssertEqual(t, map[int]int{http.StatusOK: http.StatusSwitchingProtocols, http.StatusForbidden: http.StatusForbidden}[want], resp.StatusCode, host+path)
+		}
+	}
+	for _, p := range httpProbes {
+		testza.AssertEqual(t, http.StatusForbidden, doRequest(t, srv, p, from("evil.example:8080")).StatusCode, p.path)
+	}
+}
+
 func TestServe_IsNotFramedByOtherSites(t *testing.T) {
 	srv := startTestServer(t, serveOptions())
 	for _, path := range []string{"/", "/c/ctx"} {
