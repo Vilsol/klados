@@ -223,10 +223,18 @@ func (c *ConfigService) SetClusterPrefs(ctxName string, prefs *config.ClusterPre
 
 func (c *ConfigService) UpdateClusterSettings(ctxName string, patch config.ClusterSettingsPatch) error {
 	if patch.InsecureSkipTLSVerify.Set {
-		// Also if it cannot be saved: it holds in this process.
 		defer c.appSvc.FollowTLSVerify()
 	}
-	return c.appSvc.writeState(ctxName, func(key string) error {
+	return c.appSvc.writeState(ctxName, func(key string) (err error) {
+		if skip := patch.InsecureSkipTLSVerify.Value; skip != nil && *skip {
+			defer func() {
+				if err != nil {
+					// What cannot be saved holds in this process, but not this: whoever
+					// is told that it failed takes the cluster for checked.
+					_ = c.config.UpdateClusterSettings(key, config.ClusterSettingsPatch{InsecureSkipTLSVerify: config.Optional[bool]{Set: true}})
+				}
+			}()
+		}
 		if err := c.config.UpdateClusterSettings(key, patch); err != nil || !patch.PrometheusURL.Set {
 			return err
 		}

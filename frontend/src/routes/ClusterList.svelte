@@ -10,6 +10,7 @@
   import {rowActionsTrack} from "$lib/components/rowActions";
   import ColumnMenu from "$lib/components/ColumnMenu.svelte";
   import KubeconfigImportDialog from "$lib/components/KubeconfigImportDialog.svelte";
+  import UnverifiedBadge from "$lib/components/UnverifiedBadge.svelte";
   import KubeconfigIssues from "$lib/components/KubeconfigIssues.svelte";
   import {
     GetColumnPrefs,
@@ -245,7 +246,10 @@
         {#if problem}<span class="text-xs text-muted truncate">{problem.message}</span>{/if}
       </span>
     {:else if column.name === "Name"}
-      <span title={ctx.sourcePath} data-context-id={ctx.id} data-context-status={clusterStore.connectionStatus[ctx.id] ?? "disconnected"}>{value}</span>
+      <span class="@container flex items-center gap-1.5 min-w-0 w-full">
+        <span class="truncate" title={ctx.sourcePath} data-context-id={ctx.id} data-context-status={clusterStore.connectionStatus[ctx.id] ?? "disconnected"}>{value}</span>
+        <UnverifiedBadge context={ctx} narrow />
+      </span>
     {:else}
       <span>{value}</span>
     {/if}

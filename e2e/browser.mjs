@@ -863,6 +863,61 @@ async function configChecks(browser) {
   } finally {
     await server.stop();
   }
+  await tlsChecks(browser);
+}
+
+// The fake cluster's certificate is one that nobody vouches for.
+async function tlsChecks(browser) {
+  const state = join(root, "state-tls");
+  writeConfig(state, {schemaVersion: 1, insecureSkipTLSVerify: true});
+  const server = await startServer({spec: "pods=20,churn=0,tls=true", state});
+  const page = await newPage(browser, server);
+  const stored = () => JSON.parse(readFileSync(join(state, "config", "klados", "config.json"), "utf8"));
+  const go = (hash) => page.evaluate((h) => {
+    location.hash = h;
+  }, hash);
+  const notice = page.locator("[data-tls-notice]");
+  const sign = page.locator("[data-unverified=settings]");
+  const bar = page.locator("[data-connection-problem=certificate]");
+  const skip = page.getByRole("checkbox", {name: "Skip TLS verification for this cluster"});
+  try {
+    await check("the one switch that skipped TLS verification stays for the cluster there is, which is said once", async () => {
+      await go("/");
+      await notice.waitFor();
+      assert((await notice.textContent()).includes(`does not check the certificate of ${CTX}.`), await notice.textContent());
+      await sign.first().waitFor();
+      const file = stored();
+      assert(!("insecureSkipTLSVerify" in file) && file.clusters[server.ctx].insecureSkipTLSVerify === true, JSON.stringify(file));
+      await openPods(page);
+      await waitTotal(page, 20);
+      await notice.getByRole("button", {name: "Understood"}).click();
+      await notice.waitFor({state: "detached"});
+      await page.reload();
+      await waitTotal(page, 20);
+      assert((await notice.count()) === 0, "it is said again");
+    });
+
+    await check("TLS verification of a cluster is on and off again at once, and a refused certificate leads there", async () => {
+      await go(`/settings/clusters/${server.ctx}`);
+      await sign.first().waitFor();
+      await skip.uncheck();
+      await sign.first().waitFor({state: "detached"});
+      await openPods(page);
+      await bar.waitFor();
+      const said = await bar.textContent();
+      assert(said.includes("certificate refused") && said.includes("x509") && !/skip/i.test(said), said);
+      assert(stored().clusters[server.ctx].insecureSkipTLSVerify === false, "not saved");
+      await bar.getByRole("button", {name: "About TLS verification"}).click();
+      await skip.check();
+      await sign.first().waitFor();
+      await openPods(page);
+      await bar.waitFor({state: "detached"});
+      await waitTotal(page, 20);
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
 }
 
 async function pluginChecks(browser) {

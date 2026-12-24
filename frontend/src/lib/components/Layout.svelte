@@ -2,6 +2,7 @@
   import Header from "./Header.svelte";
   import Sidebar from "./Sidebar.svelte";
   import ConnectionProblemBar from "./ConnectionProblemBar.svelte";
+  import TLSNoticeBar from "./TLSNoticeBar.svelte";
   import {TabBar} from "@klados/ui";
   import type {Snippet} from "svelte";
   import {slotRegistry} from "$lib/plugins/slots.svelte.js";
@@ -22,6 +23,7 @@
 </a>
 <div class="flex flex-col h-full" data-contexts-settled={clusterStore.settled} data-contexts-loading={clusterStore.loading}>
   <Header />
+  <TLSNoticeBar />
   <ConnectionProblemBar />
   <div class="flex flex-1 overflow-hidden relative">
     <Sidebar />

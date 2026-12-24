@@ -4,6 +4,7 @@
   import {GetClusterPrefs, GetConfig, GetResolvedPrefs, UpdateClusterSettings} from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
   import type {ClusterPrefs} from "$api/github.com/Vilsol/klados/internal/config/models.js";
   import type {VolumeBrowserConfig as VBConfig} from "$lib/stores/preferences.svelte";
+  import UnverifiedBadge from "$lib/components/UnverifiedBadge.svelte";
   import VolumeBrowserSettings from "./VolumeBrowserSettings.svelte";
   import {Disconnect, GetClusterInfo, RemoveKubeconfigPath} from "$api/github.com/Vilsol/klados/internal/services/clusterservice.js";
   import type {ClusterInfo} from "$api/github.com/Vilsol/klados/internal/services/models.js";
@@ -30,6 +31,7 @@
   let accentColor = $state<string>("");
   let readOnlyOverride = $state<boolean>(false);
   let readOnlyValue = $state<boolean>(false);
+  let skipTLSVerify = $state<boolean>(false);
   let compactOverride = $state<boolean>(false);
   let compactValue = $state<boolean>(false);
   let favoriteNamespaces = $state<string[]>([]);
@@ -56,6 +58,7 @@
     displayName: string;
     accentColor: string;
     readOnly: boolean | null;
+    insecureSkipTLSVerify: boolean;
     compactRows: boolean | null;
     favoriteNamespaces: string[];
     prometheusUrl: string;
@@ -70,6 +73,7 @@
       displayName: prefs.displayName ?? "",
       accentColor: prefs.accentColor ?? "",
       readOnly: prefs.readOnly ?? null,
+      insecureSkipTLSVerify: prefs.insecureSkipTLSVerify ?? false,
       compactRows: prefs.compactRows ?? null,
       favoriteNamespaces: prefs.favoriteNamespaces ?? [],
       prometheusUrl: prefs.metrics?.prometheusUrl ?? "",
@@ -84,6 +88,7 @@
       displayName,
       accentColor,
       readOnly: readOnlyOverride ? readOnlyValue : null,
+      insecureSkipTLSVerify: skipTLSVerify,
       compactRows: compactOverride ? compactValue : null,
       favoriteNamespaces,
       prometheusUrl,
@@ -99,6 +104,7 @@
     accentColor = f.accentColor;
     readOnlyOverride = f.readOnly != null;
     readOnlyValue = f.readOnly ?? false;
+    skipTLSVerify = f.insecureSkipTLSVerify;
     compactOverride = f.compactRows != null;
     compactValue = f.compactRows ?? false;
     favoriteNamespaces = f.favoriteNamespaces;
@@ -164,6 +170,8 @@
     errors: clusterStore.kubeconfigIssues.errors.filter((e) => e.context === info?.context.name && e.path === info?.context.sourcePath),
   });
   const canForget = $derived(Boolean(info && info.context.sourcePath && !info.context.isDefault));
+  const context = $derived(clusterStore.byId(ctxName));
+  const exempt = $derived(context?.unverified === "kubeconfig");
   const isConnected = $derived(info?.context.status === ConnectionStatus.StatusConnected);
 
   function setField<K extends keyof Fields>(f: Partial<Fields>, key: K, value: Fields[K]) {
@@ -269,6 +277,11 @@
     save();
   }
 
+  function setSkipTLSVerify(value: boolean) {
+    skipTLSVerify = value;
+    save();
+  }
+
   function toggleCompactOverride(enabled: boolean) {
     compactOverride = enabled;
     if (!enabled) {
@@ -298,7 +311,7 @@
 </script>
 
 <div class="max-w-2xl space-y-8" data-settings-loaded={loaded}>
-  <h2 class="text-base font-medium text-fg mb-4">Cluster: {clusterStore.label(ctxName)}</h2>
+  <h2 class="flex items-center gap-2 text-base font-medium text-fg mb-4">Cluster: {clusterStore.label(ctxName)} <UnverifiedBadge {context} /></h2>
 
   {#if info}
     <section class="space-y-2">
@@ -405,6 +418,28 @@
         <p class="text-sm text-muted-foreground ml-6">Using global default</p>
       {/if}
     </div>
+  </div>
+
+  <div class="space-y-2" data-testid="tls-verification">
+    <span class="block text-sm font-medium text-fg">TLS Verification</span>
+    <label class="flex items-center gap-2" class:cursor-pointer={!exempt} class:opacity-50={exempt}>
+      <input
+        type="checkbox"
+        checked={exempt || skipTLSVerify}
+        disabled={exempt || !loaded}
+        onchange={(e) => setSkipTLSVerify((e.target as HTMLInputElement).checked)}
+        class="accent-accent"
+      >
+      <span class="text-sm text-fg">Skip TLS verification for this cluster</span>
+    </label>
+    <p class="text-sm text-muted-foreground">
+      Skipped, whoever is between klados and this cluster can read and change everything, your credentials too: nobody checks that the API server is the right one. If its certificate is refused, the cure is its CA in the kubeconfig (certificate-authority).
+    </p>
+    {#if exempt}
+      <p class="text-sm text-fg">
+        The kubeconfig says to skip it (insecure-skip-tls-verify in {context?.clusterSourcePath || context?.sourcePath}), for kubectl too. Take it out there to have the certificate checked.
+      </p>
+    {/if}
   </div>
 
   <div>

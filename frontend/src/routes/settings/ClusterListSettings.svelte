@@ -1,6 +1,7 @@
 <script lang="ts">
   import {push} from "svelte-spa-router";
   import {paths} from "$lib/paths";
+  import UnverifiedBadge from "$lib/components/UnverifiedBadge.svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
 </script>
 
@@ -17,7 +18,7 @@
           class="w-full flex items-center justify-between px-4 py-3 text-left hover:bg-surface-hover transition-colors"
           onclick={() => push(paths.clusterSettings(ctx.id))}
         >
-          <span class="text-sm text-fg">{ctx.displayName || ctx.name}</span>
+          <span class="flex items-center gap-2 text-sm text-fg">{ctx.displayName || ctx.name} <UnverifiedBadge context={ctx} /></span>
           <svg aria-hidden="true" class="w-4 h-4 text-muted-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
           </svg>

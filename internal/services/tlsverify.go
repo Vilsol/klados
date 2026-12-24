@@ -75,7 +75,7 @@ func (a *AppService) FollowTLSVerify() {
 // tlsNotice says what splitSkipTLSVerify did, "" for nothing to say.
 func (a *AppService) tlsNotice() string {
 	var n config.TLSNotice
-	names := map[string]string{}
+	names, still := map[string]string{}, a.config.SkipsTLSVerify()
 	a.config.Read(func(c *config.Config) {
 		if c.TLSNotice != nil {
 			n = config.TLSNotice{Kept: slices.Clone(c.TLSNotice.Kept), Unread: slices.Clone(c.TLSNotice.Unread)}
@@ -86,6 +86,9 @@ func (a *AppService) tlsNotice() string {
 	})
 	var kept []string
 	for _, id := range n.Kept {
+		if !still[id] {
+			continue
+		}
 		if kc, ok := a.clusterMgr.LookupContext(cluster.ContextID(id)); ok {
 			kept = append(kept, kc.DisplayName)
 		} else if name := names[id]; name != "" {

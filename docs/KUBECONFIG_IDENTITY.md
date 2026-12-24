@@ -848,6 +848,23 @@ save for one tab would lose the others); a list holds no colliding keys. No
 proto changed. The frontend's tabs of a parked name are not shown until
 they merge.
 
+**TLS verification.** `insecureSkipTLSVerify` was one switch for every cluster
+and is a setting of each context (`clusters.<id>.insecureSkipTLSVerify`), off by
+default. `Config.SplitSkipTLSVerify` takes the switch out of the file at the
+first start that finds it (no new `schemaVersion`: the switch itself is the
+mark), in one write that gives it to the contexts it applies to now
+(`Manager.VerifiedContexts`): the loaded ones, but those that their kubeconfig
+exempts and those without TLS, and those remembered of a listed kubeconfig that
+did not load (so while the switch is on, every remembered context counts as having
+stored state). Whatever comes later is checked, and in doubt so is what a
+kubeconfig defines that did not load and that the memory knows nothing of. The
+user is told until they say that they read it (`tlsNotice`). An older klados
+that reads the file afterwards finds no switch and checks every cluster; if it
+or the user writes the switch again, the next start does the same again, and a
+context with a value of its own keeps that, `false` too. A merge of parked state
+never brings it to a context. The connections follow the setting at once
+(`AppService.FollowTLSVerify`, to be called by whatever may change it).
+
 ### Plugins (task 7)
 
 Code: `internal/plugin/contexts.go` (the `plugin.Contexts` directory, name

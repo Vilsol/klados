@@ -26,6 +26,7 @@ import (
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
+	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/testenv"
 )
 
@@ -80,11 +81,15 @@ type server struct {
 // start runs `klados serve --fake-cluster` over state with a scrubbed
 // environment: a throwaway HOME, no kubeconfig, no display, no session bus.
 func start(t *testing.T, bin, state string) *server {
+	return startSpec(t, bin, state, "pods=20,churn=0")
+}
+
+func startSpec(t *testing.T, bin, state, spec string) *server {
 	t.Helper()
 	home := t.TempDir()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
-	cmd := exec.CommandContext(ctx, bin, "serve", "--fake-cluster", "pods=20,churn=0", "--fake-cluster-state", state, "--addr", "127.0.0.1:0")
+	cmd := exec.CommandContext(ctx, bin, "serve", "--fake-cluster", spec, "--fake-cluster-state", state, "--addr", "127.0.0.1:0")
 	cmd.Env = []string{"HOME=" + home, "TMPDIR=" + home, "PATH=/usr/bin:/bin"}
 	out, err := cmd.StdoutPipe()
 	testza.AssertNoError(t, err)
@@ -297,4 +302,57 @@ func compact(t *testing.T, raw json.RawMessage) string {
 	out, err := json.Marshal(v)
 	testza.AssertNoError(t, err)
 	return string(out)
+}
+
+// One switch skipped TLS verification for every cluster. It stays for the
+// contexts there are now, one by one, and what comes later is checked; an older
+// klados that reads the file finds no switch.
+func TestMigration_SkipTLSVerify(t *testing.T) {
+	bin := os.Getenv("KLADOS_E2E_BIN")
+	if bin == "" {
+		t.Fatal("KLADOS_E2E_BIN is not set; run `mise run e2e:migration`")
+	}
+	for name, old := range map[string]string{
+		"from before context ids": `{"insecureSkipTLSVerify":true,"clusters":{"FAKE-synthetic-cluster":{"displayName":"Fake"}}}`,
+		"with context ids":        `{"schemaVersion":1,"insecureSkipTLSVerify":true}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			state := t.TempDir()
+			cfgPath := filepath.Join(state, "config", "klados", "config.json")
+			testza.AssertNoError(t, os.MkdirAll(filepath.Dir(cfgPath), 0o755))
+			testza.AssertNoError(t, os.WriteFile(cfgPath, []byte(old), 0o600))
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+
+			type listed struct{ ID, Name, Unverified string }
+			run := func(spec string) (contexts map[string]listed, notice string, clusters kladosv1connect.ClusterServiceClient, stop func()) {
+				s := startSpec(t, bin, state, spec)
+				clusters = kladosv1connect.NewClusterServiceClient(s.client())
+				list, err := clusters.ListContexts(ctx, &kladosv1.EmptyRequest{})
+				testza.AssertNoError(t, err)
+				contexts = map[string]listed{}
+				for _, c := range decode[[]listed](t, list.GetResultJson()) {
+					contexts[c.Name] = c
+				}
+				issues, err := clusters.ListKubeconfigIssues(ctx, &kladosv1.EmptyRequest{})
+				testza.AssertNoError(t, err)
+				return contexts, decode[struct{ TLSNotice string }](t, issues.GetResultJson()).TLSNotice, clusters, func() { s.stop(t) }
+			}
+			contexts, notice, clusters, stop := run("pods=20,churn=0,tls=true")
+			testza.AssertEqual(t, "settings", contexts[fakeContext].Unverified)
+			testza.AssertContains(t, notice, "does not check the certificate of "+fakeContext)
+			file := readJSON(t, cfgPath)
+			testza.AssertNil(t, file["insecureSkipTLSVerify"])
+			testza.AssertEqual(t, true, decode[map[string]map[string]any](t, file["clusters"])[contexts[fakeContext].ID]["insecureSkipTLSVerify"])
+			_, err := clusters.DismissTLSNotice(ctx, &kladosv1.EmptyRequest{})
+			testza.AssertNoError(t, err)
+			stop()
+
+			// Another kubeconfig, with a cluster that was not there.
+			contexts, notice, _, stop = run("pods=20,churn=0,tls=true,twin_kubeconfig=true")
+			defer stop()
+			testza.AssertEqual(t, "", contexts[synthetic.TwinContext].Unverified)
+			testza.AssertEqual(t, "", notice)
+		})
+	}
 }

@@ -182,6 +182,16 @@ func TestSplitSkipTLSVerify_ReadOnlyFile(t *testing.T) {
 		testza.AssertEqual(t, []string{"a by settings"}, skipped(app))
 		testza.AssertNotEqual(t, "", app.tlsNotice())
 		testza.AssertEqual(t, true, configFile(t)["insecureSkipTLSVerify"])
+
+		// The check can be had back in this run, and there is no more to say. Without it, what cannot be saved is
+		// not so.
+		id, _ := app.clusterMgr.ResolveName("a")
+		for _, on := range []bool{false, true} {
+			err := (&ConfigService{config: app.config, appSvc: app}).UpdateClusterSettings(string(id), config.ClusterSettingsPatch{InsecureSkipTLSVerify: config.Optional[bool]{Set: true, Value: &on}})
+			testza.AssertNotNil(t, err)
+			testza.AssertEqual(t, []string{}, skipped(app))
+			testza.AssertEqual(t, "", app.tlsNotice())
+		}
 	}
 }
 
