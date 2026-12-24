@@ -49,7 +49,8 @@ type ClusterSettingsPatch struct {
 // UpdateClusterSettings applies p to contextName's entry under the lock, so
 // fields other writers own (saved filters, column preferences) are never
 // overwritten. The entry is replaced by a patched copy, and the config is
-// saved only when the entry changed. An unknown fullSweep is refused.
+// saved only when the entry changed, or when the last save failed. An unknown
+// fullSweep is refused.
 func (c *Config) UpdateClusterSettings(contextName string, p ClusterSettingsPatch) error {
 	if v := p.FullSweep.Value; v != nil && *v != "" && !IsFullSweep(*v) {
 		return fmt.Errorf("unknown fullSweep %q", *v)
@@ -71,7 +72,7 @@ func (c *Config) UpdateClusterSettings(contextName string, p ClusterSettingsPatc
 	if err != nil {
 		return err
 	}
-	if bytes.Equal(before, after) {
+	if bytes.Equal(before, after) && !c.unsaved {
 		return nil
 	}
 	if c.Clusters == nil {
