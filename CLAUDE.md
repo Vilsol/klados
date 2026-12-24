@@ -94,6 +94,10 @@ mise run native:bench    # the native list at 4K over 100,000 pods, headless
 mise run e2e:migration   # old config and session files, built binary
 mise run e2e:browser     # headless Chromium, fake cluster
 mise run e2e:preview     # klados plugin preview --serve, headless Chromium
+# Not in the gate: klados against a real kube-apiserver and etcd on loopback
+# (internal/cluster/realapi; Linux, the binaries come from nixpkgs). Run it after
+# changes of discovery, Sources, writes, or the synthetic API server:
+mise run test:realapi            # ...or with -run TestApply
 
 # Go — packages that don't need CGO (fast)
 go test ./internal/config/ ./internal/session/ ./internal/cluster/ ./internal/server/ ./internal/realtime/... -v
