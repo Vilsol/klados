@@ -6,11 +6,15 @@
 
 ## Overview
 
-Klados plugins extend the application with custom resource views, enrichers, sidebar entries, commands, and detail panels. Plugins are composed of two optional halves — a **Wasm backend** (enrichers, data logic) and **Svelte UI bundles** (frontend components) — described by a **JSON Schema-validated manifest**.
+Klados plugins extend the application with custom resource views, enrichers, sidebar entries, commands, and detail panels. A plugin is a **JSON Schema-validated manifest** and any of these:
+
+- **UI templates** (`extensions.ui`): YAML that klados reads, evaluates and draws itself, in the web app and in the native client. Most plugins need nothing else: [PLUGIN_UI.md](PLUGIN_UI.md) is the specification, [plugin-ui](plugin-ui/README.md) the guide and reference for authors, and section 12 there shows 38 real screens written so.
+- **A Wasm module** (`extensions.enrichers.wasm`): enrichers, data functions and commands, which templates use where an expression is not enough.
+- **Svelte UI bundles**: the way before templates, which goes away two releases after `ui/1.0` ([PLUGIN_UI.md](PLUGIN_UI.md), 9.4).
 
 The design prioritizes:
 - **Language agnosticism** — any language that compiles to WASI preview 1 can produce a plugin Wasm module (Go is the first-class target for v2, with TinyGo as an optimization path)
-- **Isolation of untrusted code** — the Wasm half runs with deadlines, memory limits and a breaker, off the list path, and only has the host methods its manifest declares; the UI half runs in the app's origin and is not isolated (see Component Mounting)
+- **Isolation of untrusted code** — the Wasm half runs with deadlines, memory limits and a breaker, off the list path, and only has the host methods its manifest declares; a template is data, whose queries and writes the host makes and checks against the manifest ([PLUGIN_UI.md](PLUGIN_UI.md), 7); a Svelte bundle runs in the app's origin and is not isolated (see Component Mounting)
 - **Hot reload** — file system changes trigger full plugin lifecycle teardown and re-initialization, enabling rapid plugin development
 - **One packaging pipeline** — the same OCI artifact structure works for registry distribution, local sideloading (`.oci.tar.gz`), and development (directory)
 
@@ -35,7 +39,7 @@ Every plugin has a `manifest.json` at its root. The manifest is validated agains
         "group": "cert-manager.io",
         "version": "v1",
         "resource": "certificates",
-        "verbs": ["list", "get", "watch"]
+        "verbs": ["list", "get", "watch", "patch"]
       },
       {
         "group": "cert-manager.io",
@@ -48,6 +52,7 @@ Every plugin has a `manifest.json` at its root. The manifest is validated agains
     "exec": false,
     "storage": true,
     "events": true,
+    "metrics": false,
     "backgroundWrites": false,
     "wasi": {
       "clock": true,
@@ -77,21 +82,8 @@ Every plugin has a `manifest.json` at its root. The manifest is validated agains
         "icon": "shield-check"
       }
     ],
-    "detailTabs": [
-      {
-        "gvr": "cert-manager.io.v1.certificates",
-        "id": "cert-status",
-        "label": "Certificate Status",
-        "component": "ui/CertStatus.js"
-      }
-    ],
-    "commands": [
-      {
-        "id": "cert-manager.renew",
-        "label": "Renew Certificate",
-        "icon": "refresh-cw"
-      }
-    ]
+    "ui": ["ui/"],
+    "data": [{ "name": "x509", "dependsOn": "object" }]
   }
 }
 ```
@@ -509,6 +501,8 @@ The component receives `{value, inputs, ref, ctx}`: `value` is `expr`'s result, 
 
 ## Frontend Plugin System
 
+This is about plugins with Svelte components (`detailTabs`, `overviewFields` and the other lists of `extensions`). Templates have none of it: the panel manager (`internal/plugin/ui/panel`) evaluates them in the klados process, and one model goes to every window and to both frontends ([PLUGIN_UI.md](PLUGIN_UI.md), 3.5 to 3.8).
+
 ### Dependency Sharing
 
 Plugin UI bundles are pre-built Svelte ES modules. To avoid version conflicts and bundle bloat, plugins mark shared dependencies as **external** in their Vite config:
@@ -743,10 +737,12 @@ The plugin management UI displays:
 | Schema file | Purpose |
 |---|---|
 | `schemas/manifest.v1.json` | Plugin manifest; validated on load (a copy is embedded as `internal/plugin/schema/manifest.v1.json`) |
+| `schemas/ui.v1.json` | UI templates; the loader reads the vocabulary, its versions and its texts from it, and the reference is generated from it |
+| `schemas/ui-model.v1.json` | What a template evaluates to, which both renderers draw |
 | `schemas/host_api.v1.json` | Host API and export payloads (documentation; not validated at runtime) |
 | `schemas/plugin_context.v1.json` | Frontend PluginContext |
 
-`mise run generate:plugin-types` generates `internal/plugin/types/manifest.go` (go-jsonschema) and `frontend/src/lib/plugins/types/{manifest,context}.d.ts` (json-schema-to-typescript). The function signatures of `context.d.ts`, which JSON Schema cannot express, are the `tsType` keywords of `plugin_context.v1.json`. `mise run ci:plugin-types` (in ci) fails when a generated file differs from its schema.
+`mise run generate:plugin-types` generates `internal/plugin/types/manifest.go`, `internal/plugin/ui/{types,model}/` (go-jsonschema), `frontend/src/lib/plugins/types/{manifest,context}.d.ts` and `frontend/src/lib/plugins/ui/{template,model}.d.ts` (json-schema-to-typescript); `mise run docs:plugin-ui` writes `docs/plugin-ui/`. The function signatures of `context.d.ts`, which JSON Schema cannot express, are the `tsType` keywords of `plugin_context.v1.json`. `mise run ci:plugin-types` (in ci) fails when a generated file differs from its schema.
 
 ---
 
@@ -809,6 +805,8 @@ internal/plugin/
 ├── loader.go           # Scan plugin dirs, validate manifest, load descriptors
 ├── check.go            # What klados would say of a plugin before it runs (klados plugin check)
 ├── author/             # Test cases, preview, init and the reference of templates
+├── ui/                 # Templates: loader, evaluator, permissions, model; builtin/ are klados' own
+│   └── panel/          # Open panels: what they read, when they are evaluated
 ├── registry.go         # Loaded plugins and their extension points
 ├── columns.go          # List columns as Projector columns; MergeDescriptor
 ├── wasm_runtime.go     # Module lifecycle, the executor, limits and breaker
@@ -823,6 +821,8 @@ internal/plugin/
 ├── watcher.go          # fsnotify hot reload
 ├── testdata/guest/     # SDK-built hostile and well-behaved test guests
 └── types/              # Generated from schemas/manifest.v1.json
+internal/native/widgets/tmpl/   # The native client's renderer of the model
+testdata/ui-conformance/        # Templates and models that both renderers must draw alike
 frontend/src/lib/plugins/
 ├── loader.ts           # Dynamic import() of plugin UI bundles
 ├── slots.svelte.ts     # Slot registry

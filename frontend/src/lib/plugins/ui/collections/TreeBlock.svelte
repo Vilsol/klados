@@ -140,7 +140,7 @@
             <span dir="auto" class="font-medium break-all" aria-hidden={node.ref ? undefined : "true"}>
               {#if node.ref}<BlockValue value={{t: "ref", ref: node.ref, text: node.label}} />{:else}{node.label}{/if}
             </span>
-            {#each values as value, j (j)}{" "}<span id="{uid}-{i}-v{j}" class="text-xs text-muted"><BlockValue {value} name={node.label} table /></span>{/each}
+            {#each values as value, j (j)}{" "}<span id="{uid}-{i}-v{j}" class="min-w-0 text-xs text-muted wrap-anywhere"><BlockValue {value} name={node.label} table /></span>{/each}
           </span>
           {#if node.detail}<span dir="auto" id="{uid}-{i}-d" class="block text-xs text-muted whitespace-pre-line break-words">{node.detail}</span>{/if}
         </span>

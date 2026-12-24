@@ -112,7 +112,7 @@
 
 {#snippet object(ev: EventItem)}
   {@const o = about(ev)}
-  {#if o.open}<button class="text-accent hover:underline break-all text-left" onclick={o.open}>{o.text}</button>{:else}<span class="break-all">{o.text}</span>{/if}
+  {#if o.open}<button class="text-accent hover:underline break-words text-left" onclick={o.open}>{o.text}</button>{:else}<span class="break-words">{o.text}</span>{/if}
 {/snippet}
 
 {#snippet timeline()}
