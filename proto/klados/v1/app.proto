@@ -62,4 +62,7 @@ message GetCapabilitiesResponse {
   bool native_dialogs = 3;
   // "desktop" | "server"
   string mode = 4;
+  // Another klados has the settings, so what is changed in this one is not saved.
+  // The topic app:second says when that ends.
+  bool second = 5;
 }

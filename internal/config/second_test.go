@@ -1,0 +1,143 @@
+package config
+
+import (
+	"os"
+	"testing"
+
+	"github.com/MarvinJWendt/testza"
+)
+
+const twoForwards = `{"schemaVersion":1,"theme":"dark","fontSize":13,"unknown":1,"portForwards":{"k0123456789":[` +
+	`{"id":"a","localPort":8080,"enabled":true},{"id":"b","localPort":8081,"enabled":false}]}}`
+
+// owns is another klados that has the file.
+func owns(t *testing.T) *Config {
+	t.Helper()
+	c, err := Load()
+	testza.AssertNoError(t, err)
+	return c
+}
+
+func enabled(c *Config) map[string]bool {
+	out := map[string]bool{}
+	c.Read(func(c *Config) {
+		for _, of := range c.PortForwards {
+			for _, f := range of {
+				out[f.ID] = f.Enabled
+			}
+		}
+	})
+	return out
+}
+
+func TestSecond_FollowsAndWritesNothing(t *testing.T) {
+	unchanged := writeConfig(t, twoForwards)
+	c, err := LoadSecond()
+	testza.AssertNoError(t, err)
+	testza.AssertTrue(t, c.Second())
+	testza.AssertFalse(t, c.Detached(), "not for good")
+	testza.AssertEqual(t, map[string]bool{"a": false, "b": false}, enabled(c), "the first one has the ports")
+	events := 0
+	c.SetEmit(func(string, any) { events++ })
+	changed, err := c.Reread(false)
+	testza.AssertNoError(t, err)
+	testza.AssertFalse(t, changed)
+	testza.AssertEqual(t, 0, events)
+
+	on := true
+	testza.AssertNoError(t, c.Update(func(c *Config) {
+		c.Theme, c.CompactRows = "light", true
+		c.Clusters = map[string]*ClusterPrefs{"k0123456789": {ReadOnly: &on}}
+		c.PortForwards["k0123456789"][1].Enabled = true
+	}))
+	unchanged()
+
+	first := owns(t)
+	accent := "#112233"
+	testza.AssertNoError(t, first.Update(func(c *Config) {
+		c.FontSize = 15
+		c.Clusters = map[string]*ClusterPrefs{"k0123456789": {AccentColor: &accent}}
+		c.PortForwards["k0123456789"] = append(c.PortForwards["k0123456789"][1:], SavedPortForward{ID: "c", Enabled: true})
+	}))
+	events = 0
+	changed, err = c.Reread(false)
+	testza.AssertNoError(t, err)
+	testza.AssertTrue(t, changed)
+	testza.AssertEqual(t, 1, events)
+	testza.AssertEqual(t, 15, c.FontSize, "what the first one saved")
+	testza.AssertEqual(t, accent, *c.Clusters["k0123456789"].AccentColor)
+	testza.AssertEqual(t, "light", c.Theme, "what was changed here and not there")
+	testza.AssertTrue(t, c.CompactRows)
+	testza.AssertTrue(t, *c.Clusters["k0123456789"].ReadOnly, "a protection does not end by a save of the other")
+	testza.AssertEqual(t, map[string]bool{"b": true, "c": false}, enabled(c))
+
+	testza.AssertNoError(t, first.Update(func(c *Config) { c.Theme = "system" }))
+	_, err = c.Reread(false)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, "system", c.Theme, "the later change of one value")
+}
+
+func TestSecond_TakesOverWithItsChangesOnly(t *testing.T) {
+	writeConfig(t, twoForwards)
+	c, err := LoadSecond()
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, c.Update(func(c *Config) { c.CompactRows = true }))
+	first := owns(t)
+	testza.AssertNoError(t, first.Update(func(c *Config) { c.Theme, c.FontSize = "light", 15 }))
+
+	changed, err := c.Reread(true)
+	testza.AssertNoError(t, err)
+	testza.AssertTrue(t, changed)
+	testza.AssertFalse(t, c.Second())
+	saved := owns(t)
+	testza.AssertEqual(t, "light", saved.Theme)
+	testza.AssertEqual(t, 15, saved.FontSize)
+	testza.AssertTrue(t, saved.CompactRows)
+	testza.AssertEqual(t, map[string]bool{"a": true, "b": false}, enabled(saved), "the saved forwards are as the first one had them")
+	testza.AssertContains(t, string(saved.raw), `"unknown"`)
+
+	testza.AssertNoError(t, c.Update(func(c *Config) { c.FontSize = 11 }))
+	testza.AssertEqual(t, 11, owns(t).FontSize, "it saves from now on")
+	changed, err = c.Reread(true)
+	testza.AssertNoError(t, err)
+	testza.AssertFalse(t, changed, "once")
+}
+
+// A file that cannot be read any more is no news for a second klados, and is set
+// aside, as at a start, by the one that takes over.
+func TestSecond_CorruptOrMissingFile(t *testing.T) {
+	unchanged := writeConfig(t, `{"schemaVersion":1,"theme":"dark"}`)
+	c, err := LoadSecond()
+	testza.AssertNoError(t, err)
+	unchanged()
+	p, err := configPath()
+	testza.AssertNoError(t, err)
+	unchanged = writeConfig(t, `{"theme":`)
+	_, err = c.Reread(false)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, "dark", c.Theme)
+	unchanged()
+	testza.AssertNoError(t, os.Remove(p))
+	_, err = c.Reread(false)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, "dark", c.Theme)
+
+	testza.AssertNoError(t, os.WriteFile(p, []byte(`{"theme":`), 0o600))
+	_, err = c.Reread(true)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, "dark", owns(t).Theme)
+	aside, err := os.ReadDir(p[:len(p)-len("config.json")])
+	testza.AssertNoError(t, err)
+	testza.AssertLen(t, aside, 2)
+
+	// One of a newer klados is followed as far as it is understood, and never written.
+	unchanged = writeConfig(t, `{"schemaVersion":1,"theme":"dark"}`)
+	c, err = LoadSecond()
+	testza.AssertNoError(t, err)
+	unchanged = writeConfig(t, `{"schemaVersion":99,"theme":"light"}`)
+	_, err = c.Reread(true)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, "light", c.Theme)
+	testza.AssertNotNil(t, c.Update(func(c *Config) { c.Theme = "dark" }))
+	unchanged()
+}

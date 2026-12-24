@@ -92,5 +92,6 @@ func (h *AppHandler) GetCapabilities(ctx context.Context, req *kladosv1.EmptyReq
 		OsWindows:      h.caps.OSWindows,
 		NativeDialogs:  h.caps.NativeDialogs,
 		Mode:           h.caps.Mode,
+		Second:         h.svc.Second(),
 	}, nil
 }
