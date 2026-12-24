@@ -117,13 +117,34 @@ func LoadBuiltinTemplates(reg *TemplateRegistry) error {
 	return nil
 }
 
-// SchemaTemplate is an empty object of a kind that has no template.
+// guessKind makes a kind of a resource's name that was not discovered: what
+// has several words comes out wrong ("Networkpolicy").
+func guessKind(name string) string {
+	switch {
+	case strings.HasSuffix(name, "ies"):
+		name = strings.TrimSuffix(name, "ies") + "y"
+	case strings.HasSuffix(name, "sses"), strings.HasSuffix(name, "xes"):
+		name = strings.TrimSuffix(name, "es")
+	default:
+		name = strings.TrimSuffix(name, "s")
+	}
+	if name == "" {
+		return ""
+	}
+	return strings.ToUpper(name[:1]) + name[1:]
+}
+
+// SchemaTemplate is an empty object of a kind that has no template; with no
+// kind, of the one that the resource's name suggests.
 func SchemaTemplate(gvr, kind string, spec bool) (Template, error) {
 	parsed, err := ParseGVR(gvr)
 	if err != nil {
 		return Template{}, err
 	}
 	apiVersion := parsed.GroupVersion().String()
+	if kind == "" {
+		kind = guessKind(parsed.Resource)
+	}
 
 	obj := map[string]any{
 		"apiVersion": apiVersion,

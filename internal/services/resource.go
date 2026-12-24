@@ -725,8 +725,9 @@ func (s *ResourceService) schemaTemplate(contextName, gvr string) (resource.Temp
 	resources, err := s.appService.ClusterManager().Resources(contextName)
 	at := slices.IndexFunc(resources, func(r cluster.APIResource) bool { return r.GVR == gvr })
 	if at < 0 {
-		slox.Debug(s.ctx, "no template for a kind that was not discovered", "gvr", gvr, "error", err)
-		return resource.Template{}, false
+		slox.Debug(s.ctx, "template for a kind that was not discovered", "gvr", gvr, "error", err)
+		t, err := resource.SchemaTemplate(gvr, "", true)
+		return t, err == nil
 	}
 	kind := resources[at].Kind
 	spec := true

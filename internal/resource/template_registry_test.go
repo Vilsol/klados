@@ -62,6 +62,12 @@ func TestSchemaTemplate(t *testing.T) {
 	tmpl, err := resource.SchemaTemplate("core.v1.pods", "Pod", true)
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, "apiVersion: v1\nkind: Pod\nmetadata:\n    name: \"\"\nspec: {}", tmpl.Content)
+
+	for gvr, kind := range map[string]string{"a.io.v1.widgets": "Widget", "a.io.v1.proxies": "Proxy", "a.io.v1.ingresses": "Ingress", "a.io.v1.boxes": "Box"} {
+		tmpl, err := resource.SchemaTemplate(gvr, "", false)
+		testza.AssertNoError(t, err)
+		testza.AssertEqual(t, "apiVersion: a.io/v1\nkind: "+kind+"\nmetadata:\n    name: \"\"", tmpl.Content)
+	}
 }
 
 func TestTemplateRegistry_PluginRegisterUnregister_RoundTrip(t *testing.T) {

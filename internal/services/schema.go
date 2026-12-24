@@ -80,17 +80,16 @@ func (s *SchemaService) GetSchema(contextName, gvr, kind string) (map[string]any
 	}
 
 	rest := conn.Clientset.Discovery().RESTClient()
-	index, err := rest.Get().AbsPath("/openapi/v3").DoRaw(s.ctx)
-	if err != nil {
-		return nil, fmt.Errorf("fetching the list of schemas: %w", err)
-	}
 	var published struct {
 		Paths map[string]struct {
 			URL string `json:"serverRelativeURL"` // ends in ?hash=
 		} `json:"paths"`
 	}
-	if err := json.Unmarshal(index, &published); err != nil {
-		return nil, fmt.Errorf("parsing the list of schemas: %w", err)
+	// Without the hash the schema is not cached.
+	if index, err := rest.Get().AbsPath("/openapi/v3").DoRaw(s.ctx); err != nil {
+		slox.Debug(s.ctx, "no list of schemas", "context", contextName, "error", err)
+	} else if err := json.Unmarshal(index, &published); err != nil {
+		slox.Debug(s.ctx, "unreadable list of schemas", "context", contextName, "error", err)
 	}
 
 	// The server's URL is a more stable name of the cluster than its context's.
