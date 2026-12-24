@@ -19,6 +19,7 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/cluster/clustertest"
 	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
@@ -173,6 +174,17 @@ func (d *door) effect(kind string, run func(context.Context, *PluginService, *ac
 	e := old
 	e.run = run
 	actionEffects[kind] = e
+	if kind == "command" {
+		d.runs()
+	}
+}
+
+// runs has the plugin's code run, which commands need, if it has none of its own.
+func (d *door) runs() {
+	if d.svc.runtimes["pp"] == nil {
+		d.svc.runtimes["pp"] = &plugin.WasmRuntime{}
+		d.t.Cleanup(func() { delete(d.svc.runtimes, "pp") })
+	}
 }
 
 // open shows a panel for obj, nil for a global slot, and returns the request
