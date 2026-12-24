@@ -9,6 +9,7 @@ package realapi
 import (
 	"bytes"
 	"context"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"net"
@@ -68,7 +69,7 @@ func New(dir string, args ...string) (*Server, error) {
 		return nil, err
 	}
 	tokens := fmt.Sprintf("%s-token,%s,1,system:masters\n%s-token,%s,2\n", Admin, Admin, Limited, Limited)
-	return s, errors.Join(os.WriteFile(s.path("tokens.csv"), []byte(tokens), 0o600), s.writeKubeconfig())
+	return s, errors.Join(os.WriteFile(s.path("tokens.csv"), []byte(tokens), 0o600), s.WriteKubeconfig())
 }
 
 func (s *Server) path(name string) string { return filepath.Join(s.dir, name) }
@@ -78,14 +79,16 @@ func (s *Server) Kubeconfig() string { return s.path("kubeconfig") }
 
 func (s *Server) URL() string { return fmt.Sprintf("https://127.0.0.1:%d", s.apiPort) }
 
-// Config is that of a client for user.
+// Config is that of a client for user, who trusts the authority there is now.
 func (s *Server) Config(user string) *rest.Config {
-	return &rest.Config{Host: s.URL(), BearerToken: user + "-token", TLSClientConfig: rest.TLSClientConfig{CAFile: s.path("ca.crt")}, QPS: 1000, Burst: 1000}
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.ca.cert.Raw})
+	return &rest.Config{Host: s.URL(), BearerToken: user + "-token", TLSClientConfig: rest.TLSClientConfig{CAData: ca}, QPS: 1000, Burst: 1000}
 }
 
-func (s *Server) writeKubeconfig() error {
+// WriteKubeconfig writes the kubeconfig, with the authority there is now in it.
+func (s *Server) WriteKubeconfig() error {
 	cfg := clientcmdapi.NewConfig()
-	cfg.Clusters["real"] = &clientcmdapi.Cluster{Server: s.URL(), CertificateAuthority: s.path("ca.crt")}
+	cfg.Clusters["real"] = &clientcmdapi.Cluster{Server: s.URL(), CertificateAuthorityData: s.Config(Admin).CAData}
 	for _, user := range []string{Admin, Limited, Nobody} {
 		cfg.AuthInfos[user] = &clientcmdapi.AuthInfo{Token: user + "-token"}
 		cfg.Contexts[user] = &clientcmdapi.Context{Cluster: "real", AuthInfo: user, Namespace: "default"}
@@ -122,6 +125,10 @@ func (s *Server) StartEtcd() (err error) {
 }
 
 func (s *Server) StopEtcd() { s.etcd.stop(syscall.SIGKILL) }
+
+// Forget has etcd, which must be stopped, start empty: resource versions begin
+// again too, as after a restore from an older backup.
+func (s *Server) Forget() error { return os.RemoveAll(s.path("etcd-data")) }
 
 // StartAPI starts the API server over the etcd there is.
 func (s *Server) StartAPI(ctx context.Context) (err error) {
@@ -175,9 +182,8 @@ func (s *Server) awaitReady(ctx context.Context) error {
 	}
 }
 
-// RotateCA replaces the authority, in the file that the kubeconfig names too, and
-// the API server's certificate. It takes a start of the API server, and a client
-// that was set up before does not trust it.
+// RotateCA replaces the authority and the API server's certificate, but not what
+// the kubeconfig says of it. It takes a start of the API server.
 func (s *Server) RotateCA() (err error) {
 	if s.ca, err = newAuthority(s.dir, "ca"); err != nil {
 		return err
