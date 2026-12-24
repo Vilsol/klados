@@ -31,7 +31,7 @@ Every plugin has a `manifest.json` at its root. The manifest is validated agains
   "version": "1.0.0",
   "displayName": "Cert-Manager",
   "description": "Certificate lifecycle management for Kubernetes",
-  "minHostVersion": "2.0.0",
+  "minHostVersion": "2.3.0",
 
   "permissions": {
     "resources": [

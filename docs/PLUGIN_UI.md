@@ -3373,7 +3373,7 @@ first; an Undo in it for
 
 ### 4.11 Slots
 
-| Slot | Where | Content | Scope | Allowed | Today |
+| Slot | Where | Content | Scope | Allowed | Before templates |
 |---|---|---|---|---|---|
 | `sidebarEntry` | Sidebar tree | `entry: {category, label, icon, to: {gvr} or {page}}`, optional `badge` value from a view; `category` is plain text | global | values: number, badge | `sidebar` (declarative) |
 | `page` **(new)** | Route `/c/:ctx/p/<plugin>/<id>` | `blocks`; `params` from the route query | global | every block | none |
