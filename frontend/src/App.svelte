@@ -13,7 +13,6 @@
   import {shortcutStore} from "$lib/stores/shortcuts.svelte";
   import {Events} from "@wailsio/runtime";
   import {LogFrontend, GetSession, SaveUIState} from "$api/github.com/Vilsol/klados/internal/services/appservice.js";
-  import type {TabState} from "$api/github.com/Vilsol/klados/internal/session/models.js";
   import PanelWindow from "$lib/components/PanelWindow.svelte";
   import ContextGate from "$lib/components/ContextGate.svelte";
   import StackTrace from "stacktrace-js";
@@ -113,22 +112,13 @@
         const sess = panelId ? null : await GetSession();
         sessionRead = true;
         if (sess) {
-          const tabs = (sess.openTabs ?? []).map((t: TabState) => ({
-            clusterContext: t.clusterContext ?? "",
-            gvr: t.gvr ?? "",
-            namespace: t.namespace ?? "",
-            name: t.name ?? "",
-            scrollPosition: t.scrollPosition ?? 0,
-          }));
-          sessionStore.restore(tabs, sess.activeTab ?? 0, sess.sidebarCollapsed ?? false, sess.terminalFontSize || undefined, sess.sidebarWidth || undefined);
+          sessionStore.restore(sess.sidebarCollapsed ?? false, sess.terminalFontSize || undefined, sess.sidebarWidth || undefined);
         }
       } catch {
         // Session restore not available
       }
 
       await clusterStore.loadContexts();
-      // Tabs stored before context ids, or under a held name, carry a name.
-      sessionStore.migrateTabContexts((ref) => clusterStore.migrateRef(ref));
       preferencesStore.subscribe();
       await preferencesStore.load(clusterStore.activeContext ?? "");
       await descriptorRegistry.load();
@@ -347,15 +337,13 @@
     }
   });
 
-  // Persist UI state whenever tabs/sidebar/fontSize change.
+  // Persist UI state whenever sidebar/fontSize change.
   // Debounced so high-frequency changes (sidebar resize drag) don't flood Wails IPC.
   let saveUITimer: ReturnType<typeof setTimeout> | null = null;
   $effect(() => {
     if (panelId || !sessionRead) {
       return;
     }
-    const tabs = sessionStore.tabs;
-    const activeTab = sessionStore.activeTabIndex;
     const sidebarCollapsed = sessionStore.sidebarCollapsed;
     const terminalFontSize = sessionStore.terminalFontSize;
     const sidebarWidth = sessionStore.sidebarWidth;
@@ -364,19 +352,7 @@
     }
     saveUITimer = setTimeout(() => {
       saveUITimer = null;
-      SaveUIState(
-        tabs.map((t) => ({
-          clusterContext: t.clusterContext,
-          gvr: t.gvr,
-          namespace: t.namespace,
-          name: t.name,
-          scrollPosition: t.scrollPosition ?? 0,
-        })),
-        activeTab,
-        sidebarCollapsed,
-        terminalFontSize,
-        sidebarWidth,
-      ).catch(() => {
+      SaveUIState(sidebarCollapsed, terminalFontSize, sidebarWidth).catch(() => {
         /* empty */
       });
     }, 150);

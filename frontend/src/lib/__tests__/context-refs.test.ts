@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest";
-import {contextLabel, contextOfPath, matchContextRef, migrateContextRef, withContext} from "$lib/stores/context-refs";
+import {contextLabel, kubeconfigName, contextOfPath, matchContextRef, migrateContextRef, withContext} from "$lib/stores/context-refs";
 
 const prodA = {id: "ka", name: "prod", displayName: "prod · a.yaml", sourcePath: "/kube/a.yaml"};
 const prodB = {id: "kb", name: "prod", displayName: "prod · b.yaml", sourcePath: "/kube/b.yaml"};
@@ -64,5 +64,13 @@ describe("contextLabel", () => {
     expect(contextLabel(prodB)).toBe("prod · b.yaml");
     expect(contextLabel({id: "kx", name: "x"})).toBe("x");
     expect(contextLabel(undefined)).toBe("Unlisted cluster");
+  });
+
+  it("has the kubeconfig name beside a name that the settings gave", () => {
+    expect(kubeconfigName({id: "kx", name: "arn:aws:eks:1", displayName: "Production"})).toBe("arn:aws:eks:1");
+    expect(kubeconfigName({id: "kx", name: "a\u202eb", displayName: "Production"})).toBe("a\\u202eb");
+    expect(kubeconfigName({id: "kx", name: "prod", displayName: "prod-eu"})).toBe("prod");
+    expect(kubeconfigName(prodB)).toBe("");
+    expect(kubeconfigName({id: "kx", name: "x"})).toBe("");
   });
 });

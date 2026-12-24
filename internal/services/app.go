@@ -134,6 +134,9 @@ func (a *AppService) Startup(ctx context.Context) error {
 	}
 	a.volumeBrowserManager = volumebrowser.NewManager(a.ctx, a.clusterMgr, uuid.NewString(), filepath.Join(xdg.StateHome, "klados", "volume-browsers"))
 
+	// The config's lock is held while the event is emitted.
+	a.On("config:updated", func([]byte) { go a.clusterMgr.RefreshNames() })
+
 	extraPaths := func() []string {
 		var p []string
 		a.config.Read(func(c *config.Config) { p = append(p, c.KubeconfigPaths...) })
@@ -283,10 +286,8 @@ func (a *AppService) GetSession() (*session.Snapshot, error) {
 	return snap, nil
 }
 
-func (a *AppService) SaveUIState(openTabs []session.TabState, activeTab int, sidebarCollapsed bool, terminalFontSize int, sidebarWidth int) {
+func (a *AppService) SaveUIState(sidebarCollapsed bool, terminalFontSize int, sidebarWidth int) {
 	a.session.Update(func(s *session.Session) {
-		s.OpenTabs = openTabs
-		s.ActiveTab = activeTab
 		s.SidebarCollapsed = sidebarCollapsed
 		s.TerminalFontSize = terminalFontSize
 		s.SidebarWidth = sidebarWidth

@@ -2,7 +2,6 @@ import {create} from "@bufbuild/protobuf";
 import {describe, expect, it} from "vitest";
 import {FacetRequest_Kind, FacetResultSchema, FilterTerm_Field} from "../../../gen/klados/v1/realtime_pb";
 import {parseSearch, quoted} from "../../search/parser";
-import {queryToSavedFilter, savedFilterToQuery} from "../../search/serialize";
 import {filterColumns, filterTerms, suggestionRequest} from "../search";
 
 const columns = filterColumns([
@@ -62,12 +61,10 @@ describe("a filter by a column's values", () => {
     expect(sent(query)).toEqual(want);
   });
 
-  it("keeps a value with spaces or quotes in one piece, in a saved filter too", () => {
+  it("keeps a value with spaces or quotes in one piece", () => {
     for (const value of ["Ready, SchedulingDisabled", 'say "hi"', "it's", "plain", "(a)"]) {
       const query = `column:${quoted(`status=${value}`)}`;
       expect(sent(query)).toEqual([{field: CELL, key: "Status", values: [value], negated: false}]);
-      const saved = savedFilterToQuery({name: "x", ...queryToSavedFilter(`${query} web`)});
-      expect(sent(saved)).toEqual(sent(`${query} web`));
     }
   });
 });

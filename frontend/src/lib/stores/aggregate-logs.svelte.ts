@@ -1,3 +1,5 @@
+import stripAnsi from "strip-ansi";
+
 const COLORS = [
   "var(--log-color-1)",
   "var(--log-color-2)",
@@ -43,7 +45,7 @@ export class AggregateLogStore {
     if (this.lines.length >= MAX_LINES) {
       this.lines.splice(0, MAX_LINES / 10);
     }
-    this.lines.push({pod, text, color, timestamp: Date.now()});
+    this.lines.push({pod, text: stripAnsi(text), color, timestamp: Date.now()});
   }
 
   /** Says that a pod's stream is over, once, and not if another stream has the pod by now. */

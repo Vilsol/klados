@@ -1,22 +1,14 @@
 // @ts-nocheck
 // Web-transport facade for klados.v1.AppService.
 
-import { app, fromJsonBytes, toJsonBytes } from "$lib/transport/clients";
+import { app, fromJsonBytes } from "$lib/transport/clients";
 
 export function GetSession() {
     return app.getSession({}).then((r) => fromJsonBytes(r.resultJson));
 }
 
-export function SaveUIState(openTabs, activeTab, sidebarCollapsed, terminalFontSize, sidebarWidth) {
-    return app
-        .saveUIState({
-            openTabsJson: toJsonBytes(openTabs ?? []),
-            activeTab,
-            sidebarCollapsed,
-            terminalFontSize,
-            sidebarWidth,
-        })
-        .then(() => undefined);
+export function SaveUIState(sidebarCollapsed, terminalFontSize, sidebarWidth) {
+    return app.saveUIState({ sidebarCollapsed, terminalFontSize, sidebarWidth }).then(() => undefined);
 }
 
 export function LogFrontend(level, message, attrsJSON) {

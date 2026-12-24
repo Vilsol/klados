@@ -14,7 +14,6 @@
   import {renderer} from "$lib/plugins/panels/renderer.svelte";
   import {createResourceStore as globalCreateStore} from "$lib/stores/createResource.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
-  import {sessionStore} from "$lib/stores/session.svelte";
   import type {ControllerRef} from "$lib/utils/relationships";
   import type {RealtimeClient} from "../client";
   import {contextClient, provideClient} from "../index";
@@ -41,12 +40,8 @@
     }
   });
 
-  const tabIndex = sessionStore.activeTabIndex;
-  const restoreOffset = untrack(() => sessionStore.tabs[tabIndex]?.scrollPosition ?? 0);
-  let offset = 0;
   // The Overview of an object is a template: a click on a row does not wait for the chunk.
   onMount(() => void renderer.use());
-  onDestroy(() => sessionStore.saveScrollPosition(tabIndex, offset));
 
   interface Selection {
     gvr: string;
@@ -252,8 +247,6 @@
           {sparklineData}
           {sparklineColumns}
           onSparklineToggle={(cols) => { sparklineColumns = cols; if (cols.length === 0) sparklineData = {} }}
-          {restoreOffset}
-          onoffset={(v) => { offset = v }}
         />
       {/key}
 

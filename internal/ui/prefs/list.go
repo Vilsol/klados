@@ -49,6 +49,7 @@ var All = []Setting{
 	{Path: "readOnly", Page: General, Title: "Read-only", Help: "Refuses whatever changes a cluster, but for those with a setting of their own.", Words: "protect safe writes", For: Everywhere, Default: false, Choices: onOff},
 
 	{Path: "readOnly", Page: Cluster, Title: "Read-only", Help: "Refuses whatever changes this cluster.", Words: "protect safe writes", For: OneCluster, Default: false, Choices: onOff},
+	{Path: "displayName", Page: Cluster, Title: "Name", Help: "What klados calls it, in place of its name in the kubeconfig.", Words: "display rename title", For: OneCluster, Default: "", Parse: anything, Hint: "Production"},
 	{Path: "favoriteNamespaces", Page: Cluster, Title: "Favourite namespaces", Help: "At the top where namespaces are chosen. With a comma in between.", For: OneCluster, Default: "", Parse: names, Hint: "default, monitoring"},
 	{Path: "metrics/prometheusUrl", Page: Cluster, Title: "Prometheus", Help: "Where it is, if klados does not find it in the cluster by itself.", Words: "metrics url", For: OneCluster, Default: "", Parse: address, Hint: "https://prometheus.example"},
 

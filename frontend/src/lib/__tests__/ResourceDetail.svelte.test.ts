@@ -1,5 +1,5 @@
 import {describe, it, expect, vi} from "vitest";
-import {render, screen, waitFor} from "@testing-library/svelte";
+import {fireEvent, render, screen, waitFor} from "@testing-library/svelte";
 import type {DescriptorDef} from "$lib/registry/index";
 
 // Mock all service bindings used by child components
@@ -87,6 +87,14 @@ describe("ResourceDetail", () => {
     renderDetail();
     expect(screen.getByText("Overview")).toBeTruthy();
     expect(screen.getByText("Events")).toBeTruthy();
+  });
+
+  it("tells a screen reader which tab is open", async () => {
+    renderDetail();
+    const open = () => screen.getAllByRole("button").filter((b) => b.getAttribute("aria-current")).map((b) => b.textContent?.trim());
+    expect(open()).toEqual(["Overview"]);
+    await fireEvent.click(screen.getByText("Events"));
+    expect(open()).toEqual(["Events"]);
   });
 
   it("shows the Overview by default, a template", async () => {

@@ -36,8 +36,6 @@
     onreorder,
     onTogglePin,
     onHide,
-    restoreOffset = 0,
-    onoffset,
     scrollCap = MAX_SCROLL_PX,
   }: {
     store: ViewStore;
@@ -66,9 +64,6 @@
     onreorder?: (ids: string[]) => void;
     onTogglePin?: (columnId: string) => void;
     onHide?: (columnId: string) => void;
-    /** Virtual scroll offset to restore once the first window has arrived. */
-    restoreOffset?: number;
-    onoffset?: (virtualOffset: number) => void;
     scrollCap?: number;
   } = $props();
 
@@ -83,7 +78,6 @@
   let actualTop = $state(0);
   let pendingVirtual = $state<number | undefined>(undefined);
   let activeIndex = $state(0);
-  let restored = false;
   let expectedActual: number | undefined;
 
   const rowHeight = $derived(compact ? 28 : 36);
@@ -244,7 +238,6 @@
     if (layout.scale === 1) {
       setVirtualTop(actualTop);
     }
-    onoffset?.(virtualTop);
   }
 
   // Runs after the DOM has the new content height, before paint.
@@ -283,17 +276,6 @@
   });
 
   $effect(() => {
-    if (store.loaded && !restored) {
-      restored = true;
-      if (restoreOffset > 0) {
-        untrack(() => {
-          pendingVirtual = restoreOffset;
-        });
-      }
-    }
-  });
-
-  $effect(() => {
     if (viewport > 0) {
       store.setViewport(range.first, viewportRows, Math.ceil(virtualTop / rowHeight));
     }
@@ -312,7 +294,6 @@
     }
     expectedActual = undefined;
     actualTop = top;
-    onoffset?.(virtualTop);
   }
 
   function moveTo(index: number) {

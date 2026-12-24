@@ -255,6 +255,7 @@
         <button
           type="button"
           onclick={() => switchPanel(key)}
+          aria-current={activePanel === key ? "true" : undefined}
           class="px-4 py-2 text-xs font-medium whitespace-nowrap transition-colors {icon ? 'inline-flex items-center gap-1.5' : ''}
             {activePanel === key
               ? 'text-accent'

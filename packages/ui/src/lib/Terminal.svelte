@@ -58,6 +58,25 @@
     requestAnimationFrame(() => { fa.fit(); notify?.() })
   })
 
+  let opened = $state(false)
+
+  // Not before the terminal is open: where there is no WebGL the addon throws
+  // then, and xterm would not open. Without it xterm draws by itself, as it
+  // does again after the graphics driver took the context away.
+  $effect(() => {
+    const term = untrack(() => termRef)
+    if (!useWebGL || !opened || !term) return
+    let addon: WebglAddon
+    try {
+      addon = new WebglAddon()
+      term.loadAddon(addon)
+    } catch {
+      return
+    }
+    addon.onContextLoss(() => addon.dispose())
+    return () => addon.dispose()
+  })
+
   function buildURL() {
     const origin = streamingConfig.origin ?? window.location.origin
     return `${origin.replace(/^http/, 'ws')}/ws/exec/${sessionID}`
@@ -124,14 +143,6 @@
 
     term.textarea?.addEventListener('focus', () => onSetShortcutMode?.('terminal'))
     term.textarea?.addEventListener('blur', () => onSetShortcutMode?.('normal'))
-
-    if (useWebGL ?? false) {
-      try {
-        term.loadAddon(new WebglAddon())
-      } catch {
-        // unsupported
-      }
-    }
 
     try {
       term.loadAddon(new ClipboardAddon(undefined, programClipboard))
@@ -210,6 +221,7 @@
       if (width === 0 || height === 0) return
       if (!term.element) {
         term.open(container)
+        opened = true
       }
       fitAddon.fit()
       sendResize()

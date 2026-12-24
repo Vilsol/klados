@@ -9,6 +9,7 @@ import (
 
 	"github.com/MarvinJWendt/testza"
 
+	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
 )
@@ -43,6 +44,10 @@ type golden struct {
 		Remove *int
 		Words  []string
 		Text   string
+	}
+	Saved []struct {
+		Filter config.SavedFilter
+		Query  string
 	}
 }
 

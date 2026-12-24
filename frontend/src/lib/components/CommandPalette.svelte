@@ -12,7 +12,7 @@
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {focusedPVC} from "$lib/utils/focusedPVC";
   import {CONTEXT_GONE_MESSAGE} from "$lib/utils/errors";
-  import {contextOfPath} from "$lib/stores/context-refs";
+  import {contextLabel, contextOfPath, kubeconfigName} from "$lib/stores/context-refs";
   import type {TemplateEntry} from "$lib/plugins/template-entry";
   import type {PanelAt} from "$lib/plugins/panels/handlers";
   import {renderer} from "$lib/plugins/panels/renderer.svelte";
@@ -216,7 +216,8 @@
       if (status !== "connected") {
         items.push({
           id: `connect:${c.id}`,
-          label: `Connect to ${c.displayName || c.name}`,
+          label: `Connect to ${contextLabel(c)}`,
+          subtitle: kubeconfigName(c) || undefined,
           category: "Clusters",
           action: async () => {
             open = false;
