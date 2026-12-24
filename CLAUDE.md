@@ -259,6 +259,8 @@ Logs and shells can stay in the bottom panel (`internal/ui/bottom`, `app/bottom.
 
 Plugins: `internal/ui/plugins` is what is known of them and what their page does, `internal/native/app/slots.go` where their templates show (plan 7.10.3 says how to add a slot), `pluginsettings.go` their settings, which are in what the plugin stored and not in the overlay. Several klados may run one plugin from one folder, for every frontend: the first owns it by a lock (`plugin.Owner`) and has its storage, `/data` and background writes, the others read; what the user says of a plugin (consent, disabled) is in `plugins.json`, which each klados follows (`PluginService.sync`).
 
+What a screen reader gets is go-gui's accessibility tree over AT-SPI, which klados' patches make readable (`docs/NATIVE_PORT_PLAN.md`, 6.6): a widget that draws a text on a canvas gives it as `A11YText` (`spoken.go` in `widgets/editor`, `logview`, `term`), a list that keeps the keyboard itself says the row as `A11YActive`, and what a user would only see is said with `Window.Announce`. `internal/native/readertest` reads a window over a private bus in tests; `mise run native:atspi` does it with at-spi2-core's own library.
+
 Tests render headless in go-gui's test window (`gui.NewTestWindow`). A check of the whole client is a user's steps, by role and name in the accessibility tree (`internal/native/app/user_test.go`; plan 8.4). What each screen has in that tree is in `app/testdata/a11y`: after a change that is meant, `-run TestAccessibility -update`, and read the diff. Never open the client's window on the session's display from a test or an agent.
 
 ### Frontend (`frontend/src/`)

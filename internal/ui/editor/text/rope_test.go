@@ -7,6 +7,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/MarvinJWendt/testza"
+
 	"github.com/Vilsol/klados/internal/ui/editor/internal/sample"
 )
 
@@ -262,4 +264,24 @@ func TestEachLine(t *testing.T) {
 	if n != 5 {
 		t.Fatal("stop early")
 	}
+}
+
+func TestRunesAreCounted(t *testing.T) {
+	s := strings.Repeat("aé日😀\r\n", 3000)
+	r := New(s).Replace(5000, 5000, "ß") // counted before and after an edit
+	_ = r.RuneOf(r.Len())
+	r = r.Insert(5000, "日本").Delete(1, 3)
+	s = r.String()
+	for off, i := 0, 0; ; i++ {
+		if i%97 == 0 || off == len(s) {
+			testza.AssertEqual(t, i, r.RuneOf(off))
+			testza.AssertEqual(t, off, r.ByteOf(i))
+		}
+		if off == len(s) {
+			break
+		}
+		_, size := utf8.DecodeRuneInString(s[off:])
+		off += size
+	}
+	testza.AssertEqual(t, 0, Rope{}.RuneOf(3)+Rope{}.ByteOf(3))
 }

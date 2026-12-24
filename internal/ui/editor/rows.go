@@ -302,6 +302,9 @@ func (s *Session) Fold(line int, hide bool) bool {
 // Folded reports whether what is under line is hidden.
 func (s *Session) Folded(line int) bool { return s.Rows.folded(line) >= 0 }
 
+// Hides is how many lines are folded under a line.
+func (s *Session) Hides(line int) int { return s.Rows.At(s.Rows.Of(line, 0)).Hides }
+
 // FoldAround hides what is under the line of off, or if nothing is, of the
 // nearest line above that it belongs to.
 func (s *Session) FoldAround(off int) bool {

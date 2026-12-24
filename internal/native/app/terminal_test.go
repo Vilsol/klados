@@ -63,14 +63,14 @@ func TestShellByKeyboard(t *testing.T) {
 	testza.AssertEqual(t, 0, prod.Shells.Running())
 	u.isAt("button", "Open bash in app")
 	u.press("Enter")
-	u.reads("textarea", bash, "app@"+name+":/$")
-	u.isAt("textarea", bash)
+	u.reads("terminal", bash, "app@"+name+":/$")
+	u.isAt("terminal", bash)
 	u.sees("group", "The shell gets all keys. Ctrl+Shift+M, then Tab: leave it")
 
 	// Whatever else klados does with a key, here it is the shell's.
 	got := make(chan string, 1)
 	u.types("echo a/b?")
-	u.reads("textarea", bash, "$ echo a/b?")
+	u.reads("terminal", bash, "$ echo a/b?")
 	u.press("Enter")
 	u.writes("\na/b?\n")
 	prod.Shells.Run(func(s *podexec.Shell) int {
@@ -84,12 +84,12 @@ func TestShellByKeyboard(t *testing.T) {
 	u.misses("group", "The shell gets all keys. Ctrl+Shift+M, then Tab: leave it")
 	u.click("button", "Open another shell: bash in app")
 	second := "bash in app, 2 of pod " + name
-	u.reads("textarea", second, "ready")
-	u.isAt("textarea", second)
+	u.reads("terminal", second, "ready")
+	u.isAt("terminal", second)
 	u.press("Ctrl+K", "Ctrl+B", "Ctrl+E", "Ctrl+Q", "Escape", "F6", "Tab", "Alt+Left")
 	testza.AssertEqual(t, "\x0b\x02\x05\x11\x1b\x1b[17~\t\x1b[1;3D", <-got)
 	u.sees("group", "The shell has ended")
-	u.reads("textarea", second, "The shell has ended. ready")
+	u.reads("terminal", second, "The shell has ended. ready")
 
 	// It is over, so klados has its keys again.
 	u.press("Alt+S")
@@ -97,7 +97,7 @@ func TestShellByKeyboard(t *testing.T) {
 	u.sees("item", "bash in app, 2, Ended "+name+", prod")
 	u.types("open")
 	u.press("Escape", "Alt+S", "Enter")
-	u.isAt("textarea", bash)
+	u.isAt("terminal", bash)
 	u.press("Ctrl+Shift+M")
 	u.sees("group", "Tab leaves the terminal now, and Klados has its keys. Ctrl+Shift+M: back to the shell")
 	u.press("Alt+T")
@@ -105,14 +105,14 @@ func TestShellByKeyboard(t *testing.T) {
 	u.press("Ctrl+Shift+M", "Alt+L")
 	u.isAt("textarea", "Log of pod "+name)
 	u.press("Alt+T")
-	u.isAt("textarea", bash)
+	u.isAt("terminal", bash)
 	u.types("exit 3")
 	u.press("Enter")
 	u.sees("group", "The shell has ended with exit code 3")
 	u.misses("link", "1 shell open. Go to one")
 	prod.Shells.Run(podexec.Demo)
 	u.click("button", "Open it again")
-	u.isAt("textarea", "bash in app, 3 of pod "+name)
+	u.isAt("terminal", "bash in app, 3 of pod "+name)
 	u.types("size")
 	u.press("Enter")
 	cols, rows := u.client.term.view.Model.Shown().Term.Size()
@@ -126,7 +126,7 @@ func TestShellsOutliveTheirTab(t *testing.T) {
 	u.click("button", "Shell: sh")
 	u.click("button", "Open sh in app")
 	first := "sh in app of pod " + name
-	u.reads("textarea", first, "$")
+	u.reads("terminal", first, "$")
 	u.click("tab", "YAML")
 	u.sees("textarea", "YAML of Pod "+name)
 	u.sees("link", "1 shell open. Go to one")
@@ -135,7 +135,7 @@ func TestShellsOutliveTheirTab(t *testing.T) {
 	u.click("item", other)
 	u.click("tab", "Terminal")
 	u.click("button", "Open sh in app")
-	u.reads("textarea", "sh in app of pod "+other, "$")
+	u.reads("terminal", "sh in app of pod "+other, "$")
 	u.sees("link", "2 shells open. Go to one")
 
 	u.press("Ctrl+Shift+M", "Alt+C")
@@ -145,7 +145,7 @@ func TestShellsOutliveTheirTab(t *testing.T) {
 	testza.AssertEqual(t, 2, prod.Shells.Running())
 	u.click("link", "2 shells open. Go to one")
 	u.click("item", "sh in app, Open "+name+", prod")
-	u.isAt("textarea", first)
+	u.isAt("terminal", first)
 	u.types("echo back")
 	u.press("Enter")
 	u.writes("\nback\n")
@@ -164,12 +164,12 @@ func TestAShellKeepsTheKeyboard(t *testing.T) {
 	u.press("Alt+T")
 	u.isAt("button", "Open bash in app")
 	u.press("Enter")
-	u.reads("textarea", "bash in app of pod "+name, "$")
+	u.reads("terminal", "bash in app of pod "+name, "$")
 	u.client.resize(900, 800)
 	u.misses("grid", "Pods")
 	u.client.resize(1280, 800)
 	u.sees("grid", "Pods")
-	u.isAt("textarea", "bash in app of pod "+name)
+	u.isAt("terminal", "bash in app of pod "+name)
 }
 
 func TestNoShellWhereNothingMayBeChanged(t *testing.T) {
@@ -190,7 +190,7 @@ func TestReadOnlyEndsAShell(t *testing.T) {
 	u.press("Alt+T")
 	u.isAt("button", "Open bash in app")
 	u.press("Enter")
-	u.reads("textarea", "bash in app of pod "+name, "$")
+	u.reads("terminal", "bash in app of pod "+name, "$")
 	on := true
 	must(t, u.client.svc.Settings.Update(func(c *config.Config) {
 		c.Clusters = map[string]*config.ClusterPrefs{string(prod.ID): {ReadOnly: &on}}
@@ -229,7 +229,7 @@ func TestWhatAProgramCannotDo(t *testing.T) {
 		testza.AssertFalse(t, strings.Contains(h.Label+h.Description, "password"))
 	}
 
-	h := u.wait("textarea", "bash in app of pod "+name, "", func(thing) bool { return true })
+	h := u.wait("terminal", "bash in app of pod "+name, "", func(thing) bool { return true })
 	x, y := h.X+30, h.Y+6
 	click := func(mods gui.Modifier) {
 		for _, kind := range []gui.EventType{gui.EventMouseMove, gui.EventMouseDown, gui.EventMouseUp} {
@@ -248,7 +248,7 @@ func TestCopyAndPasteInAShell(t *testing.T) {
 	u.press("Alt+T")
 	u.isAt("button", "Open bash in app")
 	u.press("Enter")
-	u.reads("textarea", "bash in app of pod "+name, "$")
+	u.reads("terminal", "bash in app of pod "+name, "$")
 	u.desk.clipboard = "echo pasted\n"
 	u.press("Ctrl+Shift+V")
 	u.writes("\npasted\n")
@@ -291,7 +291,7 @@ func TestSizesReachTheProgram(t *testing.T) {
 	u.press("Alt+T")
 	u.isAt("button", "Open bash in app")
 	u.press("Enter")
-	u.reads("textarea", "bash in app of pod "+name, "ready")
+	u.reads("terminal", "bash in app of pod "+name, "ready")
 	x := u.client.term.view.Model.Shown()
 	var told []remotecommand.TerminalSize
 	reaches := func() {
@@ -319,7 +319,7 @@ func TestSizesReachTheProgram(t *testing.T) {
 	u.client.w.SetTheme(look.ThemeLight)
 	u.click("tab", "YAML")
 	u.click("tab", "Terminal")
-	u.reads("textarea", "bash in app of pod "+name, "ready")
+	u.reads("terminal", "bash in app of pod "+name, "ready")
 	for len(sizes) > 0 {
 		told = append(told, <-sizes)
 	}
@@ -344,7 +344,7 @@ func TestFullScreenPrograms(t *testing.T) {
 	u.isAt("button", "Open bash in app")
 	u.client.shot("terminal-none-dark", 1)
 	u.press("Enter")
-	u.reads("textarea", "bash in app of pod "+name, "$")
+	u.reads("terminal", "bash in app of pod "+name, "$")
 	for _, line := range []string{"help", "colors", "link", "echo hello", "nonsense"} {
 		u.types(line)
 		u.press("Enter")
@@ -368,7 +368,7 @@ func TestFullScreenPrograms(t *testing.T) {
 	u.client.resize(1280, 800)
 	u.client.shot("terminal-vim-light", 1)
 	u.press("Ctrl+Shift+M", "Alt+Enter", "Alt+S", "Enter")
-	u.isAt("textarea", "bash in app of pod "+name)
+	u.isAt("terminal", "bash in app of pod "+name)
 	u.types("exit 2")
 	u.press("Enter")
 	u.sees("group", "The shell has ended with exit code 2")

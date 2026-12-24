@@ -109,7 +109,10 @@ func (a *App) sidebar(w *gui.Window, c *look.Colors, width float32) gui.View {
 	side.SetPlugins(a.sideGroups())
 	list := side.Rows(snap)
 	focused := w.IsFocus(sideID)
-	at := side.At(list)
+	at, on := side.At(list), ""
+	if at >= 0 && at < len(list) {
+		on = "side:" + list[at].Key
+	}
 	shown := a.sh.Place().GVR
 	if a.sh.Place().Plugin != (shell.PluginPage{}) || a.sh.Place().Page != "" {
 		shown = ""
@@ -185,7 +188,7 @@ func (a *App) sidebar(w *gui.Window, c *look.Colors, width float32) gui.View {
 	}
 	return gui.Column(gui.ContainerCfg{
 		ID: sideID, Sizing: gui.FixedFill, Width: width, Color: c.Surface, Padding: gui.PaddingNone, Spacing: gui.NoSpacing,
-		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true, Focusable: true, A11YRole: gui.AccessRoleTree, A11YCfg: gui.A11YCfg{A11YLabel: "Kinds"},
+		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true, Focusable: true, A11YRole: gui.AccessRoleTree, A11YCfg: gui.A11YCfg{A11YLabel: "Kinds"}, A11YActive: on,
 		OnKeyDown: func(ctx gui.EventCtx) {
 			if ctx.Event.Modifiers != 0 {
 				return
@@ -338,8 +341,15 @@ func (a *App) input(id, placeholder, value string, typed func(string), enter fun
 	faint := gui.CurrentTheme().TextStyleBody
 	text := faint
 	text.Size, faint.Size, text.Color, faint.Color = look.Size(13), look.Size(13), c.Fg, c.Muted
+	chosen := ""
+	switch id {
+	case inputID:
+		chosen = a.overlay.chosen()
+	case clusterBox:
+		chosen = a.clusters.on
+	}
 	return gui.Input(gui.InputCfg{
-		ID: id, Text: value, Placeholder: placeholder, Sizing: gui.FillFit, A11YCfg: gui.A11YCfg{A11YLabel: placeholder},
+		ID: id, Text: value, Placeholder: placeholder, Sizing: gui.FillFit, A11YCfg: gui.A11YCfg{A11YLabel: placeholder}, A11YActive: chosen,
 		TextStyle: text, PlaceholderStyle: faint, Padding: gui.NewPadding(4, 8, 4, 8),
 		Colors: gui.ColorSet{Base: c.Bg, Border: c.Border, BorderFocus: c.Accent},
 		OnTextChanged: func(t string, ctx gui.EventCtx) {

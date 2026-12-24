@@ -174,17 +174,21 @@ func (e *Editor) offered(w *gui.Window) gui.View {
 	for i := p.Scroll; i < last; i++ {
 		item := p.Filtered[i]
 		color, state, detail := c.Surface, gui.AccessStateNone, item.Detail
-		if i == p.Selected {
-			color, state = c.Selected, gui.AccessStateSelected
-		}
 		if item.Required {
 			detail = strings.TrimSpace(detail + ", required")
+		}
+		says := detail
+		if i == p.Selected {
+			color, state = c.Selected, gui.AccessStateSelected
+			if item.Doc != "" {
+				says = strings.TrimPrefix(detail+". "+item.Doc, ". ")
+			}
 		}
 		code := e.style
 		code.Color = c.Fg
 		content = append(content, gui.Row(gui.ContainerCfg{
 			ID: e.id("offer-" + item.Label), Sizing: gui.FillFixed, Height: look.Room(offerRow), Color: color, Padding: gui.NewPadding(0, 8, 0, 8), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(2),
-			VAlign: gui.VAlignMiddle, Clip: true, A11YRole: gui.AccessRoleListItem, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: item.Label, A11YDescription: detail},
+			VAlign: gui.VAlignMiddle, Clip: true, A11YRole: gui.AccessRoleListItem, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: item.Label, A11YDescription: says},
 			Content: []gui.View{gui.Text(gui.TextCfg{Text: item.Label, TextStyle: code}), look.Gap(), look.Small(detail, c.Muted)},
 			OnClick: func(ctx gui.EventCtx) {
 				p.Selected = i
@@ -200,7 +204,7 @@ func (e *Editor) offered(w *gui.Window) gui.View {
 	height := float32(len(content))*look.Room(offerRow) + 8
 	if doc := p.Filtered[p.Selected].Doc; doc != "" {
 		content = append(content, look.Rule(c), gui.Row(gui.ContainerCfg{
-			ID: e.id("offer"), Sizing: gui.FillFit, Padding: gui.PadAll(6), SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive,
+			ID: e.id("offer"), Sizing: gui.FillFit, Padding: gui.PadAll(6), SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGroup,
 			A11YCfg: gui.A11YCfg{A11YLabel: p.Filtered[p.Selected].Label + ": " + doc}, Content: []gui.View{e.prose(doc, c.Muted)},
 		}))
 		height += 14 + 15*float32(min(len(doc), helpLength)/60+1)

@@ -34,6 +34,10 @@ func (a *App) clusterPage(w *gui.Window, c *look.Colors) gui.View {
 	}
 	at := &a.clusters.at
 	at.Move(0, len(list))
+	a.clusters.on = ""
+	if at.At < len(list) {
+		a.clusters.on = "clusters:row-" + string(list[at.At].ID)
+	}
 	width, _ := w.WindowSize()
 	head := []gui.View{look.Strong("Clusters", c.Fg, 15)}
 	if width >= narrowWindow {
@@ -147,7 +151,7 @@ func (a *App) clusterRows(w *gui.Window, c *look.Colors, list []cluster.KubeCont
 	}
 	return gui.Column(gui.ContainerCfg{Sizing: gui.FillFill, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Content: []gui.View{a.clusterTitles(w, c, cols, widths), look.Rule(c), gui.Column(gui.ContainerCfg{
 		ID: clusterID, Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true,
-		Focusable: true, A11YRole: gui.AccessRoleList, A11YCfg: gui.A11YCfg{A11YLabel: "Clusters"},
+		Focusable: true, A11YRole: gui.AccessRoleList, A11YCfg: gui.A11YCfg{A11YLabel: "Clusters"}, A11YActive: a.clusters.on,
 		OnKeyDown: func(ctx gui.EventCtx) {
 			if ctx.Event.Modifiers != 0 {
 				return

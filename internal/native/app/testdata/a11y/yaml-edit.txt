@@ -33,4 +33,5 @@ button "Save the YAML in a file"
 textarea "YAML of Deployment app-0000000" (58 lines. Escape, then Tab, leaves the text) focused
 scrollbar "Scroll up and down"
 scrollbar "Scroll sideways"
+text "Line 1, column 2"
 text "1:2"

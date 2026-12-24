@@ -312,7 +312,7 @@ func (a *App) settingsNav(w *gui.Window, c *look.Colors, pages []string) gui.Vie
 	}
 	return gui.Column(gui.ContainerCfg{
 		ID: setNav, Sizing: gui.FixedFill, Width: look.Room(setNavWidth), Color: c.Surface, Padding: gui.NewPadding(8, 0, 8, 0), Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
-		Focusable: true, A11YRole: gui.AccessRoleList, A11YCfg: gui.A11YCfg{A11YLabel: "Pages of the settings"}, Content: items,
+		Focusable: true, A11YRole: gui.AccessRoleList, A11YCfg: gui.A11YCfg{A11YLabel: "Pages of the settings"}, A11YActive: setID + "page-" + a.prefs.page, Content: items,
 		OnKeyDown: func(ctx gui.EventCtx) {
 			switch k := ctx.Event.KeyCode; {
 			case ctx.Event.Modifiers != 0:

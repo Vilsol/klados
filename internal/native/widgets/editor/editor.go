@@ -100,6 +100,10 @@ type Editor struct {
 
 	version uint64 // of all that is drawn, but for the session's own
 	focused bool
+	// told is what tellHere said last, and toldIn whether the text had the
+	// keyboard then: who comes to it hears its description.
+	told   string
+	toldIn bool
 	// Where the text canvas is in the window, and its size, from the last layout.
 	x, y, width, height float32
 	// ownX and ownY is where the widget is.
@@ -303,12 +307,11 @@ func (e *Editor) View(w *gui.Window) gui.View {
 	if !e.wrap {
 		content = append(content, e.hbar.View(e.c, e.drawn))
 	}
-	state, says := gui.AccessStateReadOnly, strconv.Itoa(e.S.Doc.Text().Lines())+" lines"
-	if e.lines != nil {
-		says = Counted(e.lines)
-	}
+	here := e.here()
+	e.tellHere(w, here)
+	state := gui.AccessStateReadOnly
 	if e.editable {
-		state, says = 0, says+". Escape, then Tab, leaves the text"
+		state = 0
 	}
 	if e.editable || len(e.S.Problems()) > 0 {
 		content = append(content, e.foot())
@@ -317,9 +320,10 @@ func (e *Editor) View(w *gui.Window) gui.View {
 		ID: e.opt.ID, Focusable: true, AcceptsTextInput: e.editable, Sizing: gui.FillFill,
 		Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
 		Clip: true, Color: e.c.Bg,
-		A11YRole:    gui.AccessRoleTextArea,
-		A11YState:   state,
-		A11YCfg:     gui.A11YCfg{A11YLabel: e.opt.Label, A11YDescription: says},
+		A11YRole:  gui.AccessRoleTextArea,
+		A11YState: state,
+		A11YCfg:   gui.A11YCfg{A11YLabel: e.opt.Label, A11YDescription: e.says(here)}, A11YActive: e.offerID(),
+		A11YText:    spoken{e},
 		OnKeyDown:   e.onKey,
 		OnChar:      e.onChar,
 		AmendLayout: e.placed,

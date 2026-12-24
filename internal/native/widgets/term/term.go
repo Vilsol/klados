@@ -98,11 +98,15 @@ type Terminal struct {
 
 	// Bands is how many were drawn again for the last frame, for tests.
 	Bands int
+
+	changes uint64 // of the snapshot
+	spoken  spoken
 }
 
 // New is the widget for a terminal.
 func New(t *core.Terminal, opt Options) *Terminal {
 	w := &Terminal{T: t, opt: opt, size: FontSize, follow: true}
+	w.spoken.w = w
 	w.bar = look.Bar{
 		ID: opt.ID + ":vbar",
 		Range: func() (size, content, pos float64) {
@@ -202,7 +206,8 @@ func (w *Terminal) View(win *gui.Window) gui.View {
 	})}
 	root := plain
 	root.ID, root.Focusable, root.AcceptsTextInput = w.opt.ID, true, true
-	root.A11YRole, root.A11YCfg = gui.AccessRoleTextArea, gui.A11YCfg{A11YLabel: w.opt.Label, A11YDescription: w.says()}
+	root.A11YRole, root.A11YCfg = gui.AccessRoleTerminal, gui.A11YCfg{A11YLabel: w.opt.Label, A11YDescription: w.says()}
+	root.A11YText = &w.spoken
 	root.OnKeyDown, root.OnChar, root.AmendLayout = w.onKeyDown, w.onChar, w.amendLayout
 	if w.search.open {
 		root.Content = append(root.Content, w.searchBarView())
@@ -407,7 +412,9 @@ func (w *Terminal) refresh() {
 			w.bandVer[b]++
 		}
 	}
-	w.Bands = len(drawn)
+	if w.Bands = len(drawn); w.Bands > 0 {
+		w.changes++
+	}
 }
 
 func (w *Terminal) markScreenRow(d []bool, y int) {
