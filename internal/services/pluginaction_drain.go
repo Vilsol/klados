@@ -174,10 +174,20 @@ type drainPodLeft struct {
 	Reason string `json:"reason"`
 }
 
+func podsLeft(pods []DrainPodLeft) []drainPodLeft {
+	out := make([]drainPodLeft, len(pods))
+	for i, p := range pods {
+		out[i] = drainPodLeft{DrainPod{p.Namespace, p.Name}, p.Reason}
+	}
+	return out
+}
+
 type drainPlanData struct {
 	Evict    int        `json:"evict"`
 	EmptyDir []DrainPod `json:"emptyDir"`
 	Refuses  string     `json:"refuses"`
+	// Refused are the pods that make it refuse.
+	Refused []drainPodLeft `json:"refused"`
 	// Problem is why nothing is known of the pods.
 	Problem string `json:"problem"`
 }
@@ -198,10 +208,7 @@ func (f appFunctions) Data(ctx context.Context, c plugin.DataCall, _ string) (js
 		return nil, &plugin.DataError{Message: "there is no node to drain"}
 	}
 	r, known := f.s.drain.Report(c.Context, c.Target.Name)
-	out := drainData{Known: known, Active: r.Active, KeepEmptyDir: r.KeepEmptyDir, Pods: r.Pods, Gone: r.Gone, Outcome: r.Outcome, Message: r.Message, Dropped: r.Dropped, Left: []drainPodLeft{}}
-	for _, p := range r.PodsLeft {
-		out.Left = append(out.Left, drainPodLeft{DrainPod{p.Namespace, p.Name}, p.Reason})
-	}
+	out := drainData{Known: known, Active: r.Active, KeepEmptyDir: r.KeepEmptyDir, Pods: r.Pods, Gone: r.Gone, Outcome: r.Outcome, Message: r.Message, Dropped: r.Dropped, Left: podsLeft(r.PodsLeft)}
 	from, size := len(r.Log), 0
 	for from > 0 && size+len(r.Log[from-1]) < reportedLog {
 		from--
@@ -219,7 +226,7 @@ func (f appFunctions) Data(ctx context.Context, c plugin.DataCall, _ string) (js
 
 func (f appFunctions) plan(ctx context.Context, c plugin.DataCall) *drainPlanData {
 	plan, err := f.s.drain.Plan(cluster.ReadsOnly(cluster.FailFast(ctx)), c.Context, c.Target.Name)
-	out := &drainPlanData{Evict: len(plan.Evict), EmptyDir: plan.EmptyDir, Refuses: plan.Refuses}
+	out := &drainPlanData{Evict: len(plan.Evict), EmptyDir: plan.EmptyDir, Refuses: plan.Refuses, Refused: podsLeft(plan.Refused)}
 	if out.EmptyDir == nil {
 		out.EmptyDir = []DrainPod{}
 	}

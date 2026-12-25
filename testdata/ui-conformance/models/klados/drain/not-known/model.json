@@ -18,13 +18,13 @@
         },
         {
           "t": "form",
-          "k": "3.5",
+          "k": "3.6",
           "id": "options",
           "layout": "stack",
           "inputs": [
             {
               "t": "input",
-              "k": "3.5:keepEmptyDir",
+              "k": "3.6:keepEmptyDir",
               "id": "keepEmptyDir",
               "type": "toggle",
               "label": "Leave pods with emptyDir data on the node",
@@ -34,7 +34,7 @@
           ],
           "submit": {
             "t": "action",
-            "k": "3.5:submit:drain",
+            "k": "3.6:submit:drain",
             "id": "drain",
             "label": "Drain worker-1",
             "kind": "command",

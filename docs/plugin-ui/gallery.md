@@ -5825,8 +5825,9 @@ detailTab "Drain"
 ```text
 detailTab "Drain"
   section "Drain this node"
-    callout "The drain would stop before it evicts a pod": warn, Cannot delete Pods that declare no controller: shop/debug.
-    text: Lets no new pods onto the node, and evicts 11 pods. Pods of DaemonSets stay, and disruption budgets are kept. It gives up after 5 minutes.
+    callout "The drain would stop before it evicts a pod": warn, Klados leaves the pods below alone. Delete those that you do not need, then drain the node.
+    table "Pods that stop it (1)": Pod | Namespace | Why
+      row: debug | shop | It has no controller: nothing would start it again on another node.
     form "options"
       input "Leave pods with emptyDir data on the node": toggle, false
       button "Drain worker-1": command, asks Drain worker-1?
@@ -5842,6 +5843,8 @@ detailTab "Drain"
     field "Pods gone": 38% 3 of 8
     field "Pods with emptyDir data": stay on the node
     button "Cancel drain": command
+  table "Not evicted yet (1)": Pod | Namespace | Why
+    row: db-0 | shop | Not evicted: Cannot evict pod as it would violate the pod's disruption budget. The disruption budget db needs 1 healthy pods and has 1 currently
   code "Log": log
     | node/node-1 cordoned
     | evicting pod shop/web-1
