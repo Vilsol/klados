@@ -44,6 +44,16 @@ func TestEventsBlock(t *testing.T) {
 	testza.AssertNoError(t, r.w.TestClick(id+":e-1:1"))
 	testza.AssertEqual(t, []string{"open worker-1"}, r.done)
 
+	// The last warning goes while only those are shown.
+	testza.AssertNoError(t, r.w.TestClick(id+":warnings"))
+	r.cluster.Remove("core.v1.events", "e-3")
+	r.cluster.Changed()
+	r.frames(4)
+	testza.AssertEqual(t, all-3, rows())
+	testza.AssertNoError(t, r.w.TestClick(id+":warnings"))
+	r.frames(2)
+	testza.AssertEqual(t, all-1, rows())
+
 	narrow := hostRig(t, "host-events", 500)
 	testza.AssertEqual(t, 0, narrow.counts(gui.AccessRoleGrid))
 	testza.AssertEqual(t, 5, narrow.counts(gui.AccessRoleListItem))
