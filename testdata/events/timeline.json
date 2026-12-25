@@ -1,0 +1,28 @@
+{
+  "about": "When events were, in equal steps, for both clients: internal/ui/events (TestTimelineCases) and frontend/src/lib/event/event-timeline.ts (event-timeline.test.ts) run every case. `events` are how many seconds before `now` each was last seen, and its type; null is one that does not say when. With `times` there are so many, each `every` seconds before the one ahead of it. `want.bins` has [step, warnings, normal] for the steps that have any, `steps` how many there are; `from` and `to` are the ends. `range` is what a user has chosen, and `in` how many of the events are in it.",
+  "cases": [
+    {"name": "nothing", "now": "2026-11-01T12:00:10Z", "events": [],
+      "want": {"from": "2026-11-01T11:30:30Z", "to": "2026-11-01T12:00:30Z", "step": 30, "steps": 60, "most": 0, "oldest": null, "bins": []}},
+    {"name": "half an hour is the least", "now": "2026-11-01T12:00:10Z", "events": [[5, "Warning"], [300, "Normal"], [null, "Normal"]],
+      "want": {"from": "2026-11-01T11:30:30Z", "to": "2026-11-01T12:00:30Z", "step": 30, "steps": 60, "most": 1, "oldest": "2026-11-01T11:55:10Z", "bins": [[49, 0, 1], [59, 1, 0]]}},
+    {"name": "a step has all that were seen in it", "now": "2026-11-01T12:00:10Z", "events": [[5, "Warning"], [9, "Normal"], [10, "Normal"], [11, "Normal"]],
+      "want": {"from": "2026-11-01T11:30:30Z", "to": "2026-11-01T12:00:30Z", "step": 30, "steps": 60, "most": 3, "oldest": "2026-11-01T11:59:59Z", "bins": [[58, 0, 1], [59, 1, 2]]}},
+    {"name": "three quarters of an hour, in more steps", "now": "2026-11-01T12:00:10Z", "events": [[0, "Normal"], [2700, "Warning"]],
+      "want": {"from": "2026-11-01T11:15:00Z", "to": "2026-11-01T12:00:30Z", "step": 30, "steps": 91, "most": 1, "oldest": "2026-11-01T11:15:10Z", "bins": [[0, 1, 0], [90, 0, 1]]}},
+    {"name": "an hour, as clusters keep them", "now": "2026-11-01T12:00:10Z", "events": [[0, "Normal"], [3540, "Normal"]],
+      "want": {"from": "2026-11-01T11:01:00Z", "to": "2026-11-01T12:01:00Z", "step": 60, "steps": 60, "most": 1, "oldest": "2026-11-01T11:01:10Z", "bins": [[0, 0, 1], [59, 0, 1]]}},
+    {"name": "a day and more is not cut off", "now": "2026-11-01T12:00:10Z", "events": [[0, "Normal"], [108000, "Warning"]],
+      "want": {"from": "2026-10-31T06:00:00Z", "to": "2026-11-01T12:30:00Z", "step": 1800, "steps": 61, "most": 1, "oldest": "2026-10-31T06:00:10Z", "bins": [[0, 1, 0], [60, 0, 1]]}},
+    {"name": "one very old event does not press the others together", "now": "2026-11-01T12:00:10Z", "events": [[2592000, "Warning"]], "times": 240, "every": 15,
+      "want": {"from": "2026-11-01T10:21:00Z", "to": "2026-11-01T12:01:00Z", "step": 60, "steps": 100, "most": 4, "oldest": "2026-10-02T12:00:10Z", "sum": 240}},
+    {"name": "a clock that is ahead a little", "now": "2026-11-01T12:00:10Z", "events": [[-120, "Warning"], [60, "Normal"]],
+      "want": {"from": "2026-11-01T11:32:30Z", "to": "2026-11-01T12:02:30Z", "step": 30, "steps": 60, "most": 1, "oldest": "2026-11-01T11:59:10Z", "bins": [[53, 0, 1], [59, 1, 0]]},
+      "range": ["2026-11-01T11:59:00Z", "2026-11-01T12:02:30Z"], "in": 2},
+    {"name": "one that is ahead by far is in the last step", "now": "2026-11-01T12:00:10Z", "events": [[-7200, "Warning"], [60, "Normal"]],
+      "want": {"from": "2026-11-01T11:30:30Z", "to": "2026-11-01T12:00:30Z", "step": 30, "steps": 60, "most": 1, "oldest": "2026-11-01T11:59:10Z", "bins": [[57, 0, 1], [59, 1, 0]]},
+      "range": ["2026-11-01T12:00:00Z", "2026-11-01T12:00:30Z"], "in": 1},
+    {"name": "a range ends before its end", "now": "2026-11-01T12:00:10Z", "events": [[5, "Warning"], [10, "Normal"], [40, "Normal"], [41, "Normal"]],
+      "want": {"from": "2026-11-01T11:30:30Z", "to": "2026-11-01T12:00:30Z", "step": 30, "steps": 60, "most": 2, "oldest": "2026-11-01T11:59:29Z", "bins": [[57, 0, 1], [58, 0, 1], [59, 1, 1]]},
+      "range": ["2026-11-01T11:59:00Z", "2026-11-01T12:00:00Z"], "in": 2}
+  ]
+}
