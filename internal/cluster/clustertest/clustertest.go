@@ -246,3 +246,32 @@ func Kubeconfig(t testing.TB, user string, urls map[string]string) string {
 	testza.AssertNoError(t, os.WriteFile(path, []byte(out), 0o600))
 	return path
 }
+
+// What a request for a shell or a port-forward wants its connection to become.
+const (
+	WebSocket = "websocket"
+	SPDY      = "SPDY/3.1"
+)
+
+// OnUpgrade is a server, or a proxy, with an answer of its own for the requests that
+// want to go on over protocol.
+func OnUpgrade(protocol string, answer http.HandlerFunc, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Upgrade") == protocol {
+			answer(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// Without is a proxy that does not know protocol: it passes such a request on
+// without what asks for it.
+func Without(protocol string, next http.Handler) http.Handler {
+	return OnUpgrade(protocol, func(w http.ResponseWriter, r *http.Request) {
+		r = r.Clone(r.Context())
+		r.Header.Del("Upgrade")
+		r.Header.Del("Connection")
+		next.ServeHTTP(w, r)
+	}, next)
+}

@@ -59,7 +59,7 @@ const tried = " (dry run)"
 
 // Asked is what the cluster was asked so far, and Writes what of it was more
 // than reading: an access review is a POST, and changes nothing. Neither does a
-// dry run: Tries are those.
+// dry run: Tries are those. A shell or a port-forward is a GET over a WebSocket.
 func (c *Cluster) Asked() []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -68,7 +68,7 @@ func (c *Cluster) Asked() []string {
 
 func (c *Cluster) Writes() []string {
 	return slices.DeleteFunc(c.Asked(), func(asked string) bool {
-		return strings.HasPrefix(asked, "GET ") || strings.HasSuffix(asked, tried) || (strings.HasPrefix(asked, "POST /apis/authorization.k8s.io/") && strings.HasSuffix(asked, "reviews"))
+		return strings.HasPrefix(asked, "GET ") && !strings.HasSuffix(asked, "/exec") && !strings.HasSuffix(asked, "/portforward") || strings.HasSuffix(asked, tried) || (strings.HasPrefix(asked, "POST /apis/authorization.k8s.io/") && strings.HasSuffix(asked, "reviews"))
 	})
 }
 
