@@ -50,6 +50,16 @@ func TestNodeEnricher_DrainPhase_AbsentWhenInactive(t *testing.T) {
 	testza.AssertEqual(t, "", phase)
 }
 
+func TestNodeEnricher_DrainPhase_CordonedAfterTheDrain(t *testing.T) {
+	obj := &unstructured.Unstructured{Object: map[string]any{
+		"metadata": map[string]any{"name": "node-1"},
+		"spec":     map[string]any{"unschedulable": true},
+	}}
+	testza.AssertNoError(t, (&enrichers.NodeEnricher{}).Enrich("ctx", obj))
+	phase, _, _ := unstructured.NestedString(obj.Object, "status", "drainPhase")
+	testza.AssertEqual(t, "Cordoned", phase)
+}
+
 func TestNodeEnricher_DrainPhase_NilDrainService(t *testing.T) {
 	e := &enrichers.NodeEnricher{}
 

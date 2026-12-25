@@ -135,7 +135,7 @@ func (v *View) View(w *gui.Window) gui.View {
 	// Of an outage the page tells while it lasts.
 	if _, down := errors.AsType[*cluster.UnavailableError](v.feed.Err()); v.feed.Err() != nil && (!down || body != usage.Charts) {
 		err := v.feed.Err()
-		content = append(content, note(v.opt.ID+":error", "Failed to fetch metrics: "+err.Error(), c))
+		content = append(content, note(v.opt.ID+":error", "Failed to fetch metrics: "+cluster.Cause(err), c))
 	}
 	switch {
 	case body == usage.Loading:

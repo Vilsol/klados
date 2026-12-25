@@ -20,12 +20,14 @@ const (
 	sideID     = "side:rows"
 	sideFilter = "side:filter"
 	clusterID  = "clusters:rows"
-	clusterBox = "clusters:filter"
-	pageButton = "page:connect"
-	pageID     = "page:message"
-	objectPane = "object:pane"
-	inputID    = "over:input"
-	helpID     = "over:help"
+	// clusterFirst adds a kubeconfig where there is none.
+	clusterFirst = "clusters:first"
+	clusterBox   = "clusters:filter"
+	pageButton   = "page:connect"
+	pageID       = "page:message"
+	objectPane   = "object:pane"
+	inputID      = "over:input"
+	helpID       = "over:help"
 )
 
 // offered are the commands that the palette has: also those without a key.
@@ -291,6 +293,8 @@ func (a *App) homeID() string {
 		return setNav
 	case a.onForwards():
 		return fwdRows
+	case a.onClusters() && a.sh.Ready() && len(a.sh.Snapshot().Contexts) == 0:
+		return clusterFirst
 	case a.onClusters():
 		return clusterID
 	case a.termComes():

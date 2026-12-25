@@ -93,7 +93,7 @@ object that fills it, the conformance suite compares the models.
 | B06 | Drift | yes; for every kind, where the web has it for custom ones and only if something was applied | `ui/yamlview/drift.go` | `TestDrift` |
 | B07 | Logs of a pod: containers, previous, times, from the start, search, formats | yes; keeps lines over a restart, merges all containers by time | `ui/podlogs`, `widgets/logview` | `TestLogsByKeyboard`, `TestFieldsOfALine` |
 | B07 | Download of a log | yes; all of it, or the lines that are shown | `savelog.go` | `TestDownloadOfALog` |
-| B08 | Logs of a workload | yes; pods that come later are there, and a note says which came and went | `ui/podlogs/set.go` | `TestLogsOfAWorkload` |
+| B08 | Logs of a workload, of a Job and of the jobs of a CronJob | yes; pods that come later are there, and a note says which came and went | `ui/podlogs/set.go` | `TestLogsOfAWorkload`, `TestLogsOfACronJob` |
 | B09 | Terminal: containers, shells, several, search, sizes, links | yes; programs cannot reach the clipboard | `ui/podshell`, `ui/term` | `TestShellByKeyboard`, `TestWhatAProgramCannotDo`, `TestFullScreenPrograms` |
 
 ### 1.3 Charts (C)
@@ -176,7 +176,7 @@ object that fills it, the conformance suite compares the models.
 | Templates of plugins: tab, field, column, menu, action, command, sidebar, page, header, status bar, card, banner, form of a new object | yes | `TestAUserWithAPlugin`, `TestCreate_WithAFormOfAPlugin` |
 | Template of a plugin's settings page | yes | `TestSettings_OfAPlugin` |
 | Dialogs, forms, undo, previews of actions | yes | `form_test.go`, `panel_test.go` |
-| Charts, paged tables, tables over a view, Markdown, logs and shells in templates | yes | `TestGalleryOf*`, `TestPagedTable`, `TestAUserAtATableOverAView`, `TestAUserAtToolsOfATemplate` |
+| Charts, paged tables, tables over a view, Markdown, logs and shells in templates | yes | `TestGalleryOf*`, `TestPagedTable`, `TestAUserAtATableOverAView`, `TestAUserAtToolsOfATemplate`, `TestALogAsItsTemplateWantsIt` |
 | Operations of plugins and drains on every page | yes | `TestAUserWithTheNodeAnnotator`, `TestAUserAtADrain` |
 | Consent to a plugin, again when it asks for more, trust in its JavaScript | yes; the trust is given in the desktop app only | `TestAUserManagesAPlugin`, `TestPluginsThatDoNotRun` |
 | Filter by the values of a column | yes | `TestTheFilterBox_ByAColumn` |

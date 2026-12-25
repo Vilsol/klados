@@ -19,6 +19,7 @@ import (
 	"github.com/Vilsol/klados/internal/helm"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/events"
 	"github.com/Vilsol/klados/internal/ui/panelview"
@@ -509,6 +510,11 @@ func (s *Shell) Label(gvr string) string {
 func (s *Shell) KindOf(gvr string) string {
 	if k, ok := kind(s.Snapshot(), gvr); ok {
 		return k.Kind
+	}
+	for _, d := range resource.BuiltinDescriptors() { // the cluster was not asked yet
+		if d.GVR() == gvr && d.Kind != "" {
+			return d.Kind
+		}
 	}
 	return gvr[strings.LastIndexByte(gvr, '.')+1:]
 }

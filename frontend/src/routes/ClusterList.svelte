@@ -23,7 +23,7 @@
   const PREFS_KEY = "_clusterList";
 
   const ALL_COLUMNS: (DataTableColumn & {hidden?: boolean})[] = [
-    {name: "Name"},
+    {name: "Name", grow: 3},
     {name: "Cluster"},
     {name: "User"},
     {name: "Namespace", hidden: true},
@@ -201,7 +201,7 @@
 >
   {#snippet toolbar()}
     <h1 class="text-sm font-semibold">Clusters</h1>
-    <span class="text-xs text-muted">{clusterStore.contexts.length} clusters</span>
+    <span class="text-xs text-muted">{clusterStore.contexts.length} {clusterStore.contexts.length === 1 ? "cluster" : "clusters"}</span>
     <KubeconfigIssues issues={clusterStore.kubeconfigIssues} />
     <div class="flex-1"></div>
     <div class="relative">

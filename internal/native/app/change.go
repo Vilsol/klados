@@ -55,7 +55,7 @@ func (a *App) openChange(w *gui.Window, c *shell.Change) {
 	case c.Op == services.BulkLabel, c.Op == services.BulkAnnotate:
 		focus = changeID + "key-0"
 	}
-	popup{name: c.Title(), focus: focus, pad: 18, width: func(w *gui.Window) float32 { return within(w, changeWidth) }, view: a.changeView}.show(w)
+	popup{name: c.Title, focus: focus, pad: 18, width: func(w *gui.Window) float32 { return within(w, changeWidth) }, view: a.changeView}.show(w)
 }
 
 // leaveChange is Escape and the button for it: it closes the question, or the

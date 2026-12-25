@@ -20,6 +20,7 @@ func init() {
 // different: 1,000 of them are most of what the largest graph costs.
 type graphed struct {
 	panelview.GraphState
+	is      look.Drawing
 	drawn   drawnLines
 	version uint64
 }
@@ -48,7 +49,7 @@ func (at Place) graph(k string, d *model.BlockGraph) gui.View {
 	p, id := at.Panel, at.ID(k)
 	s := p.graphs[k]
 	if s == nil {
-		s = &graphed{}
+		s = &graphed{is: look.NewDrawing()}
 		p.graphs[k] = s
 	}
 	toggle := look.Button{ID: id + ":list", Label: "As a list", Says: "As a list", On: s.List, Do: func(w *gui.Window) {
@@ -106,7 +107,7 @@ func (at Place) drawing(id string, d *model.BlockGraph, s *graphed) gui.View {
 	width, height := float32(g.Width), float32(g.Height)
 	content := make([]gui.View, 0, len(names)+1)
 	canvas := func(what string, draw func(*gui.DrawContext)) {
-		content = append(content, gui.DrawCanvas(gui.DrawCanvasCfg{ID: id + ":" + what, Version: s.version, Sizing: gui.FixedFixed, Width: width, Height: height, OnDraw: draw}))
+		content = append(content, gui.DrawCanvas(gui.DrawCanvasCfg{ID: id + ":" + what, Version: s.is.Version(s.version), Sizing: gui.FixedFixed, Width: width, Height: height, OnDraw: draw}))
 	}
 	for from := 0; from < len(g.Edges); {
 		to, curves := from, 0

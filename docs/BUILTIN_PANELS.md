@@ -156,6 +156,10 @@ the next.
   panel itself they are empty, so the source has a `when`. A source cannot read the
   `input` of a live form: give it all that can be chosen, and choose in a `let` beside
   the form.
+- **A dialog that is filled with a value of the object** keeps the one it was opened
+  with, also one that the click before it has just changed. Its `validate` refuses to send
+  that value back untouched once the object has another one (`overview.yaml`, the
+  labels).
 - **`self` is the object as the store has it**, without what an enricher adds
   (`status.statusDisplay`): that is for cells.
 - **The first of a list** with work in it: `repeat: "[?(…).first()]"` has the larger

@@ -313,6 +313,23 @@ describe("hosts guard unsaved YAML edits", () => {
   });
 });
 
+describe("YAMLEditor place", () => {
+  it("goes on where the reader was, with the keyboard in the text, when Edit is pressed", async () => {
+    // jsdom lays nothing out: a window of some lines, so that the caret is in view.
+    const tall = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
+    renderEditor({});
+    const editor = () => EditorView.findFromDOM(document.querySelector(".cm-editor") as HTMLElement) as EditorView;
+    const at = editor().state.doc.toString().indexOf("name:");
+    editor().dispatch({selection: {anchor: at}});
+    const before = editor();
+    await fireEvent.click(screen.getByText("Edit"));
+    expect(editor()).not.toBe(before);
+    expect(editor().state.selection.main.head).toBe(at);
+    expect(document.activeElement).toBe(editor().contentDOM);
+    tall.mockRestore();
+  });
+});
+
 describe("YAMLEditor link handling", () => {
   function click(el: Element): MouseEvent {
     const ev = new MouseEvent("click", {bubbles: true, cancelable: true});

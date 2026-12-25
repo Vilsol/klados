@@ -837,11 +837,11 @@ func (v *View) Notice() Notice {
 				worse(Notice{Text: s.name + " was not restarted: there is no log of before"})
 			}
 		case s.state == broken && apierrors.IsForbidden(s.err):
-			worse(Notice{Tone: Bad, Text: "You may not read the logs of this pod: " + s.err.Error(), Retry: true})
+			worse(Notice{Tone: Bad, Text: "You may not read the logs of this pod: " + cluster.Cause(s.err), Retry: true})
 		case s.state == broken && hopeless(s.err):
-			worse(Notice{Tone: Bad, Text: "The log of " + s.name + " cannot be read: " + s.err.Error(), Retry: true})
+			worse(Notice{Tone: Bad, Text: "The log of " + s.name + " cannot be read: " + cluster.Cause(s.err), Retry: true})
 		case s.state == broken && s.err != nil && !apierrors.IsBadRequest(s.err):
-			worse(Notice{Tone: Warn, Text: "The log of " + s.name + " broke off, and is read again soon: " + s.err.Error(), Retry: true})
+			worse(Notice{Tone: Warn, Text: "The log of " + s.name + " broke off, and is read again soon: " + cluster.Cause(s.err), Retry: true})
 		case v.previous:
 			what := "The log of " + s.name + " before its last restart"
 			if empty && !reading {

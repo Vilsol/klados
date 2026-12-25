@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/go-gui-org/go-gui/gui"
@@ -79,32 +80,56 @@ func TestAUserAtAnOverview(t *testing.T) {
 		u.until("the variables", func() bool { return strings.Contains(u.outline(), "key password") })
 		testza.AssertContains(u, u.outline(), "every key")
 	})
-	u.check("a label is added, changed and removed, and nothing else is", func(u *user) {
+	// One Enter saves: the next may come when the dialog is gone, and opens it again.
+	// So soon after another save it would be a click too many.
+	var saved time.Time
+	enter := func(u *user) {
+		u.Helper()
+		u.until("the time of a double click to pass", func() bool { return time.Since(saved) > 600*time.Millisecond })
+		u.press("Enter")
+	}
+	save := func(u *user, dialog string) {
+		u.Helper()
+		enter(u)
+		u.misses("dialog", dialog)
+		saved = time.Now()
+	}
+	u.check("a label is added and changed", func(u *user) {
 		u.click("button", "Add label")
 		u.sees("dialog", "Add a label")
 		u.types("example.com/team")
 		u.press("Tab")
 		u.types("shop")
-		u.press("Enter")
-		u.misses("dialog", "Add a label")
+		save(u, "Add a label")
 		edits(u, "example.com/team", "Edit")
 		u.sees("dialog", "Edit the label example.com/team")
 		u.press("Ctrl+A")
 		u.types("billing")
-		// Not so soon after the first, which would be a click too many.
-		u.until("the dialog to close", func() bool {
-			u.press("Enter")
-			return !strings.Contains(u.outline(), "Edit the label")
-		})
+		save(u, "Edit the label example.com/team")
 		u.until("the new value", func() bool { return strings.Contains(u.outline(), "billing") })
+	})
+	u.check("a dialog from before does not put the old value back", func(u *user) {
+		label := func(value string) {
+			r.patch(synthetic.GVRPods, map[string]any{"metadata": map[string]any{"labels": map[string]any{"example.com/team": value}}})
+			u.wait("gridcell", value, "in the table", func(thing) bool { return true })
+		}
+		label("shop")
+		edits(u, "example.com/team", "Edit")
+		u.sees("dialog", "Edit the label example.com/team")
+		label("billing") // the dialog still has the value from before
+		enter(u)
+		u.until("the reason", func() bool { return strings.Contains(u.outline(), "The label changed since this was opened") })
+		testza.AssertContains(u, u.outline(), `gridcell "billing"`)
+		u.press("Ctrl+A")
+		u.types("sales")
+		save(u, "Edit the label example.com/team")
+		u.sees("gridcell", "sales")
+	})
+	u.check("a label is removed", func(u *user) {
 		edits(u, "example.com/team", "Remove")
 		u.sees("dialog", "Remove the label example.com/team?")
-		u.until("the label to go", func() bool {
-			if strings.Contains(u.outline(), "Remove the label") {
-				u.press("Enter")
-			}
-			return !strings.Contains(u.outline(), "billing")
-		})
+		u.agrees("Remove")
+		u.misses("gridcell", "example.com/team")
 		testza.AssertContains(u, u.outline(), "pod-template-hash")
 	})
 	u.check("what is wrong stands above the tabs, for as long as it is", func(u *user) {

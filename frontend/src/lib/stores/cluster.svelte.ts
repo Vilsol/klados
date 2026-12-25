@@ -182,6 +182,11 @@ class ClusterStore {
     return contextLabel(this.byId(id));
   }
 
+  /** Where something new goes: the namespace chosen in the header, or else the context's own. */
+  homeNamespace(id: string): string {
+    return this.getSelectedNamespaces(id)[0] || this.byId(id)?.namespace || "default";
+  }
+
   /** What a context reference from a URL or stored state means. */
   match(ref: string): ContextRefMatch<KubeContext> {
     return matchContextRef(this.contexts, ref);

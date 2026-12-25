@@ -254,11 +254,11 @@ func problemOf(err error, name string, down bool) Problem {
 	case err == nil:
 		return Problem{}
 	case down:
-		return Problem{"Cluster unreachable", err.Error() + ". The object is read once the cluster answers."}
+		return Problem{"Cluster unreachable", cluster.Cause(err) + ". The object is read once the cluster answers."}
 	case apierrors.IsNotFound(err):
 		return Problem{"Not found", name + " is not in the cluster."}
 	}
-	return Problem{"Could not read " + name, err.Error()}
+	return Problem{"Could not read " + name, cluster.Cause(err)}
 }
 
 // Notice says how good the text is.
@@ -274,7 +274,7 @@ func (v *View) Notice() Notice {
 	case v.gone():
 		return Notice{Bad, "Deleted from the cluster. Read at " + at}
 	case v.err != nil:
-		return Notice{Bad, "Could not read it again: " + v.err.Error()}
+		return Notice{Bad, "Could not read it again: " + cluster.Cause(v.err)}
 	case v.outdated(v.read) && v.object.Record.UID != v.read.UID:
 		return Notice{Info, "Deleted and created again since it was read at " + at}
 	case v.outdated(v.read):

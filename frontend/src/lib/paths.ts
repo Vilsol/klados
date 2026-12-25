@@ -22,7 +22,8 @@ export const paths = {
   /** A page of a plugin; no kind is called "p". */
   page: (ctx: string, plugin: string, page: string, params: Record<string, unknown> = {}) =>
     `${paths.cluster(ctx)}/p/${enc(plugin)}/${enc(page)}${pageQuery(params)}`,
-  clusterSettings: (ctx: string) => `/settings/clusters/${enc(ctx)}`,
+  /** section names the part of the page to begin at. */
+  clusterSettings: (ctx: string, section?: "tls") => `/settings/clusters/${enc(ctx)}${section ? `?${section}` : ""}`,
   pluginSettings: (plugin: string) => `/settings/plugins/${enc(plugin)}`,
 };
 

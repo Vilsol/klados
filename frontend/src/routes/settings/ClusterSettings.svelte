@@ -1,6 +1,6 @@
 <script lang="ts">
   import {onDestroy, onMount} from "svelte";
-  import {push} from "svelte-spa-router";
+  import {push, router} from "svelte-spa-router";
   import {GetClusterPrefs, GetConfig, GetResolvedPrefs, UpdateClusterSettings} from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
   import type {ClusterPrefs} from "$api/github.com/Vilsol/klados/internal/config/models.js";
   import type {VolumeBrowserConfig as VBConfig} from "$lib/stores/preferences.svelte";
@@ -420,7 +420,7 @@
     </div>
   </div>
 
-  <div class="space-y-2" data-testid="tls-verification">
+  <div class="space-y-2" data-testid="tls-verification" {@attach (el) => { if (router.querystring === "tls") el.scrollIntoView({block: "center"}); }}>
     <span class="block text-sm font-medium text-fg">TLS Verification</span>
     <label class="flex items-center gap-2" class:cursor-pointer={!exempt} class:opacity-50={exempt}>
       <input

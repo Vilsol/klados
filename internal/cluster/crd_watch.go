@@ -20,13 +20,15 @@ var (
 	apiServiceGVR = schema.GroupVersionResource{Group: "apiregistration.k8s.io", Version: "v1", Resource: "apiservices"}
 )
 
-// crdRediscoverDebounce coalesces bursts of CRD changes (e.g. installing a
-// helm chart with 20 CRDs) into one discovery pass. Var for tests.
-var crdRediscoverDebounce = 2 * time.Second
-
-// crdWatchPause is the least time between the starts of two watches, for a
-// proxy that ends each one at once. Var for tests.
-var crdWatchPause = 5 * time.Second
+// kindsTiming are the waits of watchKinds.
+type kindsTiming struct {
+	// debounce coalesces bursts of CRD changes (e.g. installing a helm chart
+	// with 20 CRDs) into one discovery pass.
+	debounce time.Duration
+	// pause is the least time between the starts of two watches, for a proxy
+	// that ends each one at once.
+	pause time.Duration
+}
 
 // watchKinds keeps resource discovery current while a connection stays healthy:
 // without it, what is installed at runtime only appears after a reconnect. gvr
@@ -49,7 +51,7 @@ func (m *Manager) watchKinds(ctx context.Context, conn *Connection, gvr schema.G
 		if debounce != nil {
 			debounce.Stop()
 		}
-		debounce = time.AfterFunc(crdRediscoverDebounce, func() { m.emitDiscovery(ctx, conn) })
+		debounce = time.AfterFunc(m.kinds.debounce, func() { m.emitDiscovery(ctx, conn, time.Now()) })
 	}
 	pause := func(d time.Duration) {
 		select {
@@ -119,6 +121,6 @@ func (m *Manager) watchKinds(ctx context.Context, conn *Connection, gvr schema.G
 		}
 		// The channel closes on a server timeout: watch again.
 		wi.Stop()
-		pause(crdWatchPause - time.Since(began))
+		pause(m.kinds.pause - time.Since(began))
 	}
 }

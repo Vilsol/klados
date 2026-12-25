@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/panelview"
@@ -265,7 +266,7 @@ func (at Place) surface() (gui.Color, Place) {
 
 func (at Place) stats(id string, d *model.BlockStats) gui.View {
 	color, inside := at.surface()
-	return at.group(gui.ContainerCfg{A11YRole: gui.AccessRoleGroup}, at.cells(columnsFor(at.Width, 112, 12, 1<<10), 12, 12, func(i int, cell Place) []gui.View {
+	return at.group(gui.ContainerCfg{A11YRole: gui.AccessRoleGroup}, at.cells(columnsFor(at.Width, look.Room(112), 12, 1<<10), 12, 12, func(i int, cell Place) []gui.View {
 		s := d.Items[i]
 		part := id + ":s-" + partID(s.Label, i, func(j int) string { return d.Items[j].Label })
 		in := inside.In(cell.Width - 26)

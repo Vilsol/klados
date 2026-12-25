@@ -156,7 +156,7 @@ func (a *App) openVolume(w *gui.Window, claim realtime.ObjectRef, with config.Vo
 		Lost: func(pod string, err error) {
 			a.toasts.Tell(w, panelview.Toast{
 				Tone: "error", Text: "The helper pod " + pod + " could not be deleted", For: failedFor,
-				Details: err.Error() + "\nKlados tries it again when it ends.",
+				Details: cluster.Cause(err) + "\nKlados tries it again when it ends.",
 			})
 		},
 	})
@@ -229,6 +229,6 @@ func (a *App) tellLeftovers(w *gui.Window, l *shell.Leftovers) {
 
 func (a *App) cleanUp(w *gui.Window, l *shell.Leftovers) {
 	a.sh.CleanUp(l, func(err error) {
-		a.toasts.Tell(w, panelview.Toast{Tone: "error", Text: "Not deleted: " + l.Title, Details: err.Error(), For: failedFor})
+		a.toasts.Tell(w, panelview.Toast{Tone: "error", Text: "Not deleted: " + l.Title, Details: cluster.Cause(err), For: failedFor})
 	})
 }

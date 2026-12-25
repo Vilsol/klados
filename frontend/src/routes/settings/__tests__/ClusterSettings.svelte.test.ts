@@ -20,7 +20,8 @@ const UpdateClusterSettings = vi.fn(async (_ctx: string, _patch: Record<string, 
 let globalLoading: Record<string, unknown> | undefined;
 let resolved: Record<string, unknown> = {readOnly: false};
 const push = vi.fn();
-vi.mock("svelte-spa-router", () => ({push: (...args: unknown[]) => push(...args)}));
+const router = vi.hoisted(() => ({querystring: ""}));
+vi.mock("svelte-spa-router", () => ({push: (...args: unknown[]) => push(...args), router}));
 
 // No SetClusterPrefs: the page must not replace the whole entry.
 vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () => ({
@@ -277,6 +278,18 @@ describe("ClusterSettings", () => {
     // The failed change is not sent again with the next one.
     await fireEvent.click(screen.getByRole("radio", {name: "Auto"}));
     await vi.waitFor(() => expect(patches().at(-1)).toEqual({fullSweep: "auto"}));
+  });
+
+  it.each([["tls", 1], ["", 0]])("begins at TLS verification when it is asked for (%s)", async (query, times) => {
+    const into = vi.fn();
+    Element.prototype.scrollIntoView = into;
+    router.querystring = query;
+    await renderLoaded();
+    expect(into).toHaveBeenCalledTimes(times);
+    if (times) {
+      expect(into.mock.contexts[0]).toBe(screen.getByTestId("tls-verification"));
+    }
+    router.querystring = "";
   });
 
   it("skips TLS verification for this cluster alone, and says what that means", async () => {

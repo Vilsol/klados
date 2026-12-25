@@ -118,7 +118,7 @@ func (l *List) ChosenWith(row realtime.ObjectKey) []realtime.ObjectKey {
 func (s *Shell) ReadYAML(id ObjectID, fn func(string)) {
 	s.b.ReadYAML(s.scope, s.ref(id), false, func(y backend.YAML, err error) {
 		if err != nil {
-			s.Say("The YAML of " + id.Name + " could not be read: " + err.Error())
+			s.Say("The YAML of " + id.Name + " could not be read: " + cluster.Cause(err))
 			return
 		}
 		fn(y.Text)

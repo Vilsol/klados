@@ -1,7 +1,7 @@
 <script lang="ts">
   import {Dialog} from "bits-ui";
   import {Combobox, cmYamlExtensions} from "@klados/ui";
-  import {onDestroy, tick} from "svelte";
+  import {onDestroy, tick, untrack} from "svelte";
   import {Code, ConnectError} from "@connectrpc/connect";
   import {EditorView, hoverTooltip} from "@codemirror/view";
   import {Compartment, EditorState} from "@codemirror/state";
@@ -49,13 +49,11 @@
     open = $bindable(false),
     ctxName,
     gvr: initialGvr = "",
-    defaultNamespace = "default",
     onsuccess,
   }: {
     open: boolean;
     ctxName: string;
     gvr?: string;
-    defaultNamespace?: string;
     onsuccess?: () => void;
   } = $props();
 
@@ -258,7 +256,7 @@
   }
 
   function loadTemplateContent(tmpl: TemplateItem) {
-    const content = injectNamespace(tmpl.content, defaultNamespace);
+    const content = injectNamespace(tmpl.content, untrack(() => clusterStore.homeNamespace(ctxName)));
     if (view) {
       view.dispatch({changes: {from: 0, to: view.state.doc.length, insert: content}});
       editorDirty = false;
@@ -337,7 +335,7 @@
     try {
       const parsed = parseYaml(text) as import("$lib/types").KubernetesResource | undefined;
       if (parsed) {
-        await TryCreateResource(ctxName, selectedGvr, parsed.metadata?.namespace || defaultNamespace, parsed);
+        await TryCreateResource(ctxName, selectedGvr, parsed.metadata?.namespace || clusterStore.homeNamespace(ctxName), parsed);
       }
       found = parsed ? {good: true, text: "The cluster would create it."} : {good: false, text: "Invalid YAML"};
     } catch (e: unknown) {
@@ -378,7 +376,7 @@
         notificationStore.push("Invalid YAML", "error");
         return;
       }
-      const ns = parsed.metadata?.namespace || defaultNamespace;
+      const ns = parsed.metadata?.namespace || clusterStore.homeNamespace(ctxName);
       const gvrToUse = selectedGvr || "";
       await CreateResource(ctxName, gvrToUse, ns, parsed);
       notificationStore.push(`Created ${parsed.metadata?.name ?? "resource"}`, "success");

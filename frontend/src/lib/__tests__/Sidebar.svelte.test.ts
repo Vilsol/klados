@@ -1,6 +1,7 @@
 import {describe, it, expect, beforeEach, vi} from "vitest";
-import {render, screen, waitFor} from "@testing-library/svelte";
+import {fireEvent, render, screen, waitFor} from "@testing-library/svelte";
 import Sidebar from "$lib/components/Sidebar.svelte";
+import {clusterStore} from "$lib/stores/cluster.svelte";
 import {sessionStore} from "$lib/stores/session.svelte";
 import type {SidebarEntry} from "$api/github.com/Vilsol/klados/internal/plugin/models";
 
@@ -167,5 +168,24 @@ describe("Sidebar plugin entries", () => {
     await waitFor(() => {
       expect(screen.queryByText("Security")).toBeNull();
     });
+  });
+
+  it("leads to the Helm releases, which discovery does not know", async () => {
+    clusterStore.activeContext = "k1";
+    const {unmount} = render(Sidebar);
+    await fireEvent.click(screen.getByRole("button", {name: "Helm Releases"}));
+    await waitFor(() => expect(window.location.hash).toBe("#/c/k1/helm.v1.releases"));
+    unmount();
+    clusterStore.activeContext = null;
+  });
+
+  it("offers no kinds, and says why, while no cluster is chosen", () => {
+    clusterStore.activeContext = null;
+    const {unmount} = render(Sidebar);
+    const pods = screen.getByRole("button", {name: "Pods"}) as HTMLButtonElement;
+    expect(pods.disabled).toBe(true);
+    expect(pods.title).toBe("Choose a cluster first");
+    expect(screen.queryByRole("button", {name: "Helm Releases"})).toBeNull();
+    unmount();
   });
 });

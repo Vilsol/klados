@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
@@ -226,4 +227,15 @@ func TestAllowed(t *testing.T) {
 	testza.AssertEqual(t, "", c.Site("example").Edits("core.v1.configmaps"))
 	_, refused = allowed(detail.YAML, ref("core.v1.secrets", "db"))
 	testza.AssertContains(t, refused, "is not permitted to get core.v1.secrets")
+}
+
+func TestRelated_EveryKindWithChildrenHasTheTab(t *testing.T) {
+	left := maps.Clone(detail.Children)
+	for _, d := range resource.BuiltinDescriptors() {
+		if _, ok := left[d.GVR()]; ok {
+			testza.AssertContains(t, ids(detail.Tabs(d)), detail.Related, d.GVR())
+			delete(left, d.GVR())
+		}
+	}
+	testza.AssertLen(t, left, 0)
 }

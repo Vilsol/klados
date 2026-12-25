@@ -151,5 +151,6 @@ func TestTheFilterBox_KeysOfOneFrame(t *testing.T) {
 func TestTheFilterBox_InANarrowList(t *testing.T) {
 	r := openList(t, startEngine(t, "pods=60,namespaces=3,churn=0"), synthetic.GVRPods, 505, 420)
 	r.live(60)
-	testza.AssertLessOrEqual(t, r.shape("list:box").Width, float32(505-320))
+	box, status := r.shape("list:box"), r.shape("list:status")
+	testza.AssertLessOrEqual(t, box.X+box.Width, status.X)
 }

@@ -320,7 +320,3 @@ func (l *List) titleSpan(i int) (from, to float32) {
 	from = min(max(x, pinned), l.width)
 	return from, max(min(x+s.W, l.width), from)
 }
-
-func (l *List) columnsButton(c *look.Colors) gui.View {
-	return look.Button{ID: l.id("columns"), Label: "Columns", Says: "Choose columns", Do: l.opt.OnColumns}.View(c)
-}

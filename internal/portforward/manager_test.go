@@ -21,6 +21,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/testenv"
 )
 
 func webService(targetPort intstr.IntOrString) *corev1.Service {
@@ -321,6 +322,31 @@ func TestRemoveStopsAndForgets(t *testing.T) {
 	testza.AssertLen(t, h.m.ListSavedForwards("ctx1"), 0)
 	testza.AssertLen(t, h.m.ListForwards("ctx1"), 0)
 	testza.AssertLen(t, h.lastSnapshot(), 0)
+	testza.AssertLen(t, h.m.idLocks, 0)
+}
+
+func TestLockID(t *testing.T) {
+	m := newHarness(t).m
+	first := m.lockID("f")
+	locked := make(chan struct{})
+	go func() {
+		defer m.lockID("f")()
+		close(locked)
+	}()
+	testenv.Eventually(t, "the second one waits", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.idLocks["f"].users == 2
+	})
+	select {
+	case <-locked:
+		t.Fatal("two have the lock")
+	default:
+	}
+	first()
+	<-locked
+	m.lockID("f")() // after the second one is through
+	testza.AssertLen(t, m.idLocks, 0)
 }
 
 func TestStart(t *testing.T) {

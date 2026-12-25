@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -19,6 +20,8 @@ import (
 	"time"
 
 	"github.com/MarvinJWendt/testza"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/rest"
 
 	"github.com/Vilsol/klados/internal/metrics"
@@ -340,6 +343,21 @@ func TestMonitor_CausesAreStable(t *testing.T) {
 		"getting credentials: exec: executable aws failed with exit code 255": wrap(errors.New("getting credentials: exec: executable aws failed with exit code 255")),
 	} {
 		testza.AssertEqual(t, want, mo.cause(err))
+	}
+}
+
+func TestCause(t *testing.T) {
+	sent := func(err error) error {
+		return fmt.Errorf("opening it: %w", &url.Error{Op: "Post", URL: "https://api.test:6443/exec?command=env", Err: err})
+	}
+	refused := &apierrors.StatusError{ErrStatus: metav1.Status{Message: `pods "web" is forbidden`}}
+	for want, err := range map[string]error{
+		"the cluster cannot be reached: connection refused":       sent(errRefused),
+		`cluster "prod" is unreachable: api.test:6443: no answer`: sent(&UnavailableError{Cluster: "prod", Problem: Problem{Kind: ProblemUnreachable, Message: "api.test:6443: no answer"}}),
+		"the connection to the cluster was lost":                  &net.OpError{Op: "read", Net: "tcp", Source: &net.TCPAddr{IP: net.IPv4(10, 0, 0, 1), Port: 51234}, Err: os.NewSyscallError("read", syscall.ECONNRESET)},
+		`pods "web" is forbidden`:                                 refused,
+	} {
+		testza.AssertEqual(t, want, Cause(err))
 	}
 }
 

@@ -2,6 +2,7 @@ package tmpl
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -61,7 +62,7 @@ func init() {
 			if open == nil {
 				return at.unavailable(noTool)
 			}
-			return at.tool(id, h, "", func(ctx context.Context) Tool { return open(ctx, at.Window, id+":log", h.To(), d) })
+			return at.tool(id, h, logStart(d), func(ctx context.Context) Tool { return open(ctx, at.Window, id+":log", h.To(), d) })
 		})
 	})
 	Register("terminal", func(at Place, b *panelview.Block) gui.View {
@@ -188,6 +189,11 @@ func (at Place) yaml(id string, h *hosted, b *panelview.Block, d *model.BlockYam
 	return append(out, at.source(id, h, b, h.text)...)
 }
 
+// logStart is what a log is read anew for if it changes.
+func logStart(d *model.BlockLogs) string {
+	return fmt.Sprint(panelview.Or(d.Container, ""), panelview.Or(d.Previous, false), panelview.Or(d.Follow, true), panelview.Or(d.Timestamps, false), panelview.Or(d.Tail, 0))
+}
+
 // severalLogs is the log of the pods with some labels.
 func (at Place) severalLogs(k string, b *model.BlockLogs) gui.View {
 	p, site, d, open := at.Panel, at.Panel.opt.Site, b.Selector, at.Panel.opt.Tools.LogsOf
@@ -214,7 +220,7 @@ func (at Place) severalLogs(k string, b *model.BlockLogs) gui.View {
 		p.hosts[key] = h
 	}
 	h.frame, h.id = p.frame, id
-	log := at.tool(id, h, name, func(ctx context.Context) Tool { return open(ctx, at.Window, id+":logs", site.Object.Context, b) })
+	log := at.tool(id, h, name+logStart(b), func(ctx context.Context) Tool { return open(ctx, at.Window, id+":logs", site.Object.Context, b) })
 	return at.group(gui.ContainerCfg{ID: id, Spacing: gui.SpacingPx(4), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: name}},
 		append([]gui.View{at.Text(name, Ink{Color: at.Colors.Muted})}, log...)...)
 }

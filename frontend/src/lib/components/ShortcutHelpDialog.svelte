@@ -28,7 +28,7 @@
   });
 
   function formatKeys(keys: string): string[] {
-    return keys.split("+");
+    return keys ? keys.split("+") : [];
   }
 </script>
 
@@ -58,6 +58,8 @@
                     >
                       {part}
                     </kbd>
+                  {:else}
+                    <span class="text-muted text-xs">not set</span>
                   {/each}
                 </span>
               </div>

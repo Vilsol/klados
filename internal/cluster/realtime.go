@@ -295,7 +295,11 @@ func (c *RealtimeConnector) API(key realtime.SourceKey) (source.API, error) {
 	if err != nil {
 		return nil, err
 	}
-	byKey[key] = api
+	// Those of one object or its events are as many as the user opens, and are
+	// asked for seldom.
+	if key.FieldSelector == "" {
+		byKey[key] = api
+	}
 	return api, nil
 }
 

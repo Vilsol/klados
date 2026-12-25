@@ -125,6 +125,8 @@ dialogs:
         - {id: value, type: text, label: Value, default: params.value, format: labelValue}
       validate:
         - {rule: "params.key != '' || !(input.key in metadata.?labels.orValue({}))", message: "The object has this label: edit it"}
+        # A second Enter opens this again before the object is there with the new value.
+        - {rule: "params.key == '' || string(input.value) != params.value || metadata.?labels[?params.key].orValue('') == params.value", message: "The label changed since this was opened. Enter another value, or cancel and edit it again"}
     submitLabel: Save
     submit:
       id: save
@@ -139,6 +141,8 @@ dialogs:
         - {id: value, type: textarea, label: Value, default: params.value}
       validate:
         - {rule: "params.key != '' || !(input.key in metadata.?annotations.orValue({}))", message: "The object has this annotation: edit it"}
+        # A second Enter opens this again before the object is there with the new value.
+        - {rule: "params.key == '' || string(input.value) != params.value || metadata.?annotations[?params.key].orValue('') == params.value", message: "The annotation changed since this was opened. Enter another value, or cancel and edit it again"}
     submitLabel: Save
     submit:
       id: save

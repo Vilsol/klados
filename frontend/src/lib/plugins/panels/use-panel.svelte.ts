@@ -74,6 +74,8 @@ export interface OpenPanel extends ActionPanel {
   keep: () => ActionPanel & {close: () => void};
 }
 
+const REOPEN_MS = 500;
+
 /** Call during component init. */
 export function usePanel(use: () => PanelUse): OpenPanel {
   const client = untrack(use).client ?? contextClient();
@@ -116,9 +118,25 @@ export function usePanel(use: () => PanelUse): OpenPanel {
   let openedOn = "";
   let attempt = $state(0);
   // The server refuses a panel of a cluster that has no connection, and ends one that loses it.
+  let shownLive = false;
   $effect(() => {
-    if (store.error && cluster !== openedOn && cluster !== "disconnected") {
+    if (!store.error) {
+      shownLive ||= store.status.phase === "live";
+      return;
+    }
+    if (cluster === "disconnected") {
+      return;
+    }
+    if (cluster !== openedOn) {
       untrack(() => attempt++);
+      return;
+    }
+    // A connection that new credentials replaced at once never shows as
+    // disconnected here, so what was fine is opened again, once.
+    if (shownLive) {
+      shownLive = false;
+      const timer = setTimeout(() => attempt++, REOPEN_MS);
+      return () => clearTimeout(timer);
     }
   });
   $effect(() => {

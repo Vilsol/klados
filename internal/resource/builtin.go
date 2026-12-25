@@ -17,7 +17,7 @@ var builtinDescriptors = []*Descriptor{
 			// status.containerSquares exists only in the realtime projection
 			// (PodEnricher.EnrichProjection); the list sorts by the count.
 			{Name: "Containers", Expr: "has(status.containerSquares) ? status.containerSquares : status.containerCount", SortExpr: "status.containerCount", RenderType: RenderContainers, Width: 140},
-			{Name: "Status", Expr: "status.statusDisplay", RenderType: RenderBadge, Width: 100},
+			{Name: "Status", Expr: "status.statusDisplay", RenderType: RenderBadge, Width: 140},
 			{Name: "Restarts", Expr: "status.restartCount", RenderType: RenderText, Width: 80},
 			{Name: "Age", Expr: "metadata.creationTimestamp", RenderType: RenderAge, Width: 80},
 			{Name: "Node", Expr: "spec.nodeName", RenderType: RenderText, Hidden: true},
@@ -65,10 +65,10 @@ var builtinDescriptors = []*Descriptor{
 			{Label: "Service Account", Expr: "spec.template.spec.serviceAccountName", RenderType: RenderText},
 			{Label: "Revision", Expr: "metadata.annotations['deployment.kubernetes.io/revision']", RenderType: RenderText},
 		},
-		DetailPanels: []string{"overview", "deployment-detail", "aggregate-logs", "labels", "events", "metrics", "yaml"},
+		DetailPanels: []string{"overview", "deployment-detail", "related", "aggregate-logs", "labels", "events", "metrics", "yaml"},
 		Actions: []Action{
 			{Name: "pause", Label: "Pause Rollout", DisabledWhen: "spec.paused == true", DisabledReason: "Rollout is already paused"},
-			{Name: "resume", Label: "Resume Rollout", DisabledWhen: "spec.paused != true", DisabledReason: "Rollout is not paused"},
+			{Name: "resume", Label: "Resume Rollout", DisabledWhen: "!has(spec.paused) || !spec.paused", DisabledReason: "Rollout is not paused"},
 			{Name: "rollback", Label: "Rollback"},
 			{Name: "scale", Label: "Scale"},
 			{Name: "restart", Label: "Restart"},
@@ -96,7 +96,7 @@ var builtinDescriptors = []*Descriptor{
 			{Label: "Service Account", Expr: "spec.template.spec.serviceAccountName", RenderType: RenderText},
 			{Label: "Service Name", Expr: "spec.serviceName", RenderType: RenderText},
 		},
-		DetailPanels: []string{"overview", "aggregate-logs", "labels", "events", "metrics", "yaml"},
+		DetailPanels: []string{"overview", "related", "aggregate-logs", "labels", "events", "metrics", "yaml"},
 		Actions: []Action{
 			{Name: "rollback", Label: "Rollback"},
 			{Name: "scale", Label: "Scale"},
@@ -125,7 +125,7 @@ var builtinDescriptors = []*Descriptor{
 			{Label: "Update Strategy", Expr: "spec.updateStrategy.type", RenderType: RenderBadge},
 			{Label: "Service Account", Expr: "spec.template.spec.serviceAccountName", RenderType: RenderText},
 		},
-		DetailPanels: []string{"overview", "aggregate-logs", "labels", "events", "metrics", "yaml"},
+		DetailPanels: []string{"overview", "related", "aggregate-logs", "labels", "events", "metrics", "yaml"},
 		Actions: []Action{
 			{Name: "rollback", Label: "Rollback"},
 			{Name: "restart", Label: "Restart"},
@@ -148,7 +148,7 @@ var builtinDescriptors = []*Descriptor{
 			{Label: "Replicas", Expr: "status.replicas", RenderType: RenderText},
 			{Label: "Age", Expr: "metadata.creationTimestamp", RenderType: RenderAge},
 		},
-		DetailPanels: []string{"overview", "aggregate-logs", "labels", "events", "yaml"},
+		DetailPanels: []string{"overview", "related", "aggregate-logs", "labels", "events", "yaml"},
 		Actions:      []Action{{Name: "delete", Label: "Delete"}},
 	},
 	{
@@ -168,7 +168,7 @@ var builtinDescriptors = []*Descriptor{
 			{Label: "Duration", Expr: "status.durationDisplay", RenderType: RenderAge},
 			{Label: "Age", Expr: "metadata.creationTimestamp", RenderType: RenderAge},
 		},
-		DetailPanels: []string{"overview", "labels", "events", "yaml"},
+		DetailPanels: []string{"overview", "related", "aggregate-logs", "labels", "events", "yaml"},
 		Actions: []Action{
 			{Name: "delete-cascade", Label: "Delete (Cascade)"},
 			{Name: "delete-orphan", Label: "Delete (Orphan Pods)"},
@@ -192,11 +192,11 @@ var builtinDescriptors = []*Descriptor{
 			{Label: "Suspend", Expr: "spec.suspend", RenderType: RenderBadge},
 			{Label: "Age", Expr: "metadata.creationTimestamp", RenderType: RenderAge},
 		},
-		DetailPanels: []string{"overview", "labels", "events", "yaml"},
+		DetailPanels: []string{"overview", "related", "aggregate-logs", "labels", "events", "yaml"},
 		Actions: []Action{
 			{Name: "trigger", Label: "Trigger Now"},
 			{Name: "suspend", Label: "Suspend", DisabledWhen: "spec.suspend == true", DisabledReason: "CronJob is already suspended"},
-			{Name: "resume", Label: "Resume", DisabledWhen: "spec.suspend != true", DisabledReason: "CronJob is not suspended"},
+			{Name: "resume", Label: "Resume", DisabledWhen: "!has(spec.suspend) || !spec.suspend", DisabledReason: "CronJob is not suspended"},
 			{Name: "delete", Label: "Delete"},
 		},
 	},
@@ -217,7 +217,7 @@ var builtinDescriptors = []*Descriptor{
 			{Label: "Cluster IP", Expr: "spec.clusterIP", RenderType: RenderText},
 			{Label: "Age", Expr: "metadata.creationTimestamp", RenderType: RenderAge},
 		},
-		DetailPanels: []string{"overview", "service", "labels", "events", "yaml"},
+		DetailPanels: []string{"overview", "service", "related", "labels", "events", "yaml"},
 		Actions:      []Action{{Name: "delete", Label: "Delete"}},
 	},
 	{
@@ -340,7 +340,7 @@ var builtinDescriptors = []*Descriptor{
 		DetailPanels: []string{"overview", "node", "drain", "labels", "events", "metrics", "yaml"},
 		Actions: []Action{
 			{Name: "cordon", Label: "Cordon", DisabledWhen: "spec.unschedulable == true", DisabledReason: "Node is already cordoned"},
-			{Name: "uncordon", Label: "Uncordon", DisabledWhen: "spec.unschedulable != true", DisabledReason: "Node is not cordoned"},
+			{Name: "uncordon", Label: "Uncordon", DisabledWhen: "!has(spec.unschedulable) || !spec.unschedulable", DisabledReason: "Node is not cordoned"},
 			{Name: "drain", Label: "Drain", DisabledWhen: "status.drainPhase == 'Draining'", DisabledReason: "Node is already draining"},
 			{Name: "delete", Label: "Delete"},
 		},

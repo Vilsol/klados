@@ -239,4 +239,21 @@ describe("CreateResourceDialog", () => {
     expect(create().disabled).toBe(true);
     clusterStore.contexts = listed;
   });
+
+  it("begins in the namespace that is chosen, or else in the context's own", async () => {
+    vi.mocked(GetTemplates).mockResolvedValue([{gvr: "core.v1.pods", name: "Basic Pod", description: "", content: "kind: Pod\nmetadata:\n  name: x\n", source: "builtin"}] as never);
+    const text = () => (EditorView.findFromDOM(document.querySelector(".cm-editor") as HTMLElement) as EditorView).state.doc.toString();
+    clusterStore.contexts = [{...listed[0], namespace: "shop"}] as unknown as KubeContext[];
+    try {
+      const {unmount} = render(CreateResourceDialog, {props: {open: true, ctxName: "test-ctx", gvr: "core.v1.pods"}});
+      await waitFor(() => expect(text()).toContain("namespace: shop\n"));
+      unmount();
+      clusterStore.selectedNamespaces = {"test-ctx": ["billing"]};
+      render(CreateResourceDialog, {props: {open: true, ctxName: "test-ctx", gvr: "core.v1.pods"}});
+      await waitFor(() => expect(text()).toContain("namespace: billing\n"));
+    } finally {
+      clusterStore.selectedNamespaces = {};
+      clusterStore.contexts = listed;
+    }
+  });
 });

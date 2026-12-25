@@ -739,11 +739,28 @@ func serverProblem(status int) *Problem {
 // cause says in a few words why err happened. It is stable from one attempt
 // to the next (no local ports, no durations), so that a cluster that stays
 // down is reported once.
-func (mo *monitor) cause(err error) string {
+func (mo *monitor) cause(err error) string { return cause(mo.base.Host+": ", err) }
+
+// Cause is why a call to a cluster failed, for the user: without the address and the
+// parameters of the request, which client-go puts in front of it.
+func Cause(err error) string {
+	if down, ok := Unavailable(err); ok {
+		return down.Error()
+	}
+	if _, ok := errors.AsType[*url.Error](err); ok {
+		return "the cluster cannot be reached: " + cause("", err)
+	}
+	if _, ok := errors.AsType[*net.OpError](err); ok || errors.Is(err, io.ErrUnexpectedEOF) {
+		return "the connection to the cluster was lost"
+	}
+	return err.Error()
+}
+
+// cause has at in front of what came from there.
+func cause(at string, err error) string {
 	if u, ok := errors.AsType[*url.Error](err); ok {
 		err = u.Err
 	}
-	at := mo.base.Host + ": "
 	if op, ok := errors.AsType[*net.OpError](err); ok && op.Op == "proxyconnect" {
 		// The proxy is what does not answer.
 		at = "proxy: "

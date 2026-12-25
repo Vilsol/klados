@@ -36,10 +36,7 @@ func TestWatchCRDs_TriggersRediscoveryOnCRDChange(t *testing.T) {
 		}
 	}, nil, context.Background())
 	m.SetConnectionForTest("ctx1", conn)
-
-	origDebounce := crdRediscoverDebounce
-	crdRediscoverDebounce = 10 * time.Millisecond
-	defer func() { crdRediscoverDebounce = origDebounce }()
+	m.kinds.debounce = 10 * time.Millisecond
 
 	go m.watchKinds(conn.Context(), conn, crdGVR)
 

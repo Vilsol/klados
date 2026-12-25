@@ -3,6 +3,7 @@ package cluster
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -186,6 +187,11 @@ func TestRealtimeConnector(t *testing.T) {
 	testza.AssertNoError(t, err)
 	again, _ := c.API(key)
 	testza.AssertTrue(t, api == again, "APIs are cached per connection")
+	for i := range 20 {
+		_, err := c.API(realtime.SourceKey{Context: "c", GVR: "core.v1.pods", Namespace: "ns", FieldSelector: fmt.Sprint("metadata.name=pod-", i)})
+		testza.AssertNoError(t, err)
+	}
+	testza.AssertLen(t, c.apis[conn], 1, "but not one for each object that was opened")
 
 	m.runHooks(m.onDisconnect, "c")
 	select {
@@ -193,4 +199,32 @@ func TestRealtimeConnector(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("Changed not closed on disconnect")
 	}
+}
+
+func TestRealtimeInfo_ForgetsContextsThatAreGone(t *testing.T) {
+	dir := t.TempDir()
+	stays := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("stays", "default", "http://127.0.0.1:1", "admin", "t"))
+	goes := writeKubeconfigFile(t, dir, "b.yaml", tokenKubeconfig("goes", "default", "http://127.0.0.1:1", "admin", "t"))
+	m := NewManager(func(string, any) {}, nil, noopLogger())
+	testza.AssertNoError(t, m.LoadKubeconfigs([]string{stays, goes}))
+	info := m.RealtimeInfo(nil)
+	told := make(chan string, 4)
+	defer info.OnChange(func(id string) { told <- id })()
+	ids := map[string]string{}
+	for _, name := range []string{"stays", "goes"} {
+		ids[name] = string(onlyID(t, m, name))
+		m.SetDiscoveredResourcesForTest(ids[name], []APIResource{{GVR: "core.v1.pods", Kind: "Pod"}})
+	}
+
+	testza.AssertNoError(t, m.LoadKubeconfigs([]string{stays}))
+	select {
+	case id := <-told:
+		testza.AssertEqual(t, ids["goes"], id)
+	case <-time.After(30 * time.Second):
+		t.Fatal("nobody was told")
+	}
+	testza.AssertLen(t, info.Resources(ids["goes"]), 0)
+	testza.AssertLen(t, info.Resources(ids["stays"]), 1)
+	testza.AssertLen(t, m.discoveredResources, 1)
+	testza.AssertLen(t, m.discoveryFailed, 1)
 }

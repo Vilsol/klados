@@ -132,8 +132,9 @@ func NewDiscoveryDescriptors(check func(expr string) error) *DiscoveryDescriptor
 	return &DiscoveryDescriptors{check: check, byCtx: map[string]map[string]cluster.APIResource{}, derived: map[string]*Descriptor{}, asked: map[string]bool{}}
 }
 
-// Update takes context's latest discovery result and returns the GVRs, among
-// those Get was asked for, whose derived descriptor changed, sorted.
+// Update takes context's latest discovery result, none once the context is gone,
+// and returns the GVRs, among those Get was asked for, whose derived descriptor
+// changed, sorted.
 func (d *DiscoveryDescriptors) Update(context string, resources []cluster.APIResource) []string {
 	next := make(map[string]cluster.APIResource, len(resources))
 	for _, r := range resources {
@@ -156,6 +157,10 @@ func (d *DiscoveryDescriptors) Update(context string, resources []cluster.APIRes
 		d.order = append(d.order, context)
 	}
 	d.byCtx[context] = next
+	if len(next) == 0 {
+		delete(d.byCtx, context)
+		d.order = slices.DeleteFunc(d.order, func(c string) bool { return c == context })
+	}
 	var changed []string
 	for gvr, before := range affected {
 		after, _ := d.winnerLocked(gvr)

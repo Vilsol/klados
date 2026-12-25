@@ -136,6 +136,25 @@ func TestDrainTab(t *testing.T) {
 	testza.AssertEqual(t, map[string]int{"a": 1, "b": 1}, d.evictions())
 }
 
+// Pods that leave at the same time report at the same time, and an older count may
+// come last: an operation ends with the count of its drain.
+func TestDrainTab_EndsWithTheLastCount(t *testing.T) {
+	d := newDrainTab(t)
+	d.svc.drain.OnReport(func(string, string) {
+		d.svc.changeOperation(d.operation().ID, func(op *operation) {
+			if op.Status == ActionRunning {
+				op.Steps, op.Did = 1, "1 of 2 pods left the node"
+			}
+		})
+	})
+	d.api.read(func() bool { d.api.gone = true; return true })
+	req := d.click(false)
+	d.run(req)
+	testza.AssertEqual(t, ActionRunning, d.confirm(req).Status)
+	op := d.ends()
+	testza.AssertEqual(t, []any{ActionDone, 2, "2 of 2 pods left the node"}, []any{op.Status, op.Steps, op.Did})
+}
+
 func TestDrainTab_LeavesEmptyDir(t *testing.T) {
 	d := newDrainTab(t)
 	d.api.emptyDir = "b"

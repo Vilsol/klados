@@ -272,7 +272,12 @@ func (v *View) toolbar(c *look.Colors) gui.View {
 		toggle(c, v.id("guides"), "Indent guides", v.text.Guides(), v.text.SetGuides),
 		toggle(c, v.id("wrap"), "Word wrap", v.text.Wrap(), v.text.SetWrap),
 	)
-	first = append(first, line(v.id("notice"), n.Text, toneColor(c, n.Tone)))
+	says := line(v.id("notice"), n.Text, toneColor(c, n.Tone))
+	if v.narrow() && editing {
+		toggles = append(toggles, says) // there is more room beside those
+		says = look.Gap()
+	}
+	first = append(first, says)
 	last := []gui.View{v.copy.button(c, v.id("copy"), func(w *gui.Window) { v.copy.take(w, v.text.S.Doc.Text().String()) })}
 	if v.opt.Export != nil {
 		last = append(last, look.Button{ID: v.id("export"), Label: "Export", Says: "Save the YAML in a file", Do: func(w *gui.Window) { v.opt.Export(w, v.text.S.Doc.Text().String()) }}.View(c))

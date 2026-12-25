@@ -38,6 +38,7 @@ vi.mock("$lib/stores/cluster.svelte", () => ({
   clusterStore: {
     setActiveContext: vi.fn(),
     getSelectedNamespaces: vi.fn().mockReturnValue([]),
+    homeNamespace: () => "default",
     canMutate: vi.fn().mockReturnValue(false),
     label: vi.fn().mockReturnValue("prod"),
   },
@@ -424,7 +425,7 @@ describe("PortForwardPage", () => {
     await waitFor(() => expect(document.querySelector(".animate-pulse")).not.toBeNull());
 
     first.resolve([]);
-    await waitFor(() => expect(screen.getByText("No resources found")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/^No port forwards on this cluster/)).toBeTruthy());
     expect(document.querySelector(".animate-pulse")).toBeNull();
   });
 

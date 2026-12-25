@@ -18,6 +18,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/projection"
+	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 	"github.com/Vilsol/klados/internal/resource"
 )
 
@@ -248,4 +249,31 @@ func TestRendererCells(t *testing.T) {
 	testza.AssertEqual(t, "b:false", got["apps.v1.deployments"]["full"]["action:resume"])
 	testza.AssertEqual(t, "b:false", got["apps.v1.deployments"]["full"]["action:delete"])
 	testza.AssertEqual(t, "b:false", got["apps.v1.deployments"]["bare"]["action:pause"])
+}
+
+// An object says nothing of a switch that nobody touched: paused is not there,
+// and neither is there anything to resume.
+func TestActions_TheWayBackIsOffWhileNothingIsOn(t *testing.T) {
+	reg, enr := builtins(t)
+	p := projection.New(context.Background(), projection.Options{Descriptor: descriptorsOf(reg), Enrichers: enr})
+	for gvr, of := range map[string]struct{ on, back, field string }{
+		"apps.v1.deployments": {"pause", "resume", "paused"},
+		"batch.v1.cronjobs":   {"suspend", "resume", "suspend"},
+		"core.v1.nodes":       {"cordon", "uncordon", "unschedulable"},
+	} {
+		release, err := p.Require(gvr, []string{"action:" + of.on, "action:" + of.back})
+		testza.AssertNoError(t, err)
+		cols := p.Columns(gvr)
+		off := func(spec map[string]any, action string) bool {
+			obj := realtimetest.Obj("u", "ns", "web", "1", 0)
+			obj.Object["spec"] = spec
+			return cellOf(cols, p.Project("", gvr, cols, obj, nil), "action:"+action).Bool()
+		}
+		testza.AssertTrue(t, off(map[string]any{}, of.back), gvr)
+		testza.AssertFalse(t, off(map[string]any{}, of.on), gvr)
+		testza.AssertTrue(t, off(map[string]any{of.field: false}, of.back), gvr)
+		testza.AssertFalse(t, off(map[string]any{of.field: true}, of.back), gvr)
+		testza.AssertTrue(t, off(map[string]any{of.field: true}, of.on), gvr)
+		release()
+	}
 }
