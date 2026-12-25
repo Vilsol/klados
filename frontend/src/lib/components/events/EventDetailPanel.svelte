@@ -99,7 +99,7 @@
 
       <div class="px-4 py-3 border-t border-border">
         <div class="text-xs text-muted mb-1">Message</div>
-        <CopyableValue value={seen.message} class="font-mono text-xs whitespace-pre-wrap" />
+        <CopyableValue value={seen.message} class="font-mono text-xs text-left [&>span]:whitespace-pre-wrap [&>span]:break-words" />
       </div>
     {:else if activeTab === "yaml"}
       <div class="h-full overflow-auto">

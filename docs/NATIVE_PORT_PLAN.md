@@ -2358,6 +2358,15 @@ display can show of N5.8.
   there again after a visit to an object. Of a group, the web app's drawer has the sums.
   A range is applied when the button is released, and with each key. "Warning" is red here
   and in the timeline, amber elsewhere.
+- **A Stream looks for a tenth of the time at the most**, so with 100,000 events that change
+  a page follows once or twice a second.
+- **What the web page costs** with 100 new and 100 repeated events a second, at 1,000,
+  20,000 and 100,000 events, beside the page with the newest 500 (headless Chromium,
+  2 threads for the server, load average 12 to 35 on 12): the first rows after 80 to 330 ms (85 to
+  320), a visit later 45 to 150 (40 to 140); the first look is 14 KB (420), each second 16 to 25
+  KB (150 to 170); the browser is busy 3 to 6% of the time (8 to 14); of a core the server takes
+  1, 3 and 10 to 12% for the page (1); a search takes 15 to 30 ms and at 100,000 100 to 120
+  (4 to 38, of 500 events). The memory of both is the same.
 - **Missing:** the filters are not kept between runs, and cannot be saved. The list has
   no export.
 
