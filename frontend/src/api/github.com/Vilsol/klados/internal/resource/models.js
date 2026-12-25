@@ -254,6 +254,15 @@ export class Descriptor {
         }
         if (/** @type {any} */(false)) {
             /**
+             * Without are tabs and actions of klados that a plugin leaves out on the page of
+             * a kind that klados knows from the cluster alone (WithPlugins).
+             * @member
+             * @type {string[] | undefined}
+             */
+            this["without"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
              * @member
              * @type {boolean | undefined}
              */

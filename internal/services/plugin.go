@@ -1,6 +1,7 @@
 package services
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -175,10 +176,10 @@ func (s *PluginService) OpenObjectStream(ctx context.Context, pluginName string,
 
 // MergeDescriptor is the descriptor the realtime Projector should use for
 // gvr: builtin with plugin descriptors and list columns merged in. Without a
-// builtin, own are klados' columns for the kind.
-func (s *PluginService) MergeDescriptor(gvr string, builtin *resource.Descriptor, own []resource.Column) *resource.Descriptor {
+// builtin, own is what discovery says of the kind, nil if nothing.
+func (s *PluginService) MergeDescriptor(gvr string, builtin, own *resource.Descriptor) *resource.Descriptor {
 	if s.registry == nil {
-		return builtin
+		return cmp.Or(builtin, own)
 	}
 	return s.registry.MergeDescriptorOver(gvr, builtin, own)
 }

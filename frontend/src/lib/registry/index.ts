@@ -59,8 +59,53 @@ export interface DescriptorDef {
   columnsOf?: {plugin: string; kladosInstead: boolean};
 }
 
+/** A plugin's descriptor, which may leave out tabs and actions of klados. */
+type PluginDescriptor = DescriptorDef & {without: string[]};
+
+function defOf(d: Descriptor): DescriptorDef {
+  return {
+    group: d.group ?? "",
+    version: d.version ?? "",
+    resource: d.resource ?? "",
+    kind: d.kind ?? "",
+    gvr: `${d.group === "" ? "core" : d.group}.${d.version}.${d.resource}`,
+    clusterScoped: d.clusterScoped ?? false,
+    isVirtual: d.isVirtual,
+    columns: (d.columns ?? []).map((c) => ({
+      name: c.name ?? "",
+      expr: c.expr ?? "",
+      renderType: ((c.renderType ?? "text") as string) as RenderType,
+      width: c.width ?? undefined,
+      align: (c.align ?? undefined) as AlignType | undefined,
+      hidden: c.hidden ?? undefined,
+    })),
+    overviewFields: (d.overviewFields ?? []).map((f) => ({
+      label: f.label ?? "",
+      expr: f.expr ?? "",
+      renderType: ((f.renderType ?? "text") as string) as RenderType,
+    })),
+    detailPanels: d.detailPanels ?? [],
+    actions: (d.actions ?? []).map((a) => ({
+      name: a.name ?? "",
+      label: a.label ?? "",
+      disabledWhen: a.disabledWhen ?? undefined,
+      disabledReason: a.disabledReason ?? undefined,
+    })),
+  };
+}
+
+const distinct = (names: string[]) => [...new Set(names)];
+
+/** The actions with those of more that they lack. */
+const withActions = (own: ActionDef[], more: ActionDef[]) => {
+  const all = [...own, ...more];
+  return all.filter((a, i) => all.findIndex((o) => o.name === a.name) === i);
+};
+
 class DescriptorRegistry {
   private descriptors = new Map<string, DescriptorDef>();
+  /** What plugins have for kinds without a built-in descriptor. */
+  private ofPlugins = new Map<string, PluginDescriptor[]>();
   private readonly builtins = new Map<string, DescriptorDef>();
   private availableGVRs = new Set<string>();
   private discovery = new Map<string, APIResource>();
@@ -74,37 +119,8 @@ class DescriptorRegistry {
         if (!d) {
           continue;
         }
-        const gKey = d.group === "" ? "core" : d.group;
-        const gvr = `${gKey}.${d.version}.${d.resource}`;
-        this.builtins.set(gvr, {
-          group: d.group ?? "",
-          version: d.version ?? "",
-          resource: d.resource ?? "",
-          kind: d.kind ?? "",
-          gvr,
-          clusterScoped: d.clusterScoped ?? false,
-          isVirtual: d.isVirtual,
-          columns: (d.columns ?? []).map((c) => ({
-            name: c.name ?? "",
-            expr: c.expr ?? "",
-            renderType: ((c.renderType ?? "text") as string) as RenderType,
-            width: c.width ?? undefined,
-            align: (c.align ?? undefined) as AlignType | undefined,
-            hidden: c.hidden ?? undefined,
-          })),
-          overviewFields: (d.overviewFields ?? []).map((f) => ({
-            label: f.label ?? "",
-            expr: f.expr ?? "",
-            renderType: ((f.renderType ?? "text") as string) as RenderType,
-          })),
-          detailPanels: d.detailPanels ?? [],
-          actions: (d.actions ?? []).map((a) => ({
-            name: a.name ?? "",
-            label: a.label ?? "",
-            disabledWhen: a.disabledWhen ?? undefined,
-            disabledReason: a.disabledReason ?? undefined,
-          })),
-        });
+        const def = defOf(d);
+        this.builtins.set(def.gvr, def);
       }
       await this.mergePluginDescriptors();
     } catch (e) {
@@ -132,98 +148,63 @@ class DescriptorRegistry {
       return;
     }
     const descriptors = new Map(this.builtins);
+    const ofPlugins = new Map<string, PluginDescriptor[]>();
     try {
       for (const d of pluginDefs ?? []) {
         if (!d) {
           continue;
         }
-        const gKey = d.group === "" ? "core" : d.group;
-        const gvr = `${gKey}.${d.version}.${d.resource}`;
-        const columnsOf = d.columns?.length || d.kladosColumns ? {plugin: d.plugin ?? "", kladosInstead: d.kladosColumns ?? false} : undefined;
-        const existing = descriptors.get(gvr);
+        const of: PluginDescriptor = {...defOf(d), without: d.without ?? []};
+        of.columnsOf = of.columns.length || d.kladosColumns ? {plugin: d.plugin ?? "", kladosInstead: d.kladosColumns ?? false} : undefined;
+        of.overviewFields = of.overviewFields.map((f) => ({...f, plugin: d.plugin}));
+        const existing = this.builtins.has(of.gvr) ? descriptors.get(of.gvr) : undefined;
         if (existing) {
-          const pluginColumns: ColumnDef[] = (d.columns ?? []).map((c) => ({
-            name: c.name ?? "",
-            expr: c.expr ?? "",
-            renderType: ((c.renderType ?? "text") as string) as RenderType,
-            width: c.width ?? undefined,
-            align: (c.align ?? undefined) as AlignType | undefined,
-            hidden: c.hidden ?? undefined,
-          }));
-          const addedOverview: OverviewFieldDef[] = (d.overviewFields ?? []).map((f) => ({
-            label: f.label ?? "",
-            expr: f.expr ?? "",
-            renderType: ((f.renderType ?? "text") as string) as RenderType,
-            plugin: d.plugin,
-          }));
-          const panelSet = new Set(existing.detailPanels);
-          for (const p of d.detailPanels ?? []) {
-            panelSet.add(p);
-          }
-          const actionNameSet = new Set(existing.actions.map((a) => a.name));
-          const mergedActions: ActionDef[] = [...existing.actions];
-          for (const a of d.actions ?? []) {
-            const mapped: ActionDef = {name: a.name ?? "", label: a.label ?? ""};
-            if (!actionNameSet.has(mapped.name)) {
-              mergedActions.push(mapped);
-              actionNameSet.add(mapped.name);
-            }
-          }
           // Create a new object — never mutate builtins references.
           // Plugin columns replace built-in columns; panels/actions are additive.
-          descriptors.set(gvr, {
+          descriptors.set(of.gvr, {
             ...existing,
-            columnsOf: columnsOf ?? existing.columnsOf,
-            columns: pluginColumns.length > 0 ? pluginColumns : existing.columns,
-            overviewFields: [...existing.overviewFields, ...addedOverview],
-            detailPanels: [...panelSet],
-            actions: mergedActions,
+            columnsOf: of.columnsOf ?? existing.columnsOf,
+            columns: of.columns.length > 0 ? of.columns : existing.columns,
+            overviewFields: [...existing.overviewFields, ...of.overviewFields],
+            detailPanels: distinct([...existing.detailPanels, ...of.detailPanels]),
+            actions: withActions(existing.actions, of.actions),
           });
         } else {
-          descriptors.set(gvr, {
-            group: d.group ?? "",
-            version: d.version ?? "",
-            resource: d.resource ?? "",
-            kind: d.kind ?? "",
-            gvr,
-            columnsOf,
-            clusterScoped: d.clusterScoped ?? false,
-            columns: (d.columns ?? []).map((c) => ({
-              name: c.name ?? "",
-              expr: c.expr ?? "",
-              renderType: ((c.renderType ?? "text") as string) as RenderType,
-              width: c.width ?? undefined,
-              align: (c.align ?? undefined) as AlignType | undefined,
-              hidden: c.hidden ?? undefined,
-            })),
-            overviewFields: (d.overviewFields ?? []).map((f) => ({
-              label: f.label ?? "",
-              expr: f.expr ?? "",
-              renderType: ((f.renderType ?? "text") as string) as RenderType,
-              plugin: d.plugin,
-            })),
-            detailPanels: d.detailPanels ?? [],
-            actions: (d.actions ?? []).map((a) => ({
-              name: a.name ?? "",
-              label: a.label ?? "",
-              disabledWhen: a.disabledWhen ?? undefined,
-              disabledReason: a.disabledReason ?? undefined,
-            })),
-          });
+          ofPlugins.set(of.gvr, [...(ofPlugins.get(of.gvr) ?? []), of]);
         }
       }
     } catch (e) {
       log.error("Failed to load plugin descriptors", {error: String(e)});
     }
     this.descriptors = descriptors;
+    this.ofPlugins = ofPlugins;
   }
 
-  /** klados' own columns for a kind that has none, and no Namespace column where there are no namespaces. */
-  private withOwnColumns(d: DescriptorDef): DescriptorDef {
-    const known = this.discovery.get(d.gvr);
-    const clusterScoped = known ? !known.namespaced : (d.clusterScoped ?? false);
-    const columns = d.columns.length > 0 ? d.columns : (this.fromDiscovery(d.gvr) ?? this.fallback(d.gvr)).columns;
-    return {...d, clusterScoped, columns: clusterScoped ? columns.filter((c) => c.name !== "Namespace") : columns};
+  /**
+   * A kind that klados knows from the cluster alone, with what plugins have for it: resource.WithPlugins, which
+   * testdata/plugin_descriptors.json keeps like this. Columns take the place of klados' own and the rest is added,
+   * but for what a plugin leaves out.
+   */
+  private extended(gvr: string, plugins: PluginDescriptor[]): DescriptorDef {
+    const known = this.fromDiscovery(gvr);
+    const own = known ?? this.fallback(gvr);
+    const without = new Set(plugins.flatMap((d) => d.without));
+    const fields = plugins.flatMap((d) => d.overviewFields);
+    const clusterScoped = known ? (known.clusterScoped ?? false) : plugins.some((d) => d.clusterScoped);
+    const columns = plugins.findLast((d) => d.columns.length > 0)?.columns ?? own.columns;
+    return {
+      ...own,
+      kind: own.kind || (plugins.find((d) => d.kind)?.kind ?? ""),
+      clusterScoped,
+      columnsOf: plugins.findLast((d) => d.columnsOf)?.columnsOf,
+      columns: clusterScoped ? columns.filter((c) => c.name !== "Namespace") : columns,
+      overviewFields: [...own.overviewFields.filter((f) => !fields.some((o) => o.label === f.label)), ...fields],
+      detailPanels: distinct([...plugins.flatMap((d) => d.detailPanels), ...own.detailPanels.filter((p) => p === "yaml" || !without.has(p))]),
+      actions: withActions(
+        own.actions.filter((a) => !without.has(a.name)),
+        plugins.flatMap((d) => d.actions),
+      ),
+    };
   }
 
   private withControlledBy(d: DescriptorDef): DescriptorDef {
@@ -247,43 +228,15 @@ class DescriptorRegistry {
   }
 
   get(gvr: string): DescriptorDef {
-    const own = this.descriptors.get(gvr);
-    const d = own?.columnsOf && !this.builtins.has(gvr) ? this.withOwnColumns(own) : (own ?? this.fromDiscovery(gvr) ?? this.fallback(gvr));
+    const plugins = this.ofPlugins.get(gvr);
+    const d = this.descriptors.get(gvr) ?? (plugins ? this.extended(gvr, plugins) : (this.fromDiscovery(gvr) ?? this.fallback(gvr)));
     return this.withControlledBy(d);
   }
 
   private fromDiscovery(gvr: string): DescriptorDef | undefined {
     const r = this.discovery.get(gvr);
     if (!r) return undefined;
-    const d = generateDescriptor(r);
-    return {
-      group: d.group ?? "",
-      version: d.version ?? "",
-      resource: d.resource ?? "",
-      kind: d.kind ?? "",
-      gvr,
-      clusterScoped: d.clusterScoped ?? false,
-      columns: (d.columns ?? []).map((c) => ({
-        name: c.name ?? "",
-        expr: c.expr ?? "",
-        renderType: (c.renderType ?? "text") as RenderType,
-        width: c.width ?? undefined,
-        align: (c.align ?? undefined) as AlignType | undefined,
-        hidden: c.hidden ?? undefined,
-      })),
-      overviewFields: (d.overviewFields ?? []).map((f) => ({
-        label: f.label ?? "",
-        expr: f.expr ?? "",
-        renderType: (f.renderType ?? "text") as RenderType,
-      })),
-      detailPanels: d.detailPanels ?? [],
-      actions: (d.actions ?? []).map((a) => ({
-        name: a.name ?? "",
-        label: a.label ?? "",
-        disabledWhen: a.disabledWhen ?? undefined,
-        disabledReason: a.disabledReason ?? undefined,
-      })),
-    };
+    return {...defOf(generateDescriptor(r)), gvr};
   }
 
   private fallback(gvr: string): DescriptorDef {
@@ -312,13 +265,13 @@ class DescriptorRegistry {
   }
 
   list(): DescriptorDef[] {
-    return Array.from(this.descriptors.values());
+    return [...this.descriptors.values(), ...[...this.ofPlugins].map(([gvr, plugins]) => this.extended(gvr, plugins))];
   }
 
   listDiscoveryGVRs(): APIResource[] {
     const out: APIResource[] = [];
     for (const [gvr, r] of this.discovery) {
-      if (this.descriptors.has(gvr)) continue;
+      if (this.descriptors.has(gvr) || this.ofPlugins.has(gvr)) continue;
       if (this.builtins.has(gvr)) continue;
       out.push(r);
     }

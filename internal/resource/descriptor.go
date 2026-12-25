@@ -93,7 +93,10 @@ type Descriptor struct {
 	OverviewFields []OverviewField `json:"overviewFields,omitempty"`
 	DetailPanels   []string        `json:"detailPanels,omitempty"`
 	Actions        []Action        `json:"actions,omitempty"`
-	ClusterScoped  bool            `json:"clusterScoped,omitempty"`
+	// Without are tabs and actions of klados that a plugin leaves out on the page of
+	// a kind that klados knows from the cluster alone (WithPlugins).
+	Without       []string `json:"without,omitempty"`
+	ClusterScoped bool     `json:"clusterScoped,omitempty"`
 	// IsVirtual marks a descriptor as backed by a VirtualBackend rather than
 	// the dynamic Kubernetes client. The Engine dispatches to a registered
 	// virtual backend when this is true.
