@@ -89,9 +89,9 @@ mise run --continue-on-error ci
 # its reason in .golangci.yml, no nolint comment. `main`: only what differs from it.
 mise run ci:lint
 mise run ci:lint main
-# Known vulnerabilities in what klados calls; those that may wait, and until when,
-# are in build/vuln/allowed.txt. Needs a network: without one it says so and passes.
-# Go only; `web` asks the npm registry about the packages of the web app.
+# Known vulnerabilities in what klados calls, and in the npm packages of the web app,
+# whose names and versions the npm registry gets for that; those that may wait, and until
+# when, are in build/vuln/allowed.txt. Needs a network: without one it says so and passes.
 mise run ci:vuln
 
 # The Go tests of ci and native:check run through internal/testenv/gotest.sh: it
