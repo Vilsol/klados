@@ -439,7 +439,7 @@ func (a *App) tabView(w *gui.Window, t tab, width float32) gui.View {
 	case *panelTab:
 		t.width = width
 	}
-	return t.View(w)
+	return gui.State[safety](w).part(a.partOf(t), func() gui.View { return t.View(w) })
 }
 
 // pane is an object on screen.

@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"context"
 	"regexp"
 	"slices"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/native/look"
 	core "github.com/Vilsol/klados/internal/ui/editor"
 )
@@ -39,7 +41,8 @@ func (e *Editor) offer(asked bool) {
 		return
 	}
 	head := e.S.Doc.Primary().Head
-	list := e.opt.Help.Complete(e.S, head)
+	// What was typed is in the text already: it stays, without help.
+	list, _ := caught.Do(context.Background(), "completing a text", func() (core.CompletionList, error) { return e.opt.Help.Complete(e.S, head), nil })
 	if len(list.Items) > 0 && (asked || head > list.From) {
 		e.popup = core.NewPopup(e.S, list)
 	}
@@ -263,5 +266,6 @@ func (e *Editor) about(off int) string {
 	if e.opt.Help == nil {
 		return ""
 	}
-	return e.opt.Help.Hover(e.S, off)
+	says, _ := caught.Do(context.Background(), "explaining a field", func() (string, error) { return e.opt.Help.Hover(e.S, off), nil })
+	return says
 }

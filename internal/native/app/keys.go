@@ -316,8 +316,8 @@ func (a *App) homeID() string {
 // keepFocus has the keyboard somewhere: where the user came to, or, if what
 // had it is gone, there too.
 func (a *App) keepFocus(w *gui.Window) {
-	if a.modal() {
-		return // the dialog keeps it
+	if a.modal() || a.net.trying > 0 {
+		return // the dialog keeps it, or net does
 	}
 	a.home = a.home || a.termComes()
 	id, to := w.FocusID(), a.homeID()
@@ -343,6 +343,7 @@ func (a *App) keepFocus(w *gui.Window) {
 	switch id {
 	case to:
 	case "":
+		to = a.net.reachable(to)
 		// After what a menu that closes now has queued: to put it back.
 		a.sent = true
 		w.QueueCommand(func(w *gui.Window) {

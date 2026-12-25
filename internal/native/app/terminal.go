@@ -5,6 +5,7 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/podshell"
@@ -50,6 +51,7 @@ func (a *App) noShell(pod realtime.ObjectRef) string {
 func (a *App) openLink(w *gui.Window, uri string) {
 	platform := w.NativePlatformBackend()
 	go func() { // it may last as long as the browser
+		defer caught.Panic(a.ctx, "opening a link", nil)
 		if err := platform.OpenURI(uri); err != nil {
 			w.QueueCommand(func(*gui.Window) { a.sh.Say("The link could not be opened: " + err.Error()) })
 		}

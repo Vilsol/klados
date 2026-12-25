@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/desktop/portal"
 	"github.com/Vilsol/klados/internal/native/look"
@@ -212,6 +213,7 @@ func (a *App) manyLines(id, says, hint, value string, lines int, typed func(stri
 // pickKubeconfig has the user choose a file, as for a manifest.
 func (a *App) pickKubeconfig(w *gui.Window, f *newFile) {
 	go func() {
+		defer caught.Panic(a.ctx, "choosing a file", nil)
 		path, err := portal.OpenFile(a.ctx, "Choose a kubeconfig", portal.Filter{Name: "All files", Patterns: []string{"*"}})
 		w.QueueCommand(func(w *gui.Window) {
 			switch {

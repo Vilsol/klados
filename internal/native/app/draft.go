@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/desktop/portal"
 	"github.com/Vilsol/klados/internal/native/look"
@@ -125,13 +126,18 @@ func (a *App) openDraft(w *gui.Window, create bool, kind backend.Kind) {
 		},
 		Made: func(i *manifest.Item) { f.made(w, i) },
 	})
-	f.text = text.New(f.m.Session, text.Options{ID: draftText, Label: f.title(), Help: f.m.Help(), OnEdit: w.InvalidateLayout, Open: a.openLink, Say: func(what string) {
+	f.anew(w)
+	a.draft = f
+	f.show(w, draftText)
+}
+
+// anew makes the editor of the text.
+func (f *draft) anew(w *gui.Window) {
+	f.text = text.New(f.m.Session, text.Options{ID: draftText, Label: f.title(), Help: f.m.Help(), OnEdit: w.InvalidateLayout, Open: f.a.openLink, Say: func(what string) {
 		f.m.Trouble = what
 		w.InvalidateLayout()
 	}})
 	f.text.SetEditable(w, true)
-	a.draft = f
-	f.show(w, draftText)
 }
 
 func (a *App) lockedFor(id cluster.ContextID) string {
@@ -154,7 +160,7 @@ func (f *draft) size(w *gui.Window) (width, height float32) {
 }
 
 func (f *draft) show(w *gui.Window, focus string) {
-	popup{name: f.title, focus: focus, width: func(w *gui.Window) float32 { width, _ := f.size(w); return width }, view: f.view}.show(w)
+	popup{name: f.title, focus: focus, width: func(w *gui.Window) float32 { width, _ := f.size(w); return width }, view: f.view, part: &part{again: f.anew, typed: f.typed}}.show(w)
 }
 
 // close ends it, with all that was written. What is on its way is the last that
@@ -331,6 +337,7 @@ func (f *draft) open(w *gui.Window) {
 		}()
 	}
 	go func() {
+		defer caught.Panic(f.a.ctx, "choosing a file", nil)
 		path, err := portal.OpenFile(f.a.ctx, "Open a manifest", portal.Filter{Name: "Manifests", Patterns: []string{"*.yaml", "*.yml", "*.json"}})
 		w.QueueCommand(func(w *gui.Window) {
 			switch {

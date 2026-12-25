@@ -388,7 +388,7 @@ func (a *App) restPage() {
 
 func (a *App) bottomPanel(w *gui.Window, c *look.Colors, width float32) []gui.View {
 	open := a.bottom.Open()
-	content := []gui.View{a.bottomTabBar(w, c, width)}
+	content := []gui.View{a.net.part(&part{of: "tabs below", name: "the tabs of the bottom panel", line: true}, func() gui.View { return a.bottomTabBar(w, c, width) })}
 	size, height := gui.FillFit, float32(0)
 	if open {
 		content = append(content, look.Rule(c), a.belowView(w, c, width))
@@ -420,7 +420,7 @@ func (a *App) belowView(w *gui.Window, c *look.Colors, width float32) gui.View {
 	}
 	var view gui.View
 	if v, ok := t.tab.(*volumeTab); ok {
-		view = v.view(w, c, width)
+		view = a.net.part(a.partOf(v), func() gui.View { return v.view(w, c, width) })
 	} else {
 		view = a.tabView(w, t.tab, width)
 	}

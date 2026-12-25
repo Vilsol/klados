@@ -18,6 +18,7 @@ import (
 	"github.com/go-gui-org/go-gui/gui"
 	"github.com/go-gui-org/go-gui/gui/backend/soft"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/testenv"
 	"github.com/Vilsol/klados/internal/ui/list"
@@ -180,7 +181,7 @@ func TestPanicIsContained(t *testing.T) {
 	testza.AssertTrue(t, r.reads("before"))
 	testza.AssertTrue(t, r.reads("after"))
 	n := r.hears(gui.AccessRoleGroup, "This part could not be shown")
-	testza.AssertEqual(t, "boom 1", n.Description)
+	testza.AssertEqual(t, caught.Err.Error(), n.Description, "the value of a panic may quote an object")
 	Register("chart", func(at Place, _ *panelview.Block) gui.View { return at.Text("a chart", Ink{}) })
 	r.w.InvalidateLayout()
 	r.frames(2)
@@ -195,7 +196,7 @@ func TestPanicIsContained(t *testing.T) {
 	})
 	r.set(page(`{"t":"chart","k":"1","unit":"cpu"}`))
 	r.frames(2)
-	testza.AssertEqual(t, "late", r.hears(gui.AccessRoleGroup, "This part could not be shown").Description)
+	testza.AssertEqual(t, caught.Err.Error(), r.hears(gui.AccessRoleGroup, "This part could not be shown").Description)
 }
 
 func TestCopyAndLinks(t *testing.T) {
