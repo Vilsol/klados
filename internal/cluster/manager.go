@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -135,6 +136,7 @@ type Connection struct {
 	monitorCancel context.CancelFunc
 	activated     bool
 	permsFetched  bool
+	rights        rights
 	// discovered: a discovery round finished on it. All that the last one without
 	// an error goes by was asked for after discoveredAt.
 	discovered   bool
@@ -912,6 +914,9 @@ func (m *Manager) setLinkState(conn *Connection, st linkState) {
 		// Not only what asks again by itself: watches that looked up may be
 		// half-open after the outage.
 		go m.runHooks(hooks, conn.ID)
+		if conn.rights.forget() {
+			m.rightsChanged(conn.ID) // the login may be another
+		}
 		m.refresh(conn, began)
 	}
 }
@@ -1034,6 +1039,11 @@ func (m *Manager) dial(ctx context.Context, id ContextID) (*Connection, error) {
 	}
 	conn.entry = entry
 	conn.link.readsOnly = readsOnly
+	conn.link.forbidden = func() {
+		if conn.rights.refused() {
+			m.rightsChanged(conn.ID)
+		}
+	}
 	conn.monitor.report = func(st linkState) { m.setLinkState(conn, st) }
 	conn.monitor.reportVersion = func(v string) { m.setServerVersion(conn, v) }
 	return conn, nil
@@ -1058,6 +1068,9 @@ func newConnection(ctx context.Context, restCfg *rest.Config, t monitorTiming, k
 		limiter = flowcontrol.NewFakeAlwaysRateLimiter()
 	}
 	link := newLink(kc.ID, name, connCtx, t)
+	if u, _, err := rest.DefaultServerUrlFor(restCfg); err == nil {
+		link.base = strings.TrimSuffix(u.EscapedPath(), "/")
+	}
 	bare := rest.CopyConfig(restCfg)
 	link.build = func() (*pool, error) { return newPool(connCtx, bare) }
 	first, err := link.build()
@@ -1096,8 +1109,8 @@ func (m *Manager) connectionLocked(ref string) (*Connection, bool) {
 // permissions, metrics sources and resources, now and after every recovery,
 // and its component health and CRD changes while activated. (Whether the
 // cluster is there is watched for every connection; see Connect.) Idempotent:
-// for an activated connection it only tells the permissions again, and has the
-// monitor try again now if the cluster is not usable.
+// for an activated connection it only has the monitor try again now if the
+// cluster is not usable.
 func (m *Manager) Activate(ctx context.Context, contextRef string) error {
 	m.mu.Lock()
 	conn, ok := m.connectionLocked(contextRef)
@@ -1108,14 +1121,9 @@ func (m *Manager) Activate(ctx context.Context, contextRef string) error {
 	}
 	refused := conn.link != nil && conn.Status == StatusError
 	if conn.activated {
-		perms, fetched := conn.Permissions, conn.permsFetched
 		m.mu.Unlock()
 		if refused {
 			conn.link.retry(false)
-		}
-		if fetched {
-			// For whoever asks: a page that was loaded again has not heard them.
-			m.emitTopic(conn.ID, "cluster:%s:permissions", perms)
 		}
 		return nil
 	}
@@ -1987,13 +1995,13 @@ func (m *Manager) fetchAndStorePermissions(ctx context.Context, conn *Connection
 	if conn.link.awaitReady(ctx) != nil {
 		return
 	}
-	perms := FetchPermissions(ctx, conn.Clientset)
+	perms := FetchPermissions(ctx, conn.Clientset, rulesNamespace)
 	if ctx.Err() != nil || perms.Inferred && !conn.link.ready() {
 		// Cut short: it says nothing. A recovery runs it again.
 		return
 	}
 	m.mu.Lock()
-	current := m.connections[conn.ID] == conn
+	current, first, others := m.connections[conn.ID] == conn, !conn.permsFetched, !reflect.DeepEqual(conn.Permissions, perms)
 	if current {
 		conn.Permissions = perms
 		conn.permsFetched = true
@@ -2002,6 +2010,14 @@ func (m *Manager) fetchAndStorePermissions(ctx context.Context, conn *Connection
 	if !current {
 		return
 	}
-	m.emitTopic(conn.ID, "cluster:%s:permissions", perms)
+	if !first && others {
+		conn.rights.forget()
+	}
+	if !perms.Inferred {
+		conn.rights.learn(rightsQuestion{Namespace: rulesNamespace}, rightsAnswer{at: time.Now(), rules: perms})
+	}
+	if first || others {
+		m.rightsChanged(conn.ID) // what is on screen may be of the connection before
+	}
 	m.infoChanged(conn.ID)
 }

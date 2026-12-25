@@ -36,8 +36,8 @@ const ServerVersion = "v1.35.0-klados-synthetic"
 
 // Handler serves the Cluster as a Kubernetes API server, enough for the
 // cluster Manager (version, discovery, permissions, health) and for every
-// list, watch, get and delete klados makes. Anyone may do anything: the
-// permissions review grants every verb.
+// list, watch, get and delete klados makes. Anyone may do anything, unless
+// Restrict says otherwise.
 func (c *Cluster) Handler() http.Handler {
 	mux := http.NewServeMux()
 	for _, p := range []string{"/healthz", "/livez", "/readyz"} {
@@ -93,26 +93,11 @@ func (c *Cluster) Handler() http.Handler {
 			map[string]any{"name": "selfsubjectaccessreviews", "kind": "SelfSubjectAccessReview", "namespaced": false, "verbs": []string{"create"}},
 		}})
 	})
-	mux.HandleFunc("POST /apis/authorization.k8s.io/v1/selfsubjectrulesreviews", func(w http.ResponseWriter, r *http.Request) {
-		review := map[string]any{}
-		_ = json.NewDecoder(r.Body).Decode(&review)
-		review["status"] = map[string]any{
-			"resourceRules":    []any{map[string]any{"verbs": []string{"*"}, "apiGroups": []string{"*"}, "resources": []string{"*"}}},
-			"nonResourceRules": []any{map[string]any{"verbs": []string{"*"}, "nonResourceURLs": []string{"*"}}},
-			"incomplete":       false,
-		}
-		writeJSON(w, http.StatusCreated, review)
-	})
-	mux.HandleFunc("POST /apis/authorization.k8s.io/v1/selfsubjectaccessreviews", func(w http.ResponseWriter, r *http.Request) {
-		review := map[string]any{}
-		_ = json.NewDecoder(r.Body).Decode(&review)
-		review["status"] = map[string]any{"allowed": true}
-		writeJSON(w, http.StatusCreated, review)
-	})
+	mux.HandleFunc("POST /apis/authorization.k8s.io/v1/{review}", c.review)
 	mux.HandleFunc("/api/v1/", c.serveResource)
 	mux.HandleFunc("/apis/apps/v1/", c.serveResource)
 	mux.HandleFunc("/", http.NotFound)
-	return c.wire(mux)
+	return c.wire(c.authorize(mux))
 }
 
 // serves tells whether the cluster has that kind at all.

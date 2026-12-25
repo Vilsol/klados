@@ -163,7 +163,8 @@ func serve(ctx context.Context, spec synthetic.Config) (url string, stop func(),
 // synthetic objects at the source for tests, POST
 // /klados-fake/log/{write,restart}?namespace=&pod=&container=, which has the
 // container write the lines of the body and no others, or begin its log anew, POST
-// /klados-fake/release-full, which ends hold_full, and GET /klados-fake/stats, what the server served by
+// /klados-fake/release-full, which ends hold_full, POST /klados-fake/rights, which
+// takes the synthetic.Rules that the user is under from then on, and GET /klados-fake/stats, what the server served by
 // request kind (synthetic.RequestStats).
 func handler(c *synthetic.Cluster, logs *podlogs.Logs) http.Handler {
 	ops := map[string]func(string, int) error{"update": c.Update, "delete": c.Delete, "delete-unseen": c.DeleteUnseen, "create": c.Create}
@@ -174,6 +175,15 @@ func handler(c *synthetic.Cluster, logs *podlogs.Logs) http.Handler {
 	})
 	mux.HandleFunc("POST /klados-fake/release-full", func(w http.ResponseWriter, _ *http.Request) {
 		c.ReleaseFull()
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /klados-fake/rights", func(w http.ResponseWriter, r *http.Request) {
+		rules := &synthetic.Rules{}
+		if err := json.NewDecoder(r.Body).Decode(rules); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		c.Restrict(rules)
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /klados-fake/log/{op}", func(w http.ResponseWriter, r *http.Request) {

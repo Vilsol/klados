@@ -241,7 +241,7 @@ func TestManagerConnectsToTheHandler(t *testing.T) {
 	for _, gvr := range synthetic.GVRs() {
 		testza.AssertTrue(t, slices.Contains(gvrs, gvr), "%s discovered: %v", gvr, gvrs)
 	}
-	perms := cluster.FetchPermissions(ctx, mustConn(t, m).Clientset)
+	perms := cluster.FetchPermissions(ctx, mustConn(t, m).Clientset, "kube-system")
 	testza.AssertFalse(t, perms.Inferred)
 	_, err = os.Stat(kubeconfig)
 	testza.AssertNoError(t, err)
