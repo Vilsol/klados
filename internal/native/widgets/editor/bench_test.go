@@ -76,7 +76,7 @@ func big(size int) string {
 //
 // With the fonts of the nix shell of spikes/nativeui (gogui), in internal/native:
 //
-//	go test -run '^$' -bench BenchmarkEditor -benchtime 300x -modfile "$(./gogui.sh)" ./widgets/editor
+//	go test -run '^$' -bench BenchmarkEditor -benchtime 300x ./widgets/editor
 func BenchmarkEditor(b *testing.B) {
 	twenty := big(20 << 20)
 	b.Run("open-20MB", func(b *testing.B) {

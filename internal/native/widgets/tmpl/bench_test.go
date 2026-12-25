@@ -57,7 +57,7 @@ func texts2000(phase string) string {
 // is not in here) after an update that changes one value. The budget is 4 ms at
 // the 95th percentile (docs/NATIVE_PORT_PLAN.md 8.5).
 //
-//	go test -run '^$' -bench Panel -benchtime 200x -modfile "$(./gogui.sh)" ./widgets/tmpl
+//	go test -run '^$' -bench Panel -benchtime 200x ./widgets/tmpl
 func BenchmarkPanel(b *testing.B) {
 	for name, model := range map[string]func(string) string{"40 fields": fields40, "500 labels": labels500, "3000 lines of code": code3000, "200 rows of 16 columns": rows200, "2000 texts": texts2000, "graph of 300 nodes": manyNodes} {
 		b.Run(name, func(b *testing.B) {

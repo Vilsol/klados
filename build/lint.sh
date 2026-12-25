@@ -36,8 +36,7 @@ lint . headless,realapi,e2e < <(packages '' <<<"$own")
 # The desktop app, where it is another program.
 lint . '' < <(xargs -r grep -l '^//go:build.*headless' <<<"$own" | packages '')
 if grep -q '^internal/native/' <<<"$files"; then
-	GOWORK=$(internal/native/workspace.sh) || exit 1
-	export GOWORK CGO_ENABLED=0
+	export CGO_ENABLED=0
 	lint internal/native '' < <(packages internal/native/ <<<"$files")
 fi
 exit $bad

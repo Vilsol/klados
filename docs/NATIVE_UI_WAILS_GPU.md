@@ -155,8 +155,8 @@ compile until `clipperhouse/displaywidth` was raised to v0.11.0 by hand.
 
 ## What staying costs
 
-- Nine patches, 4,200 lines, no fork, nothing upstream. The fork is still the thing to do
-  before a release.
+- Nine patches, 4,200 lines, nothing upstream. Since 26 December they are commits in
+  forks of go-gui and go-glyph ([NATIVE_PORT_PLAN.md](NATIVE_PORT_PLAN.md), 5.2).
 - **It is getting cheaper.** go-gui merged #1680 on 24 December, which rewrites its
   AT-SPI bridge as our largest patch does (registration, protocol, roles, window). It is
   in no release yet, and it does not have `Text`, so our patch for text stays and has to

@@ -36,6 +36,10 @@ github.com/Masterminds/squirrel v1.5.4 h1:uUcX/aBc8O7Fg9kaISIUsHXdKuqehiXAMQTYX8
 github.com/Masterminds/squirrel v1.5.4/go.mod h1:NNaOrjSoIDfDA40n7sr2tPNZRfjzjA400rg+riTZj10=
 github.com/ProtonMail/go-crypto v1.4.1 h1:9RfcZHqEQUvP8RzecWEUafnZVtEvrBVL9BiF67IQOfM=
 github.com/ProtonMail/go-crypto v1.4.1/go.mod h1:e1OaTyu5SYVrO9gKOEhTc+5UcXtTUa+P3uLudwcgPqo=
+github.com/Vilsol/go-glyph v1.31.0-klados.1 h1:VCr5eKQ/3nDph1MeOSDr6tnqOFcKSkaHj18sMezvOaI=
+github.com/Vilsol/go-glyph v1.31.0-klados.1/go.mod h1:aGDm1JjUNJ75HYaDDvUi0NZpUebaVUKHa7QCaCFQMek=
+github.com/Vilsol/go-gui v0.102.0-klados.1 h1:OZBWOVhPHCI1q9KhGVHZJhJ8Uc7x0EvYSlOrdK1du2k=
+github.com/Vilsol/go-gui v0.102.0-klados.1/go.mod h1:yQ8Rmdpx03DQpvc2vWf3bi+EK5iOez+pW86h+WpVfcM=
 github.com/Vilsol/slox v0.1.0 h1:oppc4Q6Bym47mbeGIxO+uKaxHbzGNMWn9BQxRMHKKcE=
 github.com/Vilsol/slox v0.1.0/go.mod h1:UrkiCYCauzAFx23xq4AdvxllP78nVfCUqJ74Op1/KWw=
 github.com/adrg/xdg v0.5.3 h1:xRnxJXne7+oWDatRhR1JLnvuccuIeCoBu2rtuLqQB78=
@@ -129,10 +133,6 @@ github.com/go-errors/errors v1.5.1 h1:ZwEMSLRCapFLflTpT7NKaAc7ukJ8ZPEjzlxt8rPN8b
 github.com/go-errors/errors v1.5.1/go.mod h1:sIVyrIiJhuEF+Pj9Ebtd6P/rEYROXFi3BopGUQ5a5Og=
 github.com/go-gorp/gorp/v3 v3.1.0 h1:ItKF/Vbuj31dmV4jxA1qblpSwkl9g1typ24xoe70IGs=
 github.com/go-gorp/gorp/v3 v3.1.0/go.mod h1:dLEjIyyRNiXvNZ8PSmzpt1GsWAUK8kjVhEpjH8TixEw=
-github.com/go-gui-org/go-glyph v1.31.0 h1:tSJe/o7/5MMgwneIw6igg6nQ26UrdoqFviL3zsaiXT4=
-github.com/go-gui-org/go-glyph v1.31.0/go.mod h1:aGDm1JjUNJ75HYaDDvUi0NZpUebaVUKHa7QCaCFQMek=
-github.com/go-gui-org/go-gui v0.102.0 h1:vR015mI7eqMNs0/OdMGyXp9YmwCtPBX22555rWgcj7I=
-github.com/go-gui-org/go-gui v0.102.0/go.mod h1:yQ8Rmdpx03DQpvc2vWf3bi+EK5iOez+pW86h+WpVfcM=
 github.com/go-logr/logr v1.4.3 h1:CjnDlHq8ikf6E492q6eKboGOC0T8CDaOvkHCIg8idEI=
 github.com/go-logr/logr v1.4.3/go.mod h1:9T104GzyrTigFIr8wt5mBrctHMim0Nb2HLGrmQ40KvY=
 github.com/go-logr/stdr v1.2.2 h1:hSWxHoqTgW2S2qGc0LTAI563KZ5YKYRhT3MFKZMbjag=
