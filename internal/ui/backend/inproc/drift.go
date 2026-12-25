@@ -31,7 +31,8 @@ func (b *Backend) ReadDrift(ctx context.Context, ref realtime.ObjectRef, fn func
 			out.Values = &backend.Drift{}
 			err = encode(out.Values, applied, now, all)
 		}
-		return out, errors.Join(err, encode(&out, bare, bareNow, bareAll))
+		err = errors.Join(err, encode(&out, bare, bareNow, bareAll))
+		return out, err
 	}, fn)
 }
 
