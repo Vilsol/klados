@@ -6,23 +6,19 @@ import (
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
+	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/Vilsol/klados/internal/session"
 )
 
-type place [4]int
-
-func (p place) Size() (int, int)     { return p[0], p[1] }
-func (p place) Position() (int, int) { return p[2], p[3] }
-
 // Wails has no size for a window that is closed, as it is when the session ends
 // while klados is quitting.
-func TestSaveGeometry_NotOfAClosedWindow(t *testing.T) {
+func TestSavePlace_NotOfAClosedWindow(t *testing.T) {
 	sess, err := session.Load()
 	testza.AssertNoError(t, err)
-	want := session.WindowState{X: 10, Y: 20, Width: 1280, Height: 800}
-	for _, p := range []place{{1280, 800, 10, 20}, {}} {
-		saveGeometry(p, sess)
+	want := session.WindowState{X: 10, Y: 20, Width: 1280, Height: 800, Placed: true}
+	for _, w := range []fakeWindow{{at: application.Rect{X: 10, Y: 20, Width: 1280, Height: 800}}, {}} {
+		savePlace(w, oneScreen, sess)
 		sess.Read(func(s *session.Session) { testza.AssertEqual(t, want, s.Window) })
 	}
 }

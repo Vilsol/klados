@@ -4,6 +4,7 @@ package cmd
 
 /*
 #cgo pkg-config: webkit2gtk-4.1
+#include <string.h>
 #include <webkit2/webkit2.h>
 
 extern void kladosPageDied(guint window, char *reason);
@@ -51,6 +52,14 @@ static void klados_try_close(void *gtk_window) {
 static void klados_reload(void *gtk_window) {
 	WebKitWebView *view = web_view(gtk_window);
 	if (view != NULL) webkit_web_view_reload(view);
+}
+
+static int klados_screens(GdkRectangle *found, int most) {
+	GdkDisplay *display = gdk_display_get_default();
+	if (display == NULL || strcmp(G_OBJECT_TYPE_NAME(display), "GdkX11Display") != 0) return 0;
+	int n = MIN(gdk_display_get_n_monitors(display), most);
+	for (int i = 0; i < n; i++) gdk_monitor_get_geometry(gdk_display_get_monitor(display, i), &found[i]);
+	return n;
 }
 */
 import "C"
@@ -134,4 +143,16 @@ func kladosPageDied(window C.guint, reason *C.char) {
 	if !again {
 		application.InvokeAsync(func() { C.klados_reload(p.win.NativeWindow()) })
 	}
+}
+
+// screensOf are the screens on which klados can place a window. On Wayland there are none: only the system places one there.
+func screensOf(*application.App) []application.Rect {
+	var found [16]C.GdkRectangle
+	var screens []application.Rect
+	application.InvokeSync(func() {
+		for _, s := range found[:C.klados_screens(&found[0], C.int(len(found)))] {
+			screens = append(screens, application.Rect{X: int(s.x), Y: int(s.y), Width: int(s.width), Height: int(s.height)})
+		}
+	})
+	return screens
 }
