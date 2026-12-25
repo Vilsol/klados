@@ -79,7 +79,7 @@ func (s *sink) Upsert(obj *unstructured.Unstructured) {
 		}
 		return
 	}
-	st.enqueue(st.shardOf(uid), job{kind: jobUpsert, step: s.step, obj: obj})
+	st.enqueue(st.shardOf(uid), job{kind: jobUpsert, step: s.step, obj: obj, uid: uid})
 }
 
 func (s *sink) Delete(uid, resourceVersion string) {
@@ -131,6 +131,11 @@ func (s *sink) EndReplace(resourceVersion string) {
 					t.remove(rec)
 					removed++
 				}
+			}
+		}
+		for uid, l := range st.lacks {
+			if _, ok := seen[uid]; !ok && l.step == step {
+				t.hasAgain(uid)
 			}
 		}
 		if d := st.d; d != nil {
