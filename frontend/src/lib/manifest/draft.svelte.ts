@@ -78,6 +78,8 @@ export interface DraftMade {
 
 interface Frame {
   seq: number;
+  /** How many choices the rest goes by. */
+  choices?: number;
   page?: DraftPage;
   order?: number[];
   items?: DraftItem[];
@@ -110,6 +112,8 @@ export class ManifestDraft {
   readonly #byId = new Map<number, DraftItem>();
   #order: number[] = [];
   #seq = 0;
+  #chosen = $state(0);
+  #heard = $state(0);
   #sent = false;
   #closed = false;
 
@@ -136,6 +140,11 @@ export class ManifestDraft {
     this.#offMissed = Events.On("events:missed", () => this.#broke());
   }
 
+  /** The last choice is not in what the page shows yet, so nothing can be sent. */
+  get choosing() {
+    return this.#heard < this.#chosen;
+  }
+
   show(id: number) {
     this.at = id;
     this.#say({type: "show", id});
@@ -147,6 +156,7 @@ export class ManifestDraft {
   }
 
   choose(choice: number, ids: number[]) {
+    this.#chosen++;
     this.#say({type: "choose", choice, ids});
   }
 
@@ -192,6 +202,7 @@ export class ManifestDraft {
     const {stage} = this.page;
     const empty = this.items.length === 0;
     this.#seq = frame.seq;
+    this.#heard = frame.choices ?? this.#heard;
     this.page = frame.page ?? this.page;
     this.shown = frame.shown ?? this.shown;
     this.made = frame.made ?? this.made;

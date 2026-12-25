@@ -35,10 +35,13 @@ type draftPanel struct {
 	*panelLoop
 	d *manifest.Draft
 
-	// seq counts the messages, and dirty is whether something may have changed since the
-	// last one: what is sent is what the user saw.
-	seq   int
-	dirty bool
+	// seq counts the messages, and since is the last one that came after a change of what
+	// is sent; dirty is whether there was one since. What is sent is what the user saw.
+	seq, since int
+	dirty      bool
+	// choices counts those of the user, and told those that the browser knows to be in
+	// what it has.
+	choices, told int
 	// made is still to be said.
 	made *draftMade
 	// What the browser knows.
@@ -70,8 +73,11 @@ type panelDraftMessage struct {
 }
 
 type draftFrame struct {
-	Seq  int        `json:"seq"`
-	Page *draftPage `json:"page,omitempty"`
+	Seq int `json:"seq"`
+	// Choices is how many messages "choose" the rest goes by. Until that is all of them, the
+	// browser has its button off: a "send" that comes before the answer to a choice does nothing.
+	Choices int        `json:"choices,omitempty"`
+	Page    *draftPage `json:"page,omitempty"`
 	// Order has the IDs, and Items those that are not as the browser knows them.
 	Order []int             `json:"order,omitempty"`
 	Items []json.RawMessage `json:"items,omitempty"`
@@ -190,13 +196,16 @@ func (p *draftPanel) heard(msg panelMessage) {
 	switch msg.Type {
 	case "show":
 		p.at = msg.ID
-	case "values":
+	case "values": // which changes nothing of what is sent
+		dirty := p.dirty
 		for _, item := range p.d.Items {
 			if item.ID == msg.ID {
 				p.d.Reveal(item, msg.On)
 			}
 		}
+		p.dirty = dirty
 	case "choose":
+		p.choices++
 		var items []*manifest.Item
 		for _, item := range p.d.Asked() {
 			if slices.Contains(msg.IDs, item.ID) {
@@ -205,7 +214,7 @@ func (p *draftPanel) heard(msg panelMessage) {
 		}
 		p.d.Choose(msg.Choice, items...)
 	case "send":
-		if msg.Seq == p.seq && !p.dirty {
+		if msg.Seq >= p.since && !p.dirty {
 			p.d.Send()
 		}
 	case "stop":
@@ -220,7 +229,6 @@ var (
 
 func (p *draftPanel) frame() (f draftFrame, news bool) {
 	d := p.d
-	p.dirty = false
 	f.Made, p.made = p.made, nil
 	page := draftPage{Stage: draftStages[d.Stage], Trouble: d.Trouble, Page: d.Page(), Complete: d.Complete()}
 	if p.page == nil || *p.page != page {
@@ -248,10 +256,14 @@ func (p *draftPanel) frame() (f draftFrame, news bool) {
 	if all, _ := json.Marshal(forAll); string(all) != p.all {
 		p.all, f.All = string(all), all
 	}
-	if news = f.All != nil || f.Page != nil || f.Order != nil || f.Items != nil || f.Shown != nil || f.Made != nil; news {
+	if news = f.All != nil || f.Page != nil || f.Order != nil || f.Items != nil || f.Shown != nil || f.Made != nil || p.choices != p.told; news {
 		p.seq++
+		if p.dirty {
+			p.since = p.seq
+		}
 	}
-	f.Seq = p.seq
+	p.dirty, p.told = false, p.choices
+	f.Seq, f.Choices = p.seq, p.choices
 	return f, news
 }
 

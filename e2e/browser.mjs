@@ -3761,8 +3761,12 @@ items:
     await button("Back to the text").click();
     await focused(editor);
     await page.keyboard.press("Control+Enter");
-    await button("Reveal values of Secret ns-000/hides").waitFor();
-    await button("Apply 1 object").click();
+    await button("Reveal values of Secret ns-000/hides").click();
+    await diff.getByText(`+   password: ${base64("e2e-new")}`).waitFor();
+    frames.length = 0;
+    // Both clicks before there is an answer to the first.
+    const clicks = await Promise.all([button("Hide values of Secret ns-000/hides").elementHandle(), button("Apply 1 object").elementHandle()]);
+    await page.evaluate((clicks) => { for (const click of clicks) { click.click(); } }, clicks);
     await said("hides changed");
     await none("after they were hidden");
     page.off("websocket", listen);
