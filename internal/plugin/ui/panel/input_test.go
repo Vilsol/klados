@@ -24,7 +24,8 @@ const echoForm = `  - form:
       submit: {label: Send, command: stats, mutates: false}
 `
 
-// input makes values those of the window's form.
+// input makes values those of the window's form. It has its answer at once only after
+// an Interval without an evaluation, so not right after the window was opened.
 func (win *window) input(rev uint32, values map[string]any) {
 	win.SetInput(realtime.PanelInput{Form: "f", Rev: rev, Values: values})
 }
@@ -346,6 +347,7 @@ func TestSensitiveInputIsNotKept(t *testing.T) {
 	scene(t, map[string]string{"t": "blocks:\n" + secretForm}, func(t *testing.T, w *world) {
 		w.put(pod("web"), "u1", phase("Running"))
 		win := w.open(tab("t", "web"))
+		time.Sleep(Interval)
 		win.input(1, map[string]any{"pw": "hunter2", "note": "seen"})
 		synctest.Wait()
 		st := win.Current()
@@ -368,6 +370,7 @@ func TestInputOutlivesTheObject(t *testing.T) {
 	scene(t, map[string]string{"t": "blocks:\n" + refTab + echoForm}, func(t *testing.T, w *world) {
 		w.put(pod("web"), "u1", phase("Running"))
 		win := w.open(tab("t", "web"))
+		time.Sleep(Interval)
 		win.input(1, typed("mine"))
 		testza.AssertEqual(t, "live 1: mine", win.echo())
 		w.set(pod("web"), nil, realtime.StateLive, "")
@@ -377,5 +380,16 @@ func TestInputOutlivesTheObject(t *testing.T) {
 		time.Sleep(Interval)
 		testza.AssertEqual(t, "live 1: mine", win.echo())
 		testza.AssertEqual(t, "u2", win.Current().TargetUID)
+
+		// What was typed right before it went is answered with the next one.
+		win.input(2, typed("more"))
+		testza.AssertEqual(t, "live 2: more", win.echo())
+		win.input(3, typed("most"))
+		w.set(pod("web"), nil, realtime.StateLive, "")
+		time.Sleep(Interval)
+		testza.AssertEqual(t, "error 2: more", win.echo())
+		w.put(pod("web"), "u3", phase("Running"))
+		time.Sleep(Interval)
+		testza.AssertEqual(t, "live 3: most", win.echo())
 	})
 }
