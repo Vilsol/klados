@@ -5,8 +5,7 @@ import (
 	"math"
 	"sync"
 
-	"github.com/google/cel-go/cel"
-
+	"github.com/Vilsol/klados/internal/celenv"
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
@@ -220,22 +219,10 @@ func (d *Descriptor) GVR() string {
 type Registry struct {
 	mu          sync.RWMutex
 	descriptors map[string]*Descriptor
-	celEnv      *cel.Env
 }
 
 func NewRegistry() (*Registry, error) {
-	env, err := cel.NewEnv(
-		cel.Variable("metadata", cel.DynType),
-		cel.Variable("spec", cel.DynType),
-		cel.Variable("status", cel.DynType),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("creating CEL env: %w", err)
-	}
-	return &Registry{
-		descriptors: make(map[string]*Descriptor),
-		celEnv:      env,
-	}, nil
+	return &Registry{descriptors: make(map[string]*Descriptor)}, nil
 }
 
 func (r *Registry) Register(d *Descriptor) error {
@@ -299,11 +286,7 @@ func (r *Registry) Validate(d *Descriptor) error {
 }
 
 func (r *Registry) parse(expr string) error {
-	_, issues := r.celEnv.Parse(expr)
-	if issues != nil && issues.Err() != nil {
-		return issues.Err()
-	}
-	return nil
+	return celenv.Default().Syntax(expr)
 }
 
 func (r *Registry) Get(gvr string) (*Descriptor, bool) {

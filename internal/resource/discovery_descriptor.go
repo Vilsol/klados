@@ -17,7 +17,8 @@ import (
 // testdata/discovery_descriptors.json, written from generator.ts, keeps the
 // two identical; change both together.
 
-var universalPanels = []string{"overview", "yaml", "events", "conditions", "metadata", "related", "drift"}
+// UniversalPanels are the tabs of a kind that klados knows from discovery alone.
+var UniversalPanels = []string{"overview", "yaml", "events", "conditions", "metadata", "related", "drift"}
 
 func crdTypeToRenderType(t string) RenderType {
 	switch t {
@@ -63,7 +64,7 @@ func GenerateDescriptor(r cluster.APIResource) *Descriptor {
 	}
 	columns = append(columns, Column{Name: "Age", Expr: "metadata.creationTimestamp", RenderType: RenderAge})
 
-	panels := slices.Clone(universalPanels)
+	panels := slices.Clone(UniversalPanels)
 	if r.Subresources.Status {
 		panels = append(panels, "status")
 	}

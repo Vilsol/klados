@@ -84,6 +84,25 @@ func podPlugin(permissions string) map[string]string {
 	}
 }
 
+// What the app passes over in a descriptor, check says.
+func TestPluginCheck_Descriptors(t *testing.T) {
+	files := podPlugin(`"get"`)
+	files["manifest.json"] = `{
+  "schemaVersion": 1, "name": "widgets", "version": "0.1.0", "displayName": "Widgets", "minHostVersion": "2.0.0",
+  "extensions": {"ui": ["ui/"], "descriptors": ["descriptors/widget.yaml", "descriptors/pod.yaml", "descriptors/node.yaml"]}
+}`
+	files["descriptors/widget.yaml"] = "group: example.com\nversion: v1\nresource: widgets\nkind: Widget\ncolumns: [{name: Size, expr: spec.size, renderType: text}]\n"
+	files["descriptors/pod.yaml"] = "group: \"\"\nversion: v1\nresource: pods\ncolums: []\n"
+	files["descriptors/node.yaml"] = "group: \"\"\nversion: v1\nresource: nodes\ncolumns: [{name: Zone, expr: \"spec.?zone.orValue('') + nozone(spec)\", renderType: text}]\n"
+	dir := folder(t, files)
+	out, status := run(t, newPluginCheckCmd(), dir)
+	testza.AssertEqual(t, 1, status, out)
+	testza.AssertContains(t, out, ": /extensions/descriptors/2: descriptors/node.yaml: the column Zone: spec.?zone.orValue('') + nozone(spec) (1:")
+	testza.AssertContains(t, out, "warning: /extensions/descriptors/0: descriptors/widget.yaml has no detailPanels, so the page of a Widget has none of klados' own tabs; name them: detailPanels: [overview, yaml, ")
+	testza.AssertContains(t, out, `warning: /extensions/descriptors/1: descriptors/pod.yaml: unknown field "colums"; docs/PLUGIN_ARCHITECTURE.md`)
+	testza.AssertContains(t, out, "widgets 0.1.0: 1 problem, 2 warnings")
+}
+
 func TestPluginCheck(t *testing.T) {
 	files := podPlugin(`"get"`)
 	files["ui/pod.yaml"] += `  - actions:

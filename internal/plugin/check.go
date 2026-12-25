@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -19,9 +20,11 @@ import (
 	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 	"github.com/tetratelabs/wazero"
+	k8syaml "sigs.k8s.io/yaml"
 
 	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/plugin/ui"
+	"github.com/Vilsol/klados/internal/realtime/projection"
 	"github.com/Vilsol/klados/internal/resource"
 )
 
@@ -227,9 +230,52 @@ func (c *checker) register(ctx context.Context, p *LoadedPlugin) {
 	}
 	if err != nil {
 		c.add(ui.SeverityError, "/extensions", err.Error(), "")
+		return
 	}
 	for _, w := range p.ConflictWarnings {
 		c.add(ui.SeverityWarning, "/extensions", w, "")
+	}
+	if p.Manifest.Extensions != nil {
+		for i, rel := range p.Manifest.Extensions.Descriptors {
+			c.descriptor(rel, fmt.Sprintf("/extensions/descriptors/%d", i), kinds)
+		}
+	}
+}
+
+// descriptor says what the app passes over in a descriptor that it took.
+func (c *checker) descriptor(rel, at string, kinds *resource.Registry) {
+	const where = "docs/PLUGIN_ARCHITECTURE.md, Descriptor Registration, has the fields of a descriptor"
+	src, err := c.root.ReadFile(rel)
+	if err != nil {
+		return
+	}
+	var d resource.Descriptor
+	if err := k8syaml.UnmarshalStrict(src, &d); err != nil {
+		what := err.Error()
+		if i := strings.LastIndex(what, "json: "); i >= 0 {
+			what = what[i+len("json: "):]
+		}
+		c.add(ui.SeverityWarning, at, rel+": "+what, where)
+		return
+	}
+	compiles := func(what, expr string) {
+		if err := projection.CheckExpr(expr); err != nil {
+			why, _, _ := strings.Cut(strings.TrimPrefix(err.Error(), "ERROR: <input>:"), "\n")
+			c.add(ui.SeverityError, at, fmt.Sprintf("%s: %s: %s (%s)", rel, what, expr, why), "write CEL over the fields of the object")
+		}
+	}
+	for _, col := range d.Columns {
+		compiles("the column "+col.Name, col.Expr)
+		compiles("the sortExpr of "+col.Name, col.SortExpr)
+		for _, name := range slices.Sorted(maps.Keys(col.Inputs)) {
+			compiles("the input "+name+" of "+col.Name, col.Inputs[name])
+		}
+	}
+	for _, f := range d.OverviewFields {
+		compiles("the overview field "+f.Label, f.Expr)
+	}
+	if _, known := kinds.Get(d.GVR()); !known && len(d.DetailPanels) == 0 {
+		c.add(ui.SeverityWarning, at, rel+" has no detailPanels, so the page of a "+cmp.Or(d.Kind, d.Resource)+" has none of klados' own tabs", "name them: detailPanels: ["+strings.Join(resource.UniversalPanels, ", ")+"]")
 	}
 }
 
