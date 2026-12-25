@@ -47,6 +47,19 @@ func TestRunAction_EveryAnswerIsTranslated(t *testing.T) {
 	testza.AssertEqual(t, map[string]string{"who": "nobody"}, res.GetFieldErrors())
 }
 
+func TestRunAction_WhatIsAskedIsTranslated(t *testing.T) {
+	in := actionRequest(context.Background(), &kladosv1.PluginRunActionRequest{
+		InvocationId: "i", Action: "0:bulk:a", After: "before",
+		Row:  &kladosv1.PluginActionRow{Name: "web", Uid: "u", Version: 7},
+		Rows: []*kladosv1.PluginActionRow{{Key: "a"}, {Namespace: "shop", Name: "b", Uid: "ub"}},
+	})
+	testza.AssertEqual(t, services.ActionRequest{
+		Invocation: "i", Action: "0:bulk:a", After: "before", Client: in.Client,
+		Row:  &services.ActionRow{Name: "web", UID: "u", Version: 7},
+		Rows: []services.ActionRow{{Key: "a"}, {Namespace: "shop", Name: "b", UID: "ub"}},
+	}, in)
+}
+
 type onePanel struct {
 	services.ShownPanel
 	in *ui.Bindings

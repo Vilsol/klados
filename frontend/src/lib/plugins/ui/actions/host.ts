@@ -25,8 +25,8 @@ export interface RowObject extends ObjectId {
   version: bigint;
 }
 
-/** What a rows table's bulk action is run for: a row's key, or a view table's object. */
-export type BulkRow = ObjectId | {k: string};
+/** What a bulk action is run for: the key of a row of a rows table, or a view table's object. */
+export type BulkRow = ObjectId | {key: string};
 
 /** One click. It says what was clicked, never what that does; the same request again is the same click. */
 export interface ActionRequest {
@@ -36,8 +36,10 @@ export interface ActionRequest {
   action: string;
   /** For an action of a view table's rows. */
   row?: RowObject;
-  /** For a bulk action: the server refuses those until the protocol has its field 5. */
+  /** For a bulk action: the selected rows. */
   rows?: BulkRow[];
+  /** The click whose answer had this action as next; the user agreed to both at once. */
+  after?: string;
   /** The form's values. */
   input?: Record<string, unknown>;
   /** The user's yes to one question, and what they typed. It is good for that question only. */
@@ -50,7 +52,7 @@ export interface ActionRequest {
 export interface QuestionFacts {
   plugin: string;
   cluster: string;
-  target?: Ref;
+  target?: Omit<Ref, "health">;
   /** The kind of the action that happens to it, and all of it in the host's words. */
   kind?: string;
   effect: string;
@@ -58,6 +60,11 @@ export interface QuestionFacts {
   creates?: boolean;
   /** How many objects, when more than one. */
   count?: number;
+  /** Which they are, all of them, and the selected rows that nothing happens to. */
+  objects?: string[] | null;
+  leftOut?: {row: string; why: string}[] | null;
+  /** What follows, in this order, each once the one before was done. */
+  then?: Pick<QuestionFacts, "target" | "kind" | "effect" | "creates">[];
   danger?: boolean;
 }
 
@@ -88,7 +95,7 @@ export interface ActionAnswer {
   fieldErrors?: Record<string, string> | null;
   question?: ActionQuestion;
   perform?: ActionPerform | null;
-  success?: {toast?: string; then?: ActionPerform; close?: boolean; stay?: boolean} | null;
+  success?: {toast?: string; then?: ActionPerform; close?: boolean; stay?: boolean; next?: string} | null;
   /** For how long it can be reverted. */
   undoSeconds?: number;
 }

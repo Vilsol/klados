@@ -150,13 +150,20 @@ func whyOff(a *model.Action) string {
 // question of its own, "" for the others. The web app has the same
 // (actions/state.ts).
 func ChangesAtOnce(a *model.Action) string {
-	if !a.Mutates || a.Confirm != nil || whyOff(a) != "" {
-		return ""
-	}
-	what := "the cluster"
-	if t := a.Target; t != nil && t.Name != "" {
-		gvr := Or(t.Gvr, "")
-		what = strings.TrimSpace(Plain(gvr[strings.LastIndexByte(gvr, '.')+1:]) + " " + Plain(t.Name))
+	what := ""
+	for step := a; step != nil; step = step.Then {
+		if !step.Mutates || step.Confirm != nil || whyOff(step) != "" {
+			return ""
+		}
+		if what != "" {
+			what += " and then "
+		}
+		if t := step.Target; t != nil && t.Name != "" {
+			gvr := Or(t.Gvr, "")
+			what += strings.TrimSpace(Plain(gvr[strings.LastIndexByte(gvr, '.')+1:]) + " " + Plain(t.Name))
+		} else {
+			what += "the cluster"
+		}
 	}
 	if a.Kind == model.ActionKindCommand {
 		return "The plugin's program may change " + what + " at once"
@@ -196,7 +203,12 @@ type click struct {
 func (r *Actions) Run(a *model.Action) { r.RunRow(a, nil) }
 
 // RunRow is Run for a row of a view table.
-func (r *Actions) RunRow(a *model.Action, row *services.ActionRow) {
+func (r *Actions) RunRow(a *model.Action, row *services.ActionRow) { r.run(a, row, nil) }
+
+// RunRows is Run for the selected rows of a table.
+func (r *Actions) RunRows(a *model.Action, rows []services.ActionRow) { r.run(a, nil, rows) }
+
+func (r *Actions) run(a *model.Action, row *services.ActionRow, rows []services.ActionRow) {
 	if r.Off(a) != "" || r.RunningRow(a, row) || !r.Can(a) {
 		return
 	}
@@ -208,7 +220,7 @@ func (r *Actions) RunRow(a *model.Action, row *services.ActionRow) {
 	if !ok {
 		return
 	}
-	req.Invocation, req.Action, req.Row = rand.Text(), string(a.K), row
+	req.Invocation, req.Action, req.Row, req.Rows = rand.Text(), string(a.K), row, rows
 	r.start(&click{label: Plain(Head(a.Label, 80)), key: clickKey(a, row), first: req})
 }
 
@@ -302,6 +314,12 @@ func (r *Actions) send(c *click, req services.ActionRequest, q *Question) {
 		case res.Status == services.ActionRefused && res.Refusal == services.RefusedTyped && q != nil:
 			q.Problem = Plain(res.Message)
 			r.ask(q)
+		case res.Status == services.ActionDone && res.Success.Next != "":
+			// The user agreed to it with the first.
+			r.report(c, &res)
+			next := *c
+			next.first.Invocation, next.first.Action, next.first.After = rand.Text(), res.Success.Next, c.first.Invocation
+			r.send(&next, next.first, nil)
 		default:
 			how := c.ended(&res)
 			r.end(c, how)
@@ -431,7 +449,25 @@ type Fact struct{ Name, Text string }
 
 // Facts are klados' own words about it, all of which have to be shown.
 func (q *Question) Facts() []Fact {
-	out := []Fact{{"Change", Plain(q.Effect.Text)}, {"Object", q.object()}, {"Cluster", Plain(q.Cluster)}}
+	out := []Fact{{"Change", Plain(q.Effect.Text)}}
+	if len(q.Objects) > 0 {
+		names := make([]string, len(q.Objects))
+		for i, name := range q.Objects {
+			names[i] = Plain(name)
+		}
+		out = append(out, Fact{"Objects", strings.Join(names, ", ")})
+	} else {
+		out = append(out, Fact{"Object", q.object()})
+	}
+	left := make([]string, len(q.LeftOut))
+	for i, l := range q.LeftOut {
+		left[i] = Plain(l.Row) + " (" + Plain(l.Why) + ")"
+	}
+	out = append(out, Fact{"Left out", strings.Join(left, "; ")})
+	for _, step := range q.Then {
+		out = append(out, Fact{"Then", Plain(step.Effect.Text)}, Fact{"Object", nameOf(step.Target)})
+	}
+	out = append(out, Fact{"Cluster", Plain(q.Cluster)})
 	if !q.Own() {
 		out = append(out, Fact{"Plugin", Plain(q.Plugin)})
 	}
@@ -443,7 +479,10 @@ func (q *Question) object() string {
 	if n := q.Effect.Count; n > 1 {
 		return fmt.Sprintf("%d objects", n)
 	}
-	t := q.Target
+	return nameOf(q.Target)
+}
+
+func nameOf(t *ui.Ref) string {
 	if t == nil {
 		return ""
 	}
@@ -460,7 +499,11 @@ func (q *Question) Title() string {
 		return Plain(q.PluginTexts.Title)
 	}
 	if object := q.object(); object != "" && q.Verb() != "Run" {
-		return q.Verb() + " " + object + "?"
+		title := q.Verb() + " " + object
+		for _, step := range q.Then {
+			title += ", then " + strings.ToLower(verb(step.Effect)) + " " + nameOf(step.Target)
+		}
+		return title + "?"
 	}
 	return "Let the plugin " + Plain(q.Plugin) + " do this?"
 }
@@ -474,16 +517,21 @@ func kindOfRef(kind, gvr string) string {
 
 // Verb is the word of klados for a yes.
 func (q *Question) Verb() string {
-	switch {
-	case q.Own():
+	if q.Own() {
 		return Plain(q.PluginTexts.Label)
-	case q.Effect.Kind == "delete":
+	}
+	return verb(q.Effect)
+}
+
+func verb(e services.ConfirmEffect) string {
+	switch {
+	case e.Kind == "delete":
 		return "Delete"
-	case q.Effect.Creates:
+	case e.Creates:
 		return "Create"
-	case q.Effect.Kind == "command":
+	case e.Kind == "command":
 		return "Run"
-	case q.Effect.Kind == "patch", q.Effect.Kind == "apply":
+	case e.Kind == "patch", e.Kind == "apply":
 		return "Change"
 	}
 	return "Continue"

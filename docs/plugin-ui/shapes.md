@@ -243,6 +243,7 @@ What happens on success; result is bound.
 | `toast` | text |  | Default: "<label>: done". |
 | `refresh` | list of [Ident](shapes.md#ident) |  | Data sources to run again. |
 | `navigate` | [action](actions.md) |  | A navigation afterwards. |
+| `run` | [action](actions.md) |  | After a patch, an apply or a delete, another of them, with one click: at most 4 in all. Each keeps its target, permission, message and undo; the question comes once, before the first, and says all of them. klados begins only when it could do each, and a step that fails ends it. Since 1.1. |
 | `close` | boolean |  | Close the dialog or panel. |
 | `stay` | boolean |  | Keep the dialog open and show the result. |
 

@@ -33,3 +33,6 @@ export const TONE_FILL: Record<ToneKey, string> = {
   error: "bg-destructive",
   info: "bg-accent",
 };
+
+/** The dot of an object in a list, by how it is. */
+export const HEALTH_DOT = {healthy: "bg-emerald-500", unhealthy: "bg-destructive", progressing: "bg-amber-500"} as const;

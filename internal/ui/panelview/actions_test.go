@@ -357,3 +357,53 @@ func TestSubmit(t *testing.T) {
 	testza.AssertContains(t, last().Refused.Message, "Nothing was sent")
 	testza.AssertLen(t, b.runs, n)
 }
+
+// What follows an action goes with the click: the user is asked for both at once, and
+// told of each.
+func TestActions_WhatFollows(t *testing.T) {
+	b := newBench()
+	both := *patch
+	both.Target = &model.Ref{Name: "infra", Gvr: new("source.toolkit.fluxcd.io.v1.gitrepositories")}
+	both.Then = &model.Action{K: "0:suspend:then:own", Label: "Own", Kind: model.ActionKindPatch, Mutates: true, Target: &model.Ref{Name: "apps", Gvr: new("x.v1.kustomizations")}}
+	testza.AssertEqual(t, "Changes gitrepositories infra and then kustomizations apps at once", ChangesAtOnce(&both))
+	both.Then.Confirm = &model.Confirm{Title: "Sure?"}
+	testza.AssertEqual(t, "", ChangesAtOnce(&both))
+
+	b.Actions.Run(&both)
+	asks := question(false)
+	asks.Confirmation.Then = []services.ConfirmStep{{Target: &ui.Ref{Kind: "Pod", Name: "web"}, Effect: services.ConfirmEffect{Kind: "delete", Text: "Deletes it."}}}
+	b.answer(asks, nil)
+	q := b.Asking()
+	testza.AssertEqual(t, "Change Kustomization flux-system/apps, then delete Pod web?", q.Title())
+	testza.AssertEqual(t, []Fact{{"Change", "Changes spec.suspend."}, {"Object", "Kustomization flux-system/apps"}, {"Then", "Deletes it."}, {"Object", "Pod web"}, {"Cluster", "prod"}, {"Plugin", "flux"}}, q.Facts())
+	b.Answer(q, true)
+	first := b.runs[1]
+	b.answer(services.ActionResult{Status: services.ActionDone, Undo: &services.ActionUndo{Seconds: 10}, Success: ui.Success{Toast: "Changed apps", Next: "0:suspend:then:own"}}, nil)
+	testza.AssertEqual(t, "Changed apps", b.toast(t).Text)
+	undo := b.toast(t).Do
+	next := b.runs[2]
+	testza.AssertEqual(t, []string{first.Invocation, "0:suspend:then:own", ""}, []string{next.After, next.Action, next.Confirms})
+	testza.AssertNotEqual(t, first.Invocation, next.Invocation)
+	testza.AssertTrue(t, b.Running(&both), "the click is under way until all is done")
+	b.answer(services.ActionResult{Status: services.ActionRefused, Message: "Changed apps. What was to follow was not done: no"}, nil)
+	testza.AssertFalse(t, b.Running(&both))
+	testza.AssertEqual(t, "Suspend: Changed apps. What was to follow was not done: no", b.toast(t).Text)
+	undo()
+	testza.AssertEqual(t, first.Invocation, b.runs[3].Undoes, "each has an undo of its own")
+}
+
+func TestActions_ForManyRows(t *testing.T) {
+	b := newBench()
+	rows := []services.ActionRow{{Key: "a"}, {Key: "b"}}
+	b.RunRows(patch, rows)
+	testza.AssertEqual(t, rows, b.runs[0].Rows)
+	asks := question(false)
+	asks.Confirmation.Effect.Count, asks.Confirmation.Objects = 2, []string{"Pod a", "Pod b"}
+	asks.Confirmation.LeftOut = []services.ConfirmLeave{{Row: "Pod c", Why: "It is off"}}
+	b.answer(asks, nil)
+	q := b.Asking()
+	testza.AssertEqual(t, "Change 2 objects?", q.Title())
+	testza.AssertEqual(t, []Fact{{"Change", "Changes spec.suspend."}, {"Objects", "Pod a, Pod b"}, {"Left out", "Pod c (It is off)"}}, q.Facts()[:3])
+	b.Answer(q, true)
+	testza.AssertEqual(t, rows, b.runs[1].Rows)
+}

@@ -193,8 +193,22 @@
         }
       ],
       "search": false,
-      "select": "none",
-      "empty": "Nothing failed"
+      "select": "multi",
+      "empty": "Nothing failed",
+      "bulkActions": [
+        {
+          "t": "action",
+          "k": "0:bulk:resume",
+          "id": "resume",
+          "label": "Resume",
+          "kind": "patch",
+          "intent": "default",
+          "mutates": true,
+          "confirm": {
+            "title": "Resume"
+          }
+        }
+      ]
     }
   ]
 }

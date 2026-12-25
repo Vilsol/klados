@@ -277,7 +277,7 @@
     </div>
   {/if}
   {#if bulk.length > 0 && selected.length > 0}
-    <BulkBar actions={bulk} count={selected.length} rows={() => selected.map((r) => ({k: r.k}))} onclear={() => user.selected.clear()} />
+    <BulkBar actions={bulk} count={selected.length} rows={() => selected.map((r) => ({key: r.k}))} onclear={() => user.selected.clear()} />
   {/if}
   {#if none}
     <Empty empty={block.empty ?? "Nothing to show"} />

@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
+
+	"github.com/Vilsol/klados/internal/celenv"
 )
 
 // objects is a cluster with these objects, by GVR: a Resolver, too. Kinds of
@@ -19,6 +21,8 @@ type objects struct {
 	denied  []string
 	syncing []string
 	reads   int
+	// beside are the objects whose health was asked for, and beside how many.
+	beside []string
 }
 
 func (o *objects) state(gvr string) error {
@@ -46,6 +50,22 @@ func (o *objects) Get(_ context.Context, ref ObjectRef) (map[string]any, error) 
 		}
 	}
 	return nil, nil
+}
+
+func (o *objects) Health(ctx context.Context, ref ObjectRef, beside int) (*Health, error) {
+	o.beside = append(o.beside, fmt.Sprintf("%s/%s %d", ref.Namespace, ref.Name, beside))
+	obj, err := o.Get(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	if obj == nil {
+		return &Health{Level: Missing, Reason: "Does not exist"}, nil
+	}
+	level, reason := celenv.Health(obj["status"])
+	if level == "" {
+		return nil, nil
+	}
+	return &Health{Level: level, Reason: reason}, nil
 }
 
 func (o *objects) List(ctx context.Context, q ListQuery) (out []map[string]any, _ string, _ error) {
@@ -228,4 +248,80 @@ func TestWalk_RootThatIsNotThere(t *testing.T) {
 	o.syncing = []string{"core.v1.secrets"}
 	r = walkOver(t, root("ref('core.v1.secrets', 'shop', 'tls')"), o)
 	testza.AssertEqual(t, "pending", r.Model.Blocks[0].State)
+}
+
+// Without its root a tree begins with what is below it, and an empty one says so.
+func TestTree_WithoutItsRoot(t *testing.T) {
+	body := strings.Replace(ownershipTree, "tree: {", "tree: {showRoot: false, empty: Nothing below, ", 1)
+	eq(t, "Secret tls\n  Pod a\nPod b\n", outline(walkOver(t, body, shop(t)).Model.Blocks[0].Nodes, ""))
+	o := shop(t)
+	o.byGVR = nil
+	b := walkOver(t, body, o).Model.Blocks[0]
+	testza.AssertLen(t, b.Nodes, 0)
+	testza.AssertEqual(t, "Nothing below", b.Empty)
+}
+
+// The health of what references name is read for the user, with no permission of the
+// plugin, and only where a dot can come of it.
+func TestHealth_OfReferences(t *testing.T) {
+	o := shop(t)
+	o.kinds["example.com.v1.widgets"] = o.kinds["core.v1.pods"]
+	o.byGVR["example.com.v1.widgets"] = []map[string]any{
+		{"metadata": map[string]any{"name": "good", "namespace": "shop"}, "status": map[string]any{"conditions": []any{map[string]any{"type": "Ready", "status": "True"}}}},
+		{"metadata": map[string]any{"name": "bad", "namespace": "shop"}, "status": map[string]any{"phase": "Failed"}},
+		{"metadata": map[string]any{"name": "mute", "namespace": "shop"}},
+	}
+	tm := tmpl(t, "detailTab", "core.v1.pods", `label: T
+blocks:
+  - fields:
+      items:
+        - {label: Bad, value: {ref: "ref('example.com.v1.widgets', 'shop', 'bad')", health: true}}
+        - {label: Unasked, value: {ref: "ref('example.com.v1.widgets', 'shop', 'unasked')"}}
+        - {label: Secret, value: {ref: "ref('core.v1.secrets', 'shop', 'tls')", health: true}}
+        - {label: Role, value: {ref: "ref('rbac.authorization.k8s.io.v1.roles', 'shop', 'r')", health: true}}
+        - label: Chips
+          value:
+            chips: "['good', 'mute', 'gone', 'bad']"
+            item: {text: item, ref: "ref('example.com.v1.widgets', 'shop', item)", health: true}
+`)
+	b := baseBindings()
+	b.Kinds = o.kinds
+	none := func(string, string) bool { return false }
+	r := WithReads(t.Context(), b, o, none, func() *Result { return Evaluate(t.Context(), tm, b) })
+	assertValidModel(t, r.JSON)
+	slices.Sort(o.beside)
+	testza.AssertEqual(t, []string{"shop/bad 4", "shop/gone 4", "shop/good 4", "shop/mute 4"}, o.beside, "each once, and how many there are")
+	items := r.Model.Blocks[0].Items.([]FieldItem)
+	testza.AssertEqual(t, &Health{Level: "unhealthy", Reason: "Failed"}, items[0].Value.Ref.Health)
+	var dots []string
+	for _, c := range items[4].Value.Items.([]Chip) {
+		level := "-"
+		if c.Ref.Health != nil {
+			level = c.Ref.Health.Level
+		}
+		dots = append(dots, level)
+	}
+	testza.AssertEqual(t, []string{"healthy", "-", "missing", "unhealthy"}, dots)
+	for _, i := range []int{1, 2, 3} {
+		testza.AssertNil(t, items[i].Value.Ref.Health)
+	}
+}
+
+func TestHealth_IsBounded(t *testing.T) {
+	o := shop(t)
+	tm, b := tmpl(t, "detailTab", "core.v1.pods", `label: T
+blocks:
+  - table:
+      rows: spec.names
+      columns: [{label: Name, value: {ref: "ref('core.v1.pods', 'shop', row)", health: true}}]
+`), baseBindings()
+	b.Kinds = o.kinds
+	names := []any{}
+	for i := range MaxHealth + 20 {
+		names = append(names, fmt.Sprintf("p%d", i))
+	}
+	b.Object = map[string]any{"metadata": map[string]any{"name": "web"}, "spec": map[string]any{"names": names}}
+	r := WithReads(t.Context(), b, o, nil, func() *Result { return Evaluate(t.Context(), tm, b) })
+	testza.AssertLen(t, o.beside, MaxHealth)
+	testza.AssertEqual(t, []string{"Only the first 100 objects here say how they are."}, r.Model.Notices)
 }

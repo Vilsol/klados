@@ -108,7 +108,10 @@
           "label": "Cordon",
           "kind": "patch",
           "intent": "default",
-          "mutates": true
+          "mutates": true,
+          "confirm": {
+            "title": "Cordon"
+          }
         }
       ]
     }

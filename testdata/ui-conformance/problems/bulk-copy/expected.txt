@@ -1,0 +1,1 @@
+ui/tab.yaml:11:21: /blocks/0/table/bulkActions/0: a bulk action cannot be a copy action; it takes patch, apply, delete

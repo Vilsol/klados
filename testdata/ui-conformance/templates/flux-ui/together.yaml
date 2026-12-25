@@ -1,0 +1,47 @@
+# Two changes with one click, how the objects of references are, and a tree that
+# begins below the object of the page.
+schema: ui/1.1
+slot: detailTab
+id: together
+label: Together
+gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations
+blocks:
+  - actions:
+      - label: Reconcile with source
+        target: refOf(spec.sourceRef, metadata.namespace)
+        kinds: [source.toolkit.fluxcd.io.v1.gitrepositories]
+        patch: {body: "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now)}}}"}
+        onSuccess:
+          run:
+            label: Reconcile
+            patch: {body: "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now)}}}"}
+            disabledWhen: spec.?suspend.orValue(false)
+            disabledReason: It is suspended
+            onSuccess: {toast: "Asked Flux to reconcile ${metadata.name}"}
+  - fields:
+      items:
+        - {label: Source, value: {ref: "refOf(spec.sourceRef, metadata.namespace, 'source.toolkit.fluxcd.io')", showKind: true, health: true}}
+        - label: Waits for
+          value:
+            chips: spec.?dependsOn.orValue([])
+            item:
+              text: item.name
+              ref: "ref('kustomize.toolkit.fluxcd.io.v1.kustomizations', item.?namespace.orValue(metadata.namespace), item.name)"
+              health: true
+  - table:
+      title: Applied
+      rows: status.?inventory.entries.orValue([])
+      let: {p: "row.id.split('_')"}
+      columns:
+        - label: Object
+          value:
+            ref: "{'group': let.p[size(let.p) - 2], 'kind': let.p[size(let.p) - 1], 'namespace': let.p[0], 'name': let.p[1]}"
+            showKind: true
+            health: true
+  - tree:
+      showRoot: false
+      source:
+        references:
+          root: self
+          follow: "item.?spec.dependsOn.orValue([]).map(d, ref('kustomize.toolkit.fluxcd.io.v1.kustomizations', d.?namespace.orValue(item.metadata.namespace), d.name))"
+      empty: It waits for nothing

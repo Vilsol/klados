@@ -11,6 +11,7 @@ blocks:
           text: It waits for nothing
         - when: size(spec.?dependsOn.orValue([])) > 0
           tree:
+            showRoot: false
             source:
               references:
                 root: self

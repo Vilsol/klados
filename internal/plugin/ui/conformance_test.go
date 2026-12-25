@@ -50,7 +50,7 @@ func TestConformanceTemplatesLoadClean(t *testing.T) {
 			}
 		})
 	}
-	testza.AssertEqual(t, 44, total)
+	testza.AssertEqual(t, 45, total)
 }
 
 // The complete plugin of section 13 loads clean, with its manifest.
@@ -88,6 +88,9 @@ const specSnippetManifest = `{"schemaVersion": 1, "name": "spec-examples", "vers
 		{"group": "cert-manager.io", "version": "v1", "resource": "certificaterequests", "verbs": ["list", "watch"]},
 		{"group": "acme.cert-manager.io", "version": "v1", "resource": "orders", "verbs": ["list", "watch"]},
 		{"group": "argoproj.io", "version": "v1alpha1", "resource": "rollouts", "verbs": ["get", "list", "watch", "patch"]},
+		{"group": "source.toolkit.fluxcd.io", "version": "v1", "resource": "gitrepositories", "verbs": ["patch"]},
+		{"group": "source.toolkit.fluxcd.io", "version": "v1", "resource": "ocirepositories", "verbs": ["patch"]},
+		{"group": "helm.toolkit.fluxcd.io", "version": "v2", "resource": "helmreleases", "verbs": ["list", "watch", "patch"]},
 		{"group": "kustomize.toolkit.fluxcd.io", "version": "v1", "resource": "kustomizations", "verbs": ["get", "list", "watch", "patch"]}]},
 	"extensions": {"ui": ["ui/"], "enrichers": {"wasm": "plugin.wasm", "gvrs": []}, "data": [{"name": "heat"}]}}`
 
@@ -123,6 +126,8 @@ var specSnippets = map[string]specSnippet{
 	"4.7.5#1":  {"blocks", "detailTab", "argoproj.io.v1alpha1.rollouts", "", ""},
 	"4.8.3#1":  {"templateBody", "", "", "", ""},
 	"4.19#1":   {"templateBody", "", "", "", ""},
+	"4.10.7#1": {"actions", "detailTab", "kustomize.toolkit.fluxcd.io.v1.kustomizations", "", ""},
+	"4.10.8#1": {"blocks", "page", "", "", "data: {wrong: {lookupAll: {kinds: [kustomize.toolkit.fluxcd.io.v1.kustomizations, helm.toolkit.fluxcd.io.v2.helmreleases], filter: \"readiness(item).state in ['Failed', 'Suspended']\"}}}\n"},
 	"4.10.2#1": {"actions", "detailTab", "kustomize.toolkit.fluxcd.io.v1.kustomizations", "", ""},
 	"5.4#1":    {"blocks", "detailTab", "kustomize.toolkit.fluxcd.io.v1.kustomizations", "", ""},
 }

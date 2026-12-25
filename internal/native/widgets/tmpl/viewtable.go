@@ -187,7 +187,7 @@ func (v *viewed) view() gui.View {
 	if why := t.Refused(); why != "" {
 		out = append(out, at.Text(why, Ink{Color: c.Tones[toneError].Text}))
 	}
-	if bulk := at.bulk(v.id, d.BulkActions, t.PickedCount(), t.Unpick); bulk != nil {
+	if bulk := at.bulk(v.id, d.BulkActions, t.PickedCount(), v.picked, t.Unpick); bulk != nil {
 		out = append(out, bulk)
 	}
 	out = append(out, gui.Column(bare(gui.ContainerCfg{
@@ -267,6 +267,17 @@ func (v *viewed) actions() {
 		bar.menu = func(w *gui.Window) { v.l.OpenMenuOf(w, key) }
 		return gui.Row(bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: v.side.Width, Padding: gui.NewPadding(0, cellPad, 0, cellPad), HAlign: gui.HAlignRight, Content: []gui.View{in.actions(bar)}}))
 	}
+}
+
+// picked names the selected rows: also those that are not on the screen, so without
+// a version.
+func (v *viewed) picked() []services.ActionRow {
+	keys := v.l.T.Picks()
+	out := make([]services.ActionRow, len(keys))
+	for i, key := range keys {
+		out[i] = services.ActionRow{Namespace: key.Namespace, Name: key.Name, UID: key.UID}
+	}
+	return out
 }
 
 // row names the object of a row, as the version on screen.

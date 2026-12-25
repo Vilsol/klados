@@ -509,11 +509,45 @@ func (at Place) meter(d *model.ValueMeter, tone, name, more string) gui.View {
 	}, fraction, at.solid(tone), marks, label)
 }
 
+const (
+	healthDot = 10
+	healthGap = 6
+)
+
+// health is the dot that the list of its kind has for an object, a ring for one that
+// does not exist.
+func (at Place) health(id string, h *model.Health) gui.View {
+	c, says := at.Colors, string(h.Level)
+	if why := panelview.Plain(panelview.Or(h.Reason, "")); why != "" {
+		says += ": " + why
+	}
+	cfg := gui.ContainerCfg{ID: id + ":health", Sizing: gui.FixedFixed, Width: healthDot, Height: healthDot, Radius: gui.RadiusPx(healthDot / 2), A11YRole: gui.AccessRoleImage, A11YCfg: gui.A11YCfg{A11YLabel: says}}
+	switch h.Level {
+	case model.HealthLevelHealthy:
+		cfg.Color = c.Healthy
+	case model.HealthLevelProgressing:
+		cfg.Color = c.Creating
+	case model.HealthLevelUnhealthy:
+		cfg.Color = c.Failed
+	default:
+		cfg.ColorBorder, cfg.SizeBorder = c.Muted, gui.BorderPx(2)
+	}
+	return at.Tip(cfg.ID, says, gui.Row(bare(cfg)))
+}
+
 func (at Place) ref(id string, d *model.ValueRef, more string, k Ink) gui.View {
 	if d.Ref == nil {
 		return at.Line(panelview.Or(d.Text, ""), k, more)
 	}
 	ref := d.Ref
+	if ref.Health != nil {
+		own := *ref
+		own.Health = nil
+		link := *d
+		link.Ref = &own
+		in := at.In(at.Width - healthDot - healthGap)
+		return at.fit(healthGap, at.health(id, ref.Health), in.ref(id, &link, more, k))
+	}
 	kind := panelview.Or(ref.Kind, "")
 	text := panelview.Or(d.Text, panelview.Or(ref.Text, ref.Name))
 	if panelview.Or(d.ShowKind, false) && kind != "" && !strings.HasPrefix(text, kind+"/") {
@@ -628,6 +662,10 @@ func (at Place) chips(id string, d *model.ValueChips, says string) gui.View {
 			if tip != "" {
 				cfg.Content[0] = at.Tip(part, tip, at.stop(part, true, gui.ContainerCfg{}, cfg.Content[0]))
 			}
+		}
+		if chip.Ref != nil && chip.Ref.Health != nil {
+			cfg.Spacing, cfg.VAlign = gui.SpacingPx(healthGap), gui.VAlignMiddle
+			cfg.Content = append([]gui.View{at.health(part, chip.Ref.Health)}, cfg.Content...)
 		}
 		out = append(out, gui.Row(bare(cfg)))
 	}

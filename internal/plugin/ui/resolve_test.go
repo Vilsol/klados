@@ -228,3 +228,84 @@ func TestResolveAction_RowHidesOtherPlugins(t *testing.T) {
 	row["plugins"] = map[string]any{"other": map[string]any{"token": "x"}}
 	testza.AssertEqual(t, "hidden", resolveIt(t, tmpl, podInputs(nil), "0:row:a", &Row{Object: row}).Effect.Text)
 }
+
+const chained = `label: T
+blocks:
+  - actions:
+      - label: Both
+        target: "ref('core.v1.pods', 'shop', 'db')"
+        patch: {body: "{'a': 1}"}
+        onSuccess:
+          run:
+            label: Own
+            when: "!spec.?alone.orValue(false)"
+            disabledWhen: spec.?off.orValue(false)
+            disabledReason: It is off
+            patch: {body: "{'b': metadata.name}"}
+`
+
+// What follows an action is in the model under it, has a key of its own, and is found
+// by it. What is in its way is in the way of the first.
+func TestResolveAction_WhatFollows(t *testing.T) {
+	tm := tmpl(t, "detailTab", gvrPods, chained)
+	with := func(spec map[string]any) *Bindings {
+		return &Bindings{Object: map[string]any{"metadata": map[string]any{"name": "web", "namespace": "shop"}, "spec": spec}}
+	}
+	first, err := ResolveAction(t.Context(), tm, "", with(map[string]any{}), "0:both", nil)
+	testza.AssertNoError(t, err)
+	testza.AssertFalse(t, first.Step)
+	testza.AssertEqual(t, "0:both:then:own", first.Then.K)
+	then, err := ResolveAction(t.Context(), tm, "", with(map[string]any{}), first.Then.K, nil)
+	testza.AssertNoError(t, err)
+	testza.AssertTrue(t, then.Step)
+	testza.AssertEqual(t, map[string]any{"b": "web"}, then.Effect.Patch.Body)
+	testza.AssertEqual(t, "web", then.Target.Name)
+
+	alone, err := ResolveAction(t.Context(), tm, "", with(map[string]any{"alone": true}), "0:both", nil)
+	testza.AssertNoError(t, err)
+	testza.AssertNil(t, alone.Then)
+	off, err := ResolveAction(t.Context(), tm, "", with(map[string]any{"off": true}), "0:both", nil)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, "Own: It is off", off.DisabledReason)
+}
+
+// A bulk action is evaluated once for all rows, and resolved for each.
+func TestFindAction_Bulk(t *testing.T) {
+	tm := tmpl(t, "detailTab", gvrPods, `label: T
+blocks:
+  - table:
+      rows: spec.names
+      rowKey: row
+      select: multi
+      let: {upper: row.upperAscii()}
+      columns: [{label: Name, value: row}]
+      bulkActions:
+        - label: Suspend
+          target: "ref('core.v1.pods', 'shop', row)"
+          patch: {body: "{'name': let.upper}"}
+          when: row != 'hidden'
+          confirm: {title: "Suspend ${total}?", typeToConfirm: "'yes'"}
+          onSuccess: {toast: "Suspended ${row}"}
+`)
+	b := &Bindings{Object: map[string]any{"metadata": map[string]any{"name": "web"}, "spec": map[string]any{"names": []any{"a", "b", "hidden"}}}}
+	_, err := ResolveAction(t.Context(), tm, "", b, "0:bulk:suspend", nil)
+	testza.AssertErrorIs(t, err, ErrBulkAction)
+	f, err := FindAction(t.Context(), tm, "", b, "0:bulk:suspend")
+	testza.AssertNoError(t, err)
+	testza.AssertTrue(t, f.Bulk())
+	testza.AssertEqual(t, []string{"a", "b", "hidden"}, f.Rows)
+	for _, name := range []string{"a", "b"} {
+		r, err := f.Resolve(t.Context(), name, nil)
+		testza.AssertNoError(t, err)
+		testza.AssertEqual(t, name, r.Target.Name)
+		testza.AssertEqual(t, map[string]any{"name": strings.ToUpper(name)}, r.Effect.Patch.Body)
+	}
+	_, err = f.Resolve(t.Context(), "hidden", nil)
+	testza.AssertErrorIs(t, err, ErrNoAction)
+	_, err = f.Resolve(t.Context(), "gone", nil)
+	testza.AssertErrorIs(t, err, ErrRowGone)
+	q, err := f.Asked(t.Context(), 2)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, &Confirm{Title: "Suspend 2?", TypeToConfirm: "yes"}, q.Confirm)
+	testza.AssertEqual(t, "", q.Succeeded(t.Context(), nil).Toast, "it is about one row")
+}

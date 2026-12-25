@@ -1,0 +1,2 @@
+object: kustomization.yaml
+patch: {spec: {sourceRef: {apiVersion: null}}}

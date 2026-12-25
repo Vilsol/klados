@@ -1,4 +1,4 @@
-schema: ui/1.0
+schema: ui/1.1
 description: "The objects of an inventory. An id is <namespace>_<name>_<group>_<kind>, with __ for a colon in the name of an RBAC object."
 params:
   entries: {type: list}
@@ -17,6 +17,7 @@ blocks:
             ref: >-
               {'group': let.p[size(let.p) - 2], 'version': row.v, 'kind': let.p[size(let.p) - 1], 'namespace': let.p[0],
                'name': let.p.slice(1, size(let.p) - 2).join('_').replace('__', ':')}
+            health: true
         - {label: Namespace, value: {text: "let.p[0]"}}
         - {label: API, value: {text: "(let.p[size(let.p) - 2] == '' ? '' : let.p[size(let.p) - 2] + '/') + row.v", tone: neutral}}
       empty: Nothing was applied yet

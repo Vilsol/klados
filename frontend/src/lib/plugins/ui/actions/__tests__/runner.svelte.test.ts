@@ -88,6 +88,31 @@ describe("ActionRunner", () => {
     expect(requests[1].invocation).not.toBe(requests[0].invocation);
   });
 
+  it("goes on with what follows, and tells of each", async () => {
+    const {runner, requests, answer} = setup();
+    runner.run(patch());
+    await answer({status: "ok", success: {toast: "Changed infra", next: "0:sync:then:own"}, undoSeconds: 10});
+    expect(requests[1]).toMatchObject({action: "0:sync:then:own", after: requests[0].invocation, panel: {revision: 5n}});
+    expect(requests[1].invocation).not.toBe(requests[0].invocation);
+    expect(runner.running(patch())).toBe(true);
+    await answer({status: "refused", message: "Changed infra. What was to follow was not done: no"});
+    expect(runner.running(patch())).toBe(false);
+    expect(toasts()).toEqual([
+      ["success", "Changed infra"],
+      ["warning", "Sync: Changed infra. What was to follow was not done: no"],
+    ]);
+    notificationStore.notifications[0].actions?.[0].onClick();
+    expect(requests[2].undoes).toBe(requests[0].invocation);
+  });
+
+  it("gives a form what became of the last", async () => {
+    const {runner, answer} = setup();
+    const end = runner.submit(patch(), {n: 1});
+    await answer({status: "ok", success: {next: "0:sync:then:own"}});
+    await answer({status: "refused", message: "Changed infra. What was to follow was not done: no"});
+    expect(await end).toEqual({refusal: {message: "Changed infra. What was to follow was not done: no", fieldErrors: undefined}});
+  });
+
   it("runs the same action of two rows side by side", () => {
     const {runner, requests} = setup();
     const row = (uid: string) => ({row: {name: uid, uid, version: 1n}});

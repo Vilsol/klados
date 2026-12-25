@@ -16,6 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 
+	"github.com/Vilsol/klados/internal/celenv"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/plugin/ui/panel"
 	"github.com/Vilsol/klados/internal/realtime"
@@ -194,6 +195,21 @@ func (w *world) find(gvr, namespace, name string) map[string]any {
 		}
 	}
 	return nil
+}
+
+func (w *world) Health(_ context.Context, ref ui.ObjectRef, _ int) (*ui.Health, error) {
+	if !w.Served(ref.GVR) {
+		return nil, ui.ErrUnserved
+	}
+	obj := w.find(ref.GVR, ref.Namespace, ref.Name)
+	if obj == nil {
+		return &ui.Health{Level: ui.Missing, Reason: "Does not exist"}, nil
+	}
+	level, reason := celenv.Health(obj["status"])
+	if level == "" {
+		return nil, nil
+	}
+	return &ui.Health{Level: level, Reason: reason}, nil
 }
 
 func (w *world) List(ctx context.Context, q ui.ListQuery) (out []map[string]any, incomplete string, err error) {

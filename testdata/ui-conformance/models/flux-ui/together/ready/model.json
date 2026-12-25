@@ -1,0 +1,254 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "together",
+  "label": "Together",
+  "blocks": [
+    {
+      "t": "actions",
+      "k": "0",
+      "align": "start",
+      "actions": [
+        {
+          "t": "action",
+          "k": "0:reconcile-with-source",
+          "id": "reconcile-with-source",
+          "label": "Reconcile with source",
+          "kind": "patch",
+          "intent": "default",
+          "mutates": true,
+          "then": {
+            "t": "action",
+            "k": "0:reconcile-with-source:then:reconcile",
+            "id": "reconcile",
+            "label": "Reconcile",
+            "kind": "patch",
+            "intent": "default",
+            "mutates": true,
+            "target": {
+              "gvr": "kustomize.toolkit.fluxcd.io.v1.kustomizations",
+              "kind": "Kustomization",
+              "namespace": "flux-system",
+              "name": "apps"
+            }
+          },
+          "target": {
+            "gvr": "source.toolkit.fluxcd.io.v1.gitrepositories",
+            "namespace": "flux-system",
+            "name": "flux-system",
+            "served": true
+          }
+        }
+      ]
+    },
+    {
+      "t": "fields",
+      "k": "1",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Source",
+          "value": {
+            "t": "ref",
+            "text": "GitRepository/flux-system",
+            "ref": {
+              "gvr": "source.toolkit.fluxcd.io.v1.gitrepositories",
+              "group": "source.toolkit.fluxcd.io",
+              "kind": "GitRepository",
+              "namespace": "flux-system",
+              "name": "flux-system",
+              "text": "GitRepository/flux-system",
+              "served": true,
+              "health": {
+                "level": "healthy",
+                "reason": "positive conditions met"
+              }
+            },
+            "showKind": true,
+            "copy": "GitRepository/flux-system"
+          }
+        },
+        {
+          "label": "Waits for",
+          "value": {
+            "t": "chips",
+            "items": [
+              {
+                "text": "infrastructure",
+                "ref": {
+                  "gvr": "kustomize.toolkit.fluxcd.io.v1.kustomizations",
+                  "namespace": "flux-system",
+                  "name": "infrastructure",
+                  "text": "infrastructure",
+                  "served": true,
+                  "health": {
+                    "level": "unhealthy",
+                    "reason": "negative condition active"
+                  }
+                }
+              },
+              {
+                "text": "cert-manager",
+                "ref": {
+                  "gvr": "kustomize.toolkit.fluxcd.io.v1.kustomizations",
+                  "namespace": "cert-manager",
+                  "name": "cert-manager",
+                  "text": "cert-manager",
+                  "served": true,
+                  "health": {
+                    "level": "missing",
+                    "reason": "Does not exist"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "2",
+      "source": "rows",
+      "title": "Applied",
+      "total": 4,
+      "columns": [
+        {
+          "id": "object",
+          "label": "Object",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "ref",
+              "text": "checkout",
+              "ref": {
+                "gvr": "apps.v1.deployments",
+                "group": "apps",
+                "kind": "Deployment",
+                "namespace": "shop",
+                "name": "checkout",
+                "text": "checkout",
+                "served": true,
+                "health": {
+                  "level": "progressing",
+                  "reason": "rollout in progress"
+                }
+              },
+              "showKind": true,
+              "sort": "checkout"
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "cells": [
+            {
+              "t": "ref",
+              "text": "checkout",
+              "ref": {
+                "gvr": "core.v1.services",
+                "kind": "Service",
+                "namespace": "shop",
+                "name": "checkout",
+                "text": "checkout",
+                "served": true,
+                "health": {
+                  "level": "missing",
+                  "reason": "Does not exist"
+                }
+              },
+              "showKind": true,
+              "sort": "checkout"
+            }
+          ]
+        },
+        {
+          "k": "2",
+          "cells": [
+            {
+              "t": "ref",
+              "text": "shop",
+              "ref": {
+                "gvr": "core.v1.namespaces",
+                "kind": "Namespace",
+                "name": "shop",
+                "text": "shop",
+                "served": true,
+                "health": {
+                  "level": "missing",
+                  "reason": "Does not exist"
+                }
+              },
+              "showKind": true,
+              "sort": "shop"
+            }
+          ]
+        },
+        {
+          "k": "3",
+          "cells": [
+            {
+              "t": "ref",
+              "text": "checkout",
+              "ref": {
+                "gvr": "networking.k8s.io.v1.ingresses",
+                "group": "networking.k8s.io",
+                "kind": "Ingress",
+                "namespace": "shop",
+                "name": "checkout",
+                "text": "checkout",
+                "served": true,
+                "health": {
+                  "level": "missing",
+                  "reason": "Does not exist"
+                }
+              },
+              "showKind": true,
+              "sort": "checkout"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "Nothing to show"
+    },
+    {
+      "t": "tree",
+      "k": "3",
+      "nodes": [
+        {
+          "k": "kustomize.toolkit.fluxcd.io.v1.kustomizations|flux-system|infrastructure",
+          "label": "Kustomization infrastructure",
+          "ref": {
+            "gvr": "kustomize.toolkit.fluxcd.io.v1.kustomizations",
+            "namespace": "flux-system",
+            "name": "infrastructure",
+            "text": "infrastructure",
+            "served": true
+          }
+        },
+        {
+          "k": "kustomize.toolkit.fluxcd.io.v1.kustomizations|cert-manager|cert-manager",
+          "label": "Kustomization cert-manager",
+          "ref": {
+            "gvr": "kustomize.toolkit.fluxcd.io.v1.kustomizations",
+            "namespace": "cert-manager",
+            "name": "cert-manager",
+            "text": "cert-manager",
+            "served": true
+          },
+          "tone": "warn",
+          "detail": "Does not exist"
+        }
+      ],
+      "expandDepth": 1
+    }
+  ]
+}

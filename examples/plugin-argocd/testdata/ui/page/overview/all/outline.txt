@@ -21,6 +21,8 @@ page "Argo CD"
       row: 0.team-a.shop-frontend.production.eu-central-1.with-a-name-that-goes-on-for-longer-than-any-column-is-wide | team-a | Team_A.1 | OutOfSync (warn) | Healthy (ok) | never | — | in-cluster
       button "Sync": patch
       button "Refresh": patch
+      button "Sync": patch, asks Sync
+      button "Refresh": patch, asks Refresh
       button "Open": open
     when empty: No applications
   tab "Projects": 2

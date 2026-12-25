@@ -18,6 +18,8 @@ page "Argo CD"
       row: shop | argocd | team-shop | Synced (ok) | Degraded (error) | Succeeded (ok) | 2026-12-20T11:41:30Z | in-cluster
       button "Sync": patch
       button "Refresh": patch
+      button "Sync": patch, asks Sync
+      button "Refresh": patch, asks Refresh
       button "Open": open
     when empty: No application is like that
   tab "Projects": 2

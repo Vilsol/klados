@@ -1806,6 +1806,7 @@ blocks:
       title: "Failing or suspended (${total})"
       rows: data.wrong
       rowKey: row.metadata.uid
+      select: multi
       columns:
         - {label: Kind, value: row.kind}
         - {label: Name, value: {ref: row}}
@@ -1819,6 +1820,13 @@ blocks:
           disabledWhen: "!row.?spec.?suspend.orValue(false)"
           disabledReason: It is not suspended
           patch: {body: "{'spec': {'suspend': false}}"}
+      bulkActions:
+        - label: Resume
+          target: row
+          kinds: [kustomize.toolkit.fluxcd.io.v1.kustomizations, helm.toolkit.fluxcd.io.v2.helmreleases]
+          when: row.?spec.?suspend.orValue(false)
+          patch: {body: "{'spec': {'suspend': false}}"}
+          confirm: "Resume ${total}?"
 ```
 
 <details><summary><a href="../../testdata/ui-conformance/models/flux-ui/attention/none">none</a></summary>
@@ -1826,6 +1834,7 @@ blocks:
 ```text
 page "Needs attention"
   table "Failing or suspended (0)": Kind | Name | State | Message
+    button "Resume": patch, asks Resume
   empty: Nothing failed
 ```
 
@@ -1842,6 +1851,7 @@ page "Needs attention"
       button "Resume": patch
     row: Bucket | charts | Failed (error) | access denied
       button "Resume": patch, disabled Bucket is not one of the kinds that this is for
+    button "Resume": patch, asks Resume
 ```
 
 </details>
@@ -2319,6 +2329,90 @@ detailTab "Source"
   field "Source": Bucket/charts
   field "State": Failed (error)
   button "Reconcile the source": patch, disabled Bucket is not one of the kinds that this is for
+```
+
+</details>
+
+## flux-ui: together
+
+```yaml
+# Two changes with one click, how the objects of references are, and a tree that
+# begins below the object of the page.
+schema: ui/1.1
+slot: detailTab
+id: together
+label: Together
+gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations
+blocks:
+  - actions:
+      - label: Reconcile with source
+        target: refOf(spec.sourceRef, metadata.namespace)
+        kinds: [source.toolkit.fluxcd.io.v1.gitrepositories]
+        patch: {body: "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now)}}}"}
+        onSuccess:
+          run:
+            label: Reconcile
+            patch: {body: "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now)}}}"}
+            disabledWhen: spec.?suspend.orValue(false)
+            disabledReason: It is suspended
+            onSuccess: {toast: "Asked Flux to reconcile ${metadata.name}"}
+  - fields:
+      items:
+        - {label: Source, value: {ref: "refOf(spec.sourceRef, metadata.namespace, 'source.toolkit.fluxcd.io')", showKind: true, health: true}}
+        - label: Waits for
+          value:
+            chips: spec.?dependsOn.orValue([])
+            item:
+              text: item.name
+              ref: "ref('kustomize.toolkit.fluxcd.io.v1.kustomizations', item.?namespace.orValue(metadata.namespace), item.name)"
+              health: true
+  - table:
+      title: Applied
+      rows: status.?inventory.entries.orValue([])
+      let: {p: "row.id.split('_')"}
+      columns:
+        - label: Object
+          value:
+            ref: "{'group': let.p[size(let.p) - 2], 'kind': let.p[size(let.p) - 1], 'namespace': let.p[0], 'name': let.p[1]}"
+            showKind: true
+            health: true
+  - tree:
+      showRoot: false
+      source:
+        references:
+          root: self
+          follow: "item.?spec.dependsOn.orValue([]).map(d, ref('kustomize.toolkit.fluxcd.io.v1.kustomizations', d.?namespace.orValue(item.metadata.namespace), d.name))"
+      empty: It waits for nothing
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/flux-ui/together/ready">ready</a></summary>
+
+```text
+detailTab "Together"
+  button "Reconcile with source": patch, then patch Reconcile
+  field "Source": {healthy: positive conditions met} GitRepository/flux-system
+  field "Waits for": [{unhealthy: negative condition active} infrastructure] [{missing: Does not exist} cert-manager]
+  table "Applied": Object
+    row: {progressing: rollout in progress} Deployment checkout
+    row: {missing: Does not exist} Service checkout
+    row: {missing: Does not exist} Namespace shop
+    row: {missing: Does not exist} Ingress checkout
+  node "Kustomization infrastructure"
+  node "Kustomization cert-manager": Does not exist, warn
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/flux-ui/together/suspended">suspended</a></summary>
+
+```text
+detailTab "Together"
+  button "Reconcile with source": patch, then patch Reconcile, disabled Reconcile: It is suspended
+  field "Source": {healthy: positive conditions met} GitRepository/flux-system
+  field "Waits for": —
+  table "Applied": Object
+  empty: Nothing to show
+  empty: It waits for nothing
 ```
 
 </details>

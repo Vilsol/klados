@@ -30,7 +30,9 @@
   <div class="flex flex-col gap-2 min-w-0" data-action-preview>
     {#await preview}
       <p role="status" class="flex items-center gap-1.5 text-xs text-muted"><Spinner />Asking the cluster what would change…</p>
-    {:then shown}
+    {:then first}
+      {#each [first, ...(first.then ?? [])] as shown, step (step)}
+      {#if shown.of}<p dir="auto" class="text-xs font-semibold break-words">{shown.of}</p>{/if}
       <p role="status" class="text-xs break-words {shown.outcome === 'refused' ? ERROR_TEXT : 'text-muted'}">{says(shown)}</p>
       {#if shown.object}
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -46,6 +48,7 @@
           {#if shown.more}<p class="text-muted">{shown.more.toLocaleString()} more {shown.more === 1 ? "change" : "changes"}</p>{/if}
         </div>
       {/if}
+      {/each}
     {:catch error}
       <p role="status" class="text-xs text-muted break-words">No preview: {error instanceof Error ? error.message : error}</p>
     {/await}

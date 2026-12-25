@@ -124,11 +124,17 @@ func actionRequest(ctx context.Context, req *kladosv1.PluginRunActionRequest) se
 		Plugin:     p.GetPluginName(), Slot: p.GetSlot(), Template: p.GetTemplateId(), Context: p.GetContext(),
 		Revision: p.GetRevision(), TargetUID: p.GetTargetUid(),
 		Action: req.GetAction(), Input: req.GetInputJson(),
-		Confirms: req.GetConfirms(), Typed: req.GetTyped(), Undoes: req.GetUndoes(),
+		Confirms: req.GetConfirms(), Typed: req.GetTyped(), Undoes: req.GetUndoes(), After: req.GetAfter(),
 		Client: clientName(ctx),
 	}
+	row := func(r *kladosv1.PluginActionRow) services.ActionRow {
+		return services.ActionRow{Namespace: r.GetNamespace(), Name: r.GetName(), UID: r.GetUid(), Version: r.GetVersion(), Key: r.GetKey()}
+	}
 	if r := req.GetRow(); r != nil {
-		in.Row = &services.ActionRow{Namespace: r.GetNamespace(), Name: r.GetName(), UID: r.GetUid(), Version: r.GetVersion()}
+		in.Row = new(row(r))
+	}
+	for _, r := range req.GetRows() {
+		in.Rows = append(in.Rows, row(r))
 	}
 	return in
 }

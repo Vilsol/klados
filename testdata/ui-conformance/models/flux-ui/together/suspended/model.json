@@ -1,0 +1,112 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "together",
+  "label": "Together",
+  "blocks": [
+    {
+      "t": "actions",
+      "k": "0",
+      "align": "start",
+      "actions": [
+        {
+          "t": "action",
+          "k": "0:reconcile-with-source",
+          "id": "reconcile-with-source",
+          "label": "Reconcile with source",
+          "kind": "patch",
+          "intent": "default",
+          "mutates": true,
+          "disabled": true,
+          "disabledReason": "Reconcile: It is suspended",
+          "then": {
+            "t": "action",
+            "k": "0:reconcile-with-source:then:reconcile",
+            "id": "reconcile",
+            "label": "Reconcile",
+            "kind": "patch",
+            "intent": "default",
+            "mutates": true,
+            "disabled": true,
+            "disabledReason": "It is suspended",
+            "target": {
+              "gvr": "kustomize.toolkit.fluxcd.io.v1.kustomizations",
+              "kind": "Kustomization",
+              "namespace": "flux-system",
+              "name": "apps"
+            }
+          },
+          "target": {
+            "gvr": "source.toolkit.fluxcd.io.v1.gitrepositories",
+            "namespace": "flux-system",
+            "name": "flux-system",
+            "served": true
+          }
+        }
+      ]
+    },
+    {
+      "t": "fields",
+      "k": "1",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Source",
+          "value": {
+            "t": "ref",
+            "text": "GitRepository/flux-system",
+            "ref": {
+              "gvr": "source.toolkit.fluxcd.io.v1.gitrepositories",
+              "group": "source.toolkit.fluxcd.io",
+              "kind": "GitRepository",
+              "namespace": "flux-system",
+              "name": "flux-system",
+              "text": "GitRepository/flux-system",
+              "served": true,
+              "health": {
+                "level": "healthy",
+                "reason": "positive conditions met"
+              }
+            },
+            "showKind": true,
+            "copy": "GitRepository/flux-system"
+          }
+        },
+        {
+          "label": "Waits for",
+          "value": {
+            "t": "chips",
+            "state": "empty",
+            "empty": "—"
+          }
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "2",
+      "source": "rows",
+      "title": "Applied",
+      "total": 0,
+      "columns": [
+        {
+          "id": "object",
+          "label": "Object",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [],
+      "search": false,
+      "select": "none",
+      "empty": "Nothing to show"
+    },
+    {
+      "t": "tree",
+      "k": "3",
+      "nodes": [],
+      "expandDepth": 1,
+      "empty": "It waits for nothing"
+    }
+  ]
+}

@@ -332,17 +332,22 @@ patch:
 ```
 
 ```yaml
-label: Reconcile the source
+label: Reconcile with source
 target: refOf(spec.sourceRef, metadata.namespace)
 kinds:
   - source.toolkit.fluxcd.io.v1.gitrepositories
   - source.toolkit.fluxcd.io.v1.ocirepositories
 patch:
   body: "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now)}}}"
+onSuccess:
+  run:
+    label: Reconcile
+    patch:
+      body: "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now)}}}"
 ```
 
 ```text
-button "Reconcile the source": patch
+button "Reconcile with source": patch, then patch Reconcile
 ```
 
 It does this:

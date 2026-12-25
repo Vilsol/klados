@@ -1,0 +1,1 @@
+ui/tab.yaml:12:103: /blocks/0/table/bulkActions/0/onSuccess/run: a bulk action does one thing to each row; leave run out, or make it a row action

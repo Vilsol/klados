@@ -169,6 +169,11 @@ export class ActionRunner {
           // Its toast outlives the panel, so its question may not be the panel's.
           undo: () => this.#send({...action, label: `Undo: ${action.label}`}, host, {...first, invocation: newInvocation(), undoes: first.invocation}, toasts, askApart),
         });
+        const next = answer?.status === "ok" ? answer.success?.next : undefined;
+        if (next) {
+          // The user agreed to it with the first; if it asks all the same, it does so beside every panel.
+          await this.#send(action, host, {...first, invocation: newInvocation(), action: next, after: first.invocation}, report, askApart);
+        }
         return;
       }
       const {id, preview} = question;

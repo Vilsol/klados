@@ -391,7 +391,7 @@ func TestActionsNeedIDsOfTheirOwn(t *testing.T) {
 		"[{label: \"${metadata.name}\", refresh: true}, {label: \"${metadata.name}\", delete: {}}]":              "two actions here have the id metadata-name",
 		"[{id: update, label: 更新, refresh: true}, {id: remove, label: 删除, delete: {}}, {label: Go, open: self}]": "",
 	} {
-		for _, body := range []string{"blocks:\n  - actions: %s\n", "blocks:\n  - section: {title: x, blocks: [], actions: %s}\n", "blocks:\n  - table: {rows: spec.items, columns: [{label: a, value: row}], bulkActions: %[1]s, select: multi}\n"} {
+		for _, body := range []string{"blocks:\n  - actions: %s\n", "blocks:\n  - section: {title: x, blocks: [], actions: %s}\n", "blocks:\n  - table: {rows: spec.items, columns: [{label: a, value: row}], rowActions: %s}\n"} {
 			got := problemLines(loadBody(t, podTab+strings.ReplaceAll(fmt.Sprintf(body, acts), ", delete: {}", ", delete: {}, target: \"ref('core.v1.pods', 'a', 'b')\"")).Problems)
 			if want == "" {
 				testza.AssertEqual(t, "", got)
@@ -400,7 +400,10 @@ func TestActionsNeedIDsOfTheirOwn(t *testing.T) {
 			}
 		}
 	}
-	got := problemLines(loadBody(t, podTab+"blocks:\n  - table: {rows: spec.items, columns: [{label: 名, value: row}]}\n").Problems)
+	const twice = "[{label: Go, target: self, delete: {}}, {label: Go, target: self, delete: {}}]"
+	got := problemLines(loadBody(t, podTab+"blocks:\n  - table: {rows: spec.items, columns: [{label: a, value: row}], select: multi, bulkActions: "+twice+"}\n").Problems)
+	testza.AssertContains(t, got, "two actions here have the id go")
+	got = problemLines(loadBody(t, podTab+"blocks:\n  - table: {rows: spec.items, columns: [{label: 名, value: row}]}\n").Problems)
 	testza.AssertContains(t, got, "the column needs an id")
 }
 

@@ -40,3 +40,15 @@
   key: 0:5:show-them
   kind: navigate
   label: Show them
+- error: the table has no row to do it to
+  key: 1:bulk:reconcile
+  kind: patch
+  label: Reconcile now
+- error: the table has no row to do it to
+  key: 1:bulk:suspend
+  kind: patch
+  label: Suspend
+- error: the table has no row to do it to
+  key: 1:bulk:resume
+  kind: patch
+  label: Resume

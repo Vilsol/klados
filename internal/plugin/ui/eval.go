@@ -313,6 +313,8 @@ type ev struct {
 	drew    map[string]string // Result.Drew
 	// reads are what its trees and graphs walk through.
 	reads map[string]SourceRequest
+	// dots are the references whose objects' health is shown.
+	dots []*Ref
 	// outputBlocked is the state of expressions that read plugin output
 	// that is not there; outputStale marks those that read outdated output.
 	outputBlocked res
@@ -391,6 +393,7 @@ func evaluate(ctx context.Context, t *Template, in *Bindings, dialog string, noM
 		}
 	}()
 	res := ev.template(dialog)
+	ev.health()
 	res.Diagnostics, res.Cost, res.Tables = ev.diags, ev.cost, ev.tables
 	res.Texts, res.Secrets, res.Metrics, res.Reads, res.Windows = ev.texts, ev.secrets, ev.queries, ev.reads, ev.windows
 	res.Drew = ev.drew

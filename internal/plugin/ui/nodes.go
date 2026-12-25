@@ -44,10 +44,21 @@ type Ref struct {
 	Name      string `json:"name"`
 	Text      string `json:"text,omitzero"`
 	Served    *bool  `json:"served,omitzero"`
+	// Health is for the user, and never read by an expression.
+	Health *Health `json:"health,omitzero"`
 	// own: the panel's own object, or the view table row an action runs on, as
 	// the host bound it.
 	own bool
 }
+
+// Health is the dot of an object in the list of its kind, and why it is so; Missing
+// is one that does not exist.
+type Health struct {
+	Level  string `json:"level"`
+	Reason string `json:"reason,omitzero"`
+}
+
+const Missing = "missing"
 
 func (r *Ref) clone() *Ref {
 	c := *r
@@ -511,6 +522,7 @@ type Action struct {
 	ReadOnly       bool           `json:"readOnly,omitzero"`
 	Confirm        *Confirm       `json:"confirm,omitzero"`
 	Undo           bool           `json:"undo,omitzero"`
+	Then           *Action        `json:"then,omitzero"`
 	Target         *Ref           `json:"target,omitzero"`
 	Ref            *Ref           `json:"ref,omitzero"`
 	In             string         `json:"in,omitzero"`

@@ -1,0 +1,61 @@
+[
+  {"role":"button","name":"Reconcile with source","description":"Changes gitrepositories flux-system and then kustomizations apps at once"},
+  {"role":"field","name":"Source","children":[
+    {"role":"img","name":"healthy: positive conditions met"},
+    {"role":"link","name":"GitRepository/flux-system"},
+    {"role":"button","name":"Copy GitRepository/flux-system"}
+  ]},
+  {"role":"field","name":"Waits for","children":[
+    {"role":"list","children":[
+      {"role":"listitem","children":[
+        {"role":"img","name":"unhealthy: negative condition active"},
+        {"role":"link","name":"infrastructure"}
+      ]},
+      {"role":"listitem","children":[
+        {"role":"img","name":"missing: Does not exist"},
+        {"role":"link","name":"cert-manager"}
+      ]}
+    ]}
+  ]},
+  "Applied",
+  {"role":"grid","name":"Applied","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Object"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        {"role":"img","name":"progressing: rollout in progress"},
+        {"role":"link","name":"Deployment checkout"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        {"role":"img","name":"missing: Does not exist"},
+        {"role":"link","name":"Service checkout"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        {"role":"img","name":"missing: Does not exist"},
+        {"role":"link","name":"Namespace shop"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        {"role":"img","name":"missing: Does not exist"},
+        {"role":"link","name":"Ingress checkout"}
+      ]}
+    ]}
+  ]},
+  {"role":"tree","name":"Tree","children":[
+    {"role":"treeitem","name":"Kustomization infrastructure","selected":false,"children":[
+      {"role":"link","name":"Kustomization infrastructure"}
+    ]},
+    {"role":"treeitem","name":"Kustomization cert-manager","description":"Does not exist","selected":false,"children":[
+      {"role":"link","name":"Kustomization cert-manager"},
+      "Does not exist"
+    ]}
+  ]}
+]

@@ -13,6 +13,7 @@ blocks:
       title: "Failing or suspended (${total})"
       rows: data.wrong
       rowKey: row.metadata.uid
+      select: multi
       columns:
         - {label: Kind, value: row.kind}
         - {label: Name, value: {ref: row}}
@@ -26,3 +27,10 @@ blocks:
           disabledWhen: "!row.?spec.?suspend.orValue(false)"
           disabledReason: It is not suspended
           patch: {body: "{'spec': {'suspend': false}}"}
+      bulkActions:
+        - label: Resume
+          target: row
+          kinds: [kustomize.toolkit.fluxcd.io.v1.kustomizations, helm.toolkit.fluxcd.io.v2.helmreleases]
+          when: row.?spec.?suspend.orValue(false)
+          patch: {body: "{'spec': {'suspend': false}}"}
+          confirm: "Resume ${total}?"

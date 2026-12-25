@@ -24,3 +24,6 @@ page "Flux"
     row: OCIRepository | tenants | flux-system | Failed (error) {failed to determine artifact digest: GET https://registry.example.com/v2/platform/tenants: UNAUTHORIZED} | failed to determine artifact digest: GET https://registry.example.com/v2/platform/tenants: UNAUTHORIZED | 2026-12-19T09:00:00Z
       button "Reconcile now": patch
       button "Suspend": patch, asks Suspend tenants?
+    button "Reconcile now": patch, asks Reconcile now
+    button "Suspend": patch, asks Suspend
+    button "Resume": patch, asks Resume

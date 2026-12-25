@@ -86,13 +86,17 @@ export type RunRequest = Confirmed & {
     panel: Panel;
     action: string;
     row?: MessageInitShape<typeof PluginActionRowSchema>;
+    /** The selected rows, for a bulk action. */
+    rows?: MessageInitShape<typeof PluginActionRowSchema>[];
+    /** The invocation that this goes on after: its `success.next` is the action. */
+    after?: string;
     input?: Record<string, unknown>;
     typed?: string;
 };
 export type UndoRequest = Confirmed & { undoes: string };
 
-function actionRequest({ invocation, panel, action, row, input, confirms = "", typed = "" }: RunRequest) {
-    return { invocationId: invocation, panel, action, row, inputJson: toJsonBytes<unknown>(input), confirms, typed };
+function actionRequest({ invocation, panel, action, row, rows = [], after = "", input, confirms = "", typed = "" }: RunRequest) {
+    return { invocationId: invocation, panel, action, row, rows, after, inputJson: toJsonBytes<unknown>(input), confirms, typed };
 }
 
 /**
@@ -103,6 +107,8 @@ function actionRequest({ invocation, panel, action, row, input, confirms = "", t
  * call itself fails, the action may have run: the same request again tells.
  * With `undoSeconds`, what was done can be reverted for so long (UndoAction).
  * `success.toast` says first, in klados' words, what changed on the cluster.
+ * With `success.next` the click goes on: call again at once with a new
+ * `invocation`, that as the `action`, and this one's invocation as `after`.
  * With status "running" it goes on as the operation of that id (ListOperations).
  */
 export function RunAction(request: RunRequest): Promise<ActionAnswer> {

@@ -51,8 +51,14 @@
         "namespace": { "type": "string", "description": "Namespace; empty for cluster-scoped objects." },
         "name": { "type": "string", "description": "Name." },
         "text": { "type": "string", "description": "Display text." },
-        "served": { "type": "boolean", "description": "false when the cluster does not serve the kind; draw plain text." }
+        "served": { "type": "boolean", "description": "false when the cluster does not serve the kind; draw plain text." },
+        "health": { "$ref": "#/$defs/Health" }
       }
+    },
+    "Health": {
+      "type": "object", "description": "How the object is: the dot before its name in the list of its kind, and why. missing: it does not exist, drawn as a ring. Read by klados for the user; the template sees nothing of it.",
+      "required": ["level"], "additionalProperties": false,
+      "properties": { "level": { "enum": ["healthy", "progressing", "unhealthy", "missing"] }, "reason": { "type": "string" } }
     },
     "Draft": {
       "type": "object", "description": "createForm: the object that the inputs come to, for the create dialog. rev is the inputRev of the values it was made of; masked: values typed as sensitive stand as dots in it, so it can be read and not edited; error: why there is none.",
@@ -422,7 +428,7 @@
         "empty": { "$ref": "#/$defs/Empty" },
         "onRowClick": { "$ref": "#/$defs/Action" },
         "rowActions": { "type": "array", "items": { "$ref": "#/$defs/Action" }, "description": "Actions for each row; what reads the row (when, the effect, the confirmation) the host resolves per row on RunAction." },
-        "bulkActions": { "type": "array", "items": { "$ref": "#/$defs/Action" } }
+        "bulkActions": { "type": "array", "items": { "$ref": "#/$defs/Action" }, "description": "Actions for the selected rows. The host always asks before one: confirm says so, and its texts come with the question." }
       },
       "examples": [{ "t": "table", "k": "t", "source": "rows", "total": 1, "columns": [{ "id": "type", "label": "Type" }], "rows": [{ "k": "0", "cells": [{ "t": "text", "text": "Ready", "sort": "Ready" }] }] }]
     },
@@ -738,6 +744,7 @@
         "mutates": { "type": "boolean" }, "disabled": { "type": "boolean" }, "disabledReason": { "type": "string" }, "readOnly": { "type": "boolean" },
         "confirm": { "$ref": "#/$defs/Confirm" },
         "undo": { "type": "boolean", "description": "The host offers Undo after success." },
+        "then": { "$ref": "#/$defs/Action", "description": "What onSuccess runs after it. The answer to the first names it, by its k; it is no control of its own." },
         "target": { "$ref": "#/$defs/Ref" },
         "ref": { "$ref": "#/$defs/Ref" },
         "in": { "enum": ["drawer", "page"], "description": "open: where." },

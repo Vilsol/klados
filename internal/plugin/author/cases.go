@@ -577,7 +577,8 @@ type Action struct {
 	Key   string `json:"key"`
 	Label string `json:"label"`
 	Kind  string `json:"kind"`
-	// Row is the object of the view table's row that it was resolved for.
+	// Row is the object of the view table's row that it was resolved for, or for a
+	// bulk action the key of the row.
 	Row      string  `json:"row,omitempty"`
 	Mutates  bool    `json:"mutates,omitempty"`
 	Disabled string  `json:"disabled,omitempty"`
@@ -586,7 +587,9 @@ type Action struct {
 	Effect map[string]any `json:"effect,omitempty"`
 	// Success is what happens when it was done.
 	Success *ui.Success `json:"onSuccess,omitempty"`
-	Error   string      `json:"error,omitempty"`
+	// Then is what follows it, with the same click.
+	Then  *Action `json:"then,omitempty"`
+	Error string  `json:"error,omitempty"`
 }
 
 // Actions resolves every action that the panel shows, in the order of its model.
@@ -650,7 +653,26 @@ func (p *Panel) row(o map[string]any) *ui.Row {
 }
 
 func (p *Panel) resolve(ctx context.Context, a Action, row *ui.Row) Action {
-	r, err := ui.ResolveAction(ctx, p.Template, p.Dialog, p.bindings, a.Key, row)
+	f, err := ui.FindAction(ctx, p.Template, p.Dialog, p.bindings, a.Key)
+	var r *ui.ResolvedAction
+	switch {
+	case err != nil:
+	case f.Bulk() && row == nil:
+		// For the row that is meant, or the first that has it.
+		rows := f.Rows
+		if a.Row != "" {
+			rows = []string{a.Row}
+		}
+		err = errors.New("the table has no row to do it to")
+		for _, key := range rows {
+			if r, err = f.Resolve(ctx, key, nil); err == nil {
+				a.Row = key
+				break
+			}
+		}
+	default:
+		r, err = f.Resolve(ctx, "", row)
+	}
 	if err != nil {
 		a.Error = err.Error()
 		return a
@@ -677,8 +699,17 @@ func (p *Panel) resolve(ctx context.Context, a Action, row *ui.Row) Action {
 	if len(effect) > 0 {
 		a.Effect = effect
 	}
-	if s := r.Succeeded(ctx, nil); s.Toast != "" || s.Then != nil || len(s.Refresh) > 0 || s.Close || s.Stay {
+	done := r
+	if f.Bulk() {
+		if q, err := f.Asked(ctx, 1); err == nil {
+			done = q
+		}
+	}
+	if s := done.Succeeded(ctx, nil); s.Toast != "" || s.Then != nil || len(s.Refresh) > 0 || s.Close || s.Stay {
 		a.Success = &s
+	}
+	if r.Then != nil {
+		a.Then = new(p.resolve(ctx, Action{Key: r.Then.K, Row: a.Row}, row))
 	}
 	return a
 }
