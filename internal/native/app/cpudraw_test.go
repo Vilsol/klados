@@ -172,7 +172,9 @@ func BenchmarkCPURenderer(b *testing.B) {
 		step func(i int)
 	}{
 		{"scroll", func(i int) { r.list.T.ScrollBy([]float64{100, -100}[i/8%2], false) }},
-		{"pointer", func(i int) { r.w.EventFn(&gui.Event{Type: gui.EventMouseMove, MouseX: 1200, MouseY: float32(500 + i%8*36)}) }},
+		{"pointer", func(i int) {
+			r.w.EventFn(&gui.Event{Type: gui.EventMouseMove, MouseX: 1200, MouseY: float32(500 + i%8*36)})
+		}},
 		{"nothing", func(int) {}},
 	} {
 		b.Run(bench.name, func(b *testing.B) {
