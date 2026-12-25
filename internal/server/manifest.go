@@ -52,11 +52,12 @@ type draftPanel struct {
 	shown draftKey
 
 	// checks: it only says what is wrong with a text that is being written. text is the
-	// last one, looks counts the looks at it, marks are still to be said, and told were.
-	checks      bool
-	text        *panelDraftMessage
-	looks       int
-	marks, told *draftMarks
+	// last one, marks are still to be said, and told were. One look at it runs at a time,
+	// and again is whether there is a reason for another one since it began.
+	checks         bool
+	text           *panelDraftMessage
+	looking, again bool
+	marks, told    *draftMarks
 }
 
 type draftRequest struct {
@@ -216,11 +217,11 @@ func (p *draftPanel) open(ctx context.Context, s *Server, req draftRequest) {
 
 // look finds what is wrong with the text that is being written.
 func (p *draftPanel) look() {
-	if p.text == nil {
+	if p.again = p.looking; p.again || p.text == nil {
 		return
 	}
-	p.looks++
-	look, of := p.looks, *p.text
+	p.looking = true
+	of := *p.text
 	go func() {
 		out := &draftMarks{Seq: of.Seq, Marks: []draftMark{}}
 		wrong := p.d.Wrong(of.Text)
@@ -228,8 +229,11 @@ func (p *draftPanel) look() {
 			out.Marks = append(out.Marks, draftMark{Line: e.Line, Text: editor.Brief(e.Text)})
 		}
 		p.post(func() {
-			if look == p.looks && (p.told == nil || p.told.Seq != out.Seq || !slices.Equal(p.told.Marks, out.Marks)) {
+			if of.Seq == p.text.Seq && (p.told == nil || p.told.Seq != out.Seq || !slices.Equal(p.told.Marks, out.Marks)) {
 				p.marks, p.told = out, out
+			}
+			if p.looking = false; p.again {
+				p.look()
 			}
 		})
 	}()
