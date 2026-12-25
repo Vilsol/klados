@@ -1,4 +1,3 @@
 # Vulnerabilities that `mise run ci:vuln` lets pass, for as long as they have no fix
 # or klados cannot be hurt by them. A line is the number, the last day, and why:
 # after that day the check fails again.
-GO-2026-5841 2027-02-28 klauspost/compress 1.18.5: s2.NewDict reads out of bounds for a dictionary that begins with a number above 2^63. Those of klados begin with 0 (internal/realtime/store/pack.go). Goes with the next update of the module.

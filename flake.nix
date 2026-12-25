@@ -67,7 +67,7 @@
 
                 src = lib.cleanSource ./.;
 
-                vendorHash = "sha256-X8Ab34Emp3d32WrUVlqVULY99TkSFr35gwhK+zA0spA=";
+                vendorHash = "sha256-P7Ssi11x0VQ7R3pFqFYZ2aHutW9MlA9vdKYBBc26pW0=";
 
                 # Wails' webview2 package has Windows-only `//go:embed`
                 # directives that trip `go mod download`'s embed resolver on
@@ -226,7 +226,7 @@
                 };
                 modRoot = "internal/native";
 
-                vendorHash = "sha256-j8KBIUtZBok3N8kCdzWC2gP9kMA6OhvkneL+baStzS8=";
+                vendorHash = "sha256-yQflichTnt4dF/TQuOIgeLWk6GHJnoY6IUKY64ZzOtM=";
                 # gogui.sh takes go-gui and go-glyph from the module cache to patch them.
                 proxyVendor = true;
                 overrideModAttrs = _: { preBuild = ""; };
