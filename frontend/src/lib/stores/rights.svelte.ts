@@ -10,7 +10,12 @@ export interface RightsQuery {
   objects: {namespace: string; name: string}[];
   /** services.AppService.Refusal has their names. */
   actions: string[];
+  /** They are about to be done to all of the objects: also why not to some of them, and to which. */
+  some?: boolean;
 }
+
+/** What each action of realtime/bulk.ts takes: of how Bulk scales services.AppService.Refusal has another name. */
+export const BULK_RIGHTS = {delete: "delete", label: "label", annotate: "annotate", scale: "bulk-scale"};
 
 /** Any object, or a new one, of the namespaces that are selected. */
 export function inSelected(context: string): RightsQuery["objects"] {
@@ -59,7 +64,7 @@ export class Rights {
         const isNext = order.ask();
         let refusals: Record<string, string> = {};
         try {
-          refusals = (await GetRefusals(q.context, q.gvr, q.objects, q.actions)) ?? {};
+          refusals = (await GetRefusals(q.context, q.gvr, q.objects, q.actions, q.some)) ?? {};
         } catch {
           // Not known.
         }

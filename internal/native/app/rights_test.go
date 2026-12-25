@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/go-gui-org/go-gui/gui"
 	"github.com/go-gui-org/go-gui/gui/backend/soft"
 	authv1 "k8s.io/api/authorization/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime"
@@ -141,6 +143,22 @@ func TestRights_InAList(t *testing.T) {
 	testza.AssertLen(t, prod.Writes(), 0)
 }
 
+// Of many objects the question says beforehand which will be refused.
+func TestRights_OfSomeOfThem(t *testing.T) {
+	u, prod := limited(t, true)
+	rows := u.items()
+	mine := u.namespaceOf(rows[0])
+	theirs := slices.IndexFunc(rows, func(row string) bool { return u.namespaceOf(row) != mine })
+	prod.API.Restrict(&synthetic.Rules{Everywhere: []authv1.ResourceRule{mayDo("get list watch", "*")}, In: map[string][]authv1.ResourceRule{mine: {mayDo("*", "*")}}})
+	u.holding(gui.ModCtrl, "item", rows[0])
+	u.holding(gui.ModCtrl, "item", rows[theirs])
+	u.press("Delete")
+	u.sees("dialog", "Delete resources in prod")
+	u.sees("group", "The "+notLet[4:]+"delete pods in namespace "+u.namespaceOf(rows[theirs])+": 1 of these 2 objects will be refused")
+	u.wait("button", "Delete", "that is on", func(h thing) bool { return !h.hidden && !h.State.Has(gui.AccessStateDisabled) })
+	u.press("Escape")
+}
+
 // A dialog that was opened before the cluster answered says why it is no use.
 func TestRights_InAnOpenDialog(t *testing.T) {
 	u, prod := limited(t, true)
@@ -167,6 +185,16 @@ func TestRights_OfAShell(t *testing.T) {
 	testza.AssertEqual(t, 0, prod.Shells.Running())
 }
 
+func TestRights_OfALog(t *testing.T) {
+	u, prod := limited(t, true)
+	prod.API.Restrict(&synthetic.Rules{Everywhere: []authv1.ResourceRule{{Verbs: []string{"get", "list", "watch"}, APIGroups: []string{"*"}, Resources: []string{"pods", "events", "namespaces"}}}})
+	id := u.client.nth(pods, 0)
+	prod.Logs.Container(id.Namespace, id.Name, "app").Refuse(http.StatusForbidden, metav1.StatusReasonForbidden, "pods is forbidden")
+	u.client.sh.OpenObject(id)
+	u.click("tab", "Logs")
+	u.sees("group", "The "+notLet[4:]+"read the logs of pods in namespace "+id.Namespace)
+}
+
 // Read-only is the reason that comes first, and the cluster is not asked then.
 func TestRights_OfAReadOnlyCluster(t *testing.T) {
 	u, prod := limited(t, false)
@@ -182,7 +210,7 @@ func TestScreensOfRights(t *testing.T) {
 	}
 	for theme, th := range map[string]gui.Theme{"dark": look.ThemeDark, "light": look.ThemeLight} {
 		for _, width := range []int{1280, 700} {
-			u, _ := limited(t, true)
+			u, prod := limited(t, true)
 			_, err := soft.NewRenderer(u.w, 1)
 			testza.AssertNoError(t, err)
 			u.client.resize(width, 800)
@@ -201,6 +229,16 @@ func TestScreensOfRights(t *testing.T) {
 			u.clickWith(gui.MouseRight, "item", row)
 			shot("menu")
 			u.press("Escape")
+			theirs := u.namespaceOf(row)
+			rows := u.items()
+			mine := rows[slices.IndexFunc(rows, func(row string) bool { return u.namespaceOf(row) != theirs })]
+			prod.API.Restrict(&synthetic.Rules{Everywhere: []authv1.ResourceRule{mayDo("get list watch", "*")}, In: map[string][]authv1.ResourceRule{u.namespaceOf(mine): {mayDo("*", "*")}}})
+			u.holding(gui.ModCtrl, "item", row)
+			u.holding(gui.ModCtrl, "item", mine)
+			u.press("Delete")
+			u.sees("group", "The "+notLet[4:]+"delete pods in namespace "+theirs+": 1 of these 2 objects will be refused")
+			shot("some")
+			u.press("Escape", "Escape")
 			u.client.sh.OpenObject(u.client.nth(deployments, 0))
 			u.press("Alt+Enter")
 			u.reads("button", "Delete", notLet)

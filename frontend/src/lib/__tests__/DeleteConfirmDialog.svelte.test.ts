@@ -38,7 +38,7 @@ describe("DeleteConfirmDialog", () => {
     refusals.mockResolvedValueOnce({delete: "The cluster does not let you delete pods in namespace shop"});
     const onconfirm = open("core.v1.pods", "web-1", "shop");
     expect((await screen.findByRole("status")).textContent).toBe("The cluster does not let you delete pods in namespace shop");
-    expect(refusals).toHaveBeenCalledWith("kb", "core.v1.pods", [{namespace: "shop", name: "web-1"}], ["delete"]);
+    expect(refusals).toHaveBeenCalledWith("kb", "core.v1.pods", [{namespace: "shop", name: "web-1"}], ["delete"], undefined);
     expect(deleteButton().disabled).toBe(true);
     await fireEvent.submit(formOf(deleteButton()));
     expect(onconfirm).not.toHaveBeenCalled();

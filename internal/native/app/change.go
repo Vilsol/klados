@@ -179,6 +179,9 @@ func (a *App) changeQuestion(w *gui.Window, c *look.Colors, ch *shell.Change) []
 	if why := ch.Wrong(); why != "" {
 		return append(out, live(changeID+"wrong", why, c.Bad))
 	}
+	if why := ch.RefusedSome(); why != "" {
+		out = append(out, live(changeID+"some", why, c.Bad))
+	}
 	switch ch.Op {
 	case services.BulkDelete:
 		if !ch.Set() {

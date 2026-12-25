@@ -162,8 +162,9 @@ type Change struct {
 	s         *Shell
 	id        cluster.ContextID
 	gvr       string
-	table     *list.Table // nil on the page of an object
-	object    *Object     // nil in a list
+	names     []services.ObjectName // of Objects, once they were asked for
+	table     *list.Table           // nil on the page of an object
+	object    *Object               // nil in a list
 	goes      []services.Dependents
 	goesErr   error
 	asking    bool

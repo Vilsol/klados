@@ -13,6 +13,7 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/logs"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/logview"
 	"github.com/Vilsol/klados/internal/ui/podlogs"
@@ -161,7 +162,7 @@ func (p *logsPanel) open(ctx context.Context, b logsBackend, req logsRequest) {
 		p.view = podlogs.OpenWorkload(ctx, b, ref, kind+" "+req.Name, opt)
 	}
 	p.set = p.view.Set()
-	p.post(func() {})
+	b.follow(ctx, b.topics("cluster:"+req.Context+":permissions"), func() {}) // for Refused
 }
 
 // frame is what the browser does not know yet.
@@ -283,6 +284,10 @@ type logsBackend struct{ panelBackend }
 
 func (b logsBackend) WatchContexts(ctx context.Context, fn func([]cluster.KubeContext)) {
 	b.follow(ctx, b.topics("kubeconfigs:updated", "status:"+b.contextID+":connection", "status:"+b.contextID+":problem"), func() { fn(b.s.deps.Cluster.ListContexts()) })
+}
+
+func (b logsBackend) Refused(id cluster.ContextID, action, gvr string, objects ...services.ObjectName) string {
+	return b.s.deps.App.RefusalNow(string(id), action, gvr, objects...)
 }
 
 func (b logsBackend) WatchObject(ctx context.Context, ref realtime.ObjectRef, fn func(backend.Object)) {

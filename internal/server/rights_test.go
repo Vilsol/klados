@@ -77,6 +77,25 @@ func TestRefusals(t *testing.T) {
 	testza.AssertLen(t, ask(synthetic.GVRPods, in("", ""), "delete", "create"), 0, "some namespace may allow it")
 	testza.AssertLen(t, ask(synthetic.GVRPods, nil, "delete"), 0)
 
+	// Before something is done to all of them it is said of which they are refused.
+	some := func(gvr string, objects []*kladosv1.ObjectName) string {
+		t.Helper()
+		r, err := h.GetRefusals(ctx, &kladosv1.GetRefusalsRequest{Context: id, Gvr: gvr, Objects: objects, Actions: []string{"delete"}, Some: true})
+		testza.AssertNoError(t, err)
+		return r.GetRefusals()["delete"]
+	}
+	testza.AssertEqual(t, no+"delete pods in the namespaces ns-001 and ns-002: 3 of these 4 objects will be refused",
+		some(synthetic.GVRPods, append(in("p", "ns-001", "ns-002", "ns-003"), in("q", "ns-001")...)))
+	testza.AssertEqual(t, no+"delete pods in namespace ns-001: 500 of these 501 objects will be refused", some(synthetic.GVRPods, append(in("p", "ns-003"), many...)))
+	testza.AssertEqual(t, no+"delete pods in namespace ns-001", some(synthetic.GVRPods, in("p", "ns-001")), "all of them")
+	testza.AssertEqual(t, "", some(synthetic.GVRPods, in("p", "ns-003")))
+	testza.AssertEqual(t, "", some(synthetic.GVRPods, spread), "not known of so many namespaces")
+	api.Restrict(&synthetic.Rules{Everywhere: []authv1.ResourceRule{mayDo("get list watch", "*"), {Verbs: []string{"delete"}, APIGroups: []string{""}, Resources: []string{"pods"}, ResourceNames: []string{"mine"}}}})
+	testza.AssertNoError(t, deps.App.ClusterManager().Disconnect(id))
+	testza.AssertNoError(t, deps.App.ClusterManager().Connect(ctx, id))
+	testza.AssertEqual(t, no+"delete pods ns-001/a and ns-001/b: 2 of these 3 objects will be refused",
+		some(synthetic.GVRPods, append(in("a", "ns-001"), append(in("mine", "ns-001"), in("b", "ns-001")...)...)), "a role may name objects")
+
 	api.Restrict(&synthetic.Rules{NoReviews: true})
 	mgr := deps.App.ClusterManager()
 	testza.AssertNoError(t, mgr.Disconnect(id))

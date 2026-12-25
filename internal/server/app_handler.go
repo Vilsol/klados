@@ -90,7 +90,7 @@ func (h *AppHandler) GetRefusals(ctx context.Context, req *kladosv1.GetRefusalsR
 	for i, o := range req.GetObjects() {
 		objects[i] = services.ObjectName{Namespace: o.GetNamespace(), Name: o.GetName()}
 	}
-	return &kladosv1.GetRefusalsResponse{Refusals: h.svc.Refusals(ctx, req.GetContext(), req.GetGvr(), objects, req.GetActions())}, nil
+	return &kladosv1.GetRefusalsResponse{Refusals: h.svc.Refusals(ctx, req.GetContext(), req.GetGvr(), objects, req.GetActions(), req.GetSome())}, nil
 }
 
 func (h *AppHandler) GetCapabilities(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.GetCapabilitiesResponse, error) {
