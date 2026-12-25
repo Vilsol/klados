@@ -278,17 +278,18 @@ func (l *List) onHeadPress(ctx gui.EventCtx) {
 	now := time.Now()
 	if l.pressCol == col && now.Sub(l.pressed) < doubleClick {
 		l.pressCol = -1
-		l.T.Resize(col, l.natural(col))
+		l.T.Resize(l.T.Columns()[col].ID, l.natural(col))
 		l.version++
 		l.again(ctx.Window)
 		return
 	}
 	l.pressCol, l.pressed = col, now
 	l.drag = col
-	from, width := ctx.Event.MouseX+ctx.Layout.Shape.X, l.T.Spans()[col].W
+	id, from, width := l.T.Columns()[col].ID, ctx.Event.MouseX+ctx.Layout.Shape.X, l.T.Spans()[col].W
 	l.follow(ctx.Window, func(x, _ float32) {
 		if x != from {
-			l.T.Resize(col, width+x-from)
+			l.T.Resize(id, width+x-from)
+			l.drag = l.columnOf(id) // it may have moved, for want of room
 		}
 	}, func() { l.drag = -1 })
 }
