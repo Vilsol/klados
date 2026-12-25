@@ -137,6 +137,7 @@ func (d *wailsDesktop) OpenPanelWindow(panelID, title string) error {
 		Height: 500,
 		URL:    fmt.Sprintf("%s/?panel=%s&%s=%s", d.serverURL, url.QueryEscape(panelID), server.TokenParam, d.token),
 	})
+	fillsAny(win)
 
 	followPage(d.ctx, win, func() bool { return d.suppressed(panelID) })
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
@@ -324,6 +325,7 @@ func reopen(app *application.App, win *application.WebviewWindow, saved session.
 	for application.InvokeSyncWithResult(win.NativeWindow) == nil {
 		time.Sleep(time.Millisecond)
 	}
+	fillsAny(win)
 	screens := screensOf(app)
 	if x, y, ok := openedAt(saved, screens); ok {
 		win.SetPosition(x, y)
