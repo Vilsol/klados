@@ -14,6 +14,9 @@ export const applyManifestStore = {
     return context;
   },
   openDialog(opts: {context: string}) {
+    if (open) {
+      return; // it stays with its cluster, and with what was written for it
+    }
     context = opts.context;
     open = true;
   },

@@ -8,9 +8,13 @@ import (
 	"strings"
 	"testing"
 
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/MarvinJWendt/testza"
 	"github.com/gorilla/websocket"
 
+	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
+	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
@@ -28,7 +32,7 @@ type draftItem struct {
 	Answers           []struct{ Label, Off string }
 }
 
-// applier is what the Apply dialog of the web app does with the messages.
+// applier is what the dialogs of the web app that apply and create do with the messages.
 type applier struct {
 	*testing.T
 	svc  *boot.Services
@@ -41,6 +45,7 @@ type applier struct {
 		Stage, Trouble, Title, Summary, Send, Off, Why, Others, Untried, Filled string
 		Complete                                                                bool
 	}
+	made  *struct{ GVR, Namespace, Name, Says string }
 	order []int
 	items map[int]draftItem
 	shown struct {
@@ -68,15 +73,20 @@ func newApplier(t *testing.T) *applier {
 	return a
 }
 
-// check begins with a text, on a connection of its own.
+// check begins with a text to be applied, on a connection of its own.
 func (a *applier) check(text string) {
+	a.Helper()
+	a.checkTo(false, text)
+}
+
+func (a *applier) checkTo(create bool, text string) {
 	a.Helper()
 	conn, _, err := websocket.DefaultDialer.Dial(fmt.Sprintf("ws://127.0.0.1:%d/ws/manifest", a.port), nil)
 	testza.AssertNoError(a.T, err)
 	a.Cleanup(func() { _ = conn.Close() })
-	a.conn, a.seq, a.order, a.items = conn, 0, nil, map[int]draftItem{}
+	a.conn, a.seq, a.order, a.items, a.made = conn, 0, nil, map[int]draftItem{}, nil
 	a.page.Stage = ""
-	a.say(map[string]any{"context": a.c.ID, "namespace": "ns-000", "text": text})
+	a.say(map[string]any{"context": a.c.ID, "namespace": "ns-000", "text": text, "create": create})
 	a.until(func() bool { return a.page.Stage == "asking" || a.page.Stage == "writing" })
 }
 
@@ -94,10 +104,15 @@ func (a *applier) until(is func() bool) {
 			Order []int
 			Items []draftItem
 			Shown json.RawMessage
+			Made  *struct{ GVR, Namespace, Name, Says string }
 		}
 		testza.AssertNoError(a.T, a.conn.ReadJSON(&f))
 		testza.AssertEqual(a.T, a.seq+1, f.Seq)
 		a.seq = f.Seq
+		if f.Made != nil {
+			testza.AssertNil(a.T, a.made, "said twice")
+			a.made = f.Made
+		}
 		if f.Page != nil {
 			stage := a.page.Stage
 			a.page = struct {
@@ -249,6 +264,79 @@ func TestManifest_BrowserGoes(t *testing.T) {
 	says := a.says()
 	slices.Sort(says)
 	testza.AssertEqual(t, []string{"+ ConfigMap ns-000/two would be created", "= ConfigMap ns-000/one stays as it is"}, says)
+}
+
+const aSecret = "{apiVersion: v1, kind: Secret, metadata: {name: one}, stringData: {password: hush}}\n"
+
+// The dialog that creates has the same Drafts, which make an object and change none.
+func TestManifest_Create(t *testing.T) {
+	a := newApplier(t)
+	const secrets = "/api/v1/namespaces/ns-000/secrets"
+	a.checkTo(true, aSecret)
+	testza.AssertEqual(t, []string{"+ Secret ns-000/one would be created"}, a.says())
+	testza.AssertEqual(t, "Create 1 object in prod?", a.page.Title)
+	testza.AssertEqual(t, []string{"POST " + secrets + " (dry run)"}, a.c.Tries())
+	testza.AssertLen(t, a.c.Writes(), 0)
+	a.sent()
+	testza.AssertEqual(t, "{core.v1.secrets ns-000 one Created Secret ns-000/one}", fmt.Sprint(*a.made))
+	testza.AssertTrue(t, a.page.Complete)
+	a.say(map[string]any{"type": "send", "seq": a.seq})
+
+	// One that is there is refused, and stays as it is; the others can still be made.
+	a.checkTo(true, aSecret+"---\n"+twoMaps)
+	testza.AssertContains(t, a.says()[0], "× Secret ns-000/one is left out: ")
+	testza.AssertContains(t, a.says()[0], "already exists")
+	testza.AssertEqual(t, "Create 2 objects", a.page.Send)
+	a.sent()
+	testza.AssertNil(t, a.made)
+	testza.AssertEqual(t, "2 created, 1 refused", a.page.Summary)
+	const maps = "POST /api/v1/namespaces/ns-000/configmaps"
+	testza.AssertEqual(t, []string{"POST " + secrets, maps, maps}, a.c.Writes())
+}
+
+// Whoever creates on a read-only cluster sees all but the end.
+func TestManifest_CreateReadOnly(t *testing.T) {
+	a := newApplier(t)
+	testza.AssertNoError(t, a.svc.App.SetReadOnly(t.Context(), true))
+	a.checkTo(true, aSecret)
+	testza.AssertEqual(t, []string{"+ Secret ns-000/one would be created"}, a.says())
+	testza.AssertEqual(t, "Nothing can be sent: cluster prod is read-only in your settings.", a.page.Why)
+	a.say(map[string]any{"type": "send", "seq": a.seq})
+	a.say(map[string]any{"type": "show", "id": 0})
+	a.until(func() bool { return a.shown.Diff != "" })
+	testza.AssertEqual(t, "asking", a.page.Stage)
+	testza.AssertLen(t, a.c.Writes(), 0)
+}
+
+// A creation without an answer is not sent again, and the next check says what became of it.
+func TestManifest_CreateUnsure(t *testing.T) {
+	a := newApplier(t)
+	a.checkTo(true, twoMaps)
+	held, release := a.c.Hold(func(r *http.Request) bool { return r.Method == http.MethodPost && r.URL.Query().Get("dryRun") == "" })
+	a.say(map[string]any{"type": "send", "seq": a.seq})
+	<-held
+	defer release()
+	a.c.Net.Refuse()
+	a.until(func() bool { return a.page.Stage == "done" })
+	testza.AssertContains(t, a.says()[0], "! ConfigMap ns-000/one it is not known whether it took effect: ")
+	testza.AssertEqual(t, "1 uncertain, 1 not sent", a.page.Summary)
+	testza.AssertNil(t, a.made)
+	testza.AssertFalse(t, a.page.Complete)
+}
+
+// A template comes with its kind and the namespace, where it has none of its own.
+func TestTemplates(t *testing.T) {
+	a := newApplier(t)
+	c := kladosv1connect.NewResourceServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, fmt.Sprintf("http://127.0.0.1:%d", a.port))))
+	first := func(gvr string) string {
+		r, err := c.GetTemplates(t.Context(), &kladosv1.GetTemplatesRequest{Context: string(a.c.ID), Gvr: gvr, Namespace: "shop"})
+		testza.AssertNoError(t, err)
+		var all []struct{ Content string }
+		testza.AssertNoError(t, json.Unmarshal(r.GetResultJson(), &all))
+		return all[0].Content
+	}
+	testza.AssertContains(t, first("core.v1.pods"), "\n  namespace: shop\n")
+	testza.AssertNotContains(t, first("core.v1.nodes"), "namespace")
 }
 
 func TestManifest_Unreadable(t *testing.T) {

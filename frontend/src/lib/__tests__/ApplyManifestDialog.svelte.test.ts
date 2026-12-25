@@ -84,7 +84,7 @@ describe("ApplyManifestDialog", () => {
     await settle();
     expect(Socket.all).toHaveLength(1);
     expect(Socket.last.url).toMatch(/\/ws\/manifest$/);
-    expect(Socket.last.sent).toEqual([{context: "test-ctx", namespace: "shop", text: YAML}]);
+    expect(Socket.last.sent).toEqual([{context: "test-ctx", namespace: "shop", text: YAML, create: false}]);
   });
 
   it("takes the namespace that is chosen in its own cluster, and default where that is not one", async () => {

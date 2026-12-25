@@ -146,7 +146,7 @@ func (k *known) items(docs []yamledit.Doc) (out []*Item, wrong []yamledit.Error)
 		id := item.GVR + " " + item.Namespace + "/" + item.Name
 		switch {
 		case why != "" || item.GVR == "":
-		case seen[id] != 0:
+		case seen[id] != 0 && !item.unnamed:
 			why = fmt.Sprintf("it is the same object as that of line %d", seen[id])
 		case item.Namespace != "" && made[item.Namespace] && !k.namespaces[item.Namespace]:
 			item.Trial.Untried = cmp.Or(item.Trial.Untried, "its namespace is made with it")
@@ -190,7 +190,7 @@ func (k *known) item(doc *yamledit.Doc, made map[backend.KindName]backend.Kind) 
 	u := unstructured.Unstructured{Object: doc.Object}
 	item = &Item{Kind: u.GetKind(), Name: u.GetName(), Namespace: u.GetNamespace(), Line: doc.Line, object: doc.Object, sends: doc.Object, doc: doc}
 	if item.Name == "" && k.create {
-		item.Name = u.GetGenerateName()
+		item.Name, item.unnamed = u.GetGenerateName(), true
 	}
 	switch {
 	case u.GetAPIVersion() == "":
@@ -256,9 +256,9 @@ func (d *Draft) lint(t string) ([]editor.Diagnostic, error) {
 
 var firstName = regexp.MustCompile(`(?m)^( +)name:.*\n`)
 
-// filled is a template with what is known of the object: its kind, where the
+// Filled is a template with what is known of the object: its kind, where the
 // template does not have it, and its namespace, below its name.
-func filled(content string, kind backend.Kind, namespace string) string {
+func Filled(content string, kind backend.Kind, namespace string) string {
 	content = strings.Replace(content, `apiVersion: ""`, "apiVersion: "+apiVersionOf(kind.GVR), 1)
 	content = strings.Replace(content, `kind: ""`, "kind: "+kind.Kind, 1)
 	if !kind.Namespaced || strings.Contains(content, "namespace:") {

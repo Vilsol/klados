@@ -283,7 +283,7 @@ func TestServiceMethods_EveryOneIsClassified(t *testing.T) {
 
 // hasRPC: the actions of Helm are commands of a template, and Bulk.Run is POST /bulk/{op}.
 func hasRPC(method string) bool {
-	return !strings.HasPrefix(method, "HelmService.") && !slices.Contains([]string{"Bulk.Run", "ExecService.OpenShell", "ResourceService.ApplyObject"}, method)
+	return !strings.HasPrefix(method, "HelmService.") && !slices.Contains([]string{"Bulk.Run", "ExecService.OpenShell", "ResourceService.ApplyObject", "ResourceService.CreateResource"}, method)
 }
 
 func procedureOf(method string) string {

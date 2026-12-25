@@ -119,7 +119,7 @@ func (a *App) openDraft(w *gui.Window, create bool, kind backend.Kind) {
 				f.text.Recheck(w)
 			}
 		},
-		Made: func(items []*manifest.Item) { f.made(w, items) },
+		Made: func(i *manifest.Item) { f.made(w, i) },
 	})
 	f.text = text.New(f.m.Session, text.Options{ID: draftText, Label: f.title(), Help: f.m.Help(), OnEdit: w.InvalidateLayout, Open: a.openLink, Say: func(what string) {
 		f.m.Trouble = what
@@ -242,14 +242,13 @@ func (f *draft) focus(w *gui.Window) {
 }
 
 // made opens the object that was created.
-func (f *draft) made(w *gui.Window, items []*manifest.Item) {
-	if !f.m.Create() || len(items) != 1 || f.leaves != nil {
+func (f *draft) made(w *gui.Window, i *manifest.Item) {
+	if f.leaves != nil {
 		return
 	}
-	i := items[0]
 	f.close(w)
 	f.a.sh.OpenObject(shell.ObjectID{GVR: i.GVR, Namespace: i.Namespace, Name: i.Name})
-	f.a.sh.Say("Created " + i.Title())
+	f.a.sh.Say(i.Told())
 }
 
 // submit is what Ctrl+Enter does, nil for nothing. It never sends anything.
