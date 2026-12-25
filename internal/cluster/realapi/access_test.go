@@ -6,6 +6,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -44,8 +45,11 @@ func TestAccessGrantedMeanwhile(t *testing.T) {
 		return v, release
 	}
 	v, release := open()
-	a.eventually("the refusal", func() bool { return v.Status().State == realtime.StateForbidden })
-	testza.AssertContains(t, v.Status().Message, "No permission")
+	// Until klados has made something of it, the message is the API server's.
+	a.eventually("the refusal", func() bool {
+		s := v.Status()
+		return s.State == realtime.StateForbidden && strings.Contains(s.Message, "No permission")
+	})
 	release()
 	a.allow(ns, []string{"pods"}, "list", "watch")
 	a.eventually("the list", func() bool {

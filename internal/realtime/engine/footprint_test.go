@@ -31,13 +31,18 @@ func TestFootprintOfAPod(t *testing.T) {
 	liveBefore, allocatedBefore := memory()
 	st, release, err := s.eng.Stores.Acquire(context.Background(), realtime.SourceKey{Context: "fake", GVR: synthetic.GVRPods})
 	testza.AssertNoError(t, err)
-	testenv.Eventually(t, "loaded", func() bool { return st.Status().State == realtime.StateLive })
+	// However long it takes on a busy machine: only a load that stands still has failed.
+	live, records := func() bool { return st.Status().State == realtime.StateLive }, func() int { return s.eng.Cache.Stats().Records }
+	for !live() {
+		seen := records()
+		testenv.Eventually(t, "the load to go on", func() bool { return live() || records() > seen })
+	}
 	_, allocated := memory()
-	testza.AssertEqual(t, pods, s.eng.Cache.Stats().Records)
+	testza.AssertEqual(t, pods, records())
 	runtime.GC()
 	runtime.GC()
-	live, _ := memory()
-	perPod, garbage := (live-liveBefore)/pods, (allocated-allocatedBefore)/pods
+	liveAfter, _ := memory()
+	perPod, garbage := (liveAfter-liveBefore)/pods, (allocated-allocatedBefore)/pods
 	t.Logf("%d bytes a pod, %d allocated", perPod, garbage)
 	testza.AssertTrue(t, perPod < 3000, "%d bytes a pod", perPod)
 	testza.AssertTrue(t, garbage < 70_000, "%d bytes allocated for a pod", garbage)
@@ -45,5 +50,5 @@ func TestFootprintOfAPod(t *testing.T) {
 	release()
 	st = nil
 	s.eng.Cache.SetBudget(1)
-	testenv.Eventually(t, "memory is back", func() bool { now, _ := memory(); return now-liveBefore < (live-liveBefore)/4 })
+	testenv.Eventually(t, "memory is back", func() bool { now, _ := memory(); return now-liveBefore < (liveAfter-liveBefore)/4 })
 }
