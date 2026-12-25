@@ -12,6 +12,8 @@ import (
 	"github.com/Vilsol/slox"
 	"github.com/fsnotify/fsnotify"
 	"github.com/sasha-s/go-deadlock"
+
+	"github.com/Vilsol/klados/internal/caught"
 )
 
 // PluginWatcher watches plugin directories for changes and triggers reloads
@@ -102,7 +104,7 @@ func (w *PluginWatcher) Unwatch(pluginDir string) {
 
 // Start begins watching for events in a background goroutine.
 func (w *PluginWatcher) Start() {
-	go w.loop()
+	go caught.Loop(w.ctx, "following the plugins folder", w.loop)
 }
 
 // Stop shuts down the watcher and cancels pending reloads.
@@ -236,6 +238,7 @@ func (w *PluginWatcher) soon(name string, fn func()) {
 		}
 		w.mu.Unlock()
 		if current {
+			defer caught.Panic(w.ctx, "loading what changed in the plugins folder", nil)
 			fn()
 		}
 	})

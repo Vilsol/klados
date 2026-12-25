@@ -4,14 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/Vilsol/slox"
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/list"
@@ -210,7 +209,7 @@ func (p *slotPanel) guarded(what func()) {
 	defer func() {
 		if r := recover(); r != nil {
 			if p.broken == nil {
-				slox.Error(p.a.ctx, "drawing a plugin's template failed", "plugin", p.e.Plugin, "slot", p.e.Slot.Slot, "id", p.e.ID, "panic", r, "stack", string(debug.Stack()))
+				caught.Log(p.a.ctx, "drawing "+p.e.ID+" of the plugin "+p.e.Plugin+" at "+p.e.Slot.Slot, r)
 			}
 			p.broken = errors.New("klados could not draw it")
 		}

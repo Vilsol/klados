@@ -345,24 +345,29 @@ func (m *member) Sums(reqs []realtime.SumRequest) []realtime.SumResult {
 func (m *member) read(keys []tallyKey, fn func(i int, t *tally)) {
 	f := m.fam
 	now := time.Now()
-	f.mu.RLock()
-	missing := slices.ContainsFunc(keys, func(k tallyKey) bool { return (*m.talliesOf(k))[k] == nil })
+	missing := func() bool {
+		f.mu.RLock()
+		defer f.mu.RUnlock()
+		return slices.ContainsFunc(keys, func(k tallyKey) bool { return (*m.talliesOf(k))[k] == nil })
+	}()
 	if missing {
 		// The first request scans the rows once, on every core and under the
 		// write lock (readers wait for it, once); the family goroutine keeps
 		// the tally current from then on.
-		f.mu.RUnlock()
-		f.mu.Lock()
-		for _, k := range keys {
-			if ts := m.talliesOf(k); (*ts)[k] == nil {
-				t := m.tally(k, f.base, m.order())
-				t.lastRead.Store(now.UnixNano())
-				ts.insert(t)
+		func() {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			for _, k := range keys {
+				if ts := m.talliesOf(k); (*ts)[k] == nil {
+					t := m.tally(k, f.base, m.order())
+					t.lastRead.Store(now.UnixNano())
+					ts.insert(t)
+				}
 			}
-		}
-		f.mu.Unlock()
-		f.mu.RLock()
+		}()
 	}
+	f.mu.RLock()
+	defer f.mu.RUnlock()
 	for i, k := range keys {
 		t := (*m.talliesOf(k))[k]
 		if t == nil {
@@ -373,7 +378,6 @@ func (m *member) read(keys []tallyKey, fn func(i int, t *tally)) {
 		t.missed.Store(0)
 		fn(i, t)
 	}
-	f.mu.RUnlock()
 	if f.d != nil {
 		f.logf("rt.view.facets", "member", m.key, "requests", len(keys), "computed", missing, "facets_ms", realtime.Ms(time.Since(now)))
 	}

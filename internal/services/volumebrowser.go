@@ -9,6 +9,7 @@ import (
 
 	"github.com/Vilsol/slox"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/volumebrowser"
@@ -253,6 +254,7 @@ func (s *VolumeBrowserService) OnClusterConnected(contextName string) {
 		return
 	}
 	go func() {
+		defer caught.Panic(s.ctx, "looking for the pods of volumes that were left", nil)
 		dtos, err := s.runOrphanScan(contextName)
 		if err != nil {
 			return

@@ -14,6 +14,7 @@ import (
 	"github.com/Vilsol/slox"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
@@ -114,6 +115,7 @@ type Store struct {
 	singleRefused bool
 	begun         bool
 	statusDirty   atomic.Bool
+	lacks         atomic.Bool // an object, which could not be read
 	stepsStarted  time.Time
 	frozenWM      uint64
 	tombWM        uint64
@@ -379,18 +381,46 @@ func (st *Store) worker(in chan job, ws *workerStats) {
 			if j.step.partial != nil {
 				pack = &metadata
 			}
-			j.rec = build(st.key, gr, j.obj, proj.Columns(gvr), proj, j.step.partial, intern, pack, ws)
-			j.rec.Epoch = epoch
+			// A nil Record still goes on: the committer waits for its number.
+			j.rec = st.contained(func() *realtime.Record {
+				return build(st.key, gr, j.obj, proj.Columns(gvr), proj, j.step.partial, intern, pack, ws)
+			})
+			if j.rec != nil {
+				j.rec.Epoch = epoch
+			}
 			j.obj = nil
 		case jobReproject:
-			// A nil Record still goes on: the committer waits for its number.
-			j.rec = st.reprojected(j.base, j.full, j.step.partial, intern, plans)
+			j.rec = st.contained(func() *realtime.Record {
+				return st.reprojected(j.base, j.full, j.step.partial, intern, plans)
+			})
 		}
 		select {
 		case st.commitCh <- j:
 		case <-st.quit:
 			return
 		}
+	}
+}
+
+// contained is the Record that fn makes of an object, or nil if it panics: the
+// others go on, and the status says that one is missing. What the committer does to
+// the index has no such net: half a change of that would show and count wrong rows.
+func (st *Store) contained(fn func() *realtime.Record) (rec *realtime.Record) {
+	defer caught.Panic(st.parent.ctx, "reading an object of a list", st.lacking)
+	return fn()
+}
+
+// honest is s with a word about that, which a View shows as StatePartial.
+func (st *Store) honest(s realtime.Status) realtime.Status {
+	if st.lacks.Load() && s.State == realtime.StateLive {
+		s.Message = "Not every object is here: " + caught.Err.Error()
+	}
+	return s
+}
+
+func (st *Store) lacking(error) {
+	if !st.lacks.Swap(true) {
+		go st.barrier(func(t *tx) { t.setStatus(st.status) })
 	}
 }
 
@@ -515,6 +545,7 @@ func (t *tx) account(old, new *realtime.Record) {
 
 func (t *tx) setStatus(s realtime.Status) {
 	st := t.st
+	s = st.honest(s)
 	st.finalizeLocked()
 	if s.Since.IsZero() {
 		s.Since = time.Now()
@@ -649,7 +680,9 @@ func (st *Store) commitLoop() {
 				continue
 			}
 			for p.rec.Columns != cols {
-				rec := st.recompute(p.rec, cols, p.step.partial, intern, plans)
+				rec := st.contained(func() *realtime.Record {
+					return st.recompute(p.rec, cols, p.step.partial, intern, plans)
+				})
 				if rec == nil {
 					break
 				}
@@ -717,7 +750,7 @@ func (st *Store) commitLoop() {
 func (st *Store) apply(t *tx, j *job) {
 	switch j.kind {
 	case jobUpsert:
-		if j.step.dead.Load() {
+		if j.step.dead.Load() || j.rec == nil {
 			return
 		}
 		if st.multi {

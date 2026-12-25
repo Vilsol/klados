@@ -87,7 +87,7 @@ func TestDecodeListKeepsArrivalOrder(t *testing.T) {
 type apiConn struct{ api source.API }
 
 func (c apiConn) API(realtime.SourceKey) (source.API, error) { return c.api, nil }
-func (apiConn) Changed(string) <-chan struct{}                { return nil }
+func (apiConn) Changed(string) <-chan struct{}               { return nil }
 
 // The first load of a kind is committed in the order the server listed it,
 // through the parallel list decode and the Store's parallel ingest workers.

@@ -16,6 +16,7 @@ import (
 	"github.com/Vilsol/slox"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
 )
@@ -602,7 +603,7 @@ func (p *Projector) project(contextName, gvr string, cols *realtime.ColumnSet, o
 	cells = make([]realtime.Cell, len(cols.IDs))
 	defer func() {
 		if r := recover(); r != nil {
-			p.logs.once("panic|"+gvr, "projection panicked", "gvr", gvr, "panic", fmt.Sprint(r))
+			caught.Log(p.ctx, "computing the cells of "+gvr, r)
 			for i := range cells {
 				cells[i] = realtime.StateCell(realtime.CellError)
 			}
@@ -701,7 +702,7 @@ func (p *Projector) enrich(contextName, gvr string, obj *unstructured.Unstructur
 func (p *Projector) guard(gvr string, en resource.Enricher, fn func() error) {
 	defer func() {
 		if r := recover(); r != nil {
-			p.logs.once(fmt.Sprintf("enricher-panic|%s|%T", gvr, en), "enricher panicked", "gvr", gvr, "enricher", fmt.Sprintf("%T", en), "panic", fmt.Sprint(r))
+			caught.Log(p.ctx, fmt.Sprintf("%T of %s", en, gvr), r)
 		}
 	}()
 	if err := fn(); err != nil {

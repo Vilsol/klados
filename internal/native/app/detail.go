@@ -439,7 +439,7 @@ func (a *App) tabView(w *gui.Window, t tab, width float32) gui.View {
 	case *volumeTab:
 		t.width = width
 	}
-	return t.View(w)
+	return gui.State[safety](w).part(a.partOf(t), func() gui.View { return t.View(w) })
 }
 
 // focusFrom gives t the keyboard after this frame, if it is still at the pane then.

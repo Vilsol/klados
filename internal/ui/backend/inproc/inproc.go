@@ -12,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/json"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/plugin/ui/panel"
@@ -97,9 +98,9 @@ func New(svc *boot.Services, post backend.Post) *Backend {
 		b.saved.Namespaces[cluster.ContextID(id)] = namespaces
 	}
 	b.connections = newConnections(b, svc.Cluster)
-	b.spawn(b.connections.run)
-	b.spawn(func() { b.saves.run(b.ctx) })
-	b.spawn(func() { b.keepForwards(b.ctx) })
+	b.spawn(func() { caught.Loop(b.ctx, "following the connections", b.connections.run) })
+	b.spawn(func() { caught.Loop(b.ctx, "saving what is open", func() { b.saves.run(b.ctx) }) })
+	b.spawn(func() { caught.Loop(b.ctx, "keeping the port-forwards", func() { b.keepForwards(b.ctx) }) })
 	return b
 }
 
@@ -124,7 +125,10 @@ func (b *Backend) spawn(fn func()) bool {
 	if b.closed {
 		return false
 	}
-	b.wg.Go(fn)
+	b.wg.Go(func() {
+		defer caught.Panic(b.ctx, "reading or changing something for a page", nil)
+		fn()
+	})
 	return true
 }
 

@@ -6,6 +6,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/editor"
@@ -165,7 +166,10 @@ func (p *textPanel) look() {
 	p.looking = true
 	q, help, lint := *p.text, p.help, p.lint
 	go func() {
-		q.Answer = q.Of(help, lint)
+		func() {
+			defer caught.Panic(context.Background(), "checking a text", nil)
+			q.Answer = q.Of(help, lint)
+		}()
 		p.post(func() {
 			if q.Seq == p.text.Seq && (p.told == nil || p.told.Seq != q.Seq || !slices.Equal(p.told.Marks, q.Marks)) {
 				p.marks, p.told = &q, &q

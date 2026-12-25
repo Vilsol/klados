@@ -878,7 +878,7 @@ func (t *tx) refresh(force bool) {
 	if !st.multi || st.refused.Load() {
 		return
 	}
-	s := st.computeStatus()
+	s := st.honest(st.computeStatus())
 	prev := st.status
 	a, b := s, prev
 	a.Details.Pending, a.Details.Loaded, b.Details.Pending, b.Details.Loaded = 0, 0, 0, 0

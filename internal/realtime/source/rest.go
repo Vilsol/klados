@@ -19,6 +19,7 @@ import (
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/objectjson"
 )
@@ -255,20 +256,26 @@ func decodeItems(dec *json.Decoder, r io.Reader, apiVersion, kind *string, each 
 		raw  []byte
 		done chan *unstructured.Unstructured
 	}
+	const where = "reading a list of a cluster"
 	raws := make(chan item, decodeQueue)
 	used := make(chan []byte, decodeQueue)
 	ordered := make(chan chan *unstructured.Unstructured, decodeQueue)
 	var failed atomic.Pointer[error]
+	fail := func(err error) { failed.CompareAndSwap(nil, &err) }
 	var workers sync.WaitGroup
 	for range decodeWorkers {
 		workers.Go(func() {
 			var t time.Time
 			var objects objectjson.Decoder
+			decode := func(raw []byte) (m map[string]any, err error) {
+				defer caught.Panic(context.Background(), where, fail)
+				return objects.Object(raw)
+			}
 			for it := range raws {
 				if st != nil {
 					t = time.Now()
 				}
-				m, err := objects.Object(it.raw)
+				m, err := decode(it.raw)
 				if cap(it.raw) <= 64<<10 {
 					select {
 					case used <- it.raw:
@@ -283,6 +290,10 @@ func decodeItems(dec *json.Decoder, r io.Reader, apiVersion, kind *string, each 
 					it.done <- nil
 					continue
 				}
+				if m == nil {
+					it.done <- nil // failed has why
+					continue
+				}
 				it.done <- &unstructured.Unstructured{Object: m}
 			}
 		})
@@ -290,6 +301,10 @@ func decodeItems(dec *json.Decoder, r io.Reader, apiVersion, kind *string, each 
 	consumed := make(chan struct{})
 	go func() {
 		defer close(consumed)
+		each := func(u *unstructured.Unstructured) {
+			defer caught.Panic(context.Background(), where, fail)
+			each(u)
+		}
 		for done := range ordered {
 			u := <-done
 			if u == nil || failed.Load() != nil {

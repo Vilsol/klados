@@ -8,6 +8,7 @@ import (
 
 	"github.com/Vilsol/slox"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
@@ -82,7 +83,7 @@ func (o *Objects) Watch(ctx context.Context, ref realtime.ObjectRef, need realti
 			"covering_state", state, "covering_has_object", has, "dedicated", dedicated, "why", why,
 			"watch_ms", realtime.Ms(time.Since(start)))
 	}
-	go w.run()
+	go caught.Loop(ctx, "following an object", w.run)
 	var once sync.Once
 	return w, func() {
 		once.Do(func() {

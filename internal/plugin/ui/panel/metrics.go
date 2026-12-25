@@ -12,6 +12,7 @@ import (
 
 	"github.com/Vilsol/slox"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/metrics"
 	"github.com/Vilsol/klados/internal/plugin/ui"
@@ -96,19 +97,21 @@ type metricHold struct {
 // locked runs fn, plans what comes next on the meter that it gives, and tells the
 // panels whose answers changed.
 func (ms *meters) locked(fn func() *meter) {
-	ms.mu.Lock()
-	t := fn()
-	ms.plan(t, time.Now())
 	var tell []func()
-	for _, x := range t.asked {
-		if x.changed {
-			x.changed = false
-			for h := range x.holds {
-				tell = append(tell, h.changed)
+	func() {
+		ms.mu.Lock()
+		defer ms.mu.Unlock()
+		t := fn()
+		ms.plan(t, time.Now())
+		for _, x := range t.asked {
+			if x.changed {
+				x.changed = false
+				for h := range x.holds {
+					tell = append(tell, h.changed)
+				}
 			}
 		}
-	}
-	ms.mu.Unlock()
+	}()
 	for _, fn := range tell {
 		fn()
 	}
@@ -356,7 +359,9 @@ func (ms *meters) ask(t *meter, x *metric) {
 	t.running++
 	start, facts := time.Now(), t.facts
 	ms.m.wg.Go(func() {
-		series, err := ms.m.cfg.Metrics.AskMetrics(ms.m.ctx, x.q, metrics.Bounds{Time: queryTime, Series: x.q.MostSeries(), Bytes: queryBytes})
+		series, err := caught.Do(ms.m.ctx, "asking for metrics", func() ([]metrics.TimeSeries, error) {
+			return ms.m.cfg.Metrics.AskMetrics(ms.m.ctx, x.q, metrics.Bounds{Time: queryTime, Series: x.q.MostSeries(), Bytes: queryBytes})
+		})
 		took := time.Since(start)
 		slox.Debug(ms.m.ctx, "plugin asked for metrics", "plugin", t.key.plugin, "context", t.key.context, "minutes", x.q.Minutes, "took", took, "series", len(series), "failed", err != nil)
 		ms.locked(func() *meter {

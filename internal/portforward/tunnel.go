@@ -14,6 +14,7 @@ import (
 	"k8s.io/client-go/tools/portforward"
 	"k8s.io/client-go/transport/spdy"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/podstream"
 )
@@ -62,6 +63,7 @@ func defaultRunTunnel(ctx context.Context, conn *cluster.Connection, namespace, 
 	}
 
 	go func() {
+		defer caught.Panic(ctx, "opening a port-forward", nil)
 		select {
 		case <-readyCh:
 		case <-done:

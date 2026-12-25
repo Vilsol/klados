@@ -10,6 +10,8 @@ import (
 	"github.com/Vilsol/slox"
 	"github.com/fsnotify/fsnotify"
 	"k8s.io/client-go/tools/clientcmd"
+
+	"github.com/Vilsol/klados/internal/caught"
 )
 
 // kubeconfigDebounce coalesces the write bursts most tools produce when
@@ -44,6 +46,7 @@ func (m *Manager) WatchKubeconfigs(ctx context.Context, importsDir string, extra
 
 	go func() {
 		defer w.Close()
+		defer caught.Panic(ctx, "following the kubeconfigs", nil)
 		var debounce *time.Timer
 		defer func() {
 			if debounce != nil {
@@ -68,6 +71,7 @@ func (m *Manager) WatchKubeconfigs(ctx context.Context, importsDir string, extra
 					debounce.Stop()
 				}
 				debounce = time.AfterFunc(kubeconfigDebounce, func() {
+					defer caught.Panic(ctx, "reading the kubeconfigs", nil)
 					m.awaitRewrite(extraPaths(), func() bool {
 						select {
 						case <-ctx.Done():

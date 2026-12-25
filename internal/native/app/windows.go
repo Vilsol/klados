@@ -26,6 +26,7 @@ const (
 // the main window.
 type popped struct {
 	a        *App
+	net      *safety
 	t        *bottomTab
 	w        *gui.Window // nil until it is open
 	question *question
@@ -110,13 +111,13 @@ func (a *App) popOut(w *gui.Window) {
 		a.toBottom(w)
 	}
 	t := a.bottom.On()
-	p := &popped{a: a, t: t, entering: true}
+	p := &popped{a: a, net: a.newNet(), t: t, entering: true}
 	a.popped = append(a.popped, p)
 	a.takeOut(w, t, false)
-	w.App().OpenWindow(gui.WindowCfg{
+	w.App().OpenWindow(p.net.contain(gui.WindowCfg{
 		Title: t.what + " of " + t.ref.Name + ", " + a.clusterOf(t) + ". " + a.title, WMClass: ID, Width: popWidth, Height: popHeight, MinWidth: minWidth, MinHeight: minHeight,
-		OnInit: p.init, OnEvent: p.onEvent, OnCloseRequest: func(*gui.Window) { p.leave() },
-	})
+		OnInit: p.init, OnEvent: p.onEvent, OnCloseRequest: p.net.quitOf(func(*gui.Window) { p.leave() }),
+	}))
 	time.AfterFunc(opens, func() {
 		w.QueueCommand(func(*gui.Window) {
 			if p.w == nil && slices.Contains(a.popped, p) {
@@ -132,10 +133,10 @@ func (p *popped) init(w *gui.Window) {
 		w.Close() // too late
 		return
 	}
-	p.w = w
+	p.w, p.net.w = w, w
 	w.SetTheme(p.a.w.Theme())
 	p.takeKeys(w)
-	w.SetView(p.view)
+	w.SetView(p.net.view(p.view))
 }
 
 func (p *popped) takeKeys(w *gui.Window) {

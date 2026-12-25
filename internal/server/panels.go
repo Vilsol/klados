@@ -12,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/validation/path"
 	"k8s.io/apimachinery/pkg/util/validation"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/celenv"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/plugin"
@@ -88,14 +89,16 @@ func GatePanels(ctx context.Context, hub *Hub, next realtime.Panels, mgr *cluste
 	go func() {
 		defer loaded()
 		defer failed()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-recheck:
-				g.recheck()
+		caught.Loop(ctx, "checking what plugins show", func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-recheck:
+					g.recheck()
+				}
 			}
-		}
+		})
 	}()
 	return g
 }

@@ -73,7 +73,9 @@ func TestSortColumnAppearingLaterIsSyncing(t *testing.T) {
 	f.Acquire(realtimetest.Key(""))
 	f.Live(realtimetest.Key(""), [4]string{"a", "ns", "a", "1"}, [4]string{"b", "ns", "b", "1"}, [4]string{"c", "ns", "c", "1"})
 	v, _ := f.View(realtime.Query{Scope: pods(), Sort: realtime.Sort{ColumnID: "spec.n", Descending: true}})
-	realtimetest.Eventually(t, "live", func() bool { return v.Status().State == realtime.StateLive && v.Window(realtime.WindowRequest{}).Total == 3 })
+	realtimetest.Eventually(t, "live", func() bool {
+		return v.Status().State == realtime.StateLive && v.Window(realtime.WindowRequest{}).Total == 3
+	})
 
 	f.Proj.SetColumns("core.v1.pods", []string{"metadata.name", "gen"})
 	realtimetest.Eventually(t, "unsorted without the column", func() bool {

@@ -101,6 +101,9 @@ func (p *Pod) Read(o backend.Object) bool {
 		}
 	}
 	add := func(kind Kind, name string, statuses []corev1.ContainerStatus) {
+		if _, known := p.Container(name); known || name == "" {
+			return // menus go by the name, and cannot have two
+		}
 		c := Container{Name: name, Kind: kind}
 		for _, s := range statuses {
 			if s.Name == name {

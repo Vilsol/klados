@@ -17,6 +17,7 @@ import (
 	"github.com/Vilsol/slox"
 	"github.com/sasha-s/go-deadlock"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime"
@@ -663,6 +664,7 @@ func (m *Manager) running(id string) bool {
 
 func (m *Manager) supervise(ctx context.Context, sup *supervisor, id string) {
 	defer close(sup.done)
+	defer caught.Panic(ctx, "keeping up a port-forward", func(err error) { m.finish(sup, id, StatusFailed, err.Error()) })
 	backoff := m.backoffMin
 	portBusy := false
 

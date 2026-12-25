@@ -15,6 +15,7 @@ import (
 
 	"github.com/Vilsol/slox"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 )
@@ -365,19 +366,21 @@ type DataResult struct {
 // locked runs fn, plans what comes next, and tells the watches whose result
 // changed.
 func (p *dataPlugin) locked(fn func()) {
-	p.mu.Lock()
-	fn()
-	p.plan(time.Now())
 	var tell []func()
-	for _, r := range p.results {
-		if r.changed {
-			r.changed = false
-			for w := range r.watches {
-				tell = append(tell, w.changed)
+	func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		fn()
+		p.plan(time.Now())
+		for _, r := range p.results {
+			if r.changed {
+				r.changed = false
+				for w := range r.watches {
+					tell = append(tell, w.changed)
+				}
 			}
 		}
-	}
-	p.mu.Unlock()
+	}()
 	for _, fn := range tell {
 		fn()
 	}
@@ -526,6 +529,7 @@ func (p *dataPlugin) call(r *dataResult, now time.Time) {
 	}
 	ctx, rt, call, settings := p.ctx, p.rt, r.call, p.used
 	p.f.wg.Go(func() {
+		defer caught.Panic(ctx, "taking in what a plugin's function says", nil)
 		out, err := rt.Data(ctx, call, settings)
 		took := time.Since(now)
 		p.locked(func() {

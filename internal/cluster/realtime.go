@@ -8,6 +8,7 @@ import (
 
 	authv1 "k8s.io/api/authorization/v1"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/source"
 )
@@ -237,7 +238,10 @@ func (ri *RealtimeInfo) deliver() {
 		}
 		ri.mu.Unlock()
 		for _, fn := range subs {
-			fn(context)
+			func() {
+				defer caught.Panic(ri.m.ctx, "taking in what a cluster serves", nil)
+				fn(context)
+			}()
 		}
 	}
 }

@@ -1,6 +1,7 @@
 package term
 
 import (
+	"context"
 	"slices"
 	"sync"
 	"time"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/rivo/uniseg"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/ui/term/vtparse"
 )
 
@@ -214,13 +216,23 @@ const piece = 4 << 10
 // Write parses program output.
 func (t *Terminal) Write(p []byte) (int, error) {
 	for part := range slices.Chunk(p, piece) {
-		t.mu.Lock()
-		t.Bytes += int64(len(part))
-		t.p.Feed(part)
-		t.version++
-		t.mu.Unlock()
+		t.feed(part)
 	}
 	return len(p), nil
+}
+
+// feed parses a piece. One that klados panics at leaves an empty screen, as a reset of
+// the terminal does: the shell goes on.
+func (t *Terminal) feed(part []byte) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	defer caught.Panic(context.Background(), "reading what a program in a shell writes", func(error) {
+		t.p = vtparse.Parser{H: t.p.H}
+		t.reset(t.cols, t.rows)
+	})
+	t.Bytes += int64(len(part))
+	t.version++
+	t.p.Feed(part)
 }
 
 // WriteString is Write for a string.

@@ -36,6 +36,8 @@ type popup struct {
 	// plain has the colour of a page, not of a box.
 	plain bool
 	view  func(*gui.Window) gui.View
+	// part is what the net has it as, "this dialog" without it.
+	part *part
 }
 
 // within is width, or as much of it as the window has room for.
@@ -45,6 +47,10 @@ func within(w *gui.Window, width float32) float32 {
 }
 
 func (p popup) show(w *gui.Window) {
+	if p.part == nil {
+		p.part = &part{}
+	}
+	p.part.of, p.part.name = p.part, "this dialog"
 	w.Dialog(gui.DialogCfg{
 		DialogType: gui.DialogCustom, A11YName: p.name, FocusID: p.focus, EscapeDisabled: true, CustomView: p.framed,
 		MinWidth: gui.SomeF(0), MaxWidth: gui.SomeF(0), Padding: gui.PaddingNone, Color: gui.ColorTransparent, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(8),
@@ -60,7 +66,7 @@ func (p popup) framed(w *gui.Window) gui.View {
 	}
 	return gui.Column(gui.ContainerCfg{
 		ID: popupID, Sizing: gui.FixedFit, Width: p.width(w), Padding: gui.PadAll(p.pad), Color: fill, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(8),
-		Content: []gui.View{p.view(w)},
+		Content: []gui.View{gui.State[safety](w).part(p.part, func() gui.View { return p.view(w) })},
 	})
 }
 

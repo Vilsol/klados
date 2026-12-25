@@ -15,6 +15,7 @@ import (
 	utilnet "k8s.io/apimachinery/pkg/util/net"
 	"k8s.io/apimachinery/pkg/watch"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/realtime/objectjson"
 )
 
@@ -48,14 +49,18 @@ func decodeWatch(ctx context.Context, body io.ReadCloser, st *reqStats, fix func
 		workers.Go(func() {
 			var objects objectjson.Decoder
 			for f := range frames {
-				if st == nil {
-					f.done <- fixed(decodeEvent(&objects, f.raw), fix)
-					continue
-				}
 				t := time.Now()
-				ev := decodeEvent(&objects, f.raw)
-				st.decodeNs.Add(int64(time.Since(t)))
-				f.done <- fixed(ev, fix)
+				ev, err := caught.Do(ctx, "reading a watch of a cluster", func() (watch.Event, error) {
+					ev := decodeEvent(&objects, f.raw)
+					if st != nil {
+						st.decodeNs.Add(int64(time.Since(t)))
+					}
+					return fixed(ev, fix), nil
+				})
+				if err != nil {
+					ev = errorEvent(err)
+				}
+				f.done <- ev
 			}
 		})
 	}
