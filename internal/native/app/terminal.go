@@ -108,7 +108,7 @@ func (a *App) openShells(w *gui.Window) {
 		}
 		if x.Docked {
 			where += ", in the bottom panel"
-			if p := a.windowWith(ref(x)); p != nil {
+			if t := a.shellsOf(ref(x)); t != nil && a.windowOf(t.tab) != nil {
 				where = strings.TrimSuffix(where, "the bottom panel") + "a window of its own"
 			}
 		}

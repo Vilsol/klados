@@ -13,6 +13,7 @@ import (
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/podlogs"
 	"github.com/Vilsol/klados/internal/native/widgets/podshell"
+	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/session"
 )
@@ -432,4 +433,25 @@ func TestScreensOfTheBottomPanel(t *testing.T) {
 	}
 	u.press("Ctrl+Shift+M", "Alt+T")
 	u.client.shot("bottom-page-light", 1)
+}
+
+// A log that comes in takes the keyboard from the panel, and from nothing that the
+// user went to meanwhile.
+func TestALogTakesNoMenuAway(t *testing.T) {
+	u, prod, app := logReader(t)
+	namespace, first := prod.Pod(0)
+	_, second := prod.Pod(1)
+	app.Write("hello")
+	at := u.point("item", second)
+	a := u.client
+	a.goBelow(u.w, a.logsBelow(u.w, realtime.ObjectRef{Context: string(a.id("prod")), GVR: podsGVR, Namespace: namespace, Name: first}))
+	u.until("a panel with the keyboard", func() bool { return a.below.entering })
+	for a.below.entering {
+		u.w.FrameFn()
+	}
+	for _, kind := range []gui.EventType{gui.EventMouseMove, gui.EventMouseDown, gui.EventMouseUp} {
+		u.w.EventFn(&gui.Event{Type: kind, MouseButton: gui.MouseRight, MouseX: at.x, MouseY: at.y})
+	}
+	u.settle()
+	u.sees("menuitem", "Logs in the bottom panel")
 }

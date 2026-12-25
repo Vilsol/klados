@@ -415,9 +415,7 @@ func (a *App) object(w *gui.Window, c *look.Colors, width float32) gui.View {
 	}
 	if a.entering && t.HasText() {
 		a.entering = false
-		if w.FocusID() == objectPane {
-			w.QueueCommand(t.Focus)
-		}
+		focusFrom(w, objectPane, t)
 	}
 	return a.pane(w, c, p, p.on, view, width)
 }
@@ -438,8 +436,19 @@ func (a *App) tabView(w *gui.Window, t tab, width float32) gui.View {
 		t.Width = width
 	case *panelTab:
 		t.width = width
+	case *volumeTab:
+		t.width = width
 	}
 	return t.View(w)
+}
+
+// focusFrom gives t the keyboard after this frame, if it is still at the pane then.
+func focusFrom(w *gui.Window, pane string, t tab) {
+	w.QueueCommand(func(w *gui.Window) {
+		if w.FocusID() == pane {
+			t.Focus(w)
+		}
+	})
 }
 
 // pane is an object on screen.
