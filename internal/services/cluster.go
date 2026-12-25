@@ -223,6 +223,11 @@ func (c *ClusterService) listKubeconfigs(change func(paths []string) []string) (
 		cfg.KubeconfigPaths = change(slices.Clone(was))
 		now = slices.Clone(cfg.KubeconfigPaths)
 	})
+	if keep := c.appService.keepKubeconfigs; err == nil && keep != nil {
+		if err = keep(now); err != nil {
+			_ = keep(was)
+		}
+	}
 	if err != nil {
 		c.appService.Config().Read(func(cfg *config.Config) {
 			if slices.Equal(cfg.KubeconfigPaths, now) {
@@ -264,6 +269,9 @@ type KubeconfigIssues struct {
 	// Merged are parked entries merged with nobody choosing in this run, or merged
 	// or discarded as the user chose in an earlier one.
 	Merged []MergeSummary `json:"merged,omitempty"`
+	// Left are klados' copies of kubeconfigs that nothing uses, until the user deletes
+	// them (DeleteKubeconfigCopy).
+	Left []LeftCopy `json:"left,omitempty"`
 	// TLSNotice says which clusters still skip TLS verification since that is a
 	// setting of each, until DismissTLSNotice.
 	TLSNotice string `json:"tlsNotice,omitempty"`
@@ -276,7 +284,7 @@ type KubeconfigIssues struct {
 // which kubectl ignores, is listed only then.
 func (c *ClusterService) ListKubeconfigIssues() KubeconfigIssues {
 	mgr := c.manager()
-	out := KubeconfigIssues{KubeconfigIssues: mgr.Issues(), Parked: c.appService.parked(), Merged: c.appService.mergedByThemselves(), TLSNotice: c.appService.tlsNotice()}
+	out := KubeconfigIssues{KubeconfigIssues: mgr.Issues(), Parked: c.appService.parked(), Merged: c.appService.mergedByThemselves(), Left: c.appService.leftCopies(), TLSNotice: c.appService.tlsNotice()}
 	held := map[string][]string{}
 	sources := map[string]cluster.FailedSource{}
 	for _, p := range out.Parked {
@@ -442,11 +450,8 @@ func (c *ClusterService) ImportKubeconfigContent(content string) ([]cluster.Kube
 		}); err != nil {
 			return nil, err
 		}
-		if c.appService.Second() {
-			removed = nil // the other klados lists them
-		}
 		for _, sp := range removed {
-			if err := os.Remove(sp); err != nil && !os.IsNotExist(err) {
+			if err := c.appService.deleteCopy(sp); err != nil {
 				slox.Warn(c.ctx, "import: removing superseded kubeconfig failed", "path", sp, "error", err)
 			}
 		}
@@ -533,6 +538,9 @@ func writeFileAtomic(path string, content []byte) error {
 	return os.Rename(tmp.Name(), path)
 }
 
+// RemoveKubeconfigPath takes a kubeconfig out of the list, forgets what klados keeps
+// about its contexts, and deletes the file if it is klados' own copy. With a
+// KeptCopyError all but the last was done.
 func (c *ClusterService) RemoveKubeconfigPath(path string) ([]cluster.KubeContext, error) {
 	for _, p := range clientcmd.NewDefaultClientConfigLoadingRules().Precedence {
 		if p == path {
@@ -549,7 +557,8 @@ func (c *ClusterService) RemoveKubeconfigPath(path string) ([]cluster.KubeContex
 
 	// A file still listed under another path (a symlink, $KUBECONFIG) stays
 	// loaded: nothing of it is forgotten.
-	if !cluster.KubeconfigListed(path, paths) {
+	listed := cluster.KubeconfigListed(path, paths)
+	if !listed {
 		c.forgetContexts(path, c.manager().SourceContexts(path))
 		c.appService.removeDefinedBy(path)
 		// A removed file's contexts are not re-homed into another file.
@@ -558,6 +567,12 @@ func (c *ClusterService) RemoveKubeconfigPath(path string) ([]cluster.KubeContex
 	// Also disconnects contexts of other files that used a cluster or user
 	// from this one.
 	c.manager().ReloadKubeconfigs(paths)
+	if !listed {
+		if err := c.appService.deleteCopy(path); err != nil {
+			slox.Warn(c.ctx, "deleting the copy of a removed kubeconfig failed", "path", path, "error", err)
+			return c.ListContexts(), &KeptCopyError{err}
+		}
+	}
 	return c.ListContexts(), nil
 }
 

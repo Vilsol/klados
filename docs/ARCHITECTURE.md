@@ -294,7 +294,7 @@ Plugins add columns, tabs, pages, actions, commands and more. A plugin is a mani
 |---|---|
 | `$XDG_CONFIG_HOME/klados/config.json` | Settings: theme, columns, saved filters, port-forwards, keybindings, per-cluster settings |
 | `$XDG_CONFIG_HOME/klados/plugins.json` | Consent to plugins, and which are disabled |
-| `$XDG_CONFIG_HOME/klados/kubeconfigs/` | Imported kubeconfigs; those of the native client are in `kubeconfigs-native/` |
+| `$XDG_CONFIG_HOME/klados/kubeconfigs/` | klados' copies of imported kubeconfigs, deleted when the user forgets them; those of the native client are in `kubeconfigs-native/` |
 | `$XDG_STATE_HOME/klados/session.json` | Connected clusters, the last one, namespace per cluster, sidebar, window size and place |
 | `$XDG_STATE_HOME/klados/session-native.json` | The same and the settings of the native client, which does not write `config.json` |
 | `$XDG_STATE_HOME/klados/klados.log`, `klados.old.log` | The log of the desktop app (`internal/logging/file.go`): what stderr has, without what is private, and what Go said when the run before crashed. 5 MB each. In a crash Go writes into `klados.crash.log`, as nothing can be left out then; the next start takes that into the log and empties it. The next process at the same time writes `klados-2.log`, the native client `klados-native.log`; the `.lock` beside each says that it is taken |

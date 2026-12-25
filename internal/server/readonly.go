@@ -63,6 +63,8 @@ var readOnlySafe = map[string]bool{
 	kladosv1connect.ClusterServiceAddKubeconfigPathProcedure:          true,
 	kladosv1connect.ClusterServiceImportKubeconfigContentProcedure:    true,
 	kladosv1connect.ClusterServiceRemoveKubeconfigPathProcedure:       true,
+	kladosv1connect.ClusterServicePreviewKubeconfigRemovalProcedure:   true,
+	kladosv1connect.ClusterServiceDeleteKubeconfigCopyProcedure:       true,
 	kladosv1connect.ClusterServiceGetClusterInfoProcedure:             true,
 	kladosv1connect.ClusterServiceListKubeconfigIssuesProcedure:       true,
 	kladosv1connect.ClusterServiceApplyParkedStateProcedure:           true,

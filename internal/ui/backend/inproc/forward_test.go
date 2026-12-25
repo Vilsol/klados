@@ -156,17 +156,18 @@ func TestKubeconfigs_AddedHere(t *testing.T) {
 		}
 	}
 	testza.AssertEqual(t, filepath.Join(xdg.ConfigHome, "klados", "kubeconfigs-native"), filepath.Dir(copied))
-	own, imported := c.OwnKubeconfig(copied)
-	testza.AssertTrue(t, own && imported)
-	own, _ = c.OwnKubeconfig(m.Kubeconfig)
-	testza.AssertFalse(t, own)
+	testza.AssertTrue(t, c.OwnKubeconfig(copied))
+	testza.AssertFalse(t, c.OwnKubeconfig(m.Kubeconfig))
 	c.stop()
 
 	c = start(t, m)
 	testza.AssertLen(t, c.clusters.ListContexts(), 4)
 	var issues services.KubeconfigIssues
 	c.WatchIssues(t.Context(), func(i services.KubeconfigIssues) { issues = i })
-	done := false
+	done, says := false, ""
+	c.PreviewKubeconfigRemoval(t.Context(), copied, func(text string) { says = text })
+	c.Until(t, "what it does", func() bool { return says != "" })
+	testza.AssertContains(t, says, "Klados' own copy of the file, with its credentials, is deleted.")
 	c.RemoveKubeconfig(t.Context(), copied, func(err error) {
 		testza.AssertNoError(t, err)
 		done = true

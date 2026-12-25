@@ -91,10 +91,14 @@ type Backend interface {
 	// the number of contexts that are new, or why it cannot be used, once. This
 	// client alone knows of it. An import that has all of an older one takes its
 	// place. RemoveKubeconfig takes out one that was added here (OwnKubeconfig),
-	// with what is set for its contexts, and deletes it if it is a copy.
+	// with what is set for its contexts, and deletes it if it is a copy; with a
+	// services.KeptCopyError all but that was done. PreviewKubeconfigRemoval says
+	// what it would do. DeleteKubeconfigCopy deletes one of KubeconfigIssues.Left.
 	AddKubeconfig(ctx context.Context, from NewKubeconfig, fn func(int, error))
 	RemoveKubeconfig(ctx context.Context, path string, fn func(error))
-	OwnKubeconfig(path string) (own, imported bool)
+	PreviewKubeconfigRemoval(ctx context.Context, path string, fn func(text string))
+	DeleteKubeconfigCopy(ctx context.Context, path string, fn func(error))
+	OwnKubeconfig(path string) bool
 
 	// Connect connects the context, or, if it has a connection, asks its
 	// cluster again now ("Retry now"). Disconnect ends the connection. What

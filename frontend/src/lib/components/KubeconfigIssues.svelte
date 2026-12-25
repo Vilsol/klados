@@ -1,6 +1,6 @@
 <script lang="ts">
   import {TriangleAlert} from "lucide-svelte";
-  import {ApplyParkedState, DiscardParkedState, PreviewParkedState} from "$api/github.com/Vilsol/klados/internal/services/clusterservice.js";
+  import {ApplyParkedState, DeleteKubeconfigCopy, DiscardParkedState, PreviewParkedState} from "$api/github.com/Vilsol/klados/internal/services/clusterservice.js";
   import {clusterStore, type KubeconfigIssues, type MergeSummary, type ParkedContext} from "$lib/stores/cluster.svelte";
   import {visibleName} from "$lib/utils/visible";
   import {notificationStore} from "$lib/stores/notification.svelte";
@@ -11,11 +11,14 @@
   let root = $state<HTMLElement>();
   const parked = $derived(issues.parked ?? []);
   const merged = $derived(issues.merged ?? []);
+  const left = $derived(issues.left ?? []);
   const count = $derived((issues.errors?.length ?? 0) + parked.length);
   // Per parked name: the context "Apply to" puts it on. An action first
   // shows what it will do (PreviewParkedState) and runs on confirmation.
   let target = $state<Record<string, string>>({});
   let confirming = $state<{name: string; into?: string; summary: MergeSummary} | null>(null);
+  // The path of the copy that the user is asked about.
+  let deleting = $state<string | null>(null);
   let busy = $state(false);
 
   $effect(() => {
@@ -23,7 +26,8 @@
       return;
     }
     const close = (e: MouseEvent) => {
-      if (!root?.contains(e.target as Node)) {
+      // Not e.target: a button that is replaced when it is clicked has no parent any more.
+      if (root && !e.composedPath().includes(root)) {
         clusterStore.issuesOpen = false;
       }
     };
@@ -72,6 +76,7 @@
     try {
       await run();
       confirming = null;
+      deleting = null;
       await clusterStore.loadKubeconfigIssues();
     } catch (e) {
       notificationStore.error(failure, serverMessage(e));
@@ -112,7 +117,7 @@
   }
 </script>
 
-{#if count > 0 || merged.length > 0}
+{#if count > 0 || left.length > 0 || merged.length > 0}
   <div class="relative" bind:this={root}>
     <button
       type="button"
@@ -123,6 +128,8 @@
       <TriangleAlert size={12} />
       {#if count > 0}
         {count} kubeconfig {count === 1 ? "problem" : "problems"}
+      {:else if left.length > 0}
+        Unused kubeconfig copies
       {:else}
         Kept settings applied
       {/if}
@@ -177,6 +184,31 @@
                     {/if}
                     <button type="button" disabled={busy} onclick={() => ask(p)} class="px-2 py-0.5 rounded border border-destructive/40 text-destructive hover:bg-destructive/10 disabled:opacity-50">Discard…</button>
                   </div>
+                {/if}
+              </section>
+            {/each}
+          </div>
+        {/if}
+        {#if left.length > 0}
+          <div class="space-y-3 not-first:pt-2 not-first:border-t border-border">
+            <div class="font-medium text-fg">Copies that klados does not use any more</div>
+            <div class="text-muted">Klados made them when you imported a kubeconfig, and kept them when you forgot it. They have credentials.</div>
+            {#each left as l (l.path)}
+              <section class="space-y-1" aria-label={`Copy ${l.path}`}>
+                <div class="font-medium text-fg break-all">{l.path}</div>
+                {#if l.contexts?.length}
+                  <div class="text-muted">Contexts: {l.contexts.join(", ")}</div>
+                {/if}
+                {#if deleting === l.path}
+                  <div class="rounded border border-border bg-bg p-2 space-y-2" role="alertdialog" aria-label={`Confirm for ${l.path}`}>
+                    <div class="text-fg">The copy is deleted for good, with its credentials. The file that you imported it from is not touched.</div>
+                    <div class="flex gap-2">
+                      <button type="button" disabled={busy} onclick={() => act(() => DeleteKubeconfigCopy(l.path), "Failed to delete the copy")} class="px-2 py-0.5 rounded border border-border text-fg hover:bg-surface-hover disabled:opacity-50">Delete for good</button>
+                      <button type="button" disabled={busy} onclick={() => deleting = null} class="px-2 py-0.5 rounded border border-border text-muted hover:bg-surface-hover">Cancel</button>
+                    </div>
+                  </div>
+                {:else}
+                  <button type="button" disabled={busy} onclick={() => deleting = l.path} class="px-2 py-0.5 rounded border border-destructive/40 text-destructive hover:bg-destructive/10 disabled:opacity-50">Delete…</button>
                 {/if}
               </section>
             {/each}

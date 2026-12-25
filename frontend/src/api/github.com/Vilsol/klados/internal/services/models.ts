@@ -98,7 +98,13 @@ export interface KubeconfigIssues {
   errors: cluster.SourceError[] | null;
   parked?: ParkedContext[];
   merged?: MergeSummary[];
+  left?: LeftCopy[];
   tlsNotice?: string;
+}
+
+export interface LeftCopy {
+  path: string;
+  contexts?: string[];
 }
 
 export interface MergeSummary {
