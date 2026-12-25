@@ -58,7 +58,11 @@ tab: history
 ```
 
 An expression that fails in a case is printed below it, whether it is expected or not. One
-that only reads what had failed before it is not printed.
+mistake is printed once, however many blocks read the `let` that has it: `outline.txt` has
+the whole of it at the first block, and `let.<name> failed` with its place at the others.
+
+The rows of a table over a view come from `objects`, 20 at the most. Where only `views`
+says how many there are, the outline says that they are not known.
 
 ## inputs.yaml of a function
 

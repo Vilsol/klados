@@ -31,16 +31,6 @@ type Outcome struct {
 	Failed []ui.Diagnostic `json:"failed,omitempty"`
 }
 
-// Causes are the failures but for those of expressions that only read what had
-// failed before them.
-func Causes(failed []ui.Diagnostic) []ui.Diagnostic {
-	return slices.DeleteFunc(slices.Clone(failed), func(d ui.Diagnostic) bool {
-		return d.Kind == "input" && slices.ContainsFunc(failed, func(o ui.Diagnostic) bool {
-			return o.Kind != "input" && strings.Contains(d.Message, fmt.Sprintf("%s:%d:%d: ", o.File, o.Line, o.Column))
-		})
-	})
-}
-
 // The files that say what is expected of a case. One that is not there is not
 // compared; a case has at least one.
 const (
@@ -150,6 +140,9 @@ const maxRowTexts = 20
 // rowTexts are the rows of a view table, as their cells read.
 func (p *Panel) rowTexts(ctx context.Context, view node, columns []node) []string {
 	if p.world.absent {
+		if len(p.bindings.Views)+len(p.bindings.Tables) > 0 {
+			return []string{"(not known: inputs.yaml has no objects)"}
+		}
 		return nil
 	}
 	var ids []string
@@ -179,6 +172,9 @@ func (p *Panel) rowTexts(ctx context.Context, view node, columns []node) []strin
 			}
 		}
 		out = append(out, strings.Join(texts, " | "))
+	}
+	if more := len(rows) - len(out); more > 0 {
+		out = append(out, fmt.Sprintf("(and %d more)", more))
 	}
 	return out
 }

@@ -123,7 +123,7 @@ func printOutcomes(w io.Writer, dir string, outcomes []author.Outcome) {
 		if o.Problem != "" {
 			fmt.Fprintln(w, "     "+strings.ReplaceAll(o.Problem, "\n", "\n     "))
 		}
-		for _, d := range author.Causes(o.Failed) {
+		for _, d := range o.Failed {
 			fmt.Fprintf(w, "     an expression failed: %s:%d:%d: %s: %s\n", filepath.Join(dir, d.File), d.Line, d.Column, d.Expr, d.Message)
 		}
 	}

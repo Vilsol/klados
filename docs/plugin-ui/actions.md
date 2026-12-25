@@ -4,7 +4,7 @@
 
 [Contents](README.md). Sections named here are those of [PLUGIN_UI.md](../PLUGIN_UI.md).
 
-What a button, a menu entry or a click does. Its type is the key that it has.
+What a button, a menu entry or a click does. Its type is the key that it has. One that stands in several places is a [fragment](shapes.md#fragment), and goes where an action goes: `rowActions: [{include: sync, params: {app: row}}]` ([ActionInclude](shapes.md#actioninclude)), since 1.1.
 
 [open](#open) · [navigate](#navigate) · [copy](#copy) · [external](#external) · [download](#download) · [refresh](#refresh) · [dialog](#dialog) · [openPanel](#openpanel) · [command](#command) · [patch](#patch) · [apply](#apply) · [delete](#delete) · [saveSettings](#savesettings)
 

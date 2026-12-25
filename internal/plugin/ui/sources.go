@@ -359,7 +359,7 @@ func Sources(ctx context.Context, t *Template, b *Bindings) []SourceRequest {
 				if !r.ok() {
 					req.Failed = failedResult(r)
 				} else if sel, err := selectorText(r.v); err != nil {
-					req.Failed = &DataResult{State: DataError, Error: fmt.Sprintf("%s:%d:%d: %v", t.File, f.expr.Line, f.expr.Col, err)}
+					req.Failed = &DataResult{State: DataError, Error: fmt.Sprintf("%s:%d:%d: %v", f.expr.File, f.expr.Line, f.expr.Col, err)}
 				} else {
 					q.LabelSelector = sel
 				}
@@ -435,7 +435,7 @@ func (ev *ev) fnArgs(req *SourceRequest, args *pnode, s *bind) map[string]any {
 		}
 		v, err := exactJSON(r.v)
 		if err != nil {
-			req.Failed = &DataResult{State: DataError, Error: fmt.Sprintf("%s:%d:%d: args.%s: %v", ev.t.File, f.expr.Line, f.expr.Col, k, err)}
+			req.Failed = &DataResult{State: DataError, Error: fmt.Sprintf("%s:%d:%d: args.%s: %v", f.expr.File, f.expr.Line, f.expr.Col, k, err)}
 			return nil
 		}
 		vals[k] = v

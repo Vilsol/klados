@@ -251,7 +251,7 @@ func goThrough[T any](g goes, what string, done []T, of func(rs *bind) (T, int))
 		}
 	}()
 	// What a row out of sight says of itself is not of this view.
-	ev.want, ev.diags, ev.diagSeen, ev.secrets, ev.texts = nil, nil, nil, nil, nil
+	ev.want, ev.diags, ev.diagSeen, ev.letFailed, ev.letTold, ev.secrets, ev.texts = nil, nil, nil, nil, nil, nil, nil
 	for i := len(done); i < p.limit; i++ {
 		ev.cost, ev.nodes, ev.bytes, ev.cut, ev.stopMsg, ev.notices, ev.noticeSeen = 0, 0, 0, false, "", nil, nil
 		if ev.stopped() {

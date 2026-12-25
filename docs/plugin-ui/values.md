@@ -4,7 +4,7 @@
 
 [Contents](README.md). Sections named here are those of [PLUGIN_UI.md](../PLUGIN_UI.md).
 
-A value stands in a field, a tile, a cell, a badge. Its type is the key that it has.
+A value stands in a field, a tile, a cell, a badge. Its type is the key that it has. One that stands in several places is a [fragment](shapes.md#fragment), and goes where a value goes: `value: {include: health, params: {word: status.health.status}}` ([ValueInclude](shapes.md#valueinclude)), since 1.1.
 
 [text](#text) · [badge](#badge) · [time](#time) · [duration](#duration) · [number](#number) · [quantity](#quantity) · [bool](#bool) · [progress](#progress) · [meter](#meter) · [ref](#ref) · [link](#link) · [chips](#chips) · [labels](#labels) · [icon](#icon) · [image](#image) · [secret](#secret) · [sparkline](#sparkline)
 

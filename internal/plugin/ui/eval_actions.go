@@ -237,7 +237,8 @@ func confirmReads(f *field, name string) bool {
 }
 
 func (ev *ev) failedAction(a *Action, e *el) *Action {
-	return &Action{T: "action", K: a.K, State: e.st.state(), Error: ev.out(e.msg), ID: a.ID, Label: a.Label, Kind: a.Kind, Mutates: a.Mutates, Disabled: true, DisabledReason: ev.out(e.msg)}
+	why := ev.why(e.msg)
+	return &Action{T: "action", K: a.K, State: e.st.state(), Error: why, ID: a.ID, Label: a.Label, Kind: a.Kind, Mutates: a.Mutates, Disabled: true, DisabledReason: why}
 }
 
 func (ev *ev) confirm(f *field, s *bind, e *el) *Confirm {

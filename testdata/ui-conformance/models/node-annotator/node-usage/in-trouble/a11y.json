@@ -3,7 +3,7 @@
     {"role":"img","name":"Error","description":"ui/node-usage.yaml:10:27: Prometheus refuses the query: 1:5: parse error"}
   ]},
   {"role":"field","name":"Load now","children":[
-    {"role":"img","name":"Error","description":"ui/node-usage.yaml:24:46: ui/node-usage.yaml:10:27: Prometheus refuses the query: 1:5: parse error"}
+    {"role":"img","name":"Error","description":"ui/node-usage.yaml:10:27: Prometheus refuses the query: 1:5: parse error"}
   ]},
   {"role":"button","name":"Show the last 15m","pressed":false},
   {"role":"button","name":"Show the last 1h","pressed":false},

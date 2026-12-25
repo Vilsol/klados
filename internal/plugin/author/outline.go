@@ -467,7 +467,9 @@ func (o *outline) value(v node) string {
 			text = join(" ", kind, text)
 		}
 	case "link":
-		text = join(" ", text, "<"+str(v, "url")+">")
+		if v["safe"] != false {
+			text = join(" ", text, "<"+str(v, "url")+">")
+		}
 	case "chips":
 		text = ""
 		for _, c := range nodes(v, "items") {

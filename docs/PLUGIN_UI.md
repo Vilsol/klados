@@ -1265,7 +1265,8 @@ nothing for it.
 ### 4.3 Value types
 
 Value types appear in `fields`, table cells, `stats`, chips, overview
-fields, list columns, the status bar and the header.
+fields, list columns, the status bar and the header. Where one goes, the
+include of a fragment with a value goes **(1.1)** (3.9).
 
 #### 4.3.1 `text`
 
@@ -2935,6 +2936,8 @@ it came from:
 ### 4.10 Actions
 
 #### 4.10.1 Fields on every action
+
+Where an action goes, the include of a fragment with an action goes **(1.1)** (3.9).
 
 | Field | Type | Default |
 |---|---|---|

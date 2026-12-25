@@ -333,10 +333,14 @@ type ev struct {
 	made     *Draft // of a createForm
 	diags    []Diagnostic
 	diagSeen map[string]bool
-	printer  *message.Printer
-	missing  map[string]bool
-	live     map[*pnode]*formRun // the live forms, evaluated before the rest
-	drawn    []string            // the ids of the forms drawn
+	// letFailed has the failures of lets, and what to say of each when it has been
+	// told (why): one mistake is one text, whatever reads the let.
+	letFailed map[string]string
+	letTold   map[string]bool
+	printer   *message.Printer
+	missing   map[string]bool
+	live      map[*pnode]*formRun // the live forms, evaluated before the rest
+	drawn     []string            // the ids of the forms drawn
 	// untouched: forms are evaluated as if nobody had put anything in.
 	untouched bool
 	secrets   []SecretKey
@@ -639,8 +643,12 @@ func (ev *ev) lets(n *pnode, s *bind) *bind {
 			if c.letSt == nil {
 				c.letSt = map[string]res{}
 			}
-			if !r.source {
+			if _, relayed := ev.letFailed[r.msg]; r.st == stError && !r.source && !relayed {
 				r.msg = "let." + name + ": " + r.msg
+				if ev.letFailed == nil {
+					ev.letFailed = map[string]string{}
+				}
+				ev.letFailed[r.msg] = fmt.Sprintf("let.%s failed: %s", name, n.f[name].expr.place())
 			}
 			c.letSt[name] = r
 			delete(c.lets, name)
@@ -650,6 +658,20 @@ func (ev *ev) lets(n *pnode, s *bind) *bind {
 		c.lets[name] = r.v
 	}
 	return &c
+}
+
+// why is the text of an element that failed. That of a failed let is told once.
+func (ev *ev) why(msg string) string {
+	if short, ok := ev.letFailed[msg]; ok {
+		if ev.letTold[msg] {
+			return ev.out(short)
+		}
+		if ev.letTold == nil {
+			ev.letTold = map[string]bool{}
+		}
+		ev.letTold[msg] = true
+	}
+	return ev.out(msg)
 }
 
 // out accounts a model string against the model's limits and truncates it

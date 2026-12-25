@@ -696,3 +696,22 @@ dialogs:
 	a = Evaluate(context.Background(), tm, baseBindings()).Model.Value.OnClick
 	testza.AssertEqual(t, []string{"openPanel", "logs", "web-1"}, []string{a.Kind, a.Panel, a.Target.Name})
 }
+
+// One mistake in a let is told once, where it is; the other elements say which let
+// it was.
+func TestLet_FailureIsToldOnce(t *testing.T) {
+	tm := loadOne(t, map[string]string{"ui/t.yaml": podTab11 + `let:
+  bad: "int(metadata.name)"
+  worse: "let.bad + 1"
+blocks:
+  - text: "${let.worse}"
+  - text: "${let.bad}"
+  - fields: {items: [{label: A, value: {number: let.worse}}, {label: B, value: {text: metadata.name}}]}
+`})
+	r := Evaluate(t.Context(), tm, baseBindings())
+	testza.AssertEqual(t, 1, len(r.Diagnostics))
+	testza.AssertEqual(t, "int(metadata.name)", r.Diagnostics[0].Expr)
+	testza.AssertTrue(t, strings.HasPrefix(r.Model.Blocks[0].Error, "let.bad: ui/t.yaml:6:9: type conversion error"), r.Model.Blocks[0].Error)
+	testza.AssertEqual(t, "let.bad failed: ui/t.yaml:6:9", r.Model.Blocks[1].Error)
+	testza.AssertEqual(t, 1, strings.Count(string(r.JSON), "type conversion error"))
+}
