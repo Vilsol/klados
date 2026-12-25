@@ -2517,7 +2517,8 @@ async function bottomPanelChecks(browser) {
       await lines.hover();
       await page.mouse.wheel(0, -100);
       await until("older ones", async () => (await page.locator("[data-panel-tab]:visible").getByText("2,000 lines").count()) === 1);
-      const now = await top();
+      // The scroll position moves first, and the lines there are drawn within the same frame.
+      const now = await until("lines in view", top);
       assert(/^line (149\d|150\d) of many$/.test(now), `the top is ${now} now`);
       await page.getByRole("button", {name: "Full history"}).and(page.locator(":visible")).click();
       await until("the start of the log", async () => (await top()) === `${podName(4)} is up`);
