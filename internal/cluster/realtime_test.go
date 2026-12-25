@@ -200,3 +200,31 @@ func TestRealtimeConnector(t *testing.T) {
 		t.Fatal("Changed not closed on disconnect")
 	}
 }
+
+func TestRealtimeInfo_ForgetsContextsThatAreGone(t *testing.T) {
+	dir := t.TempDir()
+	stays := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("stays", "default", "http://127.0.0.1:1", "admin", "t"))
+	goes := writeKubeconfigFile(t, dir, "b.yaml", tokenKubeconfig("goes", "default", "http://127.0.0.1:1", "admin", "t"))
+	m := NewManager(func(string, any) {}, nil, noopLogger())
+	testza.AssertNoError(t, m.LoadKubeconfigs([]string{stays, goes}))
+	info := m.RealtimeInfo(nil)
+	told := make(chan string, 4)
+	defer info.OnChange(func(id string) { told <- id })()
+	ids := map[string]string{}
+	for _, name := range []string{"stays", "goes"} {
+		ids[name] = string(onlyID(t, m, name))
+		m.SetDiscoveredResourcesForTest(ids[name], []APIResource{{GVR: "core.v1.pods", Kind: "Pod"}})
+	}
+
+	testza.AssertNoError(t, m.LoadKubeconfigs([]string{stays}))
+	select {
+	case id := <-told:
+		testza.AssertEqual(t, ids["goes"], id)
+	case <-time.After(30 * time.Second):
+		t.Fatal("nobody was told")
+	}
+	testza.AssertLen(t, info.Resources(ids["goes"]), 0)
+	testza.AssertLen(t, info.Resources(ids["stays"]), 1)
+	testza.AssertLen(t, m.discoveredResources, 1)
+	testza.AssertLen(t, m.discoveryFailed, 1)
+}

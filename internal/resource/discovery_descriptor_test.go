@@ -204,6 +204,27 @@ func TestDiscoveryDescriptorsFirstContextWins(t *testing.T) {
 // Update reports only kinds whose derived descriptor was asked for: kinds
 // with a built-in or plugin descriptor never are, so discovery of a cluster
 // with only those, and its rediscoveries, invalidate nothing.
+func TestDiscoveryDescriptorsForgetAContextThatIsGone(t *testing.T) {
+	widget := func(column string) []cluster.APIResource {
+		return []cluster.APIResource{{GVR: "example.com.v1.widgets", Kind: "Widget",
+			PrinterColumns: []cluster.AdditionalPrinterColumn{{Name: column, Type: "string", JSONPath: ".spec.x"}}}}
+	}
+	has := func(d *resource.Descriptor, column string) bool {
+		return d != nil && slices.ContainsFunc(d.Columns, func(c resource.Column) bool { return c.Name == column })
+	}
+	d := resource.NewDiscoveryDescriptors(projection.CheckExpr)
+	d.Update("a", widget("A"))
+	d.Update("b", widget("B"))
+	testza.AssertTrue(t, has(d.Get("example.com.v1.widgets"), "A"))
+	testza.AssertEqual(t, []string{"example.com.v1.widgets"}, d.Update("a", nil))
+	testza.AssertTrue(t, has(d.Get("example.com.v1.widgets"), "B"))
+	d.Update("a", widget("A"))
+	testza.AssertTrue(t, has(d.Get("example.com.v1.widgets"), "B"), "one that comes back is behind those that stayed")
+	d.Update("a", nil)
+	d.Update("b", nil)
+	testza.AssertNil(t, d.Get("example.com.v1.widgets"))
+}
+
 func TestDiscoveryDescriptorsReportOnlyKindsTheyDescribe(t *testing.T) {
 	const gvr = "example.com.v1.widgets"
 	pods := cluster.APIResource{GVR: "core.v1.pods", Kind: "Pod", Namespaced: true}
