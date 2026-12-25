@@ -119,9 +119,9 @@ const inWindow = (x, window, page) => ({
   type: (text) => x("type", "--delay", 20, text),
   /** Without a window manager this is what brings a window to the front. */
   front: () => x("windowraise", window, "windowfocus", window),
-  /** Clicks the first visible match of a selector, with this text if one is given. */
+  /** Clicks the first visible match of a selector, with this text if one is given, once it stays where it is. */
   async click(selector, text) {
-    const at = await until(`${selector} ${text ?? ""}`, () =>
+    const place = () =>
       page.eval(
         (selector, text) => {
           const e = [...document.querySelectorAll(selector)].find((e) => e.offsetWidth && (text === null || e.textContent.trim() === text));
@@ -131,11 +131,16 @@ const inWindow = (x, window, page) => ({
         },
         selector,
         text ?? null,
-      ),
-    );
-    // A tooltip is a window of its own, which would take the click: moving ends it.
-    x("mousemove", "--window", window, ...at);
-    await sleep(200);
+      );
+    await until(`${selector} ${text ?? ""}`, async () => {
+      const at = await place();
+      if (at) {
+        // A tooltip is a window of its own, which would take the click: moving ends it.
+        x("mousemove", "--window", window, ...at);
+        await sleep(200);
+      }
+      return at && String(await place()) === String(at);
+    });
     x("click", 1);
   },
 });
