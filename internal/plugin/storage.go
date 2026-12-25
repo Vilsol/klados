@@ -72,7 +72,7 @@ func StorageOf(pluginName, installed string, owner *Owner, lost func()) (*Plugin
 
 	s := &PluginStorage{path: p, owner: owner, onLost: lost, unwritten: map[string]bool{}}
 	s.mark, _ = owner.Check()
-	s.data, s.size = s.read()
+	s.data, s.size, _ = s.read()
 	_, err := os.Lstat(p)
 	s.saved.Store(err == nil)
 	return s, nil
@@ -87,13 +87,14 @@ func storagePath(pluginName string) string {
 // NewSecondStorage is the storage of a plugin that another klados owns.
 func NewSecondStorage(pluginName string) *PluginStorage {
 	s := &PluginStorage{second: true, path: storagePath(pluginName)}
-	s.data, s.size = s.read()
+	s.data, s.size, _ = s.read()
 	return s
 }
 
-func (s *PluginStorage) read() (data map[string]string, size int) {
-	if raw, err := os.ReadFile(s.path); err == nil {
-		_ = json.Unmarshal(raw, &data)
+func (s *PluginStorage) read() (data map[string]string, size int, err error) {
+	raw, err := os.ReadFile(s.path)
+	if err == nil {
+		err = json.Unmarshal(raw, &data)
 	}
 	if data == nil {
 		data = map[string]string{}
@@ -101,7 +102,7 @@ func (s *PluginStorage) read() (data map[string]string, size int) {
 	for k, v := range data {
 		size += len(k) + len(v)
 	}
-	return data, size
+	return data, size, err
 }
 
 // Reread takes over what the klados that owns the plugin stored since.
@@ -118,9 +119,12 @@ func (s *PluginStorage) isSecond() bool {
 }
 
 // take reads what another klados stored, and with own has what this one did not
-// write yet stay over it.
+// write yet stay over it. A file that cannot be read then says nothing.
 func (s *PluginStorage) take(own bool) {
-	data, size := s.read()
+	data, size, err := s.read()
+	if own && err != nil {
+		return
+	}
 	s.mu.Lock()
 	was := s.data
 	if own {

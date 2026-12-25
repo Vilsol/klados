@@ -555,15 +555,15 @@ func (s *PluginService) own(name string, perms plugin.PermissionSet) plugin.Perm
 	return perms.Second()
 }
 
-// lostPlugin is for when a write of the storage found that another klados has the
+// lostPlugin is for when a write of what the plugin keeps found that another klados has the
 // plugin, as its lock file was removed: from now on this one is the second.
-func (s *PluginService) lostPlugin(name string) {
-	slox.Warn(s.ctx, "the lock file of a plugin was removed, and another klados has the plugin now; what it stored last here is not saved", "plugin", name)
+func (s *PluginService) lostPlugin(name string, had *plugin.Owner) {
 	s.lc.Lock()
 	defer s.lc.Unlock()
-	if s.closed {
-		return
+	if s.closed || s.owners[name] != had {
+		return // unloaded since, or loaded anew
 	}
+	slox.Warn(s.ctx, "the lock file of a plugin was removed, and another klados has the plugin now; what it stored last here is not saved", "plugin", name)
 	if err := s.reloadLocked(name); err != nil {
 		slox.Warn(s.ctx, "plugin reload failed", "plugin", name, "error", err)
 	}
@@ -777,11 +777,13 @@ func (s *PluginService) startRuntime(p *plugin.LoadedPlugin) *pluginStart {
 	stores := s.rtStores
 	s.mu.Unlock()
 
+	owner := s.owners[name]
+	lost := sync.OnceFunc(func() { go s.lostPlugin(name, owner) })
 	var stor *plugin.PluginStorage
 	if perms.AllowsStorage() {
 		st, err := plugin.NewSecondStorage(name), error(nil)
 		if !perms.IsSecond() {
-			st, err = plugin.StorageOf(name, p.Dir, s.owners[name], func() { go s.lostPlugin(name) })
+			st, err = plugin.StorageOf(name, p.Dir, owner, lost)
 		}
 		if err != nil {
 			slox.Warn(s.ctx, "plugin storage init failed", "plugin", name, "error", err)
@@ -816,6 +818,14 @@ func (s *PluginService) startRuntime(p *plugin.LoadedPlugin) *pluginStart {
 			return s.functions.Invalidate(name, fn, args)
 		},
 		Warn: func(text string) { s.WarnPlugin(name, text) },
+		Mine: func() bool {
+			_, err := owner.Check()
+			if errors.Is(err, statefile.ErrOwned) {
+				lost()
+				return false
+			}
+			return true
+		},
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	start := &pluginStart{cancel: cancel, done: make(chan startResult, 1)}
