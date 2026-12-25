@@ -12,6 +12,8 @@ func configureWebKitRenderer(context.Context) (confirm, exit func()) {
 	return func() {}, func() {}
 }
 
+func followPage(context.Context, *application.WebviewWindow, func() bool) {}
+
 func openURL(app *application.App, url string) error {
 	return app.Browser.OpenURL(url)
 }
