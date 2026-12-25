@@ -3,11 +3,13 @@
   // reference that is not a listed id never reaches a page: an old name URL
   // redirects when one listed context has that name, several are offered to
   // pick from, and anything else (a context whose file went away, a wrong
-  // link) says so.
-  import type {Snippet} from "svelte";
+  // link) says so. A page of a cluster is there once the cluster is (ClusterPlace).
+  import {type Snippet, untrack} from "svelte";
   import {router, replace, push} from "svelte-spa-router";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {contextOfPath, withContext} from "$lib/stores/context-refs";
+  import {paths, placeName} from "$lib/paths";
+  import ClusterPlace from "./ClusterPlace.svelte";
 
   let {children}: {children: Snippet} = $props();
 
@@ -19,10 +21,22 @@
       replace(withContext(router.location, match.context.id));
     }
   });
+
+  // The settings of a cluster are not in it: they need no connection.
+  const place = $derived(route?.prefix === "/c/" && match?.kind === "id" ? match.context.id : null);
+  $effect(() => {
+    const id = place;
+    clusterStore.place = id;
+    if (id) {
+      untrack(() => void clusterStore.setActiveContext(id));
+    }
+  });
 </script>
 
 {#if !route || match?.kind === "id"}
-  {@render children()}
+  <ClusterPlace context={place} what={placeName(router.location)} offline={place !== null && router.location === paths.portForwards(place)}>
+    {@render children()}
+  </ClusterPlace>
 {:else if !clusterStore.contextsLoaded && clusterStore.contextsError}
   <div class="p-6 max-w-xl flex flex-col gap-3" data-context-gate="error">
     <h1 class="text-base font-medium">The cluster list did not load</h1>

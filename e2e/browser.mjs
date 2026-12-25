@@ -5140,8 +5140,98 @@ async function overtakenConnectCheck(browser) {
   }
 }
 
+/** Whoever goes to a place in a cluster gets that connected, but for one that they disconnected. */
+async function placeChecks(browser) {
+  const state = join(root, "state-places");
+  mkdirSync(state, {recursive: true});
+  let api = "";
+  const flaky = await cuttableProxy(() => api);
+  const silent = await cuttableProxy(() => api);
+  silent.silence();
+  const kubeconfig = join(state, "places.yaml");
+  writeFileSync(kubeconfig, `apiVersion: v1\nkind: Config
+users:
+- {name: u, user: {}}
+clusters:
+- {name: flaky, cluster: {server: "http://${flaky.addr}"}}
+- {name: silent, cluster: {server: "http://${silent.addr}"}}
+contexts:
+- {name: flaky, context: {cluster: flaky, user: u}}
+- {name: silent, context: {cluster: silent, user: u}}
+`);
+  writeConfig(state, {kubeconfigPaths: [kubeconfig]});
+  const server = await startServer({spec: "pods=20,churn=0", state});
+  api = new URL(server.api).host;
+  const id = Object.fromEntries(server.contexts.map((c) => [c.name, c.id]));
+  const context = await browser.newContext({viewport: {width: 1600, height: 1000}});
+  const windows = [];
+  const open = async (path) => {
+    const page = await context.newPage();
+    page.on("pageerror", (e) => console.log(`     [pageerror] ${e.message}`));
+    currentPage = page;
+    windows.push(page);
+    await page.goto(`http://${server.addr}/#${path}`);
+    return page;
+  };
+  const go = (page, path) => page.evaluate((h) => {
+    location.hash = h;
+  }, path);
+  const gate = (page, status) => page.locator(`[data-context-gate="${status}"]`);
+  const statusOf = async (name) => (await listContexts(server.addr)).find((c) => c.id === id[name]);
+  const connects = (name) => logLines(server, "cluster status changed", `id=${id[name]}`).filter((l) => l.includes("status=connecting") && !l.includes("context=")).length;
+  try {
+    let a, b;
+    await check("a link to an object of a cluster that is not connected connects it, once for two windows, and opens the object", async () => {
+      const path = `/c/${id.flaky}/${PODS}`;
+      const {items} = await (await fetch(`${server.api}/api/v1/pods`)).json();
+      const {namespace} = items.find((p) => p.metadata.name === podName(0)).metadata;
+      [a, b] = await Promise.all([open(`${path}/${namespace}/${podName(0)}`), open(path)]);
+      await a.getByText("Containers (2)").waitFor({timeout: 20_000});
+      await b.waitForSelector(ENGINE, {timeout: 20_000});
+      await waitTotal(b, 20, 20_000);
+      assert(connects("flaky") === 1, `${connects("flaky")} connections were begun`);
+      assert(connects("silent") === 0, "a cluster was connected that nobody went to");
+    });
+
+    await check("a cluster that one window disconnects says so in the other, stays so through Back and a reload, and comes back for both", async () => {
+      await go(a, "/clusters");
+      await a.getByRole("button", {name: "Disconnect flaky"}).click();
+      await until("the other window to say so", async () => (await b.locator("[data-disconnected]").textContent({timeout: 1000})).includes("You disconnected it"));
+      assert(await b.locator(ENGINE).count(), "the page went away under the user");
+      await a.goBack();
+      await gate(a, "disconnected").getByText("You disconnected it").waitFor();
+      await a.reload();
+      await gate(a, "disconnected").getByText("You disconnected it").waitFor();
+      assert((await statusOf("flaky")).byHand && connects("flaky") === 1, "it was connected again");
+      await gate(a, "disconnected").getByRole("button", {name: "Connect", exact: true}).click();
+      await a.getByText("Containers (2)").waitFor({timeout: 20_000});
+      await until("the other window to follow", async () => (await b.locator("[data-disconnected]").count()) === 0);
+      await until("its list", async () => (await phase(b)) === "live", 30_000);
+    });
+
+    await check("a cluster that does not answer can be left at that", async () => {
+      await go(b, `/c/${id.silent}/${PODS}`);
+      await gate(b, "connecting").getByText("Connecting to silent…").waitFor();
+      assert(!(await b.locator(ENGINE).count()), "an empty list shows");
+      await gate(b, "connecting").getByRole("button", {name: "Cancel"}).click();
+      await gate(b, "disconnected").getByText("silent is not connected").waitFor();
+      await go(b, `/c/${id.silent}/core.v1.nodes`);
+      await go(b, "/clusters");
+      await go(b, `/c/${id.silent}/${PODS}`);
+      await gate(b, "disconnected").getByRole("button", {name: "Connect", exact: true}).waitFor();
+      assert(connects("silent") === 1, "it was connected again");
+    });
+  } finally {
+    await context.close();
+    await server.stop();
+    await silent.close();
+    await flaky.close();
+  }
+}
+
 async function outageChecks(browser) {
   await overtakenConnectCheck(browser);
+  await placeChecks(browser);
   const state = join(root, "state-outage");
   mkdirSync(state, {recursive: true});
   // Leads to the fake cluster, once that has an address.
@@ -5192,7 +5282,7 @@ async function outageChecks(browser) {
         await connectTo(name);
         await until("the problem bar", async () => {
           const text = await problem().textContent({timeout: 1000});
-          return text.includes(`${name}: unreachable.`) && text.includes(`${addrs[name]}: ${cause}`);
+          return text.includes(`${name}: unreachable`) && text.includes(`${addrs[name]}: ${cause}`);
         });
         for (let i = 0; i < 4; i++) {
           await visit(name);

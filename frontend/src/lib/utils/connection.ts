@@ -17,6 +17,17 @@ export function connectionLabel(status: ConnectionStatusType, problem: Connectio
   return status;
 }
 
+/** Said of a cluster that the user disconnected, as in the native client. */
+export const BY_HAND = "You disconnected it. It stays so until you connect it, or klados ends.";
+
+/** What is wrong with a connection, and what comes next. */
+export function problemText(status: ConnectionStatusType, problem: ConnectionProblem): string {
+  if (status === "error" && (problem.kind === "unreachable" || problem.kind === "certificate")) {
+    return `${problem.message}. Klados keeps trying.`;
+  }
+  return problem.kind === "unauthorized" ? `${problem.message}. Log in again as you do for kubectl: Klados takes the new credentials by itself.` : problem.message;
+}
+
 /**
  * What a watch says of a cluster that is known to be down, in the word that the connection has for it; undefined
  * while it is not. Without a connection the cluster is disconnected, which the watch says itself.

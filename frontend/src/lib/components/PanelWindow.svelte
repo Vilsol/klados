@@ -4,6 +4,7 @@
   import {ArrowDownToLine} from "lucide-svelte";
   import AggregateLogsPanel from "./panels/AggregateLogsPanel.svelte";
   import Part from "./Part.svelte";
+  import ClusterPlace from "./ClusterPlace.svelte";
   import LivePodPanel from "$lib/realtime/components/detail/LivePodPanel.svelte";
   import LiveYamlEditor from "$lib/realtime/components/detail/LiveYamlEditor.svelte";
   import {confirmDiscardEdits} from "@klados/ui";
@@ -113,13 +114,15 @@
   <div class="flex-1 overflow-hidden" bind:this={contentEl}>
     {#if panelData}
       <Part name={PART_NAME[panelData.kind]}>
-        {#if panelData.kind === 'logs' || panelData.kind === 'terminal' || panelData.kind === 'terminal-pending'}
-          <LivePodPanel panel={panelData.kind === 'logs' ? 'logs' : 'terminal'} obj={panelData.obj} ctxName={panelData.ctxName} namespace={panelData.namespace} name={panelData.name} initialContainer={panelData.container ?? ''} {clusterGone} />
-        {:else if panelData.kind === 'aggregate-logs'}
-          <AggregateLogsPanel ctxName={panelData.ctxName} gvr={panelData.gvr} namespace={panelData.namespace} name={panelData.name} {clusterGone} />
-        {:else if panelData.kind === 'yaml'}
-          <LiveYamlEditor obj={panelData.obj} ctxName={panelData.ctxName} gvr={panelData.gvr} namespace={panelData.namespace} name={panelData.name} kind={panelData.resourceKind} {clusterGone} />
-        {/if}
+        <ClusterPlace context={panelData.ctxName} what={panelData.resourceName}>
+          {#if panelData.kind === 'logs' || panelData.kind === 'terminal' || panelData.kind === 'terminal-pending'}
+            <LivePodPanel panel={panelData.kind === 'logs' ? 'logs' : 'terminal'} obj={panelData.obj} ctxName={panelData.ctxName} namespace={panelData.namespace} name={panelData.name} initialContainer={panelData.container ?? ''} {clusterGone} />
+          {:else if panelData.kind === 'aggregate-logs'}
+            <AggregateLogsPanel ctxName={panelData.ctxName} gvr={panelData.gvr} namespace={panelData.namespace} name={panelData.name} {clusterGone} />
+          {:else if panelData.kind === 'yaml'}
+            <LiveYamlEditor obj={panelData.obj} ctxName={panelData.ctxName} gvr={panelData.gvr} namespace={panelData.namespace} name={panelData.name} kind={panelData.resourceKind} {clusterGone} />
+          {/if}
+        </ClusterPlace>
       </Part>
     {:else if unanswered}
       <div role="alert" class="flex flex-col items-center justify-center gap-2 h-full text-sm text-muted">
