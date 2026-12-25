@@ -56,6 +56,7 @@ func WithPlugins(gvr string, own *Descriptor, plugins []*Descriptor) *Descriptor
 		out.OverviewFields = append(out.OverviewFields, d.OverviewFields...)
 		without = append(without, d.Without...)
 	}
+	out.Without = without
 	for _, p := range own.DetailPanels {
 		if p == "yaml" || !slices.Contains(without, p) {
 			out.DetailPanels = append(out.DetailPanels, p)

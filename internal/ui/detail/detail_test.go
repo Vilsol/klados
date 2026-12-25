@@ -31,6 +31,8 @@ func TestTabs(t *testing.T) {
 	testza.AssertEqual(t, []string{"overview", "logs", "terminal", "events", "metrics", "yaml", "drift"}, of("overview", "containers", "logs", "terminal", "labels", "events", "metrics", "yaml"), "in the order of the kind, without what is a part of the overview or not there yet")
 	testza.AssertEqual(t, []string{"overview", "yaml", "events", "conditions", "related", "drift"}, of("overview", "yaml", "events", "conditions", "metadata", "related", "drift", "status"))
 	testza.AssertEqual(t, []string{"yaml"}, of(), "a kind without a page in the web app")
+	left := resource.WithPlugins("x.io.v1.things", &resource.Descriptor{Group: "x.io", Version: "v1", Resource: "things", DetailPanels: resource.UniversalPanels}, []*resource.Descriptor{{Group: "x.io", Version: "v1", Resource: "things", Without: []string{"drift", "related"}}})
+	testza.AssertEqual(t, []string{"overview", "yaml", "events", "conditions"}, ids(detail.Tabs(left)), "what a plugin leaves out")
 	testza.AssertEqual(t, []string{"overview", "yaml"}, ids(detail.Tabs(&resource.Descriptor{Version: "v1", Resource: "events"})))
 	tabs := detail.Tabs(&resource.Descriptor{DetailPanels: []string{"overview", "hpa"}})
 	testza.AssertEqual(t, detail.Tab{ID: "hpa", Label: "Scaling", Plugin: ui.App}, tabs[1])

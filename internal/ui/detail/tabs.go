@@ -69,7 +69,7 @@ func Tabs(d *resource.Descriptor) []Tab {
 	switch {
 	case d.IsVirtual:
 		panels = append(slices.Clone(panels), YAML)
-	case len(panels) > 0 && !slices.Contains(panels, Drift):
+	case len(panels) > 0 && !slices.Contains(panels, Drift) && !slices.Contains(d.Without, Drift):
 		panels = append(slices.Clone(panels), Drift)
 	}
 	for _, id := range panels {
