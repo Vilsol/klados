@@ -363,6 +363,9 @@ func (h *Highlighter) inFlow(line, from, to int, pos *Position) bool {
 				}
 				open = open[:len(open)-1]
 			case word == ":":
+				if i == 0 || toks[i-1].Kind != Key { // of none, or of one that is no word on this line
+					open[len(open)-1].keys = append(open[len(open)-1].keys, "")
+				}
 				open[len(open)-1].value = true
 			case word == ",":
 				open[len(open)-1].value = false
@@ -412,10 +415,10 @@ func (h *Highlighter) lineAncestors(line, col int) Path {
 			if len(ks) == 0 {
 				continue
 			}
-			if ks[0].col < first {
+			if ks[0].col < first || ks[0].col == first && !ks[0].item {
 				break
 			}
-			if ks[0].col == first && ks[0].item {
+			if ks[0].col == first {
 				idx++
 			}
 		}

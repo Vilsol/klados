@@ -32,6 +32,7 @@ func TestPositionKeys(t *testing.T) {
 		{"spec:\n  replicas: 3\n  sel§\n  template: {}", "spec", "sel", false, []string{"replicas", "template"}},
 		{"spec:\n  template:\n    spec:\n      containers:\n        - name: app\n          im§", "spec.template.spec.containers[0]", "im", false, []string{"name"}},
 		{"spec:\n  containers:\n  - name: a\n  - name: b\n    §", "spec.containers[1]", "", false, []string{"name"}},
+		{"spec:\n  containers:\n  - name: a\n  - name: b\n  volumes:\n  - na§", "spec.volumes[0]", "na", false, nil},
 		{"spec:\n  containers:\n    - §", "spec.containers[0]", "", false, nil},
 		{"spec:\n  containers:\n    - name: a\n    - ima§", "spec.containers[1]", "ima", false, nil},
 		{"spec:\n  restartPolicy: Ne§", "spec.restartPolicy", "Ne", true, nil},
@@ -55,6 +56,16 @@ func TestPositionKeys(t *testing.T) {
 		}
 		if p.PrefixStart != off-len(c.prefix) && !p.InScalar {
 			t.Errorf("%q: PrefixStart %d, want %d", c.src, p.PrefixStart, off-len(c.prefix))
+		}
+	}
+}
+
+// A ":" in braces may come after nothing, or after a key that is no word on its line.
+func TestPositionInOddBraces(t *testing.T) {
+	for _, src := range []string{"{: §", "a: {*b : §}", "a: {b: 1, : §", "{\"a\n  b\": §", "{: {§"} {
+		h, off := at(t, src)
+		if p := h.At(off); p.Path.String() == "a.b" || slices.ContainsFunc(p.Siblings, func(s string) bool { return s != "" && s != "b" }) {
+			t.Errorf("%q: %+v", src, p)
 		}
 	}
 }
