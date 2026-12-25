@@ -506,7 +506,13 @@ func (s *Server) requireToken(next http.Handler) http.Handler {
 				HttpOnly: true,
 				SameSite: http.SameSiteLaxMode,
 			})
-			next.ServeHTTP(w, r)
+			// The window's address goes on without it: WebKit shows that above every
+			// question of the page.
+			q := r.URL.Query()
+			q.Del(TokenParam)
+			to := *r.URL
+			to.RawQuery = q.Encode()
+			http.Redirect(w, r, to.RequestURI(), http.StatusSeeOther)
 			return
 		}
 		if c, err := r.Cookie(name); err == nil && valid(c.Value) {
