@@ -107,11 +107,14 @@ func CheckHealth(ctx context.Context, conn *Connection) ClusterHealth {
 			ch := ComponentHealth{Name: cs.Name, Status: HealthUnknown}
 			for _, cond := range cs.Conditions {
 				if cond.Type == corev1.ComponentHealthy {
-					if cond.Status == corev1.ConditionTrue {
-						ch.Status = HealthOK
-					} else {
+					ch.Message = cond.Message
+					switch {
+					case cond.Status == corev1.ConditionTrue:
+						ch.Status, ch.Message = HealthOK, ""
+					case !strings.Contains(cond.Message, "dial tcp"):
+						// The API server asks only itself for the scheduler and the
+						// controller manager. Where they run elsewhere nobody answers.
 						ch.Status = HealthDegraded
-						ch.Message = cond.Message
 					}
 				}
 			}
