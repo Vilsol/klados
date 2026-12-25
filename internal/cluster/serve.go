@@ -2,17 +2,18 @@ package cluster
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptrace"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 
-	"github.com/Vilsol/slox"
 	"k8s.io/client-go/rest"
+
+	"github.com/Vilsol/klados/internal/caught"
 )
 
 // What a call does at the gate while the cluster is down depends on whom it
@@ -314,9 +315,13 @@ type Request struct {
 // it may take effect. So fn may still run when Serve returns. A write inside
 // another one on the same cluster is part of it.
 func (m *Manager) Serve(ctx context.Context, r Request, fn func(context.Context) error) error {
+	run := func(ctx context.Context) error {
+		_, err := caught.Do(ctx, "asking a cluster", func() (struct{}, error) { return struct{}{}, fn(ctx) })
+		return err
+	}
 	conn, err := m.GetConnection(r.Context)
 	if err != nil || conn.link == nil {
-		return fn(ctx)
+		return run(ctx)
 	}
 	l := conn.link
 	if op := mannerOf(ctx).op; r.Write != "" && op != nil && op.link == l {
@@ -349,21 +354,10 @@ func (m *Manager) Serve(ctx context.Context, r Request, fn func(context.Context)
 		defer context.AfterFunc(ctx, cancel)()
 	}
 
-	type outcome struct {
-		err      error
-		panicked any
-	}
-	result := make(chan outcome, 1)
+	result := make(chan error, 1)
 	go func() {
 		defer cancel()
-		var o outcome
-		defer func() {
-			if o.panicked = recover(); o.panicked != nil {
-				slox.Error(ctx, "request panicked", "context", r.Context, "write", r.Write, "panic", o.panicked, "stack", string(debug.Stack()))
-			}
-			result <- o
-		}()
-		o.err = fn(callCtx)
+		result <- run(callCtx)
 	}()
 
 	var refused chan error
@@ -375,11 +369,11 @@ func (m *Manager) Serve(ctx context.Context, r Request, fn func(context.Context)
 	}
 	for {
 		select {
-		case o := <-result:
-			if o.panicked != nil {
-				panic(o.panicked)
+		case err := <-result:
+			if op != nil && errors.Is(err, caught.Err) {
+				return &UncertainWriteError{Action: r.Write, Err: err} // nobody knows how far it came
 			}
-			return r.failed(op, o.err)
+			return r.failed(op, err)
 		case err := <-refused:
 			if err == nil || r.Detach != nil && !r.Detach() {
 				// The caller left, the connection closed, or the answer is on

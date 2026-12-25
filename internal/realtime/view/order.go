@@ -2,12 +2,13 @@ package view
 
 import (
 	"cmp"
+	"context"
 	"math/bits"
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
@@ -332,10 +333,10 @@ func filterChunks(chunks [][]entry, n int, keep func(*entry) (bool, counts)) ([]
 	}
 	parts := make([]part, procs)
 	per := (len(chunks) + procs - 1) / procs
-	var wg sync.WaitGroup
+	var wg caught.Group
 	for p := range parts {
 		lo, hi := min(p*per, len(chunks)), min((p+1)*per, len(chunks))
-		wg.Go(func() { parts[p].sel, parts[p].pending = filterSeq(chunks[lo:hi], keep) })
+		wg.Go(context.Background(), "sorting and filtering a list", func() { parts[p].sel, parts[p].pending = filterSeq(chunks[lo:hi], keep) })
 	}
 	wg.Wait()
 	total := 0
@@ -387,17 +388,17 @@ func sortEntries(es []entry, s sorter) {
 		return
 	}
 	chunk := (len(es) + procs - 1) / procs
-	var wg sync.WaitGroup
+	var wg caught.Group
 	for lo := 0; lo < len(es); lo += chunk {
 		part := es[lo:min(lo+chunk, len(es))]
-		wg.Go(func() { slices.SortFunc(part, cmp) })
+		wg.Go(context.Background(), "sorting and filtering a list", func() { slices.SortFunc(part, cmp) })
 	}
 	wg.Wait()
 	src, dst := es, make([]entry, len(es))
 	for width := chunk; width < len(es); width *= 2 {
 		for lo := 0; lo < len(es); lo += 2 * width {
 			mid, hi := min(lo+width, len(es)), min(lo+2*width, len(es))
-			wg.Go(func() { merge(dst[lo:hi], src[lo:mid], src[mid:hi], s) })
+			wg.Go(context.Background(), "sorting and filtering a list", func() { merge(dst[lo:hi], src[lo:mid], src[mid:hi], s) })
 		}
 		wg.Wait()
 		src, dst = dst, src

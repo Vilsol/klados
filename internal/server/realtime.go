@@ -8,6 +8,7 @@ import (
 
 	"github.com/Vilsol/slox"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/helm"
@@ -135,16 +136,18 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 	cancels := []func(){cancelDiscovery, hub.On("config:updated", poke), hub.On("plugins:loaded", poke)}
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		for {
-			select {
-			case <-done:
-				return
-			case <-refresh:
+		caught.Loop(ctx, "taking in the settings of the lists", func() {
+			for {
+				select {
+				case <-done:
+					return
+				case <-refresh:
+				}
+				eng.Cache.SetBudget(cfg.RealtimeSettings().CacheBudgetBytes)
+				eng.Projector.Invalidate()
+				plans.Refresh(loading())
 			}
-			eng.Cache.SetBudget(cfg.RealtimeSettings().CacheBudgetBytes)
-			eng.Projector.Invalidate()
-			plans.Refresh(loading())
-		}
+		})
 	})
 	stop := sync.OnceFunc(func() {
 		for _, c := range cancels {

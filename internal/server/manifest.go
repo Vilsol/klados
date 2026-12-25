@@ -9,6 +9,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
@@ -331,7 +332,9 @@ func (b draftBackend) Try(ctx context.Context, id cluster.ContextID, m backend.M
 
 func (b draftBackend) Send(ctx context.Context, id cluster.ContextID, m backend.Manifest, ticket string, fn func(backend.Kept, error)) {
 	go func() {
-		kept, err := backend.SendManifest(b.s.deps.Resource.For(ctx), string(id), m, ticket)
+		kept, err := caught.Do(ctx, "sending a manifest", func() (backend.Kept, error) {
+			return backend.SendManifest(b.s.deps.Resource.For(ctx), string(id), m, ticket)
+		})
 		b.deliver(ctx, func() { fn(kept, err) })
 	}()
 }

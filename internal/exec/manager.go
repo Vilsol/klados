@@ -22,6 +22,7 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/remotecommand"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/cluster"
 )
 
@@ -336,6 +337,7 @@ func (m *Manager) HandleConn(sessionID string, conn Conn) {
 	// away ends the session; nothing would read its output.
 	go func() {
 		defer shell.stop()
+		defer caught.Panic(m.ctx, "reading what goes to a shell", nil)
 		for {
 			mt, msg, err := conn.ReadMessage()
 			if err != nil {

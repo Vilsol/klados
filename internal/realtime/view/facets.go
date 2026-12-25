@@ -3,14 +3,15 @@ package view
 import (
 	"cmp"
 	"container/heap"
+	"context"
 	"maps"
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
@@ -271,7 +272,7 @@ func tallyOf(k tallyKey, o *order, cols *realtime.ColumnSet, in func(*realtime.R
 		parts = make([]*tally, min(runtime.GOMAXPROCS(0), 16))
 	}
 	per := (len(o.blocks) + len(parts) - 1) / len(parts)
-	var wg sync.WaitGroup
+	var wg caught.Group
 	for p := range parts {
 		t := newTally(k, cols)
 		parts[p] = t
@@ -288,7 +289,7 @@ func tallyOf(k tallyKey, o *order, cols *realtime.ColumnSet, in func(*realtime.R
 		if len(parts) == 1 {
 			count()
 		} else {
-			wg.Go(count)
+			wg.Go(context.Background(), "counting the values of a list", count)
 		}
 	}
 	wg.Wait()

@@ -25,6 +25,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
@@ -370,15 +371,19 @@ func (d *Draft) begin() {
 	d.waits = false
 	text := d.text()
 	go func() {
-		docs, err := yamledit.ParseAll(text)
-		unasked := k.unasked(docs)
-		items, _ := k.items(docs)
-		for _, item := range items {
-			if item.Trial.Untried != "" {
-				item.State = Ready
-				item.Trial.Lines, _ = yamledit.Whole(item.object)
+		var unasked []backend.KindName
+		items, err := caught.Do(ctx, "reading a manifest", func() ([]*Item, error) {
+			docs, err := yamledit.ParseAll(text)
+			unasked = k.unasked(docs)
+			items, _ := k.items(docs)
+			for _, item := range items {
+				if item.Trial.Untried != "" {
+					item.State = Ready
+					item.Trial.Lines, _ = yamledit.Whole(item.object)
+				}
 			}
-		}
+			return items, err
+		})
 		d.opt.Post(func() {
 			switch {
 			case ctx.Err() != nil:

@@ -10,6 +10,7 @@ import (
 	"github.com/Vilsol/slox"
 	"k8s.io/client-go/tools/remotecommand"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/cluster"
 )
 
@@ -83,8 +84,10 @@ func (m *Manager) start(session *execSession) (*Shell, error) {
 	context.AfterFunc(ctx, sh.stdin.Close)
 	go func() {
 		output := heardWriter{output{sh}, kconn}
-		sh.err = executor.StreamWithContext(ctx, remotecommand.StreamOptions{
-			Stdin: sh.stdin, Stdout: output, Stderr: output, Tty: true, TerminalSizeQueue: sh.sizes,
+		_, sh.err = caught.Do(m.ctx, "running a shell", func() (struct{}, error) {
+			return struct{}{}, executor.StreamWithContext(ctx, remotecommand.StreamOptions{
+				Stdin: sh.stdin, Stdout: output, Stderr: output, Tty: true, TerminalSizeQueue: sh.sizes,
+			})
 		})
 		if sh.err != nil && ctx.Err() == nil {
 			slox.Warn(m.ctx, "exec stream ended with error", "id", session.id, "error", sh.err)

@@ -15,6 +15,7 @@ import (
 	release "helm.sh/helm/v4/pkg/release/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/helm"
 	"github.com/Vilsol/klados/internal/plugin"
@@ -507,7 +508,11 @@ func (h helmCommand) start(s *PluginService, c *actionCall) (ActionOutcome, erro
 	t := c.act.Target
 	go func() {
 		defer cancel()
-		done, log, err := h.run(s.ctx, stop, s.helm, c, t)
+		var done, log string
+		_, err := caught.Do(s.ctx, "running a Helm action", func() (_ struct{}, err error) {
+			done, log, err = h.run(s.ctx, stop, s.helm, c, t)
+			return struct{}{}, err
+		})
 		res := ActionResult{Status: ActionDone, Message: done}
 		switch {
 		case err != nil && done != "":

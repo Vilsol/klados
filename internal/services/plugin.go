@@ -18,6 +18,7 @@ import (
 	"github.com/adrg/xdg"
 	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/plugin"
@@ -300,7 +301,10 @@ func (s *PluginService) Startup(ctx context.Context) error {
 	}
 	s.lc.Unlock()
 	ready := make(chan struct{})
-	go s.loadAll(dirs, ready)
+	go func() {
+		defer caught.Panic(s.ctx, "loading the plugins", nil)
+		s.loadAll(dirs, ready)
+	}()
 	wait := time.NewTimer(s.startupWait)
 	defer wait.Stop()
 	select {
@@ -386,6 +390,7 @@ collect:
 	adopt := func(r loadResult, starting *sync.WaitGroup) {
 		if started := s.adopt(r); started != nil {
 			starting.Go(func() {
+				defer caught.Panic(s.ctx, "starting a plugin", nil)
 				started()
 				s.announce()
 			})
@@ -541,6 +546,7 @@ func (s *PluginService) own(name string, perms plugin.PermissionSet) plugin.Perm
 	ctx, cancel := context.WithCancel(s.quitting)
 	s.waits[name] = cancel
 	go func() {
+		defer caught.Panic(s.ctx, "taking over a plugin", nil)
 		if !plugin.AwaitOwnerless(ctx, name, ownerPoll) {
 			return
 		}
@@ -680,16 +686,13 @@ func (s *PluginService) watch(name, dir string) {
 
 // loadPlugin loads the files of a plugin; tests replace it. It runs in
 // goroutines of its own, where a panic would end klados.
-func (s *PluginService) loadPlugin(dir string) (p *plugin.LoadedPlugin, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			p, err = nil, fmt.Errorf("loading it failed: %v", r)
+func (s *PluginService) loadPlugin(dir string) (*plugin.LoadedPlugin, error) {
+	return caught.Do(s.ctx, "loading a plugin", func() (*plugin.LoadedPlugin, error) {
+		if s.loadFn != nil {
+			return s.loadFn(dir)
 		}
-	}()
-	if s.loadFn != nil {
-		return s.loadFn(dir)
-	}
-	return s.loader.LoadPlugin(dir)
+		return s.loader.LoadPlugin(dir)
+	})
 }
 
 // loadWithin is loadPlugin for a caller that waits: one that does not end is
@@ -832,7 +835,7 @@ func (s *PluginService) startRuntime(p *plugin.LoadedPlugin) *pluginStart {
 	s.starts[name] = start
 	go func() {
 		defer cancel()
-		rt, err := newRuntime(ctx, p, perms, stor, deps)
+		rt, err := caught.Do(ctx, "starting a plugin", func() (*plugin.WasmRuntime, error) { return newRuntime(ctx, p, perms, stor, deps) })
 		start.done <- startResult{rt, err}
 	}()
 	return start

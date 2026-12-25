@@ -1,11 +1,13 @@
 package editor
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/ui/editor/text"
 	"github.com/Vilsol/klados/internal/ui/editor/yamlsyn"
 )
@@ -91,7 +93,7 @@ func (s *Session) Lint(notify func()) {
 	r, version, l := s.Doc.Text(), s.Doc.TextVersion(), s.linter
 	go func() {
 		start := time.Now()
-		ds, err := l(r.String())
+		ds, err := caught.Do(context.Background(), "checking a text", func() ([]Diagnostic, error) { return l(r.String()) })
 		res := &lintResult{gen: gen, version: version, diags: ds, err: err, took: time.Since(start)}
 		s.lintMu.Lock()
 		if gen == s.lintGen {

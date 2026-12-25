@@ -18,6 +18,8 @@ import (
 	"github.com/tetratelabs/wazero/experimental/sysfs"
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 	"github.com/tetratelabs/wazero/sys"
+
+	"github.com/Vilsol/klados/internal/caught"
 )
 
 // Limits bound what one plugin instance may cost the host (docs/
@@ -563,7 +565,10 @@ func (r *WasmRuntime) run() {
 		default:
 		}
 		if job := r.next(); job != nil {
-			job()
+			func() {
+				defer caught.Panic(r.ctx, "calling a plugin", nil)
+				job()
+			}()
 			continue
 		}
 		select {
@@ -584,7 +589,8 @@ func (r *WasmRuntime) serve(c *syncCall) {
 		c.done <- notRun{err}
 		return
 	}
-	c.done <- c.fn()
+	_, err := caught.Do(r.ctx, "calling a plugin", func() (struct{}, error) { return struct{}{}, c.fn() })
+	c.done <- err
 }
 
 // next pops the next background job: events first, then queued keys, then

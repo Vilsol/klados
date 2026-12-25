@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/celenv"
 )
 
@@ -148,7 +149,8 @@ func ResolveAction(ctx context.Context, t *Template, dialog string, in *Bindings
 	ev.want = &wanted{key: key}
 	defer func() {
 		if r := recover(); r != nil {
-			out, err = nil, fmt.Errorf("%s: the evaluator failed: %v", t.File, r)
+			caught.Log(ctx, "evaluating a template", r)
+			out, err = nil, fmt.Errorf("%s: the evaluator failed: %w", t.File, caught.Err)
 		}
 	}()
 	res := ev.template(dialog)
@@ -516,7 +518,8 @@ type Success struct {
 // out: the action was done.
 func (r *ResolvedAction) Succeeded(ctx context.Context, result map[string]any) (out Success) {
 	defer func() {
-		if recover() != nil {
+		if r := recover(); r != nil {
+			caught.Log(ctx, "evaluating a template", r)
 			out = Success{}
 		}
 	}()

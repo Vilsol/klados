@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/backend"
 )
@@ -48,6 +49,7 @@ func (s *Shell) Export(format string, choose func(ctx context.Context, name stri
 // is for the user alone, as the text may have the values of Secrets.
 func (s *Shell) SaveText(name, text string, choose func(ctx context.Context, name string) (string, error), failed func(error)) {
 	go func() {
+		defer caught.Panic(s.ctx, "saving a text to a file", nil)
 		path, err := choose(s.ctx, name)
 		if err == nil && path != "" {
 			if err = os.WriteFile(path, []byte(text), 0o600); err == nil {

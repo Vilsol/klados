@@ -9,7 +9,7 @@ import (
 // Sources.
 type Status struct {
 	State SourceState
-	// Human-readable detail.
+	// Human-readable detail. Of a live Store, that objects are missing in it.
 	Message string
 	// Objects received so far while syncing.
 	Synced int

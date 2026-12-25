@@ -12,6 +12,7 @@ import (
 	authv1 "k8s.io/api/authorization/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
@@ -104,7 +105,8 @@ func (r *rights) ask(ctx context.Context, q rightsQuestion, review func() rights
 		}
 		r.calls[q] = c
 		go func() {
-			answer := review()
+			// The zero answer knows nothing, which allows the user to try.
+			answer, _ := caught.Do(ctx, "asking what the user may do", func() (rightsAnswer, error) { return review(), nil })
 			answer.at = time.Now()
 			r.mu.Lock()
 			c.answer, c.ended = answer, true

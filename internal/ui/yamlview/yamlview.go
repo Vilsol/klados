@@ -184,6 +184,20 @@ func (v *View) show(y backend.YAML) {
 	v.read.Text = ""
 }
 
+// Anew makes everything that is over the text from the start, but for an edit: it
+// can go on, without what undo had.
+func (v *View) Anew() {
+	if v.Session == nil {
+		return
+	}
+	v.Session = editor.NewSession(v.text())
+	v.Session.Doc.Observe(v.typed)
+	if v.edit != nil {
+		v.edit.steps = nil
+		v.Session.SetLinter(v.lint)
+	}
+}
+
 func (v *View) changed() { v.opt.Changed() }
 
 func (v *View) text() string { return v.Session.Doc.Text().String() }

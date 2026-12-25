@@ -6,11 +6,12 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"sync"
 
 	"github.com/Vilsol/slox"
 	release "helm.sh/helm/v4/pkg/release/v1"
 	"sigs.k8s.io/yaml"
+
+	"github.com/Vilsol/klados/internal/caught"
 )
 
 // Getter reads the objects of a release.
@@ -34,11 +35,11 @@ type Kind struct {
 
 // eachOf runs fn for all of items, a few at a time.
 func eachOf[T any](items []T, fn func(*T)) {
-	var wg sync.WaitGroup
+	var wg caught.Group
 	slots := make(chan struct{}, 8)
 	for i := range items {
 		slots <- struct{}{}
-		wg.Go(func() {
+		wg.Go(context.Background(), "reading what a Helm release owns", func() {
 			defer func() { <-slots }()
 			fn(&items[i])
 		})
