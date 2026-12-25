@@ -7,19 +7,16 @@ import (
 
 // Completion is one entry of the completion popup.
 type Completion struct {
-	Label  string // shown, and matched against the typed prefix
-	Detail string // short type info shown beside the label ("string", "[]Container")
-	Doc    string // the description shown in the side panel
-	Insert string // text that replaces [From, To)
+	Label  string `json:"label"`            // shown, and matched against the typed prefix
+	Detail string `json:"detail,omitempty"` // short type info shown beside the label ("string", "[]Container")
+	Doc    string `json:"doc,omitempty"`    // the description shown in the side panel
+	Insert string `json:"insert"`           // text that replaces [From, To)
 	// Required marks a required field the mapping does not have yet.
-	Required bool
-	// CaretBack moves the caret this many bytes back from the end of
-	// Insert (inside a pair of quotes, say).
-	CaretBack int
+	Required bool `json:"required,omitempty"`
 }
 
-// CompletionList is what a Completer offers at a position: the range the
-// typed prefix covers and the entries.
+// CompletionList is what a Completer offers at a position: the range of the
+// word there, and the entries.
 type CompletionList struct {
 	From, To int
 	Items    []Completion
@@ -35,19 +32,22 @@ type Completer interface {
 }
 
 // Popup is the completion popup's state: the list filtered by what has
-// been typed since it opened, and the selected entry.
+// been typed since it opened, and the selected entry. The web app has the same:
+// frontend/src/lib/yaml/offers.ts.
 type Popup struct {
 	List     CompletionList
 	Filtered []Completion
 	Selected int
 	// Scroll is the first visible entry.
 	Scroll int
+
+	length int // of the text, when it opened
 }
 
 // NewPopup opens a popup for list, filtered by the prefix already typed;
 // nil when nothing matches.
 func NewPopup(s *Session, list CompletionList) *Popup {
-	p := &Popup{List: list}
+	p := &Popup{List: list, length: s.Doc.Text().Len()}
 	if !p.Refilter(s) {
 		return nil
 	}
@@ -128,17 +128,8 @@ func (p *Popup) Move(delta, visible int) {
 	}
 }
 
-// Accept inserts the selected entry, replacing the typed prefix, as one
-// undo step.
+// Accept puts the selected entry in the place of the word, as one undo step.
 func (p *Popup) Accept(s *Session) {
-	c := p.Filtered[p.Selected]
-	h := s.Doc.Primary().Head
-	end := max(h, p.List.To)
-	// Keep text after the caret that the entry would duplicate (a value
-	// completion inside existing quotes).
-	s.Doc.Replace(p.List.From, end, c.Insert, "complete")
-	if c.CaretBack > 0 {
-		at := s.Doc.Primary().Head - c.CaretBack
-		s.Doc.SetCursor(at, false)
-	}
+	end := p.List.To + s.Doc.Text().Len() - p.length
+	s.Doc.Replace(p.List.From, end, p.Filtered[p.Selected].Insert, "complete")
 }

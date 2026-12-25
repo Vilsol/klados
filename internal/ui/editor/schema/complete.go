@@ -19,33 +19,27 @@ type Completer struct {
 	For     func(apiVersion, kind string) *Schema
 }
 
-// schemaAt picks the schema for the document around line.
-func (c *Completer) schemaAt(s *editor.Session, line int) *Schema {
+// schemaAt picks the schema for the object around line, and says where in the object
+// path leads, which is that of the document: the objects of a list have their own.
+func (c *Completer) schemaAt(s *editor.Session, line int, path yamlsyn.Path) (*Schema, yamlsyn.Path) {
 	if c.For == nil {
-		return c.Default
+		return c.Default, path
 	}
-	api, kind := DocumentKind(s, line)
-	if sch := c.For(api, kind); sch != nil {
-		return sch
+	kindAt := func(col, first, end int) (apiVersion, kind string) {
+		return s.HL.Field("apiVersion", col, first, end), s.HL.Field("kind", col, first, end)
 	}
-	return c.Default
-}
-
-// DocumentKind reads apiVersion and kind from the top level of the
-// document containing line.
-func DocumentKind(s *editor.Session, line int) (apiVersion, kind string) {
-	r := s.Doc.Text()
-	a, b := s.HL.Document(line)
-	for l := a; l < b && l < r.Lines(); l++ {
-		t := r.Line(l)
-		if v, ok := strings.CutPrefix(t, "apiVersion:"); ok {
-			apiVersion = strings.Trim(strings.TrimSpace(v), `"'`)
-		}
-		if v, ok := strings.CutPrefix(t, "kind:"); ok {
-			kind = strings.Trim(strings.TrimSpace(v), `"'`)
+	first, end := s.HL.Document(line)
+	apiVersion, kind := kindAt(0, first, end)
+	if strings.HasSuffix(kind, "List") && len(path) > 1 && path[0].Key == "items" && path[1].Key == "" {
+		first, end, col := s.HL.Item("items", path[1].Index, line)
+		if a, k := kindAt(col, first, end); a != "" && k != "" {
+			apiVersion, kind, path = a, k, path[2:]
 		}
 	}
-	return apiVersion, kind
+	if sch := c.For(apiVersion, kind); sch != nil {
+		return sch, path
+	}
+	return c.Default, path
 }
 
 // Complete returns the keys the mapping at the cursor may still have
@@ -56,27 +50,43 @@ func (c *Completer) Complete(s *editor.Session, off int) editor.CompletionList {
 	line := r.LineOf(off)
 	s.HL.Ensure(line, 0)
 	pos := s.HL.At(off)
-	sch := c.schemaAt(s, line)
-	if pos.InScalar || sch == nil {
+	if pos.InScalar {
 		return editor.CompletionList{}
 	}
-	n := sch.At(pos.Path)
+	sch, path := c.schemaAt(s, line, pos.Path)
+	if sch == nil {
+		return editor.CompletionList{}
+	}
+	n := sch.At(path)
 	if n == nil {
 		return editor.CompletionList{}
 	}
-	list := editor.CompletionList{From: pos.PrefixStart, To: off}
-	if pos.Value {
-		for _, v := range sch.Enum(n) {
-			list.Items = append(list.Items, editor.Completion{Label: v, Insert: quoteIfNeeded(v), Detail: "enum", Doc: sch.Description(n)})
+	list := editor.CompletionList{From: pos.PrefixStart, To: off + len(pos.Suffix)}
+	props := sch.Properties(n)
+	if pos.Value || len(props) == 0 && len(path) > 0 && path[len(path)-1].Key == "" {
+		space := ""
+		if pos.Value && r.Slice(pos.PrefixStart-1, pos.PrefixStart) == ":" {
+			space = " "
 		}
-		if len(list.Items) == 0 && slices.Contains(sch.Types(n), "boolean") {
+		types := sch.Types(n)
+		for _, v := range sch.Enum(n) {
+			insert := v
+			if len(types) == 0 || slices.Contains(types, "string") {
+				insert = quoteIfNeeded(v)
+			}
+			list.Items = append(list.Items, editor.Completion{Label: v, Insert: space + insert, Detail: "enum", Doc: sch.Description(n)})
+		}
+		if len(list.Items) == 0 && slices.Contains(types, "boolean") {
 			for _, v := range []string{"true", "false"} {
-				list.Items = append(list.Items, editor.Completion{Label: v, Insert: v, Detail: "boolean", Doc: sch.Description(n)})
+				list.Items = append(list.Items, editor.Completion{Label: v, Insert: space + v, Detail: "boolean", Doc: sch.Description(n)})
 			}
 		}
 		return list
 	}
-	props := sch.Properties(n)
+	colon := ": "
+	if pos.Named {
+		colon = ""
+	}
 	required := sch.Required(n)
 	for name, p := range props {
 		if slices.Contains(pos.Siblings, name) {
@@ -84,7 +94,7 @@ func (c *Completer) Complete(s *editor.Session, off int) editor.CompletionList {
 		}
 		list.Items = append(list.Items, editor.Completion{
 			Label:    name,
-			Insert:   name + ": ",
+			Insert:   name + colon,
 			Detail:   sch.TypeName(p),
 			Doc:      sch.Description(p),
 			Required: slices.Contains(required, name),
@@ -117,16 +127,23 @@ func (c *Completer) Hover(s *editor.Session, off int) string {
 			break
 		}
 	}
-	sch := c.schemaAt(s, line)
-	if key == nil || sch == nil {
+	if key == nil {
 		return ""
 	}
-	path := s.HL.KeyPath(r.LineStart(line) + key.Start)
+	at := s.HL.At(r.LineStart(line) + key.Start)
+	if at.InScalar {
+		return ""
+	}
+	full := append(at.Path, yamlsyn.PathElem{Key: yamlsyn.Unquote(lt[key.Start:key.End])})
+	sch, path := c.schemaAt(s, line, full)
+	if sch == nil {
+		return ""
+	}
 	n := sch.At(path)
 	if n == nil {
 		return ""
 	}
-	out := path.String()
+	out := full.String()
 	if t := sch.TypeName(n); t != "" {
 		out += " (" + t + ")"
 	}

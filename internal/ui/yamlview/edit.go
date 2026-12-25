@@ -278,8 +278,7 @@ func (v *View) refused(err error) {
 
 // lint is the Linter of an edit.
 func (v *View) lint(t string) ([]editor.Diagnostic, error) {
-	docs, wrong := yamledit.CheckOne(t)
-	return schema.Validate(text.New(t), docs, wrong, func(string, string) *schema.Schema { return v.schema.Load() }), nil
+	return v.schema.Load().LintObject(t)
 }
 
 // wantSchema has the schema of the kind read, unless it is or is being read.
