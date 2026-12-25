@@ -39,6 +39,15 @@ vi.mock("@xterm/addon-clipboard", () => ({ClipboardAddon: vi.fn()}));
 vi.mock("@xterm/addon-search", () => ({SearchAddon: vi.fn()}));
 vi.mock("@xterm/addon-web-links", () => ({WebLinksAddon: vi.fn()}));
 
+// What svelte says when a $derived has no component any more, and from then on an old value (utils/apart.svelte.ts).
+const {warn} = console;
+console.warn = (...args) => {
+  if (String(args[0]).includes("derived_inert")) {
+    reportError(new Error("a $derived was read after the end of what it was made in"));
+  }
+  warn(...args);
+};
+
 // jsdom doesn't provide matchMedia
 Object.defineProperty(window, "matchMedia", {
   writable: true,
