@@ -93,7 +93,8 @@ The proxy and klados have to be on one computer, or in a network where nobody el
 
 One klados is made for one person, or for people who may all do the same. Its browsers share
 
-- the kubeconfigs, and which clusters are connected: who disconnects one does so for all,
+- the kubeconfigs, and which clusters are connected: who disconnects one does so for all. A link to a page
+  of a cluster connects it, unless somebody disconnected it: then the page says so and has a button Connect,
 - the settings, read-only too, the saved filters and the plugins, with what they were allowed.
 
 The clusters see one user, whoever clicked, so their audit log does not say who it was. For several people run
