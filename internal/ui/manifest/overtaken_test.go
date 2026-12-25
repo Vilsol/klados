@@ -8,6 +8,7 @@ import (
 	"github.com/MarvinJWendt/testza"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/ui/backend"
 )
@@ -61,4 +62,45 @@ func TestSchema_IsAskedForAgainAfterAnOutage(t *testing.T) {
 	b.schemas[0](nil, errors.New("unreachable"))
 	d.schemaOf("v1", "Pod")
 	testza.AssertLen(t, b.schemas, 2)
+}
+
+// elsewhere is a cluster whose place in the kubeconfig another one can take.
+type elsewhere struct {
+	byHand
+	server string
+	sent   []func(backend.Kept, error)
+}
+
+func (b *elsewhere) Server(cluster.ContextID) string { return b.server }
+
+func (b *elsewhere) WatchNamespaces(_ context.Context, _ cluster.ContextID, fn func(backend.Namespaces)) {
+	fn(backend.Namespaces{Names: []string{"shop"}, Status: realtime.Status{State: realtime.StateLive}})
+}
+
+func (b *elsewhere) Try(_ context.Context, _ cluster.ContextID, _ backend.Manifest, fn func(backend.Trial, error)) {
+	fn(backend.Trial{}, nil)
+}
+
+func (b *elsewhere) Send(_ context.Context, _ cluster.ContextID, _ backend.Manifest, _ string, fn func(backend.Kept, error)) {
+	b.sent = append(b.sent, fn)
+}
+
+func TestSend_StopsWhenTheContextIsAnotherCluster(t *testing.T) {
+	b, posted := &elsewhere{server: "https://old"}, make(chan func(), 8)
+	d := Open(t.Context(), Options{
+		Backend: b, Post: func(fn func()) { posted <- fn }, Window: t.Context(), Cluster: "prod", Namespace: "shop",
+		Changed: func() {}, Recheck: func() {}, Locked: func() string { return "" },
+	})
+	d.Put("{apiVersion: v1, kind: Pod, metadata: {name: one}}\n---\n{apiVersion: v1, kind: Pod, metadata: {name: two}}\n")
+	d.Check()
+	(<-posted)()
+	testza.AssertEqual(t, Asking, d.Stage)
+	d.Send()
+	testza.AssertLen(t, b.sent, 1)
+	b.server = "https://new"
+	b.sent[0](backend.Kept{Name: "one"}, nil)
+	testza.AssertLen(t, b.sent, 1)
+	testza.AssertEqual(t, Done, d.Stage)
+	testza.AssertEqual(t, "1 created, 1 not sent", d.Summary())
+	testza.AssertContains(t, d.Items[0].Says(), "another address")
 }

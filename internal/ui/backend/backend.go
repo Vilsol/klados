@@ -110,6 +110,9 @@ type Backend interface {
 	// does not connect. Of several calls the last counts.
 	Activate(id cluster.ContextID)
 
+	// Server is the address of its cluster that the context has in the kubeconfig now.
+	Server(id cluster.ContextID) string
+
 	// WatchNamespaces gives the names of the cluster's namespaces.
 	WatchNamespaces(ctx context.Context, id cluster.ContextID, fn func(Namespaces))
 
