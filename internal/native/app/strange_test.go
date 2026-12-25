@@ -311,15 +311,27 @@ func TestContainersOfOneName(t *testing.T) {
 	u, prod := writer(t, few())
 	prod.SetPod(t, 0, func(p *corev1.Pod) {
 		p.Spec.Containers = append(p.Spec.Containers, p.Spec.Containers[0], corev1.Container{}, corev1.Container{})
+		twice := corev1.ContainerStatus{Name: p.Spec.Containers[0].Name}
+		p.Status.ContainerStatuses = append(p.Status.ContainerStatuses, twice, twice, corev1.ContainerStatus{}, corev1.ContainerStatus{})
 	})
 	_, name := prod.Pod(0)
+	u.until("the containers in the list", func() (there bool) {
+		u.client.sh.List().Table.Rows(func(_ int, _ float32, row *list.Row) {
+			for _, c := range row.Cells {
+				there = there || row.Key.Name == name && len(c.Containers) >= 5
+			}
+		})
+		return there
+	})
 	u.clickWith(gui.MouseRight, "item", name)
 	u.point("menuitem", "Logs of a container")
 	u.sees("menuitem", "app")
 	u.press("Escape", "Escape")
 	u.click("item", name)
 	u.client.choose(u.w, detail.Logs)
-	u.sees("textarea", "Log of pod "+name)
+	u.click("button", "Container: app")
+	u.sees("menuitem", "sidecar")
+	u.press("Escape")
 	u.client.choose(u.w, detail.Terminal)
 	u.sees("button", "Open bash in app")
 }
