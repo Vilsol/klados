@@ -9,8 +9,10 @@ const {waitFor} = vi;
 vi.waitFor = (callback, options) => waitFor(callback, typeof options === "number" ? options : {timeout: patience, ...options});
 
 // bits-ui resets body styles on a 24ms timer after the last dialog unmounts;
-// let it fire before jsdom is torn down, or it throws "document is not defined".
+// let it fire before jsdom is torn down, or it throws "document is not defined". What a
+// test began to import and did not wait for ends before that, too, or fails the run.
 afterAll(async () => {
+  await vi.dynamicImportSettled();
   await new Promise((resolve) => setTimeout(resolve, 50));
 });
 
