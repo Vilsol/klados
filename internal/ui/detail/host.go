@@ -365,8 +365,9 @@ var Children = map[string][]string{
 type Rest struct {
 	// Known: there was an answer.
 	Known bool
-	// Blocked: there will be none until something changes.
-	Blocked bool
+	// Blocked: there will be none until something changes. Unserved: that is so as the
+	// cluster does not serve the kind.
+	Blocked, Unserved bool
 	// Label and Message say what is wrong, "" for nothing.
 	Label, Message string
 }
@@ -392,7 +393,7 @@ func restOf(st realtime.Status) Rest {
 		r.Blocked = true
 		say("Forbidden", "You are not allowed to list these objects")
 	case realtime.StateUnsupported:
-		r.Blocked = true
+		r.Blocked, r.Unserved = true, true
 		say("Unsupported", "The cluster does not serve this kind")
 	case realtime.StateTooLarge:
 		r.Blocked = true

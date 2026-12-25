@@ -3044,6 +3044,9 @@ async function panelChecks(browser) {
       for (const text of ["svc-0000000", "8080/TCP", "ingress-0000000", "shop.example.com", "budget-0000000", "1 disruption allowed", "3 replicas", "2 to 7"]) {
         await panel.getByText(text, {exact: true}).waitFor();
       }
+      // The fake cluster serves no ReplicaSets.
+      await panel.getByText("No owned objects found.").waitFor();
+      assert(!/replicasets/i.test(await panel.innerText()), `a kind that the cluster lacks: ${await panel.innerText()}`);
       await scaler({status: {currentReplicas: 4}});
       await panel.getByText("4 replicas", {exact: true}).waitFor();
       await panel.getByRole("link", {name: "svc-0000000"}).click();
