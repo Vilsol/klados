@@ -11,7 +11,10 @@
     level?: number;
   }
   let { obj, level = 3 }: Props = $props();
-  const finalizers = $derived((obj.metadata as {finalizers?: string[]} | undefined)?.finalizers ?? []);
+  const finalizers = $derived.by(() => {
+    const all = (obj.metadata as {finalizers?: unknown} | undefined)?.finalizers;
+    return Array.isArray(all) ? all : [];
+  });
 
   let labels = $derived(getLabels(obj));
   let annotations = $derived.by(() => {
@@ -75,7 +78,7 @@
     <section>
       <svelte:element this={`h${level}`} class="font-semibold mb-2">Finalizers</svelte:element>
       <ul class="flex flex-wrap gap-2">
-        {#each finalizers as f (f)}
+        {#each finalizers as f}
           <li class="rounded bg-surface border border-border px-2 py-0.5 font-mono text-xs break-all">{f}</li>
         {/each}
       </ul>

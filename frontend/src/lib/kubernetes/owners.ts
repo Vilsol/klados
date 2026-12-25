@@ -12,7 +12,7 @@ export function getOwnerReferences(obj: unknown): OwnerReference[] {
   const m = (obj as any).metadata;
   const refs = m?.ownerReferences;
   if (!Array.isArray(refs)) return [];
-  return refs.filter((r) => r && r.kind && r.name && r.uid && r.apiVersion);
+  return refs.filter((r) => r && [r.kind, r.name, r.uid, r.apiVersion].every((s) => s && typeof s === "string"));
 }
 
 /**

@@ -98,7 +98,7 @@
     class="text-xs {cs === CellState.ERROR ? 'text-destructive' : 'text-muted'} {cs === CellState.PENDING ? 'animate-pulse' : ''}"
     title={cellStateLabel(cs)}
     aria-label={cellStateLabel(cs)}
-    data-cell-state={CellState[cs].toLowerCase()}
+    data-cell-state={CellState[cs]?.toLowerCase()}
   >{cs === CellState.ERROR ? "!" : cs === CellState.PENDING ? "…" : "—"}</span>
 {:else if column.renderType === "plugin"}
   {#if column.plugin && pluginHost}

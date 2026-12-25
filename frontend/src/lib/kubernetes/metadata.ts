@@ -15,14 +15,17 @@ function getMetadata(obj: unknown): Record<string, any> {
   return m && typeof m === "object" ? m : {};
 }
 
+function strings(v: unknown): Record<string, string> {
+  const entries = v && typeof v === "object" ? Object.entries(v) : [];
+  return Object.fromEntries(entries.map(([k, s]) => [k, typeof s === "string" ? s : JSON.stringify(s)]));
+}
+
 export function getLabels(obj: unknown): Record<string, string> {
-  const l = getMetadata(obj).labels;
-  return l && typeof l === "object" ? { ...l } : {};
+  return strings(getMetadata(obj).labels);
 }
 
 export function getAnnotations(obj: unknown): Record<string, string> {
-  const a = getMetadata(obj).annotations;
-  return a && typeof a === "object" ? { ...a } : {};
+  return strings(getMetadata(obj).annotations);
 }
 
 export function stripServerFields(obj: Record<string, any>): Record<string, any> {
@@ -39,7 +42,8 @@ export function getLastAppliedConfig(obj: unknown): Record<string, any> | null {
   const raw = ann[LAST_APPLIED_ANNOTATION];
   if (!raw) return null;
   try {
-    return JSON.parse(raw);
+    const config = JSON.parse(raw);
+    return config && typeof config === "object" ? config : null;
   } catch {
     return null;
   }

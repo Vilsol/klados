@@ -74,7 +74,8 @@
   const known = $derived(query ? store.total : events.length);
   const visible = $derived(chosen.slice(0, limit ?? chosen.length));
 
-  function messageSegments(message: string): Array<{text: string; ref?: MessageRef}> {
+  function messageSegments(given: unknown): Array<{text: string; ref?: MessageRef}> {
+    const message = String(given ?? "");
     const refs = extractMessageRefs(message);
     if (refs.length === 0) return [{text: message}];
     const out: Array<{text: string; ref?: MessageRef}> = [];
@@ -137,7 +138,7 @@
   {:else if compact}
     {#if query && !short}{@render times()}{/if}
     <ul class="flex flex-col gap-1.5 text-xs {status.stale ? 'opacity-60' : ''}">
-      {#each visible as ev (ev.metadata?.uid ?? `${ev.reason}/${ev.metadata?.name}`)}
+      {#each visible as ev, i (ev.metadata?.uid ?? i)}
         {@const ts = eventTimestamp(ev)}
         <li class="flex flex-wrap items-baseline gap-x-2 min-w-0">
           <EventTypeBadge severity={classifySeverity(ev)} />
@@ -181,7 +182,7 @@
         </tr>
       </thead>
       <tbody>
-        {#each visible as ev (ev.metadata?.uid ?? `${ev.reason}/${ev.metadata?.name}`)}
+        {#each visible as ev, i (ev.metadata?.uid ?? i)}
           {@const message = ev.message ?? ''}
           {@const count = eventCount(ev)}
           {@const firstTs = eventFirstTimestamp(ev)}
