@@ -9,6 +9,7 @@ import (
 	authv1 "k8s.io/api/authorization/v1"
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/helm"
 	"github.com/Vilsol/klados/internal/plugin/ui"
@@ -83,6 +84,55 @@ func TestRefusals(t *testing.T) {
 	testza.AssertLen(t, ask(synthetic.GVRPods, in("p", "ns-001"), all...), 0, "a cluster that does not say")
 	testza.AssertNoError(t, mgr.Disconnect(id))
 	testza.AssertLen(t, ask(synthetic.GVRPods, in("p", "ns-001"), all...), 0)
+}
+
+// What needs one right or another is off only without both.
+func TestRefusals_EitherRightWillDo(t *testing.T) {
+	ctx, api, deps, id := builtinWorldOf(t, synthetic.Config{Count: map[string]int{synthetic.GVRPods: 1}, Namespaces: 1, History: 64}, Capabilities{Mode: "server", NoPlugins: true})
+	mgr := deps.App.ClusterManager()
+	scalable := cluster.ResourceSubresources{Scale: true, Status: true}
+	kinds := []cluster.APIResource{
+		{GVR: "argoproj.io.v1alpha1.applications", Namespaced: true}, {GVR: "example.com.v1.widgets", Namespaced: true, Subresources: scalable},
+		{GVR: synthetic.GVRDeployments, Namespaced: true, Subresources: scalable}, {GVR: synthetic.GVRNodes},
+	}
+	in, node := services.ObjectName{Namespace: "ns-000", Name: "x"}, services.ObjectName{Name: "n"}
+	for _, c := range []struct {
+		action, gvr string
+		of          services.ObjectName
+		rights      []authv1.ResourceRule
+		off         bool
+	}{
+		// The status is in the object of a kind that has no subresource for it.
+		{"patch:status", "argoproj.io.v1alpha1.applications", in, []authv1.ResourceRule{mayDo("patch", "applications")}, false},
+		{"patch:status", "argoproj.io.v1alpha1.applications", in, nil, true},
+		{"patch:status", "example.com.v1.widgets", in, []authv1.ResourceRule{mayDo("patch", "widgets")}, true},
+		{"patch:status", "example.com.v1.widgets", in, []authv1.ResourceRule{mayDo("patch", "widgets/status")}, false},
+		{"scale", synthetic.GVRDeployments, in, []authv1.ResourceRule{mayDo("patch", "deployments")}, false},
+		{"scale", synthetic.GVRDeployments, in, []authv1.ResourceRule{mayDo("patch", "deployments/scale")}, false},
+		{"scale", synthetic.GVRDeployments, in, nil, true},
+		{"bulk-scale", synthetic.GVRDeployments, in, []authv1.ResourceRule{mayDo("patch", "deployments")}, false},
+		{"bulk-scale", synthetic.GVRDeployments, in, []authv1.ResourceRule{mayDo("patch", "deployments/scale")}, false},
+		{"bulk-scale", synthetic.GVRDeployments, in, nil, true},
+		{"scale", "example.com.v1.widgets", in, []authv1.ResourceRule{mayDo("patch", "widgets")}, true},
+		{"scale", "example.com.v1.widgets", in, []authv1.ResourceRule{mayDo("patch", "widgets/scale")}, false},
+		// A node that is cordoned already is not patched.
+		{"drain", synthetic.GVRNodes, node, []authv1.ResourceRule{mayDo("create", "pods/eviction")}, false},
+		{"drain", synthetic.GVRNodes, node, []authv1.ResourceRule{mayDo("patch", "nodes")}, false},
+		{"drain", synthetic.GVRNodes, node, nil, true},
+		{"cordon", synthetic.GVRNodes, node, []authv1.ResourceRule{mayDo("create", "pods/eviction")}, true},
+		// The hooks of a chart may be Jobs.
+		{"helmTest", helm.VirtualGVR, in, []authv1.ResourceRule{mayDo("create", "jobs")}, false},
+		{"helmTest", helm.VirtualGVR, in, nil, true},
+	} {
+		for _, webhook := range []bool{false, true} {
+			api.Restrict(&synthetic.Rules{Everywhere: append(c.rights, mayDo("get list watch", "*")), Webhook: webhook})
+			testza.AssertNoError(t, mgr.Disconnect(id))
+			testza.AssertNoError(t, mgr.Connect(ctx, id))
+			mgr.SetDiscoveredResourcesForTest(id, kinds)
+			why := deps.App.Refusal(ctx, id, c.action, c.gvr, c.of)
+			testza.AssertEqual(t, c.off, why != "", "%s with %v, webhook %v: %q", c.action, c.rights, webhook, why)
+		}
+	}
 }
 
 // klados' own templates turn off what the cluster does not let the user do, once

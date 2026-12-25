@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/helm"
@@ -127,7 +128,34 @@ const (
 	kindPods    = "core.v1.pods"
 	kindJobs    = "batch.v1.jobs"
 	kindSecrets = "core.v1.secrets"
+	// kindsOfApps begins the kinds whose replicas are known to be in spec.replicas.
+	kindsOfApps = "apps.v1."
 )
+
+// scalePatience is how long the answer is waited for by which of two ways the user
+// may scale.
+const scalePatience = 3 * time.Second
+
+// scalesBy is how to scale an object: by the subresource "scale", or "" for a patch of
+// the object. For the kinds of apps either will do, and roles name the one or the other:
+// it is first unless only second is allowed.
+func (a *AppService) scalesBy(ctx context.Context, id, gvr string, of ObjectName, first, second string) string {
+	switch {
+	case !strings.HasPrefix(gvr, kindsOfApps):
+		return "scale"
+	case a.clusterMgr == nil:
+		return first
+	}
+	ctx, cancel := context.WithTimeout(ctx, scalePatience)
+	defer cancel()
+	refused := func(sub string) bool {
+		return a.clusterMgr.May(ctx, id, cluster.Access{Verb: "patch", GVR: gvr, Subresource: sub, Namespace: of.Namespace, Name: of.Name}) == cluster.No
+	}
+	if refused(first) && !refused(second) {
+		return second
+	}
+	return first
+}
 
 // needs are the requests that klados makes for an action, as the API server
 // judges them. All of them are needed.
@@ -153,21 +181,23 @@ func (a *AppService) needs(id, action, gvr string, o ObjectName) []need {
 		return []need{one("delete "+kind, gvr, "", o.Name, "delete")}
 	case "edit", "edit-yaml":
 		return []need{one("change "+kind, gvr, "", o.Name, "update")}
-	case "label", "annotate", "restart", "pause", "resume", "rollback", "expand", "suspend", "unsuspend", "cordon", "uncordon", "patch",
-		"drain": // It cordons first. Which pods may be evicted is asked for each.
+	case "label", "annotate", "restart", "pause", "resume", "rollback", "expand", "suspend", "unsuspend", "cordon", "uncordon", "patch":
 		return []need{one("change "+kind, gvr, "", o.Name, "patch")}
-	case "scale": // ResourceService.ScaleResource
-		sub := ""
-		if a.clusterMgr.HasScaleSubresource(id, gvr) {
-			sub = "scale"
-		}
-		return []need{one("scale "+kind, gvr, sub, o.Name, "patch")}
-	case "bulk-scale": // Bulk, which patches the kinds of apps themselves, by the UID
+	case "drain":
+		// It cordons first, unless the node is. Which pods may be evicted is asked for each.
+		n := one("change "+kind, gvr, "", o.Name, "patch")
+		n.any = append(n.any, cluster.Access{Verb: "create", GVR: kindPods, Subresource: "eviction", Everywhere: true})
+		return []need{n}
+	case "scale", "bulk-scale": // ResourceService.ScaleResource and Bulk
 		sub := "scale"
-		if strings.HasPrefix(gvr, "apps.") {
+		if action == "scale" && !a.clusterMgr.HasScaleSubresource(id, gvr) {
 			sub = ""
 		}
-		return []need{one("scale "+kind, gvr, sub, o.Name, "patch")}
+		n := one("scale "+kind, gvr, sub, o.Name, "patch")
+		if strings.HasPrefix(gvr, kindsOfApps) { // scalesBy
+			n.any = append(one("", gvr, "", o.Name, "patch").any, one("", gvr, "scale", o.Name, "patch").any...)
+		}
+		return []need{n}
 	case "create":
 		return []need{one("create "+kind, gvr, "", "", "create")}
 	case "trigger":
@@ -186,10 +216,16 @@ func (a *AppService) needs(id, action, gvr string, o ObjectName) []need {
 	case "helmUninstall":
 		return []need{one("delete secrets, which this needs,", kindSecrets, "", "", "delete", "update")}
 	case "helmTest":
-		return []need{one("create pods, which this needs,", kindPods, "", "", "create")}
+		n := one("create pods, which this needs,", kindPods, "", "", "create")
+		n.any = append(n.any, one("", kindJobs, "", "", "create").any...) // a chart may have either
+		return []need{n}
 	}
 	if sub, ok := strings.CutPrefix(action, "patch:"); ok {
-		return []need{one("change the "+sub+" of "+kind, gvr, sub, o.Name, "patch")}
+		n := one("change the "+sub+" of "+kind, gvr, sub, o.Name, "patch")
+		if sub == "status" && !a.clusterMgr.HasStatusSubresource(id, gvr) { // statusInObject
+			n.any = append(n.any, one("", gvr, "", o.Name, "patch").any...)
+		}
+		return []need{n}
 	}
 	return nil
 }
