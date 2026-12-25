@@ -112,6 +112,8 @@ func TestActions_ConcurrentRollback_ReturnsInProgress(t *testing.T) {
 	testza.AssertTrue(t, errors.Is(err, ErrOperationInProgress))
 	close(r.release)
 	wg.Wait()
+	testza.AssertLen(t, a.running, 0)
+	testza.AssertNoError(t, a.Rollback(context.Background(), "ctx1", "default", "myrel", 1, RollbackOpts{}))
 }
 
 func TestActions_DifferentReleases_DoNotContend(t *testing.T) {

@@ -79,13 +79,13 @@ type actionRunner interface {
 	Test(ctx context.Context, contextName, ns, releaseName string, opts TestOpts) (TestResult, error)
 }
 
-// Actions wraps the Helm verbs with klados conventions: per-release mutexes
-// (TryLock), context-aware logging, and an injection seam for tests.
+// Actions wraps the Helm verbs with klados conventions: one at a time for a
+// release, context-aware logging, and an injection seam for tests.
 type Actions struct {
 	runner actionRunner
 
-	mu    sync.Mutex
-	locks map[lockKey]*sync.Mutex
+	mu      sync.Mutex
+	running map[lockKey]bool
 }
 
 type lockKey struct {
@@ -100,27 +100,21 @@ func NewActions(getterFn func(ctx context.Context, contextName, namespace string
 }
 
 func newActionsWithRunner(runner actionRunner) *Actions {
-	return &Actions{runner: runner, locks: map[lockKey]*sync.Mutex{}}
-}
-
-// lockFor returns the mutex guarding a given (ctx, ns, release). Lazy-init.
-func (a *Actions) lockFor(k lockKey) *sync.Mutex {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if m, ok := a.locks[k]; ok {
-		return m
-	}
-	m := &sync.Mutex{}
-	a.locks[k] = m
-	return m
+	return &Actions{runner: runner, running: map[lockKey]bool{}}
 }
 
 func (a *Actions) tryAcquire(k lockKey) (func(), error) {
-	m := a.lockFor(k)
-	if !m.TryLock() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.running[k] {
 		return nil, ErrOperationInProgress
 	}
-	return func() { m.Unlock() }, nil
+	a.running[k] = true
+	return func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		delete(a.running, k)
+	}, nil
 }
 
 // Rollback invokes helm rollback for (ctx, ns, releaseName) at the given
