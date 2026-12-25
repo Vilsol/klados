@@ -78,6 +78,14 @@ describe("route paths", () => {
     });
   }
 
+  it("has the tab of a detail page beside its path", async () => {
+    const tab = "template:my plugin/detailTab/a&b";
+    const path = paths.detail("k1", NAMESPACED_GVR, "ns", "web", tab);
+    expect((await navigate(path)).params).toEqual({ctx: "k1", gvr: NAMESPACED_GVR, ns: "ns", name: "web"});
+    expect(new URLSearchParams(path.split("?")[1]).get("tab")).toBe(tab);
+    expect(parseDetailPath(path)).toEqual({ctx: "k1", gvr: NAMESPACED_GVR, namespace: "ns", name: "web"});
+  });
+
   it("does not parse non-detail paths", () => {
     expect(parseDetailPath(paths.list("a", NAMESPACED_GVR))).toBeNull();
     expect(parseDetailPath(paths.page("a", "tools", "fleet"))).toBeNull();

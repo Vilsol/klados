@@ -2602,7 +2602,20 @@ async function panelChecks(browser) {
       };
       await page.evaluate(([ctx]) => { location.hash = `#/c/${ctx}/core.v1.nodes/_/node-0000000`; }, [server.ctx]);
       await tab("Drain").last().click();
+      // The tab is in the address: a reload comes back to it, and back goes to the page before.
+      await until("the tab in the address", () => page.evaluate(() => location.hash.endsWith("/node-0000000?tab=drain")));
+      await page.reload();
       await page.getByText("1 pod has data in emptyDir volumes").waitFor();
+      await page.evaluate(([ctx]) => { location.hash = `#/c/${ctx}/core.v1.nodes/_/node-0000001`; }, [server.ctx]);
+      await page.locator('[data-template-tab="overview"]').waitFor();
+      await page.goBack();
+      await page.getByText("1 pod has data in emptyDir volumes").waitFor();
+      const {metadata} = await (await fetch(`${server.api}/api/v1/namespaces/ns-000/pods/${keeps}`)).json();
+      await patch(`/api/v1/namespaces/ns-000/pods/${keeps}`, {metadata: {ownerReferences: null}});
+      await page.reload();
+      await until("the pod that stops it", async () => (await row(keeps)) === `${keeps}|ns-000|It has no controller: nothing would start it again on another node.`);
+      await patch(`/api/v1/namespaces/ns-000/pods/${keeps}`, {metadata: {ownerReferences: metadata.ownerReferences}});
+      await page.reload();
       await page.getByRole("checkbox", {name: "Leave pods with emptyDir data on the node"}).click();
       const kept = await drain();
       assert(kept.includes(`1 pod with emptyDir data stay there: ns-000/${keeps}`), kept);

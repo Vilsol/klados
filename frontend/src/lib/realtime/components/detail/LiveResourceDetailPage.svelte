@@ -1,8 +1,8 @@
 <script lang="ts">
   import {onDestroy, untrack} from "svelte";
-  import {push} from "svelte-spa-router";
+  import {push, replace, router} from "svelte-spa-router";
   import {GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
-  import {paths, namespaceFromParam} from "$lib/paths";
+  import {paths, namespaceFromParam, parseDetailPath} from "$lib/paths";
   import {descriptorRegistry} from "$lib/registry/index";
   import {registryLoaded} from "$lib/registry/loaded.svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
@@ -47,6 +47,22 @@
       untrack(() => store.open(target));
     }
   });
+
+  // The tab is in the address, in place of the one before: back leads to the page
+  // before and not to a tab, and back, forward, a reload and a link come to this one.
+  // On the way to another page the address is that one's already.
+  let last: string | undefined;
+  let tab = $derived.by(() => {
+    const at = parseDetailPath(router.location);
+    if (at?.ctx === ctxName && at.gvr === gvr && at.namespace === ns && at.name === name) {
+      last = new URLSearchParams(router.querystring).get("tab") ?? undefined;
+    }
+    return last;
+  });
+  function choose(to: string | undefined) {
+    tab = to; // with the click: the address follows a moment later
+    void replace(paths.detail(ctxName, gvr, ns, name, to));
+  }
 
   const status = $derived(store.status);
 
@@ -118,7 +134,7 @@
     {:else if status.phase === "connecting" || status.phase === "syncing" || status.phase === "reconnecting"}
       {#if preview}
         <div class="flex-1 overflow-hidden">
-          <LiveDetailPreview kind={descriptor?.kind ?? ""} {preview} />
+          <LiveDetailPreview kind={descriptor?.kind ?? ""} {preview} elsewhere={(tab ?? "overview") !== "overview"} />
         </div>
       {:else}
         <div class="p-4 text-sm text-muted">Loading...</div>
@@ -134,7 +150,8 @@
         {descriptor}
         {ctxName}
         {gvr}
-        onopenresource={(g, n2, nm) => push(paths.detail(ctxName, g, n2, nm))}
+        onopenresource={(g, n2, nm) => push(paths.detail(ctxName, g, n2, nm, g === gvr ? tab : undefined))}
+        bind:tab={() => tab, choose}
         {preview}
       />
     </div>

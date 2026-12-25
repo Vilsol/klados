@@ -168,7 +168,7 @@ Hash routes of `svelte-spa-router` (`frontend/src/routes/routes.ts`); `:ctx` is 
 - `/`, `/clusters` — the list of clusters
 - `/c/:ctx` — cluster overview
 - `/c/:ctx/:gvr` — resource list (e.g. `/c/k3f2a91c04e/apps.v1.deployments`)
-- `/c/:ctx/:gvr/:ns/:name` — resource detail; `:ns` is `_` for a cluster-scoped kind
+- `/c/:ctx/:gvr/:ns/:name` — resource detail; `:ns` is `_` for a cluster-scoped kind. Its tab is in the address (`?tab=events`), in place of the one before: back leads to the page before, and an object of the same kind opened from there opens at the same tab
 - `/c/:ctx/events`, `/c/:ctx/port-forwards`, `/c/:ctx/p/:plugin/:page` — the page of events, port-forwards, a page of a plugin
 - `/plugins`, `/settings/…`
 

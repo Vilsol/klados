@@ -17,8 +17,9 @@ export const paths = {
   events: (ctx: string) => `${paths.cluster(ctx)}/events`,
   portForwards: (ctx: string) => `${paths.cluster(ctx)}/port-forwards`,
   list: (ctx: string, gvr: string) => `${paths.cluster(ctx)}/${enc(gvr)}`,
-  detail: (ctx: string, gvr: string, namespace: string, name: string) =>
-    `${paths.list(ctx, gvr)}/${namespace ? enc(namespace) : NO_NAMESPACE}/${enc(name)}`,
+  /** tab is the one to open, the first one if it is not given. */
+  detail: (ctx: string, gvr: string, namespace: string, name: string, tab?: string) =>
+    `${paths.list(ctx, gvr)}/${namespace ? enc(namespace) : NO_NAMESPACE}/${enc(name)}${tab ? `?tab=${enc(tab)}` : ""}`,
   /** A page of a plugin; no kind is called "p". */
   page: (ctx: string, plugin: string, page: string, params: Record<string, unknown> = {}) =>
     `${paths.cluster(ctx)}/p/${enc(plugin)}/${enc(page)}${pageQuery(params)}`,
@@ -72,7 +73,7 @@ export interface DetailRoute {
 }
 
 export function parseDetailPath(path: string): DetailRoute | null {
-  const m = path.match(/^\/c\/([^/]+)\/([^/]+)\/([^/]+)\/([^/]+)$/);
+  const m = path.match(/^\/c\/([^/]+)\/([^/]+)\/([^/]+)\/([^/?]+)(?:\?.*)?$/);
   if (!m || m[2] === "p") {
     return null;
   }
