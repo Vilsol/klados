@@ -1,4 +1,5 @@
 import "./lib/utils/leave-guard";
+import "./lib/utils/webkit-keys";
 import {mount} from "svelte";
 import App from "./App.svelte";
 import "@fontsource/jetbrains-mono";
