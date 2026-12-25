@@ -110,16 +110,16 @@ func (v *Views) Acquire(_ context.Context, q realtime.Query) (realtime.View, fun
 
 // View is an ordered list of Records the test replaces wholesale.
 type View struct {
-	windows  atomic.Int64
-	upgrades atomic.Int64
-	mu      sync.Mutex
+	windows     atomic.Int64
+	upgrades    atomic.Int64
+	mu          sync.Mutex
 	records     []*realtime.Record
 	status      realtime.Status
 	provisional bool
 	version     uint64
-	subs    map[int]func()
-	nextSub int
-	asked   map[string]bool
+	subs        map[int]func()
+	nextSub     int
+	asked       map[string]bool
 }
 
 // Asked lists the cells somebody counted or added up.

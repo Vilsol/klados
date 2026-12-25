@@ -334,7 +334,7 @@ func suspended(k map[string]any) map[string]any {
 	c["spec"].(map[string]any)["suspend"] = true
 	conds := c["status"].(map[string]any)["conditions"].([]any)
 	conds[0] = map[string]any{"type": "Ready", "status": "False", "reason": "BuildFailed",
-		"message": "kustomize build failed: accumulating resources: 'clusters/prod/apps/payments' does not exist",
+		"message":            "kustomize build failed: accumulating resources: 'clusters/prod/apps/payments' does not exist",
 		"lastTransitionTime": "2026-12-15T10:02:00Z"}
 	return c
 }

@@ -243,12 +243,12 @@ func closing(s string) (int, error) {
 // act resolves names for one evaluation: the host's bindings, then the
 // object's top-level fields.
 type act struct {
-	obj    map[string]any
-	host   any
-	result any
-	row    any
-	item   any
-	total  any
+	obj                       map[string]any
+	host                      any
+	result                    any
+	row                       any
+	item                      any
+	total                     any
 	hasRow, hasItem, hasTotal bool
 	// The slot's own object scope (Env.Cells may answer it).
 	base bool

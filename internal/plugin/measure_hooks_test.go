@@ -20,4 +20,6 @@ func init() {
 	}
 }
 
-func setWrapObjects(cfg *engine.Config, wrap func(realtime.Objects) realtime.Objects) { cfg.WrapObjects = wrap }
+func setWrapObjects(cfg *engine.Config, wrap func(realtime.Objects) realtime.Objects) {
+	cfg.WrapObjects = wrap
+}

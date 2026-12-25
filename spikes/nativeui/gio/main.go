@@ -72,7 +72,7 @@ type ui struct {
 	rows core.Rows
 	page int
 
-	sel   core.Selection
+	sel       core.Selection
 	meter     *core.FrameMeter
 	mode      core.Mode
 	scroll    core.ScrollTest
