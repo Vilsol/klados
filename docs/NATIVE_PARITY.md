@@ -125,7 +125,7 @@ object that fills it, the conformance suite compares the models.
 | D09 | The 15 actions of the toolbar | yes; drain is a tab | `toolbar.go`, `ui/shell/actions.go` | `TestToolbar_*`, `TestActions_AreTheWebApps` |
 | D10 | List of clusters: state, version, provider, connect, disconnect, order | yes; filter and favourites, which the web has not | `clusters.go` | `TestStates`, `TestClusters_FavouritesAndOrder` |
 | D10 | Its columns: choice, width, sorting by any of them, the namespace | yes; begun with those of `config.json`. In a narrow window the less important ones go first | `clustercolumns.go`, `ui/shell/clustercolumns.go` | `TestClusters_Columns` |
-| D10 | Kubeconfigs: import of a file or a text, removal, problems | yes; what is added here is known here only | `clusters.go` | `TestClusters_AddAndRemoveAKubeconfig`, `TestClusters_ProblemsAndWhatIsKept` |
+| D10 | Kubeconfigs: import of a file or a text, removal, problems | yes; what is added here is known here only. Both say what becomes of the file, delete klados' own copy with the last path to it, and list the copies that were left behind | `clusters.go`, `internal/services/kubeconfig_copies.go` | `TestClusters_AddAndRemoveAKubeconfig`, `TestClusters_ProblemsAndWhatIsKept`, `TestClusters_DeleteACopyThatWasLeft` |
 | D10 | Settings kept for a name: Apply to…, Discard | yes, for this client alone: the choice is kept in its session and done again at each start (plan 7.10.2) | `kubeconfigs.go`, `internal/services/parked.go` | `TestClusters_ApplyWhatIsKept`, `TestClusters_ProblemsAndWhatIsKept`, `TestParkedChoices` |
 | D11 | Port-forwards: page, dialog, from pods, services, workloads and templates | partly: none starts by itself when its cluster connects, and those of `config.json` are only shown | `forwards.go`, `ui/shell/forwards.go` | `TestForwards_*` |
 | D12 | Management of plugins: install from a file or a registry with a login, upgrade, consent, on and off, reload, uninstall, settings | yes | `plugins.go`, `ui/plugins` | `TestAUserManagesAPlugin`, `TestInstallFromARegistryWithALogin` |
@@ -140,6 +140,7 @@ object that fills it, the conformance suite compares the models.
 | D15 | Create an object from a template, with the form of a plugin | yes | `draft.go`, `draftform.go` | `TestCreate*` |
 | D16 | Volume browser | yes; the options of one pod from the menu of the claim, the palette, or each time if the settings say to ask | `volume.go`, `ui/volume`, `ui/prefs/once.go` | `TestBrowseAVolume`, `TestAskBeforeAHelperPodIsMade`, `TestBrowseAVolumeWithOtherOptions` |
 | D17 | Buttons, inputs, menus, dialogs | yes | `look`, go-gui | all of them |
+| D17 | Quitting asks while Helm would be left half done, and about text that is not saved | yes, with the same words about Helm; also about bulk changes, forms and shells | `unsaved.go`, `services.LeftHalfDone` | `TestAUserQuitsWhileHelmIsAtWork` |
 | D18 | Light, dark, system, accent | yes | `look` | `TestTheme`, `TestSettings_OfACluster`, contrast tests of `look` |
 
 ### 1.5 Logic (E), and what is not needed (F)

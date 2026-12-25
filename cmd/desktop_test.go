@@ -4,6 +4,8 @@ package cmd
 
 import (
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -46,4 +48,43 @@ func TestWailsDesktop_CloseSuppression(t *testing.T) {
 		testza.AssertFalse(t, d.consumeSuppressed("panel-2"))
 		testza.AssertTrue(t, d.consumeSuppressed("panel-1"))
 	})
+}
+
+// Quitting without a window that closes, which only macOS has, asks once and beside the
+// main thread, and not at all when nothing is lost or the main window is gone.
+func TestWailsDesktop_MayQuit(t *testing.T) {
+	const text = "Roll back shop to revision 1 is not done."
+	nothing, helm := func() string { return "" }, func() string { return text }
+	for _, tc := range []struct {
+		name     string
+		ended    bool
+		halfDone func() string
+		agrees   bool
+		may      bool
+		asked    bool
+	}{
+		{name: "nothing is at work", halfDone: nothing, may: true},
+		{name: "the user stays", halfDone: helm, asked: true},
+		{name: "the user quits", halfDone: helm, agrees: true, asked: true},
+		{name: "the window is closed, or a signal came", halfDone: helm, ended: true, may: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				d := &wailsDesktop{ended: tc.ended}
+				asked, quits := "", 0
+				testza.AssertEqual(t, tc.may, d.mayQuit(tc.halfDone, func(text string) bool {
+					time.Sleep(time.Minute)
+					asked = text
+					return tc.agrees
+				}, func() {
+					quits++
+					testza.AssertTrue(t, d.mayQuit(tc.halfDone, nil, nil), "it asks again")
+				}))
+				testza.AssertEqual(t, "", asked, "it waits for the user")
+				time.Sleep(2 * time.Minute)
+				testza.AssertEqual(t, tc.asked, asked == text)
+				testza.AssertEqual(t, tc.agrees, quits == 1)
+			})
+		})
+	}
 }

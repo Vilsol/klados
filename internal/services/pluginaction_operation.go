@@ -54,6 +54,26 @@ type Operation struct {
 // changed until then stays.
 const ActionCancelled ActionStatus = "cancelled"
 
+// LeftHalfDone says what klados would leave half done if it ended now, for the question
+// before that: the operations that cannot be cancelled. It is "" for nothing.
+func LeftHalfDone(ops []Operation) string {
+	var labels []string
+	for _, op := range ops {
+		if op.Whole && op.Status == ActionRunning {
+			labels = append(labels, plainLine(op.Label, 100))
+		}
+	}
+	says := "%s is not done. The window closes, and klados gives it %d seconds to finish. Then it is stopped, which can leave it half done."
+	switch len(labels) {
+	case 0:
+		return ""
+	case 1:
+	default:
+		says = "%s are not done. The window closes, and klados gives them %d seconds to finish. Then they are stopped, which can leave them half done."
+	}
+	return fmt.Sprintf(says, some(labels), helmEnds/time.Second)
+}
+
 // maxEndedOperations are kept, until klados ends.
 const maxEndedOperations = 20
 

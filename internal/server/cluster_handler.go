@@ -88,6 +88,14 @@ func (h *ClusterHandler) RemoveKubeconfigPath(ctx context.Context, req *kladosv1
 	return jsonResponse(contexts)
 }
 
+func (h *ClusterHandler) PreviewKubeconfigRemoval(ctx context.Context, req *kladosv1.KubeconfigPathRequest) (*kladosv1.PreviewKubeconfigRemovalResponse, error) {
+	return &kladosv1.PreviewKubeconfigRemovalResponse{Text: h.svc.PreviewKubeconfigRemoval(req.GetPath())}, nil
+}
+
+func (h *ClusterHandler) DeleteKubeconfigCopy(ctx context.Context, req *kladosv1.KubeconfigPathRequest) (*kladosv1.EmptyResponse, error) {
+	return emptyResponse(h.svc.DeleteKubeconfigCopy(req.GetPath()))
+}
+
 func (h *ClusterHandler) ListKubeconfigIssues(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.JsonResponse, error) {
 	return jsonResponse(h.svc.ListKubeconfigIssues())
 }

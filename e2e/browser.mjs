@@ -9,7 +9,7 @@
 import {execFileSync, spawn} from "node:child_process";
 import http from "node:http";
 import net from "node:net";
-import {cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync} from "node:fs";
+import {cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync} from "node:fs";
 import {createRequire} from "node:module";
 import {tmpdir} from "node:os";
 import {dirname, join, resolve} from "node:path";
@@ -940,6 +940,70 @@ async function configChecks(browser) {
     await server.stop();
   }
   await tlsChecks(browser);
+  await forgetChecks(browser);
+}
+
+/** Forgetting a kubeconfig: klados' own copy of it goes, a file of the user stays, and what earlier versions left can go. */
+async function forgetChecks(browser) {
+  const state = join(root, "state-forget");
+  const folder = join(state, "config", "klados", "kubeconfigs");
+  mkdirSync(folder, {recursive: true});
+  const kubeconfig = (name) => `apiVersion: v1\nkind: Config\nclusters: [{name: ${name}, cluster: {server: "https://${name}.invalid:6443"}}]\nusers: [{name: ${name}, user: {token: t}}]\ncontexts: [{name: ${name}, context: {cluster: ${name}, user: ${name}}}]\n`;
+  const mine = join(state, "mine.yaml");
+  writeFileSync(mine, kubeconfig("mine"));
+  const left = join(folder, "0123abcd.yaml");
+  writeFileSync(left, kubeconfig("old"));
+  writeConfig(state, {kubeconfigPaths: [mine]});
+  const server = await startServer({spec: "pods=10,churn=0", state});
+  const context = await browser.newContext({viewport: {width: 1600, height: 1000}});
+  const page = await context.newPage();
+  currentPage = page;
+  const listed = () => JSON.parse(readFileSync(join(state, "config", "klados", "config.json"), "utf8")).kubeconfigPaths;
+  const forget = async (name, ...says) => {
+    const {id} = decoded(await clusterRPC(page, "ClusterService/ListContexts", {})).find((c) => c.name === name);
+    await page.evaluate((id) => {
+      location.hash = `/settings/clusters/${id}`;
+    }, id);
+    await page.getByRole("button", {name: "Forget cluster", exact: true}).click();
+    const dialog = page.getByRole("dialog");
+    const text = await dialog.innerText();
+    assert(says.every((s) => text.includes(s)), `the question says: ${text}`);
+    await dialog.getByRole("button", {name: "Forget", exact: true}).click();
+    await until("the list of clusters", () => page.evaluate(() => location.hash === "#/"));
+    await sleepUntilListed(page, id, false);
+  };
+  try {
+    await page.goto(`http://${server.addr}/#/`);
+
+    await check("forgetting an imported cluster says that klados' own copy of the kubeconfig is deleted, and deletes it", async () => {
+      await clusterRPC(page, "ClusterService/ImportKubeconfigContent", {content: kubeconfig("copied")});
+      const copy = listed().find((p) => p !== mine);
+      assert(copy.startsWith(folder) && existsSync(copy), `no copy: ${copy}`);
+      await forget("copied", "Klados forgets copied, with its settings", "Klados' own copy of the file, with its credentials, is deleted.", "The file that you imported it from is not touched.");
+      assert(!existsSync(copy), "the copy is still there");
+      assert(isDeepStrictEqual(listed(), [mine]), `listed: ${listed()}`);
+    });
+
+    await check("forgetting a cluster of the user's own file keeps the file and says where it is", async () => {
+      await forget("mine", `The file is kept: ${mine}`);
+      assert(existsSync(mine), "the user's file is gone");
+      assert(listed().length === 0, `listed: ${listed()}`);
+    });
+
+    await check("a copy that an earlier version left behind is told, and deleted when the user says so", async () => {
+      await page.getByRole("button", {name: "Unused kubeconfig copies"}).click();
+      const section = page.getByRole("region", {name: `Copy ${left}`});
+      assert((await section.innerText()).includes("Contexts: old"), "nothing says what is in it");
+      await section.getByRole("button", {name: "Delete…", exact: true}).click();
+      assert(existsSync(left), "it was deleted without a question");
+      await section.getByRole("button", {name: "Delete for good", exact: true}).click();
+      await section.waitFor({state: "detached"});
+      assert(!existsSync(left), "the copy is still there");
+    });
+  } finally {
+    await context.close();
+    await server.stop();
+  }
 }
 
 // The fake cluster's certificate is one that nobody vouches for.

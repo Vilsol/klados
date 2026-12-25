@@ -76,6 +76,7 @@ func TestClusters_AddAndRemoveAKubeconfig(t *testing.T) {
 	u.types("remove")
 	u.press("Enter")
 	u.sees("dialog", "Remove the kubeconfig?")
+	u.sees("text", "Klados forgets imported; "+twin+", with their settings and saved port-forwards. Klados' own copy of the file, with its credentials, is deleted. The file that you imported it from is not touched.")
 	u.click("button", "Remove")
 	u.until("two", func() bool { return slices.Equal([]string{"prod", "staging"}, u.items()) })
 	left, err := os.ReadDir(filepath.Join(xdg.ConfigHome, "klados", "kubeconfigs-native"))
@@ -83,6 +84,25 @@ func TestClusters_AddAndRemoveAKubeconfig(t *testing.T) {
 	testza.AssertLen(t, left, 0)
 	u.click("button", "What to do with prod")
 	u.misses("item", "Remove its kubeconfig…")
+}
+
+func TestClusters_DeleteACopyThatWasLeft(t *testing.T) {
+	m := uitest.New(t, two())
+	desktop(t, `{"schemaVersion":1,"kubeconfigPaths":[]}`)
+	left := filepath.Join(xdg.ConfigHome, "klados", "kubeconfigs-native", "0123abcd.yaml")
+	testza.AssertNoError(t, os.MkdirAll(filepath.Dir(left), 0o700))
+	testza.AssertNoError(t, os.WriteFile(left, []byte("apiVersion: v1\nkind: Config\ncontexts: [{name: old, context: {cluster: c, user: u}}]\n"), 0o600))
+	u := start(t, m)
+	u.click("button", "1 problem with the kubeconfigs")
+	u.sees("group", "Klados keeps a copy of a kubeconfig that it does not use any more. It has credentials. "+left+" (contexts: old)")
+	u.click("button", "Delete the copy 0123abcd.yaml")
+	u.sees("dialog", "Delete the copy?")
+	u.click("button", "Keep it")
+	u.click("button", "Delete the copy 0123abcd.yaml")
+	u.click("button", "Delete")
+	u.misses("button", "1 problem with the kubeconfigs")
+	_, err := os.Stat(left)
+	testza.AssertTrue(t, os.IsNotExist(err))
 }
 
 const parkedConfig = `{"schemaVersion":1,"kubeconfigPaths":["/nowhere/work.yaml"],"legacyContexts":{"old":{"cluster":{"readOnly":true,"accentColor":"#ff0000"}}}}`

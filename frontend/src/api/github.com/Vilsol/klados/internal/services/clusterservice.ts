@@ -54,6 +54,14 @@ export function RemoveKubeconfigPath(path: string) {
     return cluster.removeKubeconfigPath({ path }).then((r) => fromJsonBytes(r.resultJson) ?? []);
 }
 
+export function PreviewKubeconfigRemoval(path: string) {
+    return cluster.previewKubeconfigRemoval({ path }).then((r) => r.text);
+}
+
+export function DeleteKubeconfigCopy(path: string) {
+    return cluster.deleteKubeconfigCopy({ path }).then(() => undefined);
+}
+
 export function ListKubeconfigIssues() {
     return cluster.listKubeconfigIssues({}).then((r) => fromJsonBytes(r.resultJson));
 }

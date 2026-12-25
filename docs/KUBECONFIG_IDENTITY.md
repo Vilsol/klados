@@ -239,6 +239,20 @@ Evaluated on every load: the first `LoadKubeconfigs`, and every
   still listed another way (a symlink, `a.yaml` and `./x/../a.yaml`,
   `$KUBECONFIG` and an added path) stays loaded, so removing it forgets
   nothing (`cluster.KubeconfigListed`, by canonical source).
+- With the last path goes the file, if it is klados' own copy, which has the
+  credentials (`internal/services/kubeconfig_copies.go`): a regular file in
+  klados' folder with the name that an import gives, never a link and never a
+  file of the user. It is deleted last, once the list without it is saved, and
+  only if no other list has it: a second klados and the native client read
+  `config.json` for that, the desktop app and `klados serve`
+  `session-native.json`, and a list that cannot be read counts as one that has
+  it. A copy that cannot be deleted is told with its path, and the contexts are
+  forgotten all the same. `PreviewKubeconfigRemoval` has the words of the
+  question in both clients. klados' backups (`*.bak`, `*.corrupt-…`) are of
+  `config.json` and the sessions, which hold paths and no kubeconfig.
+- Copies that no list has (`KubeconfigIssues.Left`: before this, Forget kept
+  them) are shown in the panel of the kubeconfig problems, each with a button
+  that deletes it. None goes by itself: it may be the only copy.
 - Orphans stay remembered until they are re-homed or their file comes back,
   with one exception that keeps the memory from growing with every
   fake-cluster run and temporary kubeconfig: an orphan nobody claims is
@@ -1427,7 +1441,9 @@ It runs beside the desktop app and never writes `config.json`
   the start, holds in its memory only. Its list of clusters shows what is parked and why,
   with the merges of this run. Apply to… and Discard hold for this client alone: the
   choice is kept in its session (`session.ParkedChoice`) and done again at each start.
-- Removing a kubeconfig forgets what is set for its contexts, in its own files.
+- Removing a kubeconfig forgets what is set for its contexts, in its own files, and
+  deletes its own copy once `session-native.json` is saved without it
+  (`AppService.KeepKubeconfigs`).
 
 ## Decisions for the owner
 

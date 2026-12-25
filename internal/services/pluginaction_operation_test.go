@@ -289,3 +289,15 @@ func TestOperation_Log(t *testing.T) {
 	testza.AssertEqual(t, "tidy", line.attrs["action"])
 	testza.AssertEqual(t, "[delete pods default/a delete pods default/b]", line.attrs["changes"])
 }
+
+func TestLeftHalfDone(t *testing.T) {
+	op := func(label string, whole bool, status ActionStatus) Operation {
+		return Operation{Label: label, Whole: whole, Status: status}
+	}
+	drain, test, was := op("Drain node-1", false, ActionRunning), op("Test shop", false, ActionRunning), op("Uninstall old", true, ActionDone)
+	testza.AssertEqual(t, "", LeftHalfDone(nil))
+	testza.AssertEqual(t, "", LeftHalfDone([]Operation{drain, test, was}))
+	back := op("Roll back shop\n to revision 1", true, ActionRunning)
+	testza.AssertEqual(t, "Roll back shop  to revision 1 is not done. The window closes, and klados gives it 10 seconds to finish. Then it is stopped, which can leave it half done.", LeftHalfDone([]Operation{drain, back, was}))
+	testza.AssertEqual(t, "Roll back shop  to revision 1; Uninstall web are not done. The window closes, and klados gives them 10 seconds to finish. Then they are stopped, which can leave them half done.", LeftHalfDone([]Operation{back, op("Uninstall web", true, ActionRunning)}))
+}
