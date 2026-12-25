@@ -518,9 +518,8 @@ func (t *linkTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 
 	how := mannerOf(ctx)
-	write := isWrite(req, l.base) && !(how.dryRuns && isDryRun(req))
-	op, changes := how.op, write || opensTunnel(req)
-	if changes && (l.readsOnly || how.reads || !how.writes) {
+	op, write := how.op, (isWrite(req, l.base) || opensTunnel(req)) && !(how.dryRuns && isDryRun(req))
+	if write && (l.readsOnly || how.reads || !how.writes) {
 		if req.Body != nil {
 			_ = req.Body.Close()
 		}
@@ -528,7 +527,7 @@ func (t *linkTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	for attempt := 1; ; attempt++ {
 		err := l.admit(ctx)
-		if err == nil && changes && how.allowed != nil {
+		if err == nil && write && how.allowed != nil {
 			err = how.allowed()
 		}
 		if err == nil && write {
@@ -551,7 +550,7 @@ func (t *linkTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		if err == nil {
 			op.read(func() { op.answered = true })
-			if resp.StatusCode == http.StatusForbidden && l.forbidden != nil && (changes || readsLog(req)) {
+			if resp.StatusCode == http.StatusForbidden && l.forbidden != nil && (write || readsLog(req)) {
 				l.forbidden()
 			}
 			// client-go sends again whatever is answered with this header. A write
