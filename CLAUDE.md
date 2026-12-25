@@ -76,13 +76,23 @@ cd frontend && pnpm check:types
 ## Test
 
 ```bash
-# The CI gate (.github/workflows/ci.yml) — codegen, go vet (both tags),
-# go test -race, generated plugin types against their schemas, pnpm
-# check/test/build. Each CI step is one ci:* mise task.
+# The CI gate (.github/workflows/ci.yml, which a release waits for) — codegen,
+# go vet (both tags), golangci-lint and gofmt, known vulnerabilities, go test
+# -race, generated plugin types against their schemas, pnpm check/test/build.
+# Each CI step is one ci:* mise task.
 # Needs `mise install` once, plus GTK/WebKit dev headers for the desktop tag.
 mise run ci
 # ...and report every failure rather than stopping at the first:
 mise run --continue-on-error ci
+
+# Mistakes in the Go code of both modules. A finding that is none gets a rule with
+# its reason in .golangci.yml, no nolint comment. `main`: only what differs from it.
+mise run ci:lint
+mise run ci:lint main
+# Known vulnerabilities in what klados calls; those that may wait, and until when,
+# are in build/vuln/allowed.txt. Needs a network: without one it says so and passes.
+# Go only; `web` asks the npm registry about the packages of the web app.
+mise run ci:vuln
 
 # The Go tests of ci and native:check run through internal/testenv/gotest.sh: it
 # ends with a verdict of every part (ok, FAILED, MISSING), output in bin/test-logs.
@@ -227,6 +237,8 @@ Every kubeconfig context has an opaque id (`k` + 10 hex digits of sha256(file, n
 
 `Manager.Connect` gives a context a connection and returns without waiting for the cluster; it fails only for a kubeconfig entry that cannot be used. From then until Disconnect the connection's `monitor` (`internal/cluster/monitor.go`) probes `/version` and is the only thing that changes its state, on screen or not: `connecting`, `connected` or `error`, plus a `Problem` with the cause (`status:<id>:connection`, `status:<id>:problem`, `KubeContext.problem`). Any HTTP answer means connected; 401, 403 and server errors are a `Problem` of a connected cluster. A cluster that was fine is down only after two unanswered questions, the second on a TCP connection of its own, with nothing heard by any call; if only the second is answered, the old TCP connections were dead and calls move to the new one (`pool.go`). Anything a call hears makes the cluster reachable again at once. A recovery runs `OnRecovery` (Sources relist, forwards redial) and discovery, and waits for an answered question: traffic may be on connections older than the outage. Exec credential plugins are kept away from periodic probes, which go without credentials there.
 
+Whoever goes to a place in a cluster that is not connected gets it connected (`ClusterService.Visit`): by a link, Back, a reload, a tab of the bottom panel or a pop-out, in the web app through `ClusterPlace.svelte` and `clusterStore.visit`, in the native client through `Shell.Visit`. The page waits with "Connecting to X…" and Cancel, and one that was shown stays, whatever becomes of the connection. `Visit` leaves alone what the user disconnected by hand (`KubeContext.ByHand`, for every window of this klados, until they connect it or klados ends) and what has a connection or could not get one, because a credential plugin may ask for a login each time: only Retry (`Connect`) tries again. So nothing else may call it, no list, preload or hover. The start is no visit: it connects what was connected when klados ended, the startup cluster, and those of saved port-forwards (`AppService.connectClusters`), so a place that was left disconnected comes back so.
+
 Whether klados checks an API server's certificate is a setting of each context (`clusters.<id>.insecureSkipTLSVerify`; a kubeconfig's `insecure-skip-tls-verify` holds beside it). The `Manager` knows it from `AppService.FollowTLSVerify`, which makes the connections anew that it changes and ends what ran over them: call it after whatever may change the setting. `KubeContext.unverified` says who exempts a context, and a refused certificate is a `Problem` of the kind `certificate`. The fake cluster has one that nobody vouches for with `tls=true`.
 
 Every call passes the connection's gate (`link.go`), which sits in `conn.Config` as its rate limiter and transport wrapper, so build clients from `conn.Config` and add no checks to services. While the cluster is down, what a call does depends on its context (`serve.go`):
@@ -274,7 +286,7 @@ The YAML of an object is `internal/ui/yamlview` (reading, and in `edit.go` editi
 
 Charts are `internal/ui/chart` (gaps, scales, thinning, the time range and cursor that a page shares: `Span`) drawn by `internal/native/widgets/chart`; `internal/ui/usage` is what an object uses, read only while its Metrics tab or a `chart` block is on the screen.
 
-Applying a manifest and creating an object is `internal/ui/manifest` (the text, its checks, the trial by dry runs, what becomes of fields that others manage, the sending, each object once) drawn by `internal/native/app/draft.go` and `draftothers.go`, and by the web app's dialogs that apply and create (`ManifestDialog.svelte`), which have it over a WebSocket (`internal/server/manifest.go`, `frontend/src/lib/manifest/draft.svelte.ts`): rules and words go into the package, and into neither frontend. Its text is not logged and not kept.
+Applying a manifest and creating an object is `internal/ui/manifest` (the text, its checks, the trial by dry runs, what becomes of fields that others manage, the sending, each object once) drawn by `internal/native/app/draft.go` and `draftothers.go`, and by the web app's dialogs that apply and create (`ManifestDialog.svelte`), which have it over a WebSocket (`internal/server/manifest.go`, `frontend/src/lib/manifest/draft.svelte.ts`): rules and words go into the package, and into neither frontend. Its text is not logged and not kept. What it says of a Secret, the answers of the API server included, is without the values until the user asks for those of that one (`secret.go`, `yamledit.Hide`).
 
 Logs are `internal/ui/podlogs` (which containers are read, of one pod or of all that a workload or a selector finds, and going on behind the last line after whatever ended it; the web app's panels are the same `View`, whose lines go to the browser as its `Options.Log`) over `internal/ui/logview` (lines by time with where they are from, formats, search, selection), drawn by the widgets of the same names. The log of a page that is not on screen is not read (`Rest`); one in the bottom panel or a window of its own is. A tab of the bottom panel can be in a window of its own (`internal/native/app/windows.go`): all windows are drawn on one goroutine, so whatever invalidates the main window for something that several may show calls `App.redraw`.
 

@@ -149,9 +149,9 @@ type newFile struct {
 	paste      bool
 	path, text string
 	// leave: klados reads the file where it is, and makes no copy.
-	leave        bool
-	busy, picked bool
-	wrong        string
+	leave bool
+	busy  bool
+	wrong string
 }
 
 const mostOfAKubeconfig = 4 << 20

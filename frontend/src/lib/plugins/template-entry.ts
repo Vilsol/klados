@@ -53,7 +53,8 @@ export interface TemplateEntry {
 
 /** klados' own template for the panel of that name in a descriptor's detailPanels (docs/BUILTIN_PANELS.md). */
 export function ownTab(panel: string, gvr: string, label: string): TemplateEntry {
-  return {key: panel, plugin: APP, slot: "detailTab", id: panel, gvr, label, order: 0, depends: false, ahead: true};
+  // What is related reads lists of the namespace: only while somebody looks.
+  return {key: panel, plugin: APP, slot: "detailTab", id: panel, gvr, label, order: 0, depends: false, ahead: panel !== "related"};
 }
 
 /** What klados itself says above the tabs of an object of a kind: its own banner, else that of every kind. */

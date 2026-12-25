@@ -63,7 +63,7 @@ func (a *App) main(w *gui.Window, c *look.Colors) gui.View {
 	if a.onForwards() {
 		return a.forwardsPage(w, c)
 	}
-	if p, ok := a.sh.Page(); ok {
+	if p, ok := a.instead(); ok {
 		return a.pageView(p, c)
 	}
 	l := a.sh.List()
@@ -129,6 +129,21 @@ func apiOf(gvr string) string {
 	return group + "/" + version
 }
 
+// instead is what stands in the place of what the user went to, as its cluster is
+// not there. A page of a plugin that is open stays: it may hold what they typed.
+func (a *App) instead() (shell.Page, bool) {
+	p, ok := a.sh.Page()
+	switch at := a.sh.Place(); {
+	case a.onSettings(), a.onForwards(), at.Plugin == shell.ManagePlugins:
+		return shell.Page{}, false
+	case at.Plugin != (shell.PluginPage{}) && at.Plugin != shell.ClusterOverview:
+		ok = ok && len(a.added.page.list) == 0
+	}
+	return p, ok
+}
+
+func (a *App) connectActive(*gui.Window) { a.sh.Store.Connect(a.sh.Snapshot().Active) }
+
 // pageView is a message in the middle, with something to do about it.
 func (a *App) pageView(p shell.Page, c *look.Colors) gui.View {
 	content := []gui.View{look.Strong(p.Title, c.Fg, 16)}
@@ -136,7 +151,10 @@ func (a *App) pageView(p shell.Page, c *look.Colors) gui.View {
 		content = append(content, para(p.Text, c.Muted))
 	}
 	if p.Connect != "" {
-		content = append(content, look.Button{ID: pageButton, Label: p.Connect, On: true, Do: func(*gui.Window) { a.sh.Store.Connect(a.sh.Snapshot().Active) }}.View(c))
+		content = append(content, look.Button{ID: pageButton, Label: p.Connect, On: true, Do: a.connectActive}.View(c))
+	}
+	if p.Cancel {
+		content = append(content, look.Button{ID: "page:cancel", Label: "Cancel", Do: func(*gui.Window) { a.sh.Cancel() }}.View(c))
 	}
 	return message(pageID, p.Title+". "+p.Text, p.Busy, c, append(content, a.earlyFilter()...)...)
 }

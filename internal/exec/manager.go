@@ -18,7 +18,6 @@ import (
 	"github.com/Vilsol/slox"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/runtime/serializer"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/remotecommand"
 
@@ -45,7 +44,6 @@ const (
 )
 
 var scheme = runtime.NewScheme()
-var codecs = serializer.NewCodecFactory(scheme)
 
 func init() {
 	_ = corev1.AddToScheme(scheme)

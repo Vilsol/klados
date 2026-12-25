@@ -62,7 +62,7 @@ func (at Place) regions(id, k string, regions []*model.PictureRegion, width, hei
 	_, stop := at.stops(prefix, names, s)
 	keys := func(i int) func(gui.EventCtx) {
 		return func(ctx gui.EventCtx) {
-			to := i
+			var to int
 			switch ctx.Event.KeyCode {
 			case gui.KeyRight, gui.KeyDown:
 				to = min(i+1, len(names)-1)

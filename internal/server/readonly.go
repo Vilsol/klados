@@ -54,6 +54,7 @@ var readOnlySafe = map[string]bool{
 	kladosv1connect.AppServiceShowLogFileProcedure:                    true,
 	kladosv1connect.ClusterServiceListContextsProcedure:               true,
 	kladosv1connect.ClusterServiceConnectProcedure:                    true,
+	kladosv1connect.ClusterServiceVisitProcedure:                      true,
 	kladosv1connect.ClusterServiceDisconnectProcedure:                 true,
 	kladosv1connect.ClusterServiceActivateProcedure:                   true,
 	kladosv1connect.ClusterServiceDeactivateProcedure:                 true,

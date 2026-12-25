@@ -7,12 +7,18 @@ on:
   pull_request:
   push:
     branches: [main]
+  # A release waits for all of it (release.yml).
+  workflow_call:
+  # Of an unchanged klados, vulnerabilities become known.
+  schedule:
+    - cron: '17 5 * * 1'
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # Not github.workflow: called from the release, that is the name of the release.
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   # Superseded PR runs are cancelled; every push to main keeps its result.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -25,9 +31,9 @@ jobs:
   go:
     name: Go
     runs-on: ubuntu-24.04
-    # Longer than setup, vet and ci:go-test's 20-minute limit per package, so a
-    # hang ends in Go's stack dump and not in a cancelled job.
-    timeout-minutes: 40
+    # Longer than setup, vet, lint, ci:vuln and ci:go-test's 20-minute limit per
+    # package, so a hang ends in Go's stack dump and not in a cancelled job.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,6 +57,7 @@ jobs:
         run: |
           echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
           echo "mod=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+          echo "lint=$HOME/.cache/golangci-lint" >> "$GITHUB_OUTPUT"
 
       - name: Cache Go modules and build
         id: setup
@@ -59,11 +66,20 @@ jobs:
           path: |
             ${{ steps.go-paths.outputs.build }}
             ${{ steps.go-paths.outputs.mod }}
-          key: ci-go-${{ runner.os }}-${{ hashFiles('mise.lock', 'go.sum') }}
+            ${{ steps.go-paths.outputs.lint }}
+          key: ci-go-${{ runner.os }}-${{ hashFiles('mise.lock', 'go.sum', 'internal/native/go.sum') }}
           restore-keys: ci-go-${{ runner.os }}-
 
       - name: buf lint, go vet (desktop and headless tags)
         run: mise run ci:go-vet
+
+      - name: golangci-lint, gofmt
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: mise run ci:lint
+
+      - name: Known vulnerabilities
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: mise run ci:vuln
 
       - name: go test -race
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}

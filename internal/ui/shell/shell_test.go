@@ -254,6 +254,57 @@ func TestShell_AnUnreachableCluster(t *testing.T) {
 	w.rows(30)
 }
 
+func TestShell_GoingToAPlaceConnectsItsCluster(t *testing.T) {
+	m := uitest.New(t, two())
+	w := open(t, m)
+	a, b := w.id("a"), w.id("b")
+	status := func(id cluster.ContextID) cluster.KubeContext {
+		kc, _ := w.Snapshot().Context(id)
+		return kc
+	}
+	title := func() string {
+		page, _ := w.Page()
+		return page.Title
+	}
+	there := Place{Context: a, GVR: synthetic.GVRPods, Object: pod(1), Full: true}
+	w.Go(there)
+	page, _ := w.Page()
+	testza.AssertEqual(t, Page{Title: "Connecting to a…", Text: "You will see pod-0000001 as soon as the cluster answers.", Busy: true, Cancel: true}, page, "at once")
+	testza.AssertNil(t, w.Object(), "there is nothing to show of it")
+	w.rows(30)
+	testza.AssertEqual(t, there, w.Place())
+	testza.AssertEqual(t, pod(1), w.Object().ID)
+	testza.AssertEqual(t, cluster.StatusDisconnected, status(b).Status, "nobody went there")
+
+	w.Go(Place{Context: b})
+	w.rows(7)
+	w.Back()
+	w.Store.Disconnect(b)
+	w.until("b to be left", func() bool { return status(b).ByHand })
+	w.Forward()
+	testza.AssertEqual(t, "b is not connected", title())
+	page, _ = w.Page()
+	testza.AssertContains(t, page.Text, "You disconnected it")
+	testza.AssertEqual(t, "Connect", page.Connect)
+	w.Back()
+	w.Forward()
+	testza.AssertEqual(t, cluster.StatusDisconnected, status(b).Status)
+
+	m.Clusters["b"].Net.Silence()
+	w.OpenKind(synthetic.GVRNodes) // a list that has rows from before stays
+	w.Store.Connect(b)
+	w.until("the try", func() bool { return title() == "Connecting to b…" })
+	was := w.Place()
+	w.Cancel()
+	w.until("the end of it", func() bool { return title() == "b is not connected" })
+	testza.AssertEqual(t, was, w.Place())
+	testza.AssertTrue(t, w.Banner().Connect)
+	m.Clusters["b"].Net.Restore()
+	w.OpenCluster(b)
+	w.OpenKind(synthetic.GVRPods)
+	w.rows(7)
+}
+
 type fixedStatus struct {
 	backend.List
 	realtime.SourceState
@@ -373,7 +424,7 @@ func TestOwners(t *testing.T) {
 	w.OpenCluster(w.id("a"))
 	w.until("the kinds", func() bool { return w.Snapshot().KindsKnown })
 	w.OpenObject(pod(1))
-	w.until("the pod", func() bool { return w.object.Seen.Record != nil })
+	w.until("the pod", func() bool { return w.object != nil && w.object.Seen.Record != nil })
 	w.object.owners = []detail.OwnerRef{
 		{APIVersion: "apps/v1", Kind: "Deployment", Name: "web"}, {APIVersion: "v1", Kind: "Node", Name: "node-1"},
 		{APIVersion: "apps/v1beta1", Kind: "Deployment", Name: "old"}, {APIVersion: "example.com/v1", Kind: "Deployment", Name: "other"},
@@ -747,7 +798,7 @@ func TestConnectionOf(t *testing.T) {
 		{cluster.StatusError, problem(cluster.ProblemUnreachable), Connection{Label: "unreachable", Message: "why", Tone: list.Bad, Up: true, Retry: true}},
 		{cluster.StatusError, problem(cluster.ProblemCertificate), Connection{Label: "certificate refused", Message: "why", Tone: list.Bad, Up: true, Retry: true}},
 		{cluster.StatusConnecting, problem(cluster.ProblemCredentials), Connection{Label: "waiting for credentials", Message: "why", Tone: list.Info, Up: true}},
-		{cluster.StatusError, problem(backend.ProblemKubeconfig), Connection{Label: "cannot connect", Message: "why", Tone: list.Bad, Retry: true}},
+		{cluster.StatusError, problem(cluster.ProblemKubeconfig), Connection{Label: "cannot connect", Message: "why", Tone: list.Bad, Retry: true}},
 	} {
 		testza.AssertEqual(t, c.want, ConnectionOf(cluster.KubeContext{Status: c.status, Problem: c.problem}))
 	}

@@ -386,13 +386,13 @@ func (s *session) sendWindow(v *viewSub) (sent bool, err error) {
 	}
 
 	sent, err = s.sendData(&kladosv1.ServerMessage{Msg: &kladosv1.ServerMessage_WindowState{WindowState: &kladosv1.WindowState{
-		ViewId:       v.id,
-		QueryRev:     v.rev,
-		ViewVersion:  res.Version,
-		Total:        uint32(res.Total),
-		Offset:       uint32(res.Offset),
-		RowIds:       ids,
-		Rows:         rows,
+		ViewId:           v.id,
+		QueryRev:         v.rev,
+		ViewVersion:      res.Version,
+		Total:            uint32(res.Total),
+		Offset:           uint32(res.Offset),
+		RowIds:           ids,
+		Rows:             rows,
 		ForgetRowIds:     forget,
 		AnchorRowId:      anchorRow,
 		ProvisionalOrder: res.Provisional,

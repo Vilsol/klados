@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -126,7 +127,7 @@ func (g *PanelGate) Open(ctx context.Context, req realtime.PanelRequest, notify 
 	switch load, _, err = g.check(req); {
 	case err == nil:
 		p.reload(load)
-	case err != errReloading:
+	case !errors.Is(err, errReloading):
 		p.Close()
 		return nil, err
 	}
@@ -280,10 +281,10 @@ func (g *PanelGate) recheck() {
 			p.end(realtime.Errorf(realtime.CodeNotFound, "cluster context %q is no longer in the kubeconfig files", p.req.Context))
 			continue
 		}
-		switch load, _, err := g.checkTemplate(p.req); err {
-		case nil:
+		switch load, _, err := g.checkTemplate(p.req); {
+		case err == nil:
 			p.reload(load)
-		case errReloading:
+		case errors.Is(err, errReloading):
 		default:
 			p.end(err)
 		}
@@ -338,7 +339,7 @@ func (p *gatedPanel) open(load uint64, tmpl *ui.Template) error {
 		}
 	})
 	if err != nil {
-		if now, _, gone := p.g.check(p.req); gone == errReloading || gone == nil && now != load {
+		if now, _, gone := p.g.check(p.req); errors.Is(gone, errReloading) || gone == nil && now != load {
 			return errReloading
 		}
 		return err
@@ -375,7 +376,7 @@ func (p *gatedPanel) Current() realtime.PanelState {
 		if err == nil && load != p.load.Load() {
 			err = p.open(load, tmpl)
 		}
-		if err != nil && err != errReloading {
+		if err != nil && !errors.Is(err, errReloading) {
 			p.ended.CompareAndSwap(nil, &err)
 		}
 	}

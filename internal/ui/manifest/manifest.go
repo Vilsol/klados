@@ -11,7 +11,8 @@
 // The web app has the same Drafts, over a websocket (internal/server/manifest.go).
 //
 // The text holds what the objects hold, the values of Secrets too. It is not
-// for logs, and is gone with the Draft.
+// for logs, and is gone with the Draft. What a Draft says of its Items is without
+// those values, until the user asks for them, Secret by Secret (secret.go).
 package manifest
 
 import (
@@ -104,7 +105,8 @@ type Item struct {
 	// Line where it begins, from 1.
 	Line  int
 	State State
-	Err   error
+	// Err is why it was not taken, without what may quote a value of a Secret.
+	Err error
 	// Trial is what it would change as it is sent now, unless its Untried says why
 	// the cluster was not asked.
 	Trial backend.Trial
@@ -129,6 +131,8 @@ type Item struct {
 	end        context.CancelFunc // of the trial that is on its way, nil for none
 	// refused is why the cluster did not take it, if the user is to be asked.
 	refused *services.OthersError
+	// reveals: the user asked for the values of the Secret.
+	reveals bool
 }
 
 // Title names the object: "Deployment shop/web".
@@ -379,7 +383,7 @@ func (d *Draft) begin() {
 			for _, item := range items {
 				if item.Trial.Untried != "" {
 					item.State = Ready
-					item.Trial.Lines, _ = yamledit.Whole(item.object)
+					item.Trial.Lines, item.Trial.Values, _ = yamledit.Whole(item.object)
 				}
 			}
 			return items, err
@@ -562,7 +566,7 @@ func (d *Draft) send(items []*Item) {
 			item.State = Failed
 		}
 		if err != nil {
-			item.Err = item.doc.Locate(err)
+			item.fails(err)
 		} else {
 			item.Name = k.Name // the cluster may have made one up
 		}
@@ -648,7 +652,9 @@ func (i *Item) word() string {
 }
 
 // Says is what there is to say about the Item now.
-func (i *Item) Says() string {
+func (i *Item) Says() string { return i.says(i.Err) }
+
+func (i *Item) says(err error) string {
 	switch i.State {
 	case Waiting:
 		return "waiting"
@@ -670,7 +676,7 @@ func (i *Item) Says() string {
 		}
 		return out + i.how()
 	case Barred:
-		return "is left out: " + yamledit.Reason(i.Err)
+		return "is left out: " + yamledit.Reason(err)
 	case Created:
 		return "created"
 	case Changed:
@@ -678,12 +684,12 @@ func (i *Item) Says() string {
 	case Same:
 		return "was so already" + i.how()
 	case Failed:
-		return "failed: " + yamledit.Reason(i.Err)
+		return "failed: " + yamledit.Reason(err)
 	case Unsure:
-		return "it is not known whether it took effect: " + yamledit.Reason(i.Err)
+		return "it is not known whether it took effect: " + yamledit.Reason(err)
 	}
-	if i.Err != nil {
-		return "not sent: " + yamledit.Reason(i.Err)
+	if err != nil {
+		return "not sent: " + yamledit.Reason(err)
 	}
 	return "not sent"
 }

@@ -33,6 +33,7 @@ type Drift struct {
 	object     backend.Object
 	seen       []byte // the watched object that the last read was for
 	all, whole bool
+	reveals    bool
 }
 
 // OpenDrift reads the object and follows it, until ctx ends. changed runs
@@ -63,6 +64,7 @@ func (d *Drift) Refresh() {
 	}
 	d.backend.ReadDrift(d.ctx, d.ref, func(read backend.Drift, err error) {
 		if d.reading, d.err = false, err; err == nil {
+			d.reveals = d.reveals && read.ResourceVersion == d.read.ResourceVersion
 			d.read, d.has = read, true
 			d.compare()
 			d.catchUp(false)
@@ -124,11 +126,27 @@ func sameSettings(a, b []byte) bool {
 }
 
 func (d *Drift) compare() {
-	now := d.read.Now
-	if d.all {
-		now = d.read.All
+	read := d.read
+	if d.reveals {
+		read = *d.read.Values
 	}
-	d.Lines = yamledit.Compare(d.read.Applied, now, d.whole)
+	now := read.Now
+	if d.all {
+		now = read.All
+	}
+	d.Lines = yamledit.Compare(read.Applied, now, d.whole)
+}
+
+// Hides reports whether the object is a Secret with values, and Reveals whether the Lines
+// have them, as the user asked for: until they hide them, or the Secret changes.
+func (d *Drift) Hides() bool   { return d.read.Values != nil }
+func (d *Drift) Reveals() bool { return d.reveals }
+
+// Reveal shows the values or hides them.
+func (d *Drift) Reveal(on bool) {
+	d.reveals = on && d.Hides()
+	d.compare()
+	d.changed()
 }
 
 // Body is what there is to show: Text once it was read. Problem says why it was

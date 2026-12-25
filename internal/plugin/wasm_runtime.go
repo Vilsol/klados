@@ -769,7 +769,7 @@ func (r *WasmRuntime) soft(err error) error {
 	r.mu.Unlock()
 	if tripped {
 		r.degrade(fmt.Sprintf("%d failures within %s, last: %v", r.limits.MaxFailures, r.limits.FailureWindow, err))
-		return fmt.Errorf("%w: %v", ErrDegraded, err)
+		return fmt.Errorf("%w: %s", ErrDegraded, err.Error())
 	}
 	return err
 }

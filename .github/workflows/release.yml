@@ -23,7 +23,18 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # The tools of ci:lint and ci:vuln, which no package is built with.
+  MISE_DISABLE_TOOLS: golangci-lint,go:golang.org/x/vuln/cmd/govulncheck
+
 jobs:
+  # Every check of ci.yml, on the commit of the tag. A pull request has them from
+  # ci.yml itself, and what is started by hand publishes nothing.
+  ci:
+    name: CI
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/ci.yml
+
   build-linux:
     name: Build Linux (amd64)
     # The packages need the glibc and WebKitGTK of the system they are built on.
@@ -226,7 +237,7 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: [build-linux, build-darwin, build-windows]
+    needs: [ci, build-linux, build-darwin, build-windows]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 15

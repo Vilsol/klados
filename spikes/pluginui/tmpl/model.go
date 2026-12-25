@@ -38,10 +38,10 @@ const (
 )
 
 type View struct {
-	Plugin string  `json:"plugin"`
-	Slot   Slot    `json:"slot"`
-	ID     string  `json:"id"`
-	Label  string  `json:"label,omitempty"`
+	Plugin string   `json:"plugin"`
+	Slot   Slot     `json:"slot"`
+	ID     string   `json:"id"`
+	Label  string   `json:"label,omitempty"`
 	Blocks []VBlock `json:"blocks,omitempty"`
 	Value  *VValue  `json:"value,omitempty"`
 	Action *VAction `json:"action,omitempty"`

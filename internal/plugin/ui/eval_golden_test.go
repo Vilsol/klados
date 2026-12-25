@@ -20,6 +20,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/metrics"
 	"github.com/Vilsol/klados/internal/plugin/schema"
+	"github.com/Vilsol/klados/internal/resource"
 )
 
 // The model goldens (testdata/ui-conformance/models): for every conformance
@@ -37,6 +38,8 @@ type caseInputs struct {
 	// Objects are fixtures with the other objects of the cluster, a document each:
 	// lookups, trees and graphs find them. Without any they are loading.
 	Objects []string `json:"objects"`
+	// Denied are the kinds that the user may not list.
+	Denied []string `json:"denied"`
 	// Output is the plugin output's state: fresh (default), stale, pending,
 	// error, unavailable. Its value is the fixture's plugins.<key>; StaleFor
 	// is how long a stale value has been outdated at host.now.
@@ -117,6 +120,18 @@ type caseInputs struct {
 type kinds map[string]struct {
 	Kind       string `json:"kind"`
 	Namespaced bool   `json:"namespaced"`
+}
+
+// knownKinds is a cluster with the kinds that klados knows, and the routes of the Gateway API.
+func knownKinds() kinds {
+	out := kinds{"gateway.networking.k8s.io.v1.httproutes": {"HTTPRoute", true}}
+	for _, d := range resource.BuiltinDescriptors() {
+		out[d.GVR()] = struct {
+			Kind       string `json:"kind"`
+			Namespaced bool   `json:"namespaced"`
+		}{d.Kind, !d.ClusterScoped}
+	}
+	return out
 }
 
 func (k kinds) Resolve(group, kind string) (string, bool) {
@@ -355,7 +370,7 @@ func assertValidModel(t testing.TB, js []byte) {
 // clusterOf is the cluster with the objects of a case.
 func clusterOf(t testing.TB, in caseInputs) *objects {
 	t.Helper()
-	o := &objects{t: t, kinds: in.Kinds, byGVR: map[string][]map[string]any{}}
+	o := &objects{t: t, kinds: in.Kinds, denied: in.Denied, byGVR: map[string][]map[string]any{}}
 	for _, file := range in.Objects {
 		src, err := os.ReadFile(conformanceDir(t, "fixtures", file))
 		testza.AssertNoError(t, err)
@@ -403,6 +418,9 @@ func runModelCases(t *testing.T, dir string, tmpl *Template, plugin, version str
 		t.Run(e.Name(), func(t *testing.T) {
 			var in caseInputs
 			testza.AssertNoError(t, k8syaml.UnmarshalStrict(src, &in))
+			if in.Kinds == nil && in.Objects != nil && plugin == App {
+				in.Kinds = knownKinds()
+			}
 			b, dialog := caseBindings(t, tmpl, plugin, version, in)
 			evaluate := func() *Result {
 				if dialog != "" {
@@ -415,6 +433,9 @@ func runModelCases(t *testing.T, dir string, tmpl *Template, plugin, version str
 				r = evaluate()
 			} else {
 				perms := ManifestPermissions(manifest(t, orText(conformanceManifests[plugin], specSnippetManifest)))
+				if plugin == App {
+					perms = func(string, string) bool { return true }
+				}
 				cluster := clusterOf(t, in)
 				given := b.Data
 				for range tmpl.SourceLevels() {

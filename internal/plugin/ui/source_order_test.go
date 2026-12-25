@@ -118,3 +118,24 @@ blocks:
 	testza.AssertTrue(t, Sources(t.Context(), set.Templates[0], &Bindings{Object: map[string]any{}})[0].Skip)
 	testza.AssertEqual(t, `{"n":"7"}`, string(Sources(t.Context(), set.Templates[0], &Bindings{Object: map[string]any{}, Params: map[string]any{"n": "7"}})[0].Args))
 }
+
+// The when of a source is asked once what it reads is bound, whatever their names are.
+func TestTheWhenOfASourceReadsAnotherOne(t *testing.T) {
+	set := loadPlugin(t, plugin(t, map[string]string{"ui/t.yaml": `schema: ui/1.1
+slot: detailTab
+id: t
+label: T
+gvr: apps.v1.deployments
+data:
+  a: {lookup: {gvr: core.v1.secrets, namespace: metadata.namespace, name: "'tls'"}, when: "data.z != null"}
+  z: {lookup: {gvr: core.v1.pods, namespace: metadata.namespace, name: "'web'"}}
+blocks:
+  - text: "${data.a.metadata.name}"
+`}), manifest(t, evalManifest))
+	testza.AssertEqual(t, "", problemLines(set.Problems))
+	named := func(name string) DataResult {
+		return DataResult{State: DataReady, Value: map[string]any{"metadata": map[string]any{"name": name}}}
+	}
+	r := Evaluate(t.Context(), set.Templates[0], &Bindings{Object: map[string]any{"metadata": map[string]any{"namespace": "shop"}}, Data: map[string]DataResult{"a": named("tls"), "z": named("web")}})
+	testza.AssertEqual(t, "tls", r.Model.Blocks[0].Text)
+}

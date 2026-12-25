@@ -1,0 +1,136 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "related",
+  "label": "Related",
+  "notices": [
+    "poddisruptionbudgets are missing: Not permitted: list on policy.v1.poddisruptionbudgets"
+  ],
+  "blocks": [
+    {
+      "t": "table",
+      "k": "0",
+      "source": "rows",
+      "title": "Services, scaling and policies",
+      "total": 2,
+      "columns": [
+        {
+          "id": "kind",
+          "label": "Kind",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "state",
+          "label": "State",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "details",
+          "label": "Details",
+          "align": "start",
+          "width": "l"
+        }
+      ],
+      "rows": [
+        {
+          "k": "NetworkPolicy/default-deny",
+          "cells": [
+            {
+              "t": "text",
+              "text": "NetworkPolicy",
+              "sort": "NetworkPolicy"
+            },
+            {
+              "t": "ref",
+              "text": "default-deny",
+              "ref": {
+                "gvr": "networking.k8s.io.v1.networkpolicies",
+                "group": "networking.k8s.io",
+                "kind": "NetworkPolicy",
+                "namespace": "shop",
+                "name": "default-deny",
+                "text": "default-deny",
+                "served": true
+              },
+              "sort": "default-deny"
+            },
+            {
+              "t": "badge",
+              "state": "empty",
+              "tone": "neutral",
+              "empty": "—"
+            },
+            {
+              "t": "chips",
+              "items": [
+                {
+                  "text": "restricts ingress"
+                },
+                {
+                  "text": "restricts egress"
+                }
+              ],
+              "sort": "restricts ingress, restricts egress"
+            }
+          ]
+        },
+        {
+          "k": "NetworkPolicy/all-but-databases",
+          "cells": [
+            {
+              "t": "text",
+              "text": "NetworkPolicy",
+              "sort": "NetworkPolicy"
+            },
+            {
+              "t": "ref",
+              "text": "all-but-databases",
+              "ref": {
+                "gvr": "networking.k8s.io.v1.networkpolicies",
+                "group": "networking.k8s.io",
+                "kind": "NetworkPolicy",
+                "namespace": "shop",
+                "name": "all-but-databases",
+                "text": "all-but-databases",
+                "served": true
+              },
+              "sort": "all-but-databases"
+            },
+            {
+              "t": "badge",
+              "state": "empty",
+              "tone": "neutral",
+              "empty": "—"
+            },
+            {
+              "t": "chips",
+              "items": [
+                {
+                  "text": "restricts ingress"
+                }
+              ],
+              "sort": "restricts ingress"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "None found, but not all could be read"
+    },
+    {
+      "t": "text",
+      "k": "1",
+      "text": "Its ReplicaSet cannot be read, so the autoscaler of its Deployment may be missing.",
+      "tone": "neutral"
+    }
+  ]
+}

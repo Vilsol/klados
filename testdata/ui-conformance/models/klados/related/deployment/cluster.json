@@ -1,0 +1,12 @@
+{
+  "place": {"context": "related-deployment", "access": "app", "object": {"gvr": "apps.v1.deployments", "namespace": "shop", "name": "web"}},
+  "objects": {
+    "apps.v1.deployments": [
+      {"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"uid": "u1", "name": "web", "namespace": "shop", "resourceVersion": "1"}}
+    ],
+    "apps.v1.replicasets": [
+      {"apiVersion": "apps/v1", "kind": "ReplicaSet", "metadata": {"uid": "web-5b8c44", "name": "web-5b8c44", "namespace": "shop", "resourceVersion": "1", "ownerReferences": [{"apiVersion": "apps/v1", "kind": "Deployment", "name": "web", "uid": "u1", "controller": true}]}},
+      {"apiVersion": "apps/v1", "kind": "ReplicaSet", "metadata": {"uid": "web-7d9f6c", "name": "web-7d9f6c", "namespace": "shop", "resourceVersion": "1", "ownerReferences": [{"apiVersion": "apps/v1", "kind": "Deployment", "name": "web", "uid": "u1", "controller": true}]}}
+    ]
+  }
+}

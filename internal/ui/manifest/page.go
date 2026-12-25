@@ -1,6 +1,7 @@
 package manifest
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 
@@ -145,20 +146,49 @@ func (i *Item) Sign() (string, list.Tone) {
 	return "…", list.Neutral
 }
 
-// Detail is what to show of an Item: whether the user is asked about its Fields, what
-// it changes, and what there is to say about that, or in its place.
-func (d *Draft) Detail(i *Item) (asks bool, changes []yamledit.Line, says string) {
-	asks = d.Stage == Asking && i.open() && len(i.Fields()) > 0
-	switch {
-	case i.LeftOut() && asks: // which says it
-	case len(i.Trial.Lines) == 0, i.Err != nil, i.State == Waiting, i.LeftOut():
-		says = i.Title() + " " + i.Says()
-	default:
-		if changes = i.Trial.Lines; i.Trial.Untried != "" {
-			says = i.Title() + " " + i.Says()
+// Detail is what to show of an Item.
+type Detail struct {
+	// Fields are those of others that the user is asked about, nil if they are not.
+	Fields []services.FieldConflict
+	// Changes are what it changes, and Says what there is to say about that, or in its place.
+	Changes []yamledit.Line
+	Says    string
+	// Values is nil if nothing of that is a value of a Secret.
+	Values *Values
+}
+
+func (d *Draft) Detail(i *Item) (out Detail) {
+	hides := false
+	if d.Stage == Asking && i.open() && len(i.Fields()) > 0 {
+		out.Fields, hides = i.Fields(), i.whole.Open != nil
+		if hides && i.reveals {
+			out.Fields = i.whole.Open
 		}
 	}
-	return asks, changes, says
+	switch {
+	case i.LeftOut() && out.Fields != nil: // which says it
+	case len(i.Trial.Lines) == 0, i.Err != nil, i.State == Waiting, i.LeftOut():
+		err := i.Err
+		if held, is := errors.AsType[*withheld](err); is {
+			if hides = true; i.reveals {
+				err = held.whole
+			}
+		}
+		out.Says = i.Title() + " " + i.says(err)
+	default:
+		if out.Changes = i.Trial.Lines; i.Trial.Values != nil {
+			if hides = true; i.reveals {
+				out.Changes = i.Trial.Values
+			}
+		}
+		if i.Trial.Untried != "" {
+			out.Says = i.Title() + " " + i.Says()
+		}
+	}
+	if hides {
+		out.Values = i.values()
+	}
+	return out
 }
 
 // Unshown is why the values of a field are not shown, "" if they are.

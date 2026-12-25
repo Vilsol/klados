@@ -91,6 +91,7 @@ func TestChange_WhatAKindAllows(t *testing.T) {
 	testza.AssertEqual(t, []string{"Restart", "Scale", "Labels", "Annotations", "Delete"}, labels(synthetic.GVRDeployments))
 	for gvr, owns := range map[string]bool{
 		synthetic.GVRPods: false, synthetic.GVRDeployments: true, "batch.v1.jobs": true, "networking.k8s.io.v1.ingresses": false, "acme.io.v1beta1.widgets": true,
+		"acme.io.alpha1.widgets": true, "policy.vendor.io.v1.rules": true,
 	} {
 		testza.AssertEqual(t, owns, (&Change{Op: services.BulkDelete, gvr: gvr}).Owns(), gvr)
 	}

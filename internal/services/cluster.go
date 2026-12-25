@@ -75,12 +75,39 @@ func (c *ClusterService) ListContexts() []cluster.KubeContext {
 	contexts := c.manager().ListContexts()
 	for i := range contexts {
 		_, contexts[i].ForForwards = c.appService.forForwards.Load(string(contexts[i].ID))
+		c.appService.links.tell(&contexts[i])
 	}
 	return contexts
 }
 
+// Connect connects a context because the user says so, or tries again now.
 func (c *ClusterService) Connect(contextName string) error {
+	defer c.appService.links.lock(contextName)()
+	return c.connect(contextName)
+}
+
+// Visit connects a context because the user goes to a place in it. One that they
+// disconnected stays so, and one whose connection is down or could not be made is
+// not tried again for it: a credential plugin may ask the user for something each
+// time.
+func (c *ClusterService) Visit(contextName string) error {
+	l := &c.appService.links
+	defer l.lock(contextName)()
+	if _, err := c.manager().GetConnection(contextName); err == nil || l.isByHand(contextName) || l.failure(contextName) != nil {
+		return nil
+	}
+	return c.connect(contextName)
+}
+
+func (c *ClusterService) connect(contextName string) error {
+	l := &c.appService.links
+	l.byHand.Delete(contextName)
+	if _, again := l.failed.LoadAndDelete(contextName); again {
+		c.appService.emitContext(contextName, "status:", ":problem", nil)
+	}
 	if err := c.manager().Connect(c.ctx, contextName); err != nil {
+		l.failed.Store(contextName, err.Error())
+		c.appService.emitContext(contextName, "status:", ":problem", l.failure(contextName))
 		return err
 	}
 	c.appService.forForwards.Delete(contextName)
@@ -123,6 +150,10 @@ func (c *ClusterService) Disconnect(contextName string) error {
 	}
 
 	c.appService.forForwards.Delete(contextName)
+	l := &c.appService.links
+	defer l.lock(contextName)()
+	l.byHand.Store(contextName, true)
+	l.failed.Delete(contextName)
 	if err := c.manager().Disconnect(contextName); err != nil {
 		return err
 	}
@@ -592,6 +623,9 @@ func (c *ClusterService) forgetContexts(path string, ids []cluster.ContextID) {
 		if err := c.Disconnect(string(id)); err != nil {
 			slox.Warn(c.ctx, "disconnecting context of removed kubeconfig failed", "id", id, "error", err)
 		}
+	}
+	for _, id := range ids {
+		c.appService.links.byHand.Delete(string(id))
 	}
 	if err := c.appService.Config().Update(func(cfg *config.Config) {
 		for _, id := range ids {

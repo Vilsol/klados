@@ -506,13 +506,14 @@ func (s *enrichedStores) AcquireScope(ctx context.Context, sc realtime.Scope) (r
 		return cov, release, err
 	}
 	w := &coverageWatch{e: s.e, cov: cov, held: map[realtime.Store]bool{}}
-	w.sync()
+	// Before the first sync, which may take long: a change meanwhile is noticed.
 	cancel := cov.Subscribe(func() {
 		go func() {
 			defer caught.Panic(s.e.ctx, "giving plugins the objects of a list", nil)
 			w.sync()
 		}()
 	})
+	w.sync()
 	var once sync.Once
 	return cov, func() {
 		once.Do(func() {
@@ -573,8 +574,11 @@ type attachment struct {
 	kind  kindKey
 	refs  int
 
-	mu       mutex
-	recs     map[string]*realtime.Record
+	mu   mutex
+	recs map[string]*realtime.Record
+	// The UIDs deleted since the snapshot that attach is taking; nil once that
+	// is in recs.
+	gone     map[string]bool
 	cancel   func()
 	closed   bool
 	overflow map[*enrichedPlugin]bool
@@ -589,7 +593,7 @@ func (e *Enrichment) attach(st realtime.Store) {
 	}
 	key := st.Key()
 	k := kindKey{key.Context, key.GVR}
-	a := &attachment{e: e, store: st, key: key, kind: k, refs: 1, recs: map[string]*realtime.Record{}, overflow: map[*enrichedPlugin]bool{}}
+	a := &attachment{e: e, store: st, key: key, kind: k, refs: 1, recs: map[string]*realtime.Record{}, gone: map[string]bool{}, overflow: map[*enrichedPlugin]bool{}}
 	e.attached[st] = a
 	e.byKind[k] = append(slices.Clone(e.byKind[k]), a)
 	e.mu.Unlock()
@@ -610,13 +614,14 @@ func (e *Enrichment) attach(st realtime.Store) {
 	}
 	a.cancel = cancel
 	for _, rec := range snapshot {
-		if _, ok := a.recs[rec.UID]; !ok {
+		if _, ok := a.recs[rec.UID]; !ok && !a.gone[rec.UID] {
 			a.recs[rec.UID] = rec
 		}
 	}
+	a.gone = nil
 	a.mu.Unlock()
 	plugins := e.pluginsFor(k.gvr)
-	e.follow(plugins, k, snapshot)
+	e.follow(plugins, a, snapshot)
 	for _, p := range plugins {
 		a.queueAll(p)
 	}
@@ -629,18 +634,25 @@ func (e *Enrichment) attach(st realtime.Store) {
 const cacheChunk = 1024
 
 // follow marks the outputs of recs as followed again: off the retained LRU,
-// and stale where the object has changed since its output was computed.
-func (e *Enrichment) follow(plugins []*enrichedPlugin, k kindKey, recs []*realtime.Record) {
+// and stale where the object has changed since its output was computed. What
+// counts is what a holds now, asked under the cache lock: a may have been
+// detached, or the object deleted, since it was given recs, and unfollow has
+// then let go of the output, which nothing would do again.
+func (e *Enrichment) follow(plugins []*enrichedPlugin, a *attachment, recs []*realtime.Record) {
 	if len(plugins) == 0 {
 		return
 	}
 	now := nowNanos()
 	for chunk := range slices.Chunk(recs, cacheChunk) {
 		e.cache.mu.Lock()
-		for _, p := range plugins {
-			for _, rec := range chunk {
-				if en := p.cache.get(k, rec.UID); en != nil {
-					e.cache.follow(&p.cache, en, rec.ResourceVersion, now)
+		for _, rec := range chunk {
+			cur := a.current(rec.UID)
+			if cur == nil {
+				continue
+			}
+			for _, p := range plugins {
+				if en := p.cache.get(a.kind, rec.UID); en != nil {
+					e.cache.follow(&p.cache, en, cur.ResourceVersion, now)
 				}
 			}
 		}
@@ -666,7 +678,6 @@ func (e *Enrichment) detach(st realtime.Store) {
 	} else {
 		e.byKind[a.kind] = others
 	}
-	plugins := e.byGVR[a.key.GVR]
 	e.mu.Unlock()
 
 	a.mu.Lock()
@@ -682,7 +693,8 @@ func (e *Enrichment) detach(st realtime.Store) {
 	for uid := range recs {
 		uids = append(uids, uid)
 	}
-	e.unfollow(plugins, a.kind, uids, false)
+	// Read once a holds nothing: a plugin set later follows nothing through a.
+	e.unfollow(e.pluginsFor(a.kind.gvr), a.kind, uids, false)
 	e.notifyKind(a.kind)
 }
 
@@ -750,16 +762,15 @@ func (a *attachment) OnChanges(changes []realtime.Change) {
 	var changed []*realtime.Record
 	var deleted []string
 	for _, c := range changes {
-		if c.New == nil {
-			if c.Old != nil {
-				delete(a.recs, c.Old.UID)
-				deleted = append(deleted, c.Old.UID)
-			}
-			continue
-		}
-		if c.Old != nil && c.Old.UID != c.New.UID {
+		if c.Old != nil && (c.New == nil || c.Old.UID != c.New.UID) {
 			delete(a.recs, c.Old.UID)
+			if a.gone != nil {
+				a.gone[c.Old.UID] = true
+			}
 			deleted = append(deleted, c.Old.UID)
+		}
+		if c.New == nil {
+			continue
 		}
 		a.recs[c.New.UID] = c.New
 		changed = append(changed, c.New)
@@ -771,7 +782,7 @@ func (a *attachment) OnChanges(changes []realtime.Change) {
 	e.unfollow(plugins, a.kind, deleted, true)
 	var todo [][]string
 	if len(plugins) > 0 && len(changed) > 0 {
-		todo = e.observe(plugins, a.kind, changed)
+		todo = e.observe(plugins, a, changed)
 	}
 	// Watchers learn of the change (Stale) before the new output can come.
 	if e.nwatch.Load() > 0 {
@@ -796,21 +807,22 @@ func (a *attachment) OnChanges(changes []realtime.Change) {
 	}
 }
 
-// observe follows the outputs of changed Records and returns, per plugin,
-// the UIDs whose output is not for their current resourceVersion.
-func (e *Enrichment) observe(plugins []*enrichedPlugin, k kindKey, changed []*realtime.Record) [][]string {
+// observe follows the outputs of changed Records, as follow does, and returns,
+// per plugin, the UIDs whose output is not for their current resourceVersion.
+func (e *Enrichment) observe(plugins []*enrichedPlugin, a *attachment, changed []*realtime.Record) [][]string {
 	todo := make([][]string, len(plugins))
 	now := nowNanos()
 	e.cache.mu.Lock()
 	defer e.cache.mu.Unlock()
-	for i, p := range plugins {
-		for _, rec := range changed {
-			if !enrichable(rec) {
-				continue
-			}
-			if en := p.cache.get(k, rec.UID); en != nil {
-				e.cache.follow(&p.cache, en, rec.ResourceVersion, now)
-				if en.rv == rec.ResourceVersion {
+	for _, rec := range changed {
+		cur := a.current(rec.UID)
+		if cur == nil || !enrichable(cur) {
+			continue
+		}
+		for i, p := range plugins {
+			if en := p.cache.get(a.kind, rec.UID); en != nil {
+				e.cache.follow(&p.cache, en, cur.ResourceVersion, now)
+				if en.rv == cur.ResourceVersion {
 					continue
 				}
 			}

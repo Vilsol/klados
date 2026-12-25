@@ -58,19 +58,6 @@ func (f *fakeRunner) Test(_ context.Context, _, _, _ string, opts TestOpts) (Tes
 	return f.tstRes, f.tstErr
 }
 
-type fakeDeleter struct {
-	mu        sync.Mutex
-	deleted   []string
-	deleteErr error
-}
-
-func (f *fakeDeleter) DeleteSecret(_ context.Context, contextName, ns, name string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.deleted = append(f.deleted, contextName+"/"+ns+"/"+name)
-	return f.deleteErr
-}
-
 func TestActions_Rollback_Dispatches(t *testing.T) {
 	r := &fakeRunner{}
 	a := newActionsWithRunner(r)

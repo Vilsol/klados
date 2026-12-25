@@ -75,13 +75,6 @@ type field struct {
 	raw any
 }
 
-func (p *plan) get(n *pnode, key string) *field {
-	if n == nil {
-		return nil
-	}
-	return n.f[key]
-}
-
 // maxPlanDepth bounds the plan's recursion whatever the loader let through.
 const maxPlanDepth = (MaxIncludeDepth + 1) * (MaxDepth + 1)
 

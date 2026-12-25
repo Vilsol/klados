@@ -86,7 +86,7 @@ object that fills it, the conformance suite compares the models.
 | B01 | Status chip, "Load details", metadata first | yes | `ui/list/status.go` | `TestDetails_*`, `TestChecks37To41` |
 | B01 | Cells: badge, age, progress, containers, owner, plugin states | yes | `ui/list/cell.go`, `widgets/list` | `TestCells`, `TestEveryCell` |
 | B02 | Events of an object | yes | `ui/detail/events.go` | `TestCheck7`, `TestEventsBlock` |
-| B03 | Related objects | yes | `ui/detail` | `TestRelated`, `TestTabsOfKinds` |
+| B03 | Related: what an object owns; Services, Ingresses, HTTPRoutes, autoscalers, disruption budgets and network policies of a workload or pod; the workloads of a Service, an autoscaler or a budget | yes, one template | `plugin/ui/builtin/related.yaml`, `ui/detail` | `TestRelated`, `TestTabsOfKinds` |
 | B03 | The pods of a workload and those on a node | yes, one template | `plugin/ui/builtin/pods.yaml` | `TestThePodsOfAWorkload`, `TestThePodsOnANode` |
 | B04 | Event stream | yes, by the same `events.Stream` as the web app; filters are not kept between runs, as on the web | `events.go`, `ui/events` | `TestEvents_*` |
 | B05 | YAML: read, search, fold, wrap, managed fields, copy, save to a file | yes | `ui/yamlview`, `widgets/editor` | `TestCheck6`, `TestAWholeSession`, `TestExportOfYAML` |
@@ -124,6 +124,7 @@ object that fills it, the conformance suite compares the models.
 | D08 | Page of an object, beside the list and whole | yes | `detail.go` | `TestAPodByKeyboard`, `TestNothingFlashes`, `TestAnObjectThatGoes` |
 | D09 | The 15 actions of the toolbar | yes; drain is a tab | `toolbar.go`, `ui/shell/actions.go` | `TestToolbar_*`, `TestActions_AreTheWebApps` |
 | D10 | List of clusters: state, version, provider, connect, disconnect, order | yes; filter and favourites, which the web has not | `clusters.go` | `TestStates`, `TestClusters_FavouritesAndOrder` |
+| D10 | Going to a place of a cluster that is not connected connects it: Connecting to X… with Cancel, why it failed with Retry, or that the user disconnected it | yes, in the same words | `ui/shell/shell.go` (`Visit`), `ui/shell/words.go` (`Page`) | `TestVisit`, `TestShell_GoingToAPlaceConnectsItsCluster` |
 | D10 | Its columns: choice, width, sorting by any of them, the namespace | yes; begun with those of `config.json`. In a narrow window the less important ones go first | `clustercolumns.go`, `ui/shell/clustercolumns.go` | `TestClusters_Columns` |
 | D10 | Kubeconfigs: import of a file or a text, removal, problems | yes; what is added here is known here only. Both say what becomes of the file, delete klados' own copy with the last path to it, and list the copies that were left behind | `clusters.go`, `internal/services/kubeconfig_copies.go` | `TestClusters_AddAndRemoveAKubeconfig`, `TestClusters_ProblemsAndWhatIsKept`, `TestClusters_DeleteACopyThatWasLeft` |
 | D10 | Settings kept for a name: Apply to…, Discard | yes, for this client alone: the choice is kept in its session and done again at each start (plan 7.10.2) | `kubeconfigs.go`, `internal/services/parked.go` | `TestClusters_ApplyWhatIsKept`, `TestClusters_ProblemsAndWhatIsKept`, `TestParkedChoices` |
@@ -136,7 +137,7 @@ object that fills it, the conformance suite compares the models.
 | D13 | Settings: plugins | yes, as A27 | `pluginsettings.go` | `TestSettings_OfAPlugin` |
 | D13 | Settings: a cluster (read-only, TLS verification, which this client can only switch on, loading, Prometheus, namespaces, accent, removal) | yes, its name too | `settings.go` | `TestSettings_OfACluster`, `TestSettings_TLSVerification`, `TestCheck46`, `TestCheck56` |
 | D13 | Settings: volume browser | yes | `ui/prefs` | `TestSettings_WithTheKeyboardAlone`, `TestAskBeforeAHelperPodIsMade` |
-| D14 | Apply a manifest: text, file, clipboard | yes; tries it first and shows what would change. Fields that others manage are taken over, left out, or their object is, for each object or for all | `draft.go`, `draftothers.go`, `ui/manifest` | `TestApply*` |
+| D14 | Apply a manifest: text, file, clipboard | yes; tries it first and shows what would change. Fields that others manage are taken over, left out, or their object is, for each object or for all. The values of Secrets are hidden until they are asked for | `draft.go`, `draftothers.go`, `ui/manifest` | `TestApply*` |
 | D15 | Create an object from a template, with the form of a plugin | yes | `draft.go`, `draftform.go` | `TestCreate*` |
 | D16 | Volume browser | yes; the options of one pod from the menu of the claim, the palette, or each time if the settings say to ask | `volume.go`, `ui/volume`, `ui/prefs/once.go` | `TestBrowseAVolume`, `TestAskBeforeAHelperPodIsMade`, `TestBrowseAVolumeWithOtherOptions` |
 | D17 | Buttons, inputs, menus, dialogs | yes | `look`, go-gui | all of them |

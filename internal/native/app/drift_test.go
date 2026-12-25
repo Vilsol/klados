@@ -8,6 +8,7 @@ import (
 
 	"github.com/MarvinJWendt/testza"
 
+	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/ui/yamledit"
 )
 
@@ -50,6 +51,30 @@ func TestDrift(t *testing.T) {
 	u.sees("tab", "Terminal") // which a Deployment has not
 	u.click("tab", "Drift")
 	u.sees("group", "No last applied configuration. …")
+}
+
+// The values of a Secret are not in its drift, nor in the copy of that, before the user asks.
+func TestDrift_OfASecret(t *testing.T) {
+	r := openOn(t, synthetic.GVRSecrets, 0)
+	r.patch(synthetic.GVRSecrets, fields{
+		"metadata": fields{"annotations": fields{yamledit.LastApplied: `{"apiVersion":"v1","kind":"Secret","data":{"password":"YmVmb3Jl","same":"c2FtZQ=="}}`}},
+		"data":     fields{"password": "YWZ0ZXI=", "same": "c2FtZQ=="},
+	})
+	u := sit(t, r.w)
+	u.client = r
+	u.click("tab", "Drift")
+	u.click("checkbox", "Unchanged lines")
+	u.click("button", "Copy")
+	testza.AssertContains(t, u.desk.clipboard, "-  password: (hidden)\n+  password: (hidden, changed)\n   same: (hidden)\n")
+	u.click("button", "Reveal values of Secret …")
+	u.click("button", "Copy")
+	testza.AssertContains(t, u.desk.clipboard, "-  password: YmVmb3Jl\n+  password: YWZ0ZXI=\n   same: c2FtZQ==\n")
+	u.click("button", "Hide values of Secret …")
+	u.click("button", "Copy")
+	testza.AssertNotContains(t, u.desk.clipboard, "YWZ0ZXI=")
+	for _, h := range u.look() {
+		testza.AssertNotContains(t, h.Label+h.Value+h.Description, "YWZ0ZXI=")
+	}
 }
 
 // The YAML can be saved in a file of the user's own.

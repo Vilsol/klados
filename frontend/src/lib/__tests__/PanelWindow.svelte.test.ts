@@ -53,6 +53,7 @@ async function openLogsPopout(extra: Record<string, unknown> = {}) {
 describe("PanelWindow", () => {
   beforeEach(() => {
     liveProps.current = null;
+    clusterStore.connectionStatus = {ctx: "connected"};
     (Events.On as ReturnType<typeof vi.fn>).mockClear();
   });
 
@@ -97,6 +98,22 @@ describe("PanelWindow", () => {
     expect(root?.hasAttribute("data-panel-cluster-gone")).toBe(false);
     expect(container.querySelector("[data-panel-cluster-label]")?.textContent).toBe("prod · a.yaml");
     expect(liveProps.current?.clusterGone).toBe(false);
+  });
+
+  it("connects the cluster that it is about, and has the panel when that is there", async () => {
+    clusterStore.contexts = [{id: "ctx", name: "prod", displayName: "prod"}] as unknown as KubeContext[];
+    clusterStore.connectionStatus = {};
+    const visit = vi.spyOn(clusterStore, "visit").mockResolvedValue(undefined);
+    await openLogsPopout();
+    expect(visit.mock.calls).toEqual([["ctx"]]);
+    expect(liveProps.current).toBeNull();
+    clusterStore.connectionStatus.ctx = "connecting";
+    await tick();
+    expect(screen.getByText("Connecting to prod…")).toBeTruthy();
+    clusterStore.connectionStatus.ctx = "connected";
+    await tick();
+    expect(liveProps.current).not.toBeNull();
+    visit.mockRestore();
   });
 
   // A browser pop-out (the window.open fallback) loads index.html, whose

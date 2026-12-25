@@ -1,0 +1,27 @@
+[
+  "Workloads",
+  {"role":"grid","name":"Workloads","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Kind"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Name"}
+      ]},
+      {"role":"columnheader","children":[
+        "State"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Rollout"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"text","name":"web","description":"Kind Rollout is not served by this cluster"}
+      ]},
+      {"role":"gridcell","children":[
+        "—"
+      ]}
+    ]}
+  ]}
+]

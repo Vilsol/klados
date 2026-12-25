@@ -1,0 +1,7 @@
+[
+  {"role":"img","name":"Loading","busy":true},
+  {"role":"region","name":"Related to web","children":[
+    "No owned objects found.",
+    "Klados looks for replicasets owned by this resource."
+  ]}
+]

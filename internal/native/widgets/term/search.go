@@ -39,7 +39,7 @@ func (w *Terminal) openSearch(win *gui.Window) {
 
 func (w *Terminal) closeSearch(win *gui.Window) {
 	w.search.open = false
-	w.T.Search("", core.SearchOptions{})
+	_, _ = w.T.Search("", core.SearchOptions{})
 	win.QueueCommand(func(win *gui.Window) { win.SetFocus(w.opt.ID) })
 	w.Wake()
 }

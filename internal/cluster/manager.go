@@ -86,6 +86,9 @@ type KubeContext struct {
 	// ForForwards: klados connected it when it started, for its port-forwards
 	// alone, and nobody has opened it yet. Set by services.ClusterService.
 	ForForwards bool `json:"forForwards,omitempty"`
+	// ByHand: the user disconnected it, and it stays so until they connect it or
+	// klados ends. Set by services.ClusterService.
+	ByHand bool `json:"byHand,omitempty"`
 	// Unverified: nobody checks the certificate of its API server, by whose word;
 	// empty when it is checked.
 	Unverified Unverified `json:"unverified,omitempty"`
@@ -1121,7 +1124,8 @@ func (m *Manager) connectionLocked(ref string) (*Connection, bool) {
 // and its component health and CRD changes while activated. (Whether the
 // cluster is there is watched for every connection; see Connect.) Idempotent:
 // for an activated connection it only has the monitor try again now if the
-// cluster is not usable.
+// cluster is not usable. A login that failed is not asked for again by that:
+// it may open a browser, or want a key touched, each time.
 func (m *Manager) Activate(ctx context.Context, contextRef string) error {
 	m.mu.Lock()
 	conn, ok := m.connectionLocked(contextRef)
@@ -1130,7 +1134,7 @@ func (m *Manager) Activate(ctx context.Context, contextRef string) error {
 		m.mu.Unlock()
 		return fmt.Errorf("not connected to %q", name)
 	}
-	refused := conn.link != nil && conn.Status == StatusError
+	refused := conn.link != nil && conn.Status == StatusError && (conn.Problem == nil || conn.Problem.Kind != ProblemCredentials)
 	if conn.activated {
 		m.mu.Unlock()
 		if refused {

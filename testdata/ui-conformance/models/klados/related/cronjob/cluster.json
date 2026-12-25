@@ -1,0 +1,9 @@
+{
+  "place": {"context": "related-cronjob", "access": "app", "object": {"gvr": "batch.v1.cronjobs", "namespace": "shop", "name": "backup"}},
+  "objects": {
+    "batch.v1.cronjobs": [
+      {"apiVersion": "batch/v1", "kind": "CronJob", "metadata": {"uid": "u1", "name": "backup", "namespace": "shop", "resourceVersion": "1"}}
+    ],
+    "batch.v1.jobs": []
+  }
+}

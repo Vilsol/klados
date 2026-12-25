@@ -378,14 +378,15 @@ func (c *Change) ToTick() string {
 // Owns says whether objects of this kind may own others, so that Propagation
 // is a question.
 func (c *Change) Owns() bool {
-	group := c.gvr[:strings.Index(c.gvr, ".v")]
+	gvr, _ := realtime.ParseGVR(c.gvr)
+	group := gvr.Group
 	switch {
 	case c.Op != services.BulkDelete, c.act.says != "": // that says what becomes of them
 		return false
 	case group == "apps", group == "batch", c.gvr == "core.v1.replicationcontrollers":
 		return true
 	}
-	return group != "core" && group != "policy" && group != "autoscaling" && !strings.HasSuffix(group, ".k8s.io")
+	return group != "" && group != "policy" && group != "autoscaling" && !strings.HasSuffix(group, ".k8s.io")
 }
 
 // Goes says what else is deleted, as far as that is known; busy while it is

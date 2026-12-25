@@ -1,6 +1,7 @@
 package celenv
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -206,7 +207,7 @@ func runRegexReplace(m *meter, c call, cache *regexCache) ref.Val {
 		}
 		return nil
 	})
-	if err != nil && err != done {
+	if err != nil && !errors.Is(err, done) {
 		return types.WrapErr(err)
 	}
 	if n := b.Len() + len(text) - last; n > MaxStringBytes {

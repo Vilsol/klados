@@ -92,7 +92,9 @@ func (r *rig) sweep(t testing.TB, step realtimetest.StepRef, n int, obj func(int
 	}))
 }
 
-func metaPod(i int) *unstructured.Unstructured { return realtimetest.MetaObj(uid(i), "default", name(i), "5") }
+func metaPod(i int) *unstructured.Unstructured {
+	return realtimetest.MetaObj(uid(i), "default", name(i), "5")
+}
 func fullPod(i int) *unstructured.Unstructured {
 	return realtimetest.Obj(uid(i), "default", name(i), "5", int64(i))
 }

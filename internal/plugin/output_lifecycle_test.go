@@ -225,6 +225,210 @@ func TestReacquireInsideDetachKeepsLiveOutput(t *testing.T) {
 	}
 }
 
+// handStores are Stores that the test fills and changes by itself, so that what
+// they tell comes exactly where the test wants it.
+type handStores struct {
+	realtime.Stores
+	stores []*handStore
+	cov    *handCoverage
+}
+
+type handStore struct {
+	realtime.Store
+	key  realtime.SourceKey
+	recs []*realtime.Record
+	l    realtime.StoreListener
+	// Called by Subscribe once the snapshot is taken, before it returns.
+	opening func()
+}
+
+// handCoverage is what covers a Scope: one Store, until move.
+type handCoverage struct {
+	mu      sync.Mutex
+	store   realtime.Store
+	changed func()
+}
+
+func handPod(i int, rv string) *realtime.Record {
+	return &realtime.Record{UID: uid(i), Namespace: "default", Name: name(i), ResourceVersion: rv, Version: realtime.NextVersion(),
+		Object: realtime.Plain(podJSON(uid(i), name(i), 1))}
+}
+
+func (s *handStores) Acquire(_ context.Context, key realtime.SourceKey) (realtime.Store, func(), error) {
+	for _, st := range s.stores {
+		if st.key == key {
+			return st, func() {}, nil
+		}
+	}
+	return nil, nil, fmt.Errorf("no Store of %v", key)
+}
+
+func (s *handStores) AcquireScope(context.Context, realtime.Scope) (realtime.Coverage, func(), error) {
+	return s.cov, func() {}, nil
+}
+
+func (s *handStore) Key() realtime.SourceKey { return s.key }
+
+func (s *handStore) Subscribe(l realtime.StoreListener) ([]*realtime.Record, func()) {
+	s.l = l
+	if s.opening != nil {
+		s.opening()
+	}
+	return s.recs, func() {}
+}
+
+func (c *handCoverage) Current() realtime.CoverageState {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return realtime.CoverageState{Stores: []realtime.Store{c.store}}
+}
+
+func (c *handCoverage) Subscribe(fn func()) func() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.changed = fn
+	return func() {}
+}
+
+func (c *handCoverage) move(st realtime.Store) {
+	c.mu.Lock()
+	c.store = st
+	changed := c.changed
+	c.mu.Unlock()
+	if changed != nil {
+		changed()
+	}
+}
+
+// open acquires st through the enrichment.
+func (r *retainRig) open(t testing.TB, st *handStore) (release func()) {
+	t.Helper()
+	_, release, err := r.e.WrapStores(&handStores{stores: []*handStore{st}}).Acquire(t.Context(), st.key)
+	testza.AssertNoError(t, err)
+	t.Cleanup(release)
+	return release
+}
+
+func (r *retainRig) fresh(t testing.TB, i int) {
+	t.Helper()
+	waitFor(t, 30*time.Second, "the output of "+uid(i), func() bool { return r.e.Output(outRef(podsKey, i, "guest-echo")).State == plugin.OutputFresh })
+}
+
+// The last reference to a Store is released while the Store delivers a change:
+// the attachment has the change, and the outputs are let go of before it follows
+// them. Followed after that, an output would be live for no Store: neither a
+// disconnect nor the limits drop it, and once its object is gone nothing does.
+func TestReleaseInsideAChangeLeavesNoLiveOutput(t *testing.T) {
+	r := newRetainRig(t, time.Minute, echoColumns)
+	r.plugin(t, "echo", podGet, []string{"core.v1.pods"}, plugin.Limits{})
+	list := &handStore{key: podsKey, recs: []*realtime.Record{handPod(0, "1"), handPod(1, "1")}}
+	release := r.open(t, list)
+	closed := &handStore{key: nsKey("default"), recs: []*realtime.Record{handPod(2, "1")}}
+	releaseClosed := r.open(t, closed)
+	for i := range 3 {
+		r.fresh(t, i)
+	}
+	releaseClosed()
+
+	// The eviction of pod 2's retained output, by the delete of pod 0, is told
+	// between the attachment's Records and the outputs of the changed ones.
+	room := plugin.CacheLimits{PluginBytes: 1 << 30, TotalBytes: 1 << 30, PluginRetained: 100, TotalRetained: 100}
+	full := room
+	full.PluginRetained = 0
+	plugin.SetCacheLimits(r.e, full)
+	var inside atomic.Bool
+	cancel := r.e.WatchOutput(outRef(podsKey, 2, "guest-echo"), func() {
+		if inside.CompareAndSwap(false, true) {
+			plugin.SetCacheLimits(r.e, room)
+			release()
+		}
+	})
+	defer cancel()
+	list.l.OnChanges([]realtime.Change{{Old: list.recs[0]}, {Old: list.recs[1], New: handPod(1, "2")}})
+	testza.AssertTrue(t, inside.Load(), "the Store was not released inside the change")
+
+	_, total := stats(t, r.e)
+	testza.AssertEqual(t, 0, total.Live, "an output is live and no Store is attached")
+	testza.AssertEqual(t, 1, total.Retained)
+	r.e.ForgetContext(podsKey.Context)
+	_, total = stats(t, r.e)
+	testza.AssertEqual(t, 0, total.Live+total.Retained, "an output of a disconnected context stays")
+}
+
+// An object deleted after the snapshot of an attaching Store was taken and before
+// the attachment has it: the snapshot must not bring it back.
+func TestDeleteWhileAStoreAttachesIsNotLost(t *testing.T) {
+	r := newRetainRig(t, time.Minute, echoColumns)
+	r.plugin(t, "echo", podGet, []string{"core.v1.pods"}, plugin.Limits{})
+	list := &handStore{key: podsKey, recs: []*realtime.Record{handPod(0, "1"), handPod(1, "1")}}
+	list.opening = func() { list.l.OnChanges([]realtime.Change{{Old: list.recs[0]}}) }
+	r.open(t, list)
+	r.fresh(t, 1)
+	testza.AssertEqual(t, plugin.OutputAbsent.String(), r.e.Output(outRef(podsKey, 0, "guest-echo")).State.String(), "a deleted object is held")
+	_, total := stats(t, r.e)
+	testza.AssertEqual(t, 1, total.Live)
+}
+
+// The same with a second Store that held the object and is released meanwhile:
+// its output is retained, and the first Store's snapshot must not make it live.
+func TestReleaseWhileAnotherStoreAttachesLeavesNoLiveOutput(t *testing.T) {
+	r := newRetainRig(t, time.Minute, echoColumns)
+	r.plugin(t, "echo", podGet, []string{"core.v1.pods"}, plugin.Limits{})
+	other := &handStore{key: nsKey("default"), recs: []*realtime.Record{handPod(0, "1")}}
+	releaseOther := r.open(t, other)
+	r.fresh(t, 0)
+	list := &handStore{key: podsKey, recs: []*realtime.Record{handPod(0, "1")}}
+	list.opening = func() {
+		list.l.OnChanges([]realtime.Change{{Old: list.recs[0]}})
+		releaseOther()
+	}
+	release := r.open(t, list)
+	_, total := stats(t, r.e)
+	testza.AssertEqual(t, 0, total.Live, "an output is live and no Store holds its object")
+	testza.AssertEqual(t, 1, total.Retained)
+	r.e.ForgetContext(podsKey.Context)
+	release()
+	_, total = stats(t, r.e)
+	testza.AssertEqual(t, 0, total.Live+total.Retained, "an output of a disconnected context stays")
+}
+
+// An object that changes after the snapshot of an attaching Store was taken: its
+// retained output is outdated since the release, whatever the snapshot says.
+func TestChangeWhileAStoreAttachesKeepsTheOutputStale(t *testing.T) {
+	r := newRetainRig(t, time.Minute, echoColumns)
+	rt := r.plugin(t, "echo", podGet, []string{"core.v1.pods"}, plugin.Limits{})
+	list := &handStore{key: podsKey, recs: []*realtime.Record{handPod(0, "1")}}
+	release := r.open(t, list)
+	r.fresh(t, 0)
+	release()
+	defer hold(t, rt)()
+	released := time.Now()
+	list.opening = func() { list.l.OnChanges([]realtime.Change{{Old: list.recs[0], New: handPod(0, "2")}}) }
+	r.open(t, list)
+	out := r.e.Output(outRef(podsKey, 0, "guest-echo"))
+	testza.AssertEqual(t, plugin.OutputStale.String(), out.State.String())
+	testza.AssertFalse(t, out.StaleSince.After(released), "stale since "+released.Sub(out.StaleSince).String()+" before the list opened again")
+}
+
+// The Stores of a Scope change while the first of them attaches: the new ones
+// are followed, and the first is let go of.
+func TestCoverageThatMovesWhileItAttachesIsFollowed(t *testing.T) {
+	r := newRetainRig(t, time.Minute, echoColumns)
+	r.plugin(t, "echo", podGet, []string{"core.v1.pods"}, plugin.Limits{})
+	first := &handStore{key: podsKey, recs: []*realtime.Record{handPod(0, "1")}}
+	next := &handStore{key: nsKey("default"), recs: []*realtime.Record{handPod(1, "1")}}
+	cov := &handCoverage{store: first}
+	first.opening = func() { cov.move(next) }
+	_, release, err := r.e.WrapStores(&handStores{cov: cov}).AcquireScope(t.Context(), realtime.Scope{Context: podsKey.Context, GVR: podsKey.GVR})
+	testza.AssertNoError(t, err)
+	defer release()
+	r.fresh(t, 1)
+	waitFor(t, 30*time.Second, "the first Store let go of", func() bool {
+		_, total := stats(t, r.e)
+		return total.Live == 1
+	})
+}
+
 // A plugin whose module starts after its columns are in the set, as a slow one
 // does: the cells of objects it has not been called for yet are pending, not
 // blank.

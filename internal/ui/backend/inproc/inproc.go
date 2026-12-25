@@ -374,9 +374,17 @@ func (b *Backend) WatchContexts(ctx context.Context, fn func([]cluster.KubeConte
 	})
 }
 
-func (b *Backend) Connect(id cluster.ContextID)    { b.connections.ask(id, true) }
-func (b *Backend) Disconnect(id cluster.ContextID) { b.connections.ask(id, false) }
-func (b *Backend) Activate(id cluster.ContextID)   { b.connections.activate(id) }
+func (b *Backend) Connect(id cluster.ContextID) {
+	b.connections.ask(id, (*services.ClusterService).Connect)
+}
+
+func (b *Backend) Visit(id cluster.ContextID) { b.connections.visit(id) }
+
+func (b *Backend) Disconnect(id cluster.ContextID) {
+	b.connections.ask(id, (*services.ClusterService).Disconnect)
+}
+
+func (b *Backend) Activate(id cluster.ContextID) { b.connections.activate(id) }
 
 func (b *Backend) Saved() backend.Saved { return b.saved }
 

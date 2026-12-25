@@ -42,7 +42,8 @@ the next.
 - **In the web app** a panel named in `detailPanels` that has a label but no
   component in `ResourceDetail.svelte` is a template. Its panel opens with the
   page, before its tab is clicked, and is drawn at the click, so it is there in
-  the same frame.
+  the same frame. Not so Related, which reads some ten lists of the namespace: it is
+  open while it is on the screen (`ownTab`; `opened.leave` in the native client).
 
 ## 2. Moving a panel
 
@@ -166,6 +167,11 @@ the next.
   the first look on. For one node of many, `filter` compares a cell with an argument: the list
   of all pods, once in klados, serves every node. `total` in its title opens the view
   with the page, before anybody looks at the tab.
+- **What selects an object** (`related.yaml`) is a `lookupAll` whose filter asks
+  `matchesSelector` for the labels in `args`. One `lookupAll` with `kinds` for all that is
+  asked alike, also for a single kind: each that may not be read is then named below the
+  view, and the others show. To ask whether a name is among many, give the filter a map
+  of them (`countBy`): `in` a list costs its length.
 - **`self` is the object as the store has it**, without what an enricher adds
   (`status.statusDisplay`): that is for cells.
 - **The first of a list** with work in it: `repeat: "[?(…).first()]"` has the larger

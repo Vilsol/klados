@@ -1,6 +1,7 @@
 import {describe, it, expect, beforeEach, vi} from "vitest";
 import {fireEvent, render, screen} from "@testing-library/svelte";
 import ConnectionProblemBar from "$lib/components/ConnectionProblemBar.svelte";
+import {flushSync} from "svelte";
 import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/clusterservice", () => ({
@@ -44,6 +45,25 @@ describe("ConnectionProblemBar", () => {
     await fireEvent.click(screen.getByRole("button", {name: "About TLS verification"}));
     expect(window.location.hash).toBe("#/settings/clusters/k1?tls");
     expect(screen.getByRole("button", {name: "Retry now"})).toBeTruthy();
+  });
+
+  it("says at a place in it that the user disconnected the cluster, unless the page says so", async () => {
+    clusterStore.connectionStatus = {k1: "disconnected"};
+    clusterStore.contexts[0].byHand = true;
+    const connect = vi.spyOn(clusterStore, "connect").mockResolvedValue(undefined);
+    const {container} = render(ConnectionProblemBar);
+    expect(container.querySelector("[role=status]")).toBeNull();
+    clusterStore.place = "k1";
+    flushSync();
+    expect(screen.getByRole("status").textContent).toContain("prod · work.yaml is not connected.");
+    expect(screen.getByRole("status").textContent).toContain("You disconnected it.");
+    await fireEvent.click(screen.getByRole("button", {name: "Connect"}));
+    expect(connect).toHaveBeenCalledWith("k1");
+    clusterStore.waiting = true;
+    flushSync();
+    expect(container.querySelector("[role=status]")).toBeNull();
+    clusterStore.waiting = false;
+    clusterStore.place = null;
   });
 
   it("reports rejected credentials of a cluster that is there without offering a retry", () => {

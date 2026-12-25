@@ -656,6 +656,31 @@ What to know:
 - libdecor draws window frames on GNOME only; it comes without its GTK plugin,
   which would add 175 MB.
 
+**The local build on NixOS** (`mise run native:build`, `bin/klados-native`) has the
+libraries of the `gogui` shell on its run path, as the package has, so it finds the
+driver from a terminal, a launcher and with an `LD_LIBRARY_PATH` of something else;
+`bin/.klados-native-libs` keeps them from `nix-collect-garbage`. Elsewhere the system
+has them, and the build is as it was.
+
+**Without a GPU** the client draws with the CPU, and says so: a message at each start,
+until it is closed, with what helps on this system, and a link in the status bar and a
+line in the settings that stay (`app/cpudraw.go`; go-gui's `Window.CPURenderer` is of
+klados' patch 0008). The same patch draws, and hands to the screen, only what differs
+from the frame before. A frame of 1,000 pods, in ms of drawing, without the upload
+(`BenchmarkCPURenderer`, and Xvfb; Ryzen 5 7600X):
+
+| | before | now |
+|---|---|---|
+| 3840x2160 at 1.5, the list scrolls | 59 | 10 |
+| 3840x2160 at 1.5, the pointer goes from row to row | 59 | 1.7 |
+| 3840x2160 at 1.5, a frame in which nothing changed | 59 | 0.6 |
+| 1280x800, the list scrolls | 7.7 | 2.5 |
+| 1280x800, the pointer goes from row to row | 7.7 | 0.2 |
+
+On a busy machine a list at 4K scrolls at 30 frames a second in place of 13, and the
+pointer moves at 60 in place of 14. While nothing happens there are no frames, with
+either renderer.
+
 **The Linux packages as built in N8.6** (`mise run native:packages`,
 `internal/native/packaging`): a deb and an rpm of 34 MB and an AppImage of 31 MB,
 for amd64, in `bin/packages`. nfpm, squashfs-tools and the AppImage runtime come
@@ -673,9 +698,9 @@ from nixpkgs or by checksum through Nix; nothing needs root. What to know:
   glibc 2.38 (Ubuntu 24.04, Debian 13, Fedora 39); before that a system without
   its own gets X11. Never in it: libEGL and drivers; nor libdecor, which is no use
   without a plugin that needs Pango or GTK, and which Xwayland brings along.
-- Without libEGL there is no Wayland, only X11 with the CPU renderer, for which
-  the client needs glibc alone. With neither an X server nor libEGL it ends with a
-  panic of go-gui that says so.
+- Without libEGL the CPU draws the window, on Wayland if libwayland-client and
+  libxkbcommon are there, else on X11, for which the client needs glibc alone. With
+  neither it ends with a panic of go-gui that says so.
 - All three have the menu entry, the icon, the licences of klados, of the fonts
   and, in one file, of every Go module in the binary.
 - Not signed, and not in the release workflow: that is N8.7.
@@ -1426,6 +1451,9 @@ Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
 - **Not compared:** quantities in another writing (`1000m` and `1`) differ. An
   object applied on the server side only has no such configuration, and the tab
   says so.
+- **The values of a Secret** are hidden there, and in the copy of it, as in the trial of
+  a manifest (7.6.3), until "Reveal values"; they are hidden again when the Secret
+  changes. "Your changes" and "What changed" of an edit show them, as the text does.
 - **Export** in the YAML tab saves what is on screen, an edit too, where the portal
   says, or in the downloads folder, readable for the user only.
 
@@ -1466,6 +1494,15 @@ Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
   Only what was named is forced (`services.OthersError`, whose ticket stands for the
   fields, their managers and values): what others changed or took since is asked
   about again once the rest was sent.
+- **The values of Secrets** are hidden in all that a Draft says until the user asks for
+  them, Secret by Secret ("Reveal values", `ui/manifest/secret.go`); so they are in no
+  frame to a browser either. That is what is in `data` and `stringData`, in kubectl's
+  annotation, and in a field that a Secret does not have (`yamledit.Hide`). The keys stay:
+  `(hidden)`, and `(hidden, changed)` for a value that would be another one. What the API
+  server or a policy says of a Secret may quote a value, so it is hidden too, but for
+  which fields it is about; that somebody may not do it, or that there is no such
+  namespace, is said. Another check hides all again. The text itself is shown as it was
+  typed. The warnings of policies about Secrets are not logged (`cluster/link.go`).
 - **The web app** has the same Drafts and words since December 2026, for both of its
   dialogs, over a WebSocket (`internal/server/manifest.go`). It writes the text in its
   own editor.
@@ -1905,14 +1942,15 @@ host blocks.
   in `labels` (`detail/tabs.go`) and one in `openTab` (`app/detail.go`).
 - Left out, as they are not there yet: aggregate logs, drain,
   and the panels that are no template yet.
-- Events and Related are models that klados makes itself, and so is the first tab of
+- Events is a model that klados makes itself, and so is the first tab of
   an event, so all of them are one kind of tab with the templates, with the renderer's
   focus, tooltips and copy buttons.
 
 **A tab** is opened when it is first shown, which for a template means through the
 gate (`Backend.OpenPanel`), told `Hidden` when another is chosen, and closed with
 the object. While it is hidden it is not evaluated, its host blocks watch nothing
-(`Panel.Rest`) and its overview is not made anew. What it showed stays, and so
+(`Panel.Rest`) and its overview is not made anew. Related, which reads lists of the
+namespace, is closed and opened again (`opened.leave`). What it showed stays, and so
 does its place. The next object of a kind opens on the tab that the kind was left
 with, but at the top. (The web app begins each object on its first tab.)
 

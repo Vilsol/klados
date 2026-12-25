@@ -100,7 +100,7 @@ func goDone(fn func() error) <-chan error {
 // klados' log says what plugins changed.
 func TestGuestLog_CannotLookLikeAnotherLineNorFloodTheLog(t *testing.T) {
 	var out bytes.Buffer
-	ctx := slox.Into(t.Context(), slog.New(tint.NewHandler(&out, &tint.Options{NoColor: true, ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+	ctx := slox.Into(t.Context(), slog.New(tint.NewTextHandler(&out, &tint.Options{NoColor: true, ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
 		if a.Key == slog.TimeKey {
 			return slog.Attr{}
 		}

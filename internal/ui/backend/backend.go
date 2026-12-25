@@ -103,9 +103,13 @@ type Backend interface {
 	// Connect connects the context, or, if it has a connection, asks its
 	// cluster again now ("Retry now"). Disconnect ends the connection. What
 	// comes of them shows in WatchContexts; a connection that could not even
-	// be made has the ProblemKubeconfig. Of several calls for one context the
-	// last counts.
+	// be made has the cluster.ProblemKubeconfig. Of several calls for one context
+	// the last counts.
 	Connect(id cluster.ContextID)
+	// Visit connects the context because the user goes to a place in it, unless
+	// they disconnected it (KubeContext.ByHand) or it was tried already
+	// (services.ClusterService.Visit).
+	Visit(id cluster.ContextID)
 	Disconnect(id cluster.ContextID)
 
 	// Activate makes the context the one on screen, "" for none: klados finds
@@ -443,10 +447,6 @@ type RegistryLogin struct {
 	Insecure bool
 }
 
-// ProblemKubeconfig is the Problem of a context whose kubeconfig entry cannot
-// be used: Connect failed without asking the cluster.
-const ProblemKubeconfig cluster.ProblemKind = "kubeconfig"
-
 // Namespaces is what is known of the namespaces of a cluster.
 type Namespaces struct {
 	// Names is sorted.
@@ -546,7 +546,10 @@ type Drift struct {
 	// Applied is that configuration, "" if it has none. Now is what the object
 	// has of the fields in it, and All what it has at all, with the Unset ones
 	// beside those.
-	Applied, Now, All    string
+	Applied, Now, All string
+	// Values has the same three with the values of a Secret, which they are without. It is
+	// nil for another object.
+	Values               *Drift
 	Unset                int
 	UID, ResourceVersion string
 }
@@ -571,12 +574,14 @@ type Trial struct {
 	// Exists: there is one of its name, which would be changed.
 	Exists bool
 	// Lines are what would be different, all of a new object, nil if nothing
-	// would.
-	Lines []yamledit.Line
+	// would. They are without the values of a Secret; Values are the lines with
+	// them, nil for another object.
+	Lines, Values []yamledit.Line
 	// Conflicts are the fields to be changed that others manage. The Lines have
-	// them taken over, for which Send needs the Ticket.
-	Conflicts []services.FieldConflict
-	Ticket    string
+	// them taken over, for which Send needs the Ticket. Open has the values of a
+	// Secret, nil for another object.
+	Conflicts, Open []services.FieldConflict
+	Ticket          string
 	// Kept is the object as it is.
 	Kept
 }

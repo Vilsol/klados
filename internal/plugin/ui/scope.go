@@ -44,7 +44,6 @@ var reservedNames = []string{nSelf, nPlugins, nLet, nData, nSources, nViews, nHo
 // Slots by scope (section 4.11).
 var (
 	objectSlots = map[string]bool{"detailTab": true, "detailBanner": true, "overviewField": true, "contextMenu": true, "objectAction": true, "listColumn": true}
-	gvrSlots    = map[string]bool{"detailTab": true, "detailBanner": true, "overviewField": true, "listColumn": true, "contextMenu": true, "objectAction": true, "listBanner": true, "createForm": true}
 )
 
 // scope is what an expression may read at one place. Passed by value; the

@@ -229,7 +229,9 @@ func TestTwoKlados_TheLockFileIsRemoved(t *testing.T) {
 		return report{Value: string(data)}
 	}, func(r report) bool { return strings.Contains(r.Value, `"a": "2"`) })
 
-	testza.AssertEqual(t, "", here(order{Do: "set", Key: "b", Value: "3"}).Error, "it does not know yet")
+	// It does not know yet, unless it loaded the plugin anew only now, for the files that were installed.
+	said := here(order{Do: "set", Key: "b", Value: "3"}).Error
+	testza.AssertTrue(t, said == "" || said == plugin.ErrNotOwner.Error(), said)
 	awaitReport(t, "this one is the second", func() report { return here(order{Key: "a"}) }, func(r report) bool { return r.Second && r.Status == "active" && r.Value == "2" })
 	testza.AssertEqual(t, plugin.ErrNotOwner.Error(), here(order{Do: "set", Key: "a", Value: "4"}).Error)
 	testza.AssertEqual(t, "2", other.do(order{Name: "cm", Key: "a"}).Value)

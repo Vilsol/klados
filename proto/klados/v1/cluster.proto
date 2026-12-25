@@ -8,6 +8,9 @@ import "klados/v1/resource.proto";
 service ClusterService {
   rpc ListContexts(EmptyRequest) returns (JsonResponse);
   rpc Connect(ContextRequest) returns (EmptyResponse);
+  // Connects a context because the user goes to a place in it: not one that they
+  // disconnected, or that has a connection or could not get one.
+  rpc Visit(ContextRequest) returns (EmptyResponse);
   rpc Disconnect(ContextRequest) returns (EmptyResponse);
   rpc Activate(ContextRequest) returns (EmptyResponse);
   rpc Deactivate(ContextRequest) returns (EmptyResponse);

@@ -1,0 +1,8 @@
+{
+  "place": {"context": "related-custom", "access": "app", "object": {"gvr": "example.com.v1.widgets", "namespace": "shop", "name": "gadget"}},
+  "objects": {
+    "example.com.v1.widgets": [
+      {"apiVersion": "example.com/v1", "kind": "Widget", "metadata": {"uid": "u1", "name": "gadget", "namespace": "shop", "resourceVersion": "1"}}
+    ]
+  }
+}

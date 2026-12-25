@@ -35,6 +35,9 @@ const (
 	ProblemForbidden ProblemKind = "forbidden"
 	// ProblemServer: something answers with a server error.
 	ProblemServer ProblemKind = "server"
+	// ProblemKubeconfig: the kubeconfig entry cannot be used, so there is no
+	// connection. Set by services.ClusterService.
+	ProblemKubeconfig ProblemKind = "kubeconfig"
 )
 
 // Problem is what is wrong with a connection, for the user. Message never
@@ -668,6 +671,9 @@ func (t *linkTransport) send(req *http.Request, p *pool, probe bool) (*http.Resp
 	if !probe {
 		l.heard()
 		l.judge(resp.StatusCode)
+		if strings.Contains(req.URL.Path, "/secrets") {
+			resp.Header.Del("Warning") // client-go logs it, and a policy may quote a value in it
+		}
 	}
 	if resp.StatusCode == http.StatusSwitchingProtocols {
 		// The upgraded connection belongs to its owner from here on.

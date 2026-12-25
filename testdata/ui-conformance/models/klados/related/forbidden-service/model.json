@@ -1,0 +1,134 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "related",
+  "label": "Related",
+  "notices": [
+    "ingresses are missing: Not permitted: list on networking.k8s.io.v1.ingresses",
+    "deployments are missing: Not permitted: list on apps.v1.deployments",
+    "pods are missing: Not permitted: list on core.v1.pods"
+  ],
+  "blocks": [
+    {
+      "t": "table",
+      "k": "0",
+      "source": "rows",
+      "title": "Ingresses and routes",
+      "total": 1,
+      "columns": [
+        {
+          "id": "kind",
+          "label": "Kind",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "state",
+          "label": "State",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "details",
+          "label": "Details",
+          "align": "start",
+          "width": "l"
+        }
+      ],
+      "rows": [
+        {
+          "k": "HTTPRoute/www",
+          "cells": [
+            {
+              "t": "text",
+              "text": "HTTPRoute",
+              "sort": "HTTPRoute"
+            },
+            {
+              "t": "ref",
+              "text": "www",
+              "ref": {
+                "gvr": "gateway.networking.k8s.io.v1.httproutes",
+                "group": "gateway.networking.k8s.io",
+                "kind": "HTTPRoute",
+                "namespace": "shop",
+                "name": "www",
+                "text": "www",
+                "served": true
+              },
+              "sort": "www"
+            },
+            {
+              "t": "badge",
+              "state": "empty",
+              "tone": "neutral",
+              "empty": "—"
+            },
+            {
+              "t": "chips",
+              "items": [
+                {
+                  "text": "www.example.com"
+                },
+                {
+                  "text": "example.com"
+                }
+              ],
+              "sort": "www.example.com, example.com"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "None found, but not all could be read"
+    },
+    {
+      "t": "table",
+      "k": "2",
+      "source": "rows",
+      "title": "Workloads",
+      "total": 0,
+      "columns": [
+        {
+          "id": "kind",
+          "label": "Kind",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "state",
+          "label": "State",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [],
+      "search": false,
+      "select": "none",
+      "empty": "None found, but not all could be read"
+    },
+    {
+      "t": "related",
+      "k": "3",
+      "for": {
+        "gvr": "core.v1.services",
+        "kind": "Service",
+        "namespace": "shop",
+        "name": "web"
+      }
+    }
+  ]
+}

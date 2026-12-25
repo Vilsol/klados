@@ -18,6 +18,8 @@ type Refused struct {
 	// At has what is said of each field, at its line, or at that of the nearest
 	// field around it that is there.
 	At []Error
+	// quiet is At without what may quote a value.
+	quiet []Error
 }
 
 func (e *Refused) Error() string { return e.Err.Error() }
@@ -46,7 +48,23 @@ func (d *Doc) Locate(err error) error {
 	return err
 }
 
-type cause struct{ field, says string }
+// Quiet is an error that Locate made without what the API server says, which may quote a
+// value of the object: which fields it names, and that something is wrong with them.
+func Quiet(err error) error {
+	if refused, is := errors.AsType[*Refused](err); is {
+		return &Refused{Err: errQuiet, At: refused.quiet}
+	}
+	return errQuiet
+}
+
+var errQuiet = errors.New("what the cluster said is hidden, as it may quote a value")
+
+// cause is a field with what is said of it, and with what can be said that quotes no value.
+type cause struct{ field, says, quiet string }
+
+func causeOf(field, says string) cause {
+	return cause{field, field + ": " + says, field + ": what the cluster said of this is hidden, as it may quote a value"}
+}
 
 func causesOf(err error) (causes []cause) {
 	var status apierrors.APIStatus
@@ -56,18 +74,19 @@ func causesOf(err error) (causes []cause) {
 	if d := status.Status().Details; d != nil {
 		for _, c := range d.Causes {
 			if c.Field != "" && c.Field != "<nil>" {
-				causes = append(causes, cause{c.Field, c.Field + ": " + c.Message})
+				causes = append(causes, causeOf(c.Field, c.Message))
 			}
 		}
 	}
 	if m := ofType.FindStringSubmatch(status.Status().Message); m != nil && len(causes) == 0 {
-		causes = append(causes, cause{m[2], m[2] + ": " + m[1] + " into " + m[3]})
+		causes = append(causes, causeOf(m[2], m[1]+" into "+m[3]))
 	}
 	if len(causes) == 0 {
 		// One that the kind does not have, by a strict validation, and by an apply.
 		for _, m := range unknown.FindAllStringSubmatch(status.Status().Message, -1) {
 			field := cmp.Or(m[1], m[2])
-			causes = append(causes, cause{field, field + " is not a field of this kind"})
+			says := field + " is not a field of this kind"
+			causes = append(causes, cause{field, says, says})
 		}
 	}
 	return causes
@@ -78,7 +97,9 @@ var unknown = regexp.MustCompile(`unknown field "([^"]+)"|\.?(\S+): field not de
 func locate(n *yaml.Node, err error, causes []cause) error {
 	out := &Refused{Err: err}
 	for _, c := range causes {
-		out.At = append(out.At, Error{lineOf(n, c.field), c.says})
+		line := lineOf(n, c.field)
+		out.At = append(out.At, Error{line, c.says})
+		out.quiet = append(out.quiet, Error{line, c.quiet})
 	}
 	return out
 }

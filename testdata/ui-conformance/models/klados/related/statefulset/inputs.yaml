@@ -1,0 +1,7 @@
+object: klados/deployment.json
+host: {gvr: apps.v1.statefulsets}
+patch:
+  kind: StatefulSet
+  metadata: {name: db}
+  spec: {selector: {matchLabels: {app: db, tier: null}, matchExpressions: null}, template: {metadata: {labels: {app: db}}, spec: {containers: [{name: app}]}}}
+objects: [klados/related.yaml]

@@ -1,11 +1,15 @@
 package server_test
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -54,7 +58,12 @@ type applier struct {
 		ID         int
 		Diff, Says string
 		Fields     []struct{ Field, Manager, From, To, Why string }
+		Values     *struct {
+			Shown bool
+			Says  string
+		}
 	}
+	frames strings.Builder
 }
 
 func newApplier(t *testing.T) *applier {
@@ -109,7 +118,10 @@ func (a *applier) until(is func() bool) {
 			Shown json.RawMessage
 			Made  *struct{ GVR, Namespace, Name, Says string }
 		}
-		testza.AssertNoError(a.T, a.conn.ReadJSON(&f))
+		_, data, err := a.conn.ReadMessage()
+		testza.AssertNoError(a.T, err)
+		a.frames.Write(data)
+		testza.AssertNoError(a.T, json.Unmarshal(data, &f))
 		testza.AssertEqual(a.T, a.seq+1, f.Seq)
 		a.seq = f.Seq
 		if f.Made != nil {
@@ -131,7 +143,7 @@ func (a *applier) until(is func() bool) {
 			a.items[item.ID] = item
 		}
 		if f.Shown != nil {
-			a.shown.Fields = nil
+			a.shown.Fields, a.shown.Values, a.shown.Says, a.shown.Diff = nil, nil, "", ""
 			testza.AssertNoError(a.T, json.Unmarshal(f.Shown, &a.shown))
 		}
 		a.say(map[string]any{"type": "taken"})
@@ -220,6 +232,126 @@ func TestManifest(t *testing.T) {
 	testza.AssertEqual(t, "Not all of it was done in prod", a.page.Title)
 	testza.AssertEqual(t, "3 created, 1 changed, 1 refused", a.page.Summary)
 	testza.AssertFalse(t, a.page.Complete)
+}
+
+// logged is all that klados logs.
+type logged struct {
+	mu  sync.Mutex
+	all strings.Builder
+}
+
+func (l *logged) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.all.Write(p)
+}
+
+func (l *logged) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.all.String()
+}
+
+func logs(t *testing.T) *logged {
+	l, before := &logged{}, slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(l, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(before) })
+	return l
+}
+
+// The values of a Secret are in no frame before the user asks for those of that one, nor
+// after they hid them: not in what changes, nor in the fields of others, nor in what the
+// cluster says. In the log they never are.
+func TestManifest_ValuesOfSecrets(t *testing.T) {
+	const kept, theirs, ours, note = "pl4nted-kept", "pl4nted-theirs", "pl4nted-ours", "pl4nted-note"
+	b64 := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+	secret := func(name, more string) string {
+		return "apiVersion: v1\nkind: Secret\nmetadata:\n  name: " + name + "\n  namespace: ns-000\n" + more
+	}
+	applied := func(value string) string {
+		return "  annotations:\n    kubectl.kubernetes.io/last-applied-configuration: '{\"stringData\":{\"note\":\"" + value + "\"}}'\n"
+	}
+	const path = "/api/v1/namespaces/ns-000/secrets/"
+	log := logs(t)
+	a := newApplier(t)
+	a.c.Others(t, path+"db", secret("db", applied(note)+"data: {kept: "+b64(kept)+", password: "+b64(theirs)+"}\n"), map[string]string{"data.password": "vault"})
+	a.c.Wrap(func(api http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPatch || r.URL.Path != path+"refused" {
+				api.ServeHTTP(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = io.WriteString(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Invalid","code":422,"message":"no `+ours+`","details":{"causes":[{"reason":"FieldValueInvalid","message":"Invalid value: \"`+ours+`\": too short","field":"data[password]"}]}}`)
+		})
+	})
+	nothing := func(what string) {
+		t.Helper()
+		for _, value := range []string{kept, theirs, ours, note} {
+			for _, value := range []string{value, b64(value)} {
+				testza.AssertNotContains(t, a.frames.String(), value, what)
+				testza.AssertNotContains(t, log.String(), value, what)
+			}
+		}
+	}
+	look := func(name string) {
+		t.Helper()
+		id := a.named("Secret ns-000/" + name).ID
+		a.say(map[string]any{"type": "show", "id": id})
+		a.until(func() bool { return a.shown.ID == id })
+	}
+	values := func(name string, on bool) {
+		t.Helper()
+		a.say(map[string]any{"type": "values", "id": a.named("Secret ns-000/" + name).ID, "on": on})
+		a.until(func() bool { return a.shown.Values != nil && a.shown.Values.Shown == on })
+	}
+
+	a.check(secret("db", applied(note+"-2")+"data: {kept: "+b64(kept)+"}\nstringData: {password: "+ours+", added: "+ours+"}\n") +
+		"---\n" + secret("refused", "stringData: {password: "+ours+"}\n") + "---\n" + secret("fresh", "stringData: {password: "+ours+"}\n"))
+	testza.AssertEqual(t, []string{
+		"× Secret ns-000/refused is left out: data[password]: what the cluster said of this is hidden, as it may quote a value",
+		"! Secret ns-000/db is left out, as it would change what others manage: vault: data.password",
+		"+ Secret ns-000/fresh would be created",
+	}, a.says())
+	look("db")
+	testza.AssertEqual(t, "They differ. The values are not shown.", a.shown.Fields[0].Why)
+	values("db", true)
+	testza.AssertEqual(t, `"`+b64(theirs)+`" "`+b64(ours)+`"`, a.shown.Fields[0].From+" "+a.shown.Fields[0].To)
+	a.frames.Reset()
+	values("db", false)
+	a.say(map[string]any{"type": "choose", "choice": 2, "ids": []int{a.named("Secret ns-000/db").ID}})
+	a.until(func() bool { return a.shown.Diff != "" })
+	for _, line := range []string{"+     kubectl.kubernetes.io/last-applied-configuration: (hidden, changed)", "+   added: (hidden)", "    kept: (hidden)", "-   password: (hidden)", "+   password: (hidden, changed)"} {
+		testza.AssertContains(t, strings.Split(a.shown.Diff, "\n"), line, a.shown.Diff)
+	}
+	look("fresh")
+	testza.AssertContains(t, a.shown.Diff, "+   password: (hidden)")
+	look("refused")
+	testza.AssertEqual(t, a.named("Secret ns-000/refused").Says, strings.TrimPrefix(a.shown.Says, "Secret ns-000/refused "))
+	nothing("before the user asks")
+
+	look("db")
+	values("db", true)
+	testza.AssertContains(t, a.shown.Diff, "-   password: "+b64(theirs)+"\n+   password: "+b64(ours))
+	a.frames.Reset()
+	look("fresh")
+	testza.AssertContains(t, a.shown.Diff, "+   password: (hidden)", "it was the other one that was asked for")
+	look("refused")
+	values("refused", true)
+	testza.AssertEqual(t, `Secret ns-000/refused is left out: data[password]: Invalid value: "`+ours+`": too short`, a.shown.Says)
+	a.frames.Reset()
+	values("refused", false)
+	nothing("after it was hidden")
+	look("db")
+	a.frames.Reset()
+	values("db", false)
+	a.sent()
+	testza.AssertEqual(t, "1 created, 1 changed, 1 refused", a.page.Summary)
+	a.check(secret("db", "stringData: {password: "+theirs+"}\n"))
+	look("db")
+	testza.AssertContains(t, a.shown.Diff, "password: (hidden, changed)", "another check begins anew")
+	nothing("after they were hidden")
 }
 
 const twoMaps = "{apiVersion: v1, kind: ConfigMap, metadata: {name: one, namespace: ns-000}}\n---\n{apiVersion: v1, kind: ConfigMap, metadata: {name: two, namespace: ns-000}}\n"

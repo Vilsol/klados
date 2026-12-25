@@ -139,6 +139,32 @@ describe("ApplyManifestDialog", () => {
     expect(said().at(-1)).toEqual({type: "stop"});
   });
 
+  it("asks for the values of one Secret, and hides them again, also when the connection breaks", async () => {
+    const secret: DraftItem = {id: 2, title: "Secret shop/s", says: "would be changed", sign: "~", tone: "info", line: 5};
+    await checked(asking, [secret, cm]);
+    const hidden = {id: 2, diff: "-   a: (hidden)\n+   a: (hidden, changed)", values: {says: "The values of this Secret are hidden."}};
+    const shown = {id: 2, diff: "-   a: b2xk\n+   a: bmV3", values: {shown: true, says: "The values of this Secret are shown."}};
+    says({shown: hidden});
+    expect(screen.getByText("The values of this Secret are hidden.")).toBeTruthy();
+    await fireEvent.click(button("Reveal values of Secret shop/s"));
+    expect(said()).toEqual([{type: "values", id: 2, on: true}]);
+    says({shown});
+    expect(screen.getByLabelText("Changes of Secret shop/s").textContent).toContain("bmV3");
+    await fireEvent.click(button("Hide values of Secret shop/s"));
+    expect(said().at(-1)).toEqual({type: "values", id: 2, on: false});
+    says({shown: hidden});
+    expect(document.body.textContent).not.toContain("bmV3");
+    says({shown: {id: 2, diff: "+ kind: ConfigMap"}});
+    expect(button(/ values of /)).toBeNull();
+
+    says({shown});
+    await fireEvent.click(button("Apply 1 object"));
+    Socket.last.drop();
+    flushSync();
+    expect(screen.getByRole("alert").textContent).toContain("it is not known what became of the rest");
+    expect(document.body.textContent).not.toContain("bmV3");
+  });
+
   it("answers for one object, or for all that are asked about", async () => {
     const other = {...web, id: 2, title: "Deployment shop/api", says: "is left out too"};
     await checked(asking, [web, other, cm]);

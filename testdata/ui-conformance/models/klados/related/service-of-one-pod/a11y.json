@@ -1,0 +1,33 @@
+[
+  "Ingresses and routes",
+  "No Ingress or HTTPRoute of this namespace leads to it",
+  "Workloads",
+  {"role":"grid","name":"Workloads","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Kind"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Name"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"State"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "StatefulSet"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"db","description":"StatefulSet"}
+      ]},
+      {"role":"gridcell","children":[
+        "1 pod"
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"Related to db-primary","children":[
+    "No owned objects found.",
+    "Klados looks for endpointslices owned by this resource."
+  ]}
+]

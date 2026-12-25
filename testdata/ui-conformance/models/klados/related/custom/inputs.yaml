@@ -1,0 +1,3 @@
+object: klados/widget.json
+host: {gvr: example.com.v1.widgets}
+objects: [klados/related.yaml]

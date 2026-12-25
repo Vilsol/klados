@@ -7,7 +7,6 @@ import (
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/services"
-	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/list"
 )
 
@@ -48,7 +47,7 @@ func ConnectionOf(kc cluster.KubeContext) Connection {
 		c.Label = "unreachable"
 	case p.Kind == cluster.ProblemCertificate && kc.Status == cluster.StatusError:
 		c.Label = "certificate refused"
-	case p.Kind == backend.ProblemKubeconfig:
+	case p.Kind == cluster.ProblemKubeconfig:
 		// Nothing was connected.
 		c.Label, c.Up = "cannot connect", false
 	case kc.Status == cluster.StatusConnected:
@@ -75,23 +74,36 @@ type Banner struct {
 	Text  string
 	Tone  list.Tone
 	Retry bool
+	// Connect: the user disconnected it, and may connect it again.
+	Connect bool
 }
+
+// byHand is said of a cluster that the user disconnected, as in the web app.
+const byHand = "You disconnected it. It stays so until you connect it, or klados ends."
 
 func (s *Shell) Banner() Banner {
 	kc, ok := s.active()
+	if ok && kc.ByHand && kc.ID != s.visiting {
+		return Banner{Text: kc.DisplayName + " is not connected. " + byHand, Tone: list.Neutral, Connect: true}
+	}
 	if !ok || kc.Problem == nil || kc.Status == cluster.StatusDisconnected {
 		return Banner{}
 	}
 	c := ConnectionOf(kc)
-	text := kc.DisplayName + ": " + c.Label + ". " + c.Message
-	if kc.Status == cluster.StatusError && (kc.Problem.Kind == cluster.ProblemUnreachable || kc.Problem.Kind == cluster.ProblemCertificate) {
-		text = strings.TrimSuffix(text, ".") + ". Klados keeps trying."
-	}
+	text := kc.DisplayName + ": " + c.Label + ". " + tries(kc, c)
 	tone := list.Warn
 	if kc.Status == cluster.StatusError {
 		tone = list.Bad
 	}
 	return Banner{Text: text, Tone: tone, Retry: c.Retry}
+}
+
+// tries is why a cluster is not there, and whether klados goes on asking it.
+func tries(kc cluster.KubeContext, c Connection) string {
+	if kc.Status == cluster.StatusError && (kc.Problem.Kind == cluster.ProblemUnreachable || kc.Problem.Kind == cluster.ProblemCertificate) {
+		return strings.TrimSuffix(c.Message, ".") + ". Klados keeps trying."
+	}
+	return c.Message
 }
 
 func (s *Shell) active() (cluster.KubeContext, bool) {
@@ -106,6 +118,22 @@ type Page struct {
 	// tries again, "" for none.
 	Connect string
 	Busy    bool
+	// Cancel: it can be left at that (Shell.Cancel).
+	Cancel bool
+}
+
+// placeName is what the user went to, in a sentence.
+func (s *Shell) placeName() string {
+	switch p := s.Place(); {
+	case p.Object != (ObjectID{}):
+		return p.Object.Name
+	case p.Plugin == ClusterOverview:
+		return "the overview"
+	case p.Plugin != (PluginPage{}):
+		return "the page"
+	default:
+		return s.Label(p.GVR)
+	}
 }
 
 // Page says whether there is something to show in place of the list. A list
@@ -117,16 +145,24 @@ func (s *Shell) Page() (Page, bool) {
 		return Page{}, false
 	}
 	c := ConnectionOf(kc)
+	connecting := Page{
+		Title: "Connecting to " + kc.DisplayName + "…", Text: cmp.Or(c.Message, "You will see "+s.placeName()+" as soon as the cluster answers."),
+		Busy: true, Cancel: true,
+	}
 	switch l := s.List(); {
 	case !c.Up && kc.Status == cluster.StatusError:
 		return Page{Title: "Klados cannot connect to " + kc.DisplayName, Text: c.Message, Connect: "Try again"}, true
+	case kc.ID == s.visiting:
+		return connecting, true
+	case kc.ByHand:
+		return Page{Title: kc.DisplayName + " is not connected", Text: byHand, Connect: "Connect"}, true
 	case !c.Up:
 		return Page{Title: kc.DisplayName + " is not connected", Text: "Connect to see what is in the cluster.", Connect: "Connect"}, true
 	case l != nil && l.Table != nil && l.Table.Total() > 0:
 	case kc.Status == cluster.StatusConnecting:
-		return Page{Title: "Connecting to " + kc.DisplayName + "…", Text: c.Message, Busy: true}, true
+		return connecting, true
 	case kc.Status == cluster.StatusError:
-		return Page{Title: kc.DisplayName + ": " + c.Label, Text: c.Message, Connect: "Retry now"}, true
+		return Page{Title: kc.DisplayName + ": " + c.Label, Text: tries(kc, c), Connect: "Retry now"}, true
 	}
 	return Page{}, false
 }

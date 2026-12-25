@@ -1,0 +1,10 @@
+[
+  "Ingresses and routes",
+  "No Ingress or HTTPRoute of this namespace leads to it",
+  "Workloads",
+  "No workload and no pod has the labels that it selects",
+  {"role":"region","name":"Related to lost","children":[
+    "No owned objects found.",
+    "Klados looks for endpointslices owned by this resource."
+  ]}
+]

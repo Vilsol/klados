@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {Eye, EyeOff} from "lucide-svelte";
   import type {DraftAnswer, ManifestDraft} from "$lib/manifest/draft.svelte";
   import DiffText from "./DiffText.svelte";
   import FieldConflicts from "./FieldConflicts.svelte";
@@ -110,6 +111,21 @@
             {@render answers(item.answers, item.title, [item.id])}
             <p class="text-muted">{item.answers.find((a) => a.chosen)?.then}</p>
             {#if shown?.fields}<FieldConflicts conflicts={shown.fields} label="Fields of {item.title} that others manage" />{/if}
+          </div>
+        {/if}
+        {#if shown?.values}
+          {@const {shown: reveals, says} = shown.values}
+          {@const label = reveals ? "Hide values" : "Reveal values"}
+          <div class="shrink-0 px-3 py-2 flex flex-wrap items-center gap-2 border-b border-border">
+            <p role="status" class="text-muted">{says}</p>
+            <button
+              type="button"
+              aria-label="{label} of {item.title}"
+              disabled={draft.lost}
+              onclick={() => draft.reveal(item.id, !reveals)}
+              class="ms-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-border transition-colors hover:bg-surface-hover disabled:opacity-50"
+              >{#if reveals}<EyeOff size={12} aria-hidden="true" />{:else}<Eye size={12} aria-hidden="true" />{/if}{label}</button
+            >
           </div>
         {/if}
         {#if shown?.says}<p class="shrink-0 px-3 py-2 text-muted break-words">{shown.says}</p>{/if}

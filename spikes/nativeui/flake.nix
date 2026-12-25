@@ -56,6 +56,14 @@
       driverPath = "/run/opengl-driver/lib";
     in
     {
+      # The same in one folder, for the run path of bin/klados-native (mise run
+      # native:build).
+      packages.${system}.gogui-libs = pkgs.buildEnv {
+        name = "klados-native-libs";
+        paths = map pkgs.lib.getLib goguiRuntime;
+        pathsToLink = [ "/lib" ];
+      };
+
       devShells.${system} = {
         gio = pkgs.mkShell {
           buildInputs = gioBuild;

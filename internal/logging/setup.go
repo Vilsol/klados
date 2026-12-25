@@ -25,7 +25,7 @@ func Setup() context.Context {
 	if !terminal {
 		timeFormat = "2006-01-02T15:04:05.000Z07:00"
 	}
-	handler := tint.NewHandler(os.Stderr, &tint.Options{
+	handler := tint.NewTextHandler(os.Stderr, &tint.Options{
 		Level:      level,
 		TimeFormat: timeFormat,
 		NoColor:    !terminal,

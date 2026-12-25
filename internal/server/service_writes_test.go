@@ -190,7 +190,7 @@ var (
 			"Config ClusterManager LogStreamer ExecManager PortForwardManager VolumeBrowserManager PluginService SetPluginService " +
 			"SetVolumeBrowserService GetSession SaveUIState LogFrontend SetReadOnly SetLastActiveContext " +
 			"ApplyParked DiscardParked PreviewParked FollowTLSVerify FollowConfig",
-		"ClusterService": "Startup Shutdown For SetVolumeBrowserService SetHelmService ListContexts Connect Disconnect Activate Deactivate " +
+		"ClusterService": "Startup Shutdown For SetVolumeBrowserService SetHelmService ListContexts Connect Visit Disconnect Activate Deactivate " +
 			"SwitchNamespace GetActiveNamespace AddKubeconfigPath ImportKubeconfigContent RemoveKubeconfigPath PreviewKubeconfigRemoval DeleteKubeconfigCopy ListKubeconfigIssues " +
 			"ApplyParkedState DiscardParkedState PreviewParkedState DismissTLSNotice",
 		"ConfigService": "Startup Shutdown SetAppService SetTheme SetTerminalWebGL " +

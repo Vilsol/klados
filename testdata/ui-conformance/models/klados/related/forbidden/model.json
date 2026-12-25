@@ -1,0 +1,267 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "related",
+  "label": "Related",
+  "notices": [
+    "pods are missing: Not permitted: list on core.v1.pods",
+    "services are missing: Not permitted: list on core.v1.services"
+  ],
+  "blocks": [
+    {
+      "t": "table",
+      "k": "0",
+      "source": "rows",
+      "title": "Services, scaling and policies",
+      "total": 5,
+      "columns": [
+        {
+          "id": "kind",
+          "label": "Kind",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "state",
+          "label": "State",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "details",
+          "label": "Details",
+          "align": "start",
+          "width": "l"
+        }
+      ],
+      "rows": [
+        {
+          "k": "HorizontalPodAutoscaler/web",
+          "cells": [
+            {
+              "t": "text",
+              "text": "HorizontalPodAutoscaler",
+              "sort": "HorizontalPodAutoscaler"
+            },
+            {
+              "t": "ref",
+              "text": "web",
+              "ref": {
+                "gvr": "autoscaling.v2.horizontalpodautoscalers",
+                "group": "autoscaling",
+                "kind": "HorizontalPodAutoscaler",
+                "namespace": "shop",
+                "name": "web",
+                "text": "web",
+                "served": true
+              },
+              "sort": "web"
+            },
+            {
+              "t": "badge",
+              "text": "Active",
+              "tone": "ok",
+              "sort": "Active"
+            },
+            {
+              "t": "chips",
+              "items": [
+                {
+                  "text": "4 replicas"
+                },
+                {
+                  "text": "2 to 10"
+                }
+              ],
+              "sort": "4 replicas, 2 to 10"
+            }
+          ]
+        },
+        {
+          "k": "PodDisruptionBudget/web",
+          "cells": [
+            {
+              "t": "text",
+              "text": "PodDisruptionBudget",
+              "sort": "PodDisruptionBudget"
+            },
+            {
+              "t": "ref",
+              "text": "web",
+              "ref": {
+                "gvr": "policy.v1.poddisruptionbudgets",
+                "group": "policy",
+                "kind": "PodDisruptionBudget",
+                "namespace": "shop",
+                "name": "web",
+                "text": "web",
+                "served": true
+              },
+              "sort": "web"
+            },
+            {
+              "t": "badge",
+              "text": "3 of 4 healthy",
+              "tone": "ok",
+              "sort": "3 of 4 healthy"
+            },
+            {
+              "t": "chips",
+              "items": [
+                {
+                  "text": "1 disruption allowed"
+                }
+              ],
+              "sort": "1 disruption allowed"
+            }
+          ]
+        },
+        {
+          "k": "PodDisruptionBudget/every-pod",
+          "cells": [
+            {
+              "t": "text",
+              "text": "PodDisruptionBudget",
+              "sort": "PodDisruptionBudget"
+            },
+            {
+              "t": "ref",
+              "text": "every-pod",
+              "ref": {
+                "gvr": "policy.v1.poddisruptionbudgets",
+                "group": "policy",
+                "kind": "PodDisruptionBudget",
+                "namespace": "shop",
+                "name": "every-pod",
+                "text": "every-pod",
+                "served": true
+              },
+              "sort": "every-pod"
+            },
+            {
+              "t": "badge",
+              "text": "5 of 7 healthy",
+              "tone": "error",
+              "sort": "5 of 7 healthy"
+            },
+            {
+              "t": "chips",
+              "items": [
+                {
+                  "text": "0 disruptions allowed"
+                }
+              ],
+              "sort": "0 disruptions allowed"
+            }
+          ]
+        },
+        {
+          "k": "NetworkPolicy/default-deny",
+          "cells": [
+            {
+              "t": "text",
+              "text": "NetworkPolicy",
+              "sort": "NetworkPolicy"
+            },
+            {
+              "t": "ref",
+              "text": "default-deny",
+              "ref": {
+                "gvr": "networking.k8s.io.v1.networkpolicies",
+                "group": "networking.k8s.io",
+                "kind": "NetworkPolicy",
+                "namespace": "shop",
+                "name": "default-deny",
+                "text": "default-deny",
+                "served": true
+              },
+              "sort": "default-deny"
+            },
+            {
+              "t": "badge",
+              "state": "empty",
+              "tone": "neutral",
+              "empty": "—"
+            },
+            {
+              "t": "chips",
+              "items": [
+                {
+                  "text": "restricts ingress"
+                },
+                {
+                  "text": "restricts egress"
+                }
+              ],
+              "sort": "restricts ingress, restricts egress"
+            }
+          ]
+        },
+        {
+          "k": "NetworkPolicy/all-but-databases",
+          "cells": [
+            {
+              "t": "text",
+              "text": "NetworkPolicy",
+              "sort": "NetworkPolicy"
+            },
+            {
+              "t": "ref",
+              "text": "all-but-databases",
+              "ref": {
+                "gvr": "networking.k8s.io.v1.networkpolicies",
+                "group": "networking.k8s.io",
+                "kind": "NetworkPolicy",
+                "namespace": "shop",
+                "name": "all-but-databases",
+                "text": "all-but-databases",
+                "served": true
+              },
+              "sort": "all-but-databases"
+            },
+            {
+              "t": "badge",
+              "state": "empty",
+              "tone": "neutral",
+              "empty": "—"
+            },
+            {
+              "t": "chips",
+              "items": [
+                {
+                  "text": "restricts ingress"
+                }
+              ],
+              "sort": "restricts ingress"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "None found, but not all could be read"
+    },
+    {
+      "t": "text",
+      "k": "1",
+      "text": "What selects some pods by a label that the template lacks may be missing.",
+      "tone": "neutral"
+    },
+    {
+      "t": "related",
+      "k": "3",
+      "for": {
+        "gvr": "apps.v1.deployments",
+        "kind": "Deployment",
+        "namespace": "shop",
+        "name": "web"
+      }
+    }
+  ]
+}

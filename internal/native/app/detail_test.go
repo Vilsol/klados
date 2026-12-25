@@ -60,12 +60,12 @@ func (r *rig) labels() (out []string) {
 // The bars are those of the web app, without what is not there yet.
 func TestTabsOfKinds(t *testing.T) {
 	r := openOn(t, synthetic.GVRPods, 0)
-	testza.AssertEqual(t, []string{"Overview", "Logs", "Terminal", "Events", "Metrics", "YAML", "Drift"}, r.labels())
+	testza.AssertEqual(t, []string{"Overview", "Logs", "Terminal", "Related", "Events", "Metrics", "YAML", "Drift"}, r.labels())
 	for gvr, want := range map[string]string{
 		"core.v1.resourcequotas":                  "Overview Usage Events YAML Drift",
 		"core.v1.limitranges":                     "Overview Limits Events YAML Drift",
-		"autoscaling.v2.horizontalpodautoscalers": "Overview Scaling Events Metrics YAML Drift",
-		gvrBudgets:                         "Overview Budget Events YAML Drift",
+		"autoscaling.v2.horizontalpodautoscalers": "Overview Scaling Related Events Metrics YAML Drift",
+		gvrBudgets:                         "Overview Budget Related Events YAML Drift",
 		"storage.k8s.io.v1.storageclasses": "Overview Parameters Events YAML Drift",
 		gvrWidgets:                         "Overview YAML Events Conditions Related Drift",
 		synthetic.GVRDeployments:           "Overview Pods Details Related Logs Events Metrics YAML Drift",
@@ -90,12 +90,12 @@ func TestAPodByKeyboard(t *testing.T) {
 	u.press("Enter")
 	u.isAt("group", "Overview of Pod "+pod(0))
 	u.sees("button", "ReplicaSet…")
-	u.press("Ctrl+PageDown", "Ctrl+PageDown", "Ctrl+PageDown")
+	u.press("Ctrl+PageDown", "Ctrl+PageDown", "Ctrl+PageDown", "Ctrl+PageDown")
 	u.isAt("group", "Events of Pod "+pod(0))
 	u.sees("text", "No events found.")
 	u.press("Shift+Tab")
 	u.isAt("tab", "Drift")
-	u.press("Left", "Left", "Left", "Left", "Left", "Left")
+	u.press("Left", "Left", "Left", "Left", "Left", "Left", "Left")
 	u.isAt("tab", "Overview")
 	u.press("End", "Left")
 	u.isAt("tab", "YAML")
@@ -239,7 +239,7 @@ func TestAnObjectThatGoes(t *testing.T) {
 
 	r.sh.OpenObject(shell.ObjectID{GVR: synthetic.GVRPods, Namespace: api.Namespace(synthetic.GVRPods, 0), Name: "never"})
 	r.see("Pod never was not found")
-	testza.AssertEqual(t, []string{"Overview", "Logs", "Terminal", "Events", "Metrics", "YAML", "Drift"}, r.labels())
+	testza.AssertEqual(t, []string{"Overview", "Logs", "Terminal", "Related", "Events", "Metrics", "YAML", "Drift"}, r.labels())
 }
 
 func TestAnObjectThatMayNotBeRead(t *testing.T) {

@@ -52,6 +52,7 @@ type AppService struct {
 	// forForwards has the ids of the contexts that Startup connects for their
 	// port-forwards alone, until a user opens, connects or disconnects them.
 	forForwards sync.Map
+	links       links
 	// parkMu serialises the changes of parked context state (parked.go).
 	parkMu deadlock.Mutex
 	// merged are the parked entries merged or discarded by themselves in this
@@ -202,8 +203,9 @@ func (a *AppService) connectClusters(opens string) {
 
 // forwardContexts lists the contexts that are not connected, but for the one klados
 // opens, with a saved port-forward that was left running, whatever the startup
-// behavior: that says what is on screen. A context that is not listed now is left
-// out, and a second klados has no such forwards.
+// behavior: that says what is on screen. A context that is not listed now, or that
+// the user of this klados disconnected, is left out, and a second klados has no
+// such forwards.
 func (a *AppService) forwardContexts(opens string) []string {
 	if a.noPortForwarding || a.askedForwards || a.Second() {
 		return nil
@@ -213,7 +215,7 @@ func (a *AppService) forwardContexts(opens string) []string {
 	a.config.Read(func(c *config.Config) {
 		for _, kc := range contexts {
 			id := string(kc.ID)
-			if id != opens && kc.Status == cluster.StatusDisconnected && slices.ContainsFunc(c.PortForwards[id], func(f config.SavedPortForward) bool { return f.Enabled }) {
+			if id != opens && kc.Status == cluster.StatusDisconnected && !a.links.isByHand(id) && slices.ContainsFunc(c.PortForwards[id], func(f config.SavedPortForward) bool { return f.Enabled }) {
 				ids = append(ids, id)
 			}
 		}
