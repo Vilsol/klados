@@ -150,6 +150,9 @@ type Connection struct {
 	// WebSocketFirst: a shell or a port-forward tries SPDY after a WebSocket and not
 	// before it, as SPDY did not get through (podstream).
 	WebSocketFirst atomic.Bool
+	// SPDYBroke is when SPDY failed in a way that may have been an accident, in Unix
+	// nanoseconds; -1 if it did so again later, and 0 if it works or is refused.
+	SPDYBroke atomic.Int64
 }
 
 // Context returns the connection-scoped context, cancelled on Disconnect.
