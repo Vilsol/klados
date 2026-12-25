@@ -20,6 +20,11 @@ var (
 // cannot run its heartbeat check, so the write itself must give up.
 var writeTimeout = 30 * time.Second
 
+// idleTimeout is how long a socket is kept that carries no RPC: one on which
+// none began yet, or one whose RPC ended and whose client does not close it.
+// The library would read from it for as long as the client lets it.
+const idleTimeout = 30 * time.Second
+
 // streamProbe is the stream id plus flag that open every connect-bidi-web
 // envelope.
 const streamProbe = 5
@@ -32,6 +37,8 @@ const streamProbe = 5
 type guardedWriter struct {
 	http.ResponseWriter
 	limit int64
+	conn  net.Conn // once it is hijacked
+	begun bool
 }
 
 func (g *guardedWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
@@ -45,10 +52,27 @@ func (g *guardedWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 		src:   io.MultiReader(bytes.NewReader(bytes.Clone(buffered)), conn),
 		limit: g.limit,
 	}
+	g.conn = conn
+	g.idle()
 	return gc, bufio.NewReadWriter(bufio.NewReader(gc), brw.Writer), nil
 }
 
 func (g *guardedWriter) Unwrap() http.ResponseWriter { return g.ResponseWriter }
+
+// idle ends the reading, and the socket with it, unless an RPC begins in time.
+func (g *guardedWriter) idle() { _ = g.conn.SetReadDeadline(time.Now().Add(idleTimeout)) }
+
+// begin: an RPC runs, whose heartbeat tells whether the client is there. False
+// for a second one: a socket carries one, so that a client that never closes it
+// cannot keep it with others.
+func (g *guardedWriter) begin() bool {
+	if g.begun {
+		return false
+	}
+	g.begun = true
+	_ = g.conn.SetReadDeadline(time.Time{})
+	return true
+}
 
 // guardedConn tracks client frame headers (RFC 6455 section 5.2) in the byte
 // stream as it passes through, without changing it. It also unmasks the
