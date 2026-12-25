@@ -78,6 +78,8 @@ func TestColumns(t *testing.T) {
 		u.sees("menuitem", "Sort ascending")
 		u.misses("menuitem", "Unpin column")
 		u.press("Escape")
+		u.press("Tab", "Home", "Right", "Right") // the others are scrolled to their end
+		u.isAt("button", "Status")
 		u.clickWith(gui.MouseRight, "button", "Status")
 		u.click("menuitem", "Hide column")
 		u.seesTitles("Name", "Age", "Ready", "Namespace", "Containers", "Restarts", "Controlled By")
@@ -86,11 +88,11 @@ func TestColumns(t *testing.T) {
 
 	u.check("a column hidden while its title has the keyboard", func(u *user) {
 		u.point("grid", "Pods") // a menu goes by the pointer that lies over it
-		u.press("Tab", "Right")
 		u.isAt("button", "Ready")
 		u.press("Shift+F10", "Up", "Enter") // up from the first is the last
-		u.seesTitles("Name", "Age", "Namespace", "Containers", "Restarts", "Controlled By")
-		u.isAt("button", "Namespace")
+		// They stand as the kind has them again, so the namespace makes room for the others.
+		u.seesTitles("Name", "Age", "Containers", "Restarts", "Controlled By", "Namespace")
+		u.isAt("button", "Containers")
 	})
 
 	u.check("the picker shows and hides", func(u *user) {
@@ -122,7 +124,27 @@ func TestColumns(t *testing.T) {
 		u.press("Alt+O")
 		u.click("button", "Reset the columns, their widths and the sort")
 		u.press("Escape")
-		u.seesTitles("Name", "Namespace", "Ready", "Containers", "Status", "Restarts", "Controlled By", "Age")
+		u.seesTitles("Name", "Status", "Ready", "Containers", "Restarts", "Controlled By", "Age", "Namespace")
 		u.reads("button", "Age", "sorted downwards")
 	})
+}
+
+// The status of an object is what one looks for in the list beside it.
+func TestTheListBesideAnObjectShowsTheStatus(t *testing.T) {
+	u, _, _ := workload(t, 3)
+	u.click("treeitem", "Pods")
+	u.reads("grid", "Pods", "3 items, Live")
+	table := u.client.sh.List().Table
+	columns := func() (out []string) {
+		for _, c := range table.Columns() {
+			out = append(out, c.ID)
+		}
+		return out
+	}
+	u.click("item", pod(0))
+	u.until("the status behind the name", func() bool { c := columns(); return c[1] == "Status" && c[len(c)-1] == "Namespace" })
+	spans := table.Spans()
+	testza.AssertTrue(t, spans[1].X+spans[1].W <= u.client.room-u.client.besideWidth()-table.PinnedWidth(), "it is on the screen")
+	u.client.sh.Store.SelectNamespaces("ns-000")
+	u.until("no namespace, as there is only one", func() bool { c := columns(); return c[len(c)-1] != "Namespace" })
 }

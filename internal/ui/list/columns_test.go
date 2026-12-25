@@ -202,10 +202,10 @@ func TestPinnedColumnsThatDoNotFitScroll(t *testing.T) {
 		}
 		return n
 	}
-	table.Frame(640, 100) // two thirds are 426: Name and Age, 420
+	table.Frame(480, 100) // two thirds are 320: Name and Age, 280
 	testza.AssertEqual(t, 2, held())
 	testza.AssertEqual(t, Span{0, 80, false}, table.Spans()[2])
-	testza.AssertEqual(t, float32(420), table.PinnedWidth())
+	testza.AssertEqual(t, float32(280), table.PinnedWidth())
 	table.Frame(1000, 100)
 	testza.AssertEqual(t, 3, held(), "there is room for all")
 	testza.AssertEqual(t, float32(769), table.PinnedWidth())
@@ -216,19 +216,19 @@ func TestPinnedColumnsThatDoNotFitScroll(t *testing.T) {
 	table.PinColumn("Namespace", true)
 	table.Frame(650, 100)
 	testza.AssertEqual(t, 4, held())
-	table.Frame(600, 100)
+	table.Frame(500, 100)
 	testza.AssertEqual(t, 3, held())
 }
 
 func TestReveal(t *testing.T) {
 	table := New(Options{Layout: Columns(pods, nil), RowHeight: 10})
-	table.Frame(540, 100) // room for 200 of 310
+	table.Frame(400, 100) // room for 200 of 310
 	table.RevealColumn(3)
 	testza.AssertEqual(t, float32(110), table.Left())
 	table.RevealColumn(2)
-	testza.AssertEqual(t, float32(110), table.Left())
+	testza.AssertEqual(t, float32(80), table.Left())
 	table.RevealColumn(0) // pinned
-	testza.AssertEqual(t, float32(110), table.Left())
+	testza.AssertEqual(t, float32(80), table.Left())
 	table.RevealColumn(1)
 	testza.AssertEqual(t, float32(0), table.Left())
 }
@@ -243,9 +243,13 @@ func TestSpans(t *testing.T) {
 	table.ScrollLeft(100)
 	testza.AssertEqual(t, float32(0), table.Left())
 
-	// Narrow: the pinned one stays, the others scroll.
+	// Less: the name gives way.
 	table.Frame(540, 100)
-	testza.AssertEqual(t, []Span{{0, 340, true}, {0, 150, false}, {150, 80, false}, {230, 80, false}}, table.Spans())
+	testza.AssertEqual(t, []Span{{0, 230, true}, {0, 150, false}, {150, 80, false}, {230, 80, false}}, table.Spans())
+
+	// Narrow: the pinned one stays, the others scroll.
+	table.Frame(400, 100)
+	testza.AssertEqual(t, []Span{{0, 200, true}, {0, 80, false}, {80, 80, false}, {160, 150, false}}, table.Spans())
 	table.ScrollLeft(1000)
 	testza.AssertEqual(t, float32(110), table.Left())
 	table.Frame(1300, 100)
@@ -263,4 +267,70 @@ func TestSpans(t *testing.T) {
 	testza.AssertEqual(t, want, table.Spans())
 	table.Resize(1, 3)
 	testza.AssertEqual(t, float32(MinColumnWidth), table.Spans()[1].W)
+}
+
+// The cases of testdata/list-columns/fit.json, which the web list has, too.
+func TestFitCases(t *testing.T) {
+	type column [2]any
+	var file struct {
+		Pods  []column
+		Cases []struct {
+			Name                       string
+			Kind                       []column
+			Shown, Pinned, Fixed, Want []string
+			Room, Width                float32
+			One                        bool
+		}
+	}
+	data, err := os.ReadFile("../../../testdata/list-columns/fit.json")
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, json.Unmarshal(data, &file))
+	testza.AssertGreater(t, len(file.Cases), 10)
+	for _, c := range file.Cases {
+		t.Run(c.Name, func(t *testing.T) {
+			if c.Kind == nil {
+				c.Kind = file.Pods
+			}
+			kind := &resource.Descriptor{}
+			prefs := &config.GVRColumnPrefs{Order: c.Shown, Pinned: c.Pinned, Columns: map[string]config.ColumnSettings{}}
+			for _, col := range c.Kind {
+				id, width := col[0].(string), int(col[1].(float64))
+				kind.Columns = append(kind.Columns, resource.Column{Name: id, Width: width})
+				prefs.KnownColumns = append(prefs.KnownColumns, id)
+				if slices.Contains(c.Fixed, id) {
+					prefs.Columns[id] = config.ColumnSettings{Width: width}
+				}
+			}
+			if c.Shown == nil {
+				prefs.Order = prefs.KnownColumns
+			}
+			if c.Pinned == nil { // and not []
+				prefs.Pinned = []string{NameID}
+			}
+			l := Columns(kind, prefs)
+			fitted := l.fit(c.Room, c.One)
+			testza.AssertEqual(t, c.Want, ids(fitted))
+			testza.AssertEqual(t, c.Width, fitted[slices.IndexFunc(fitted, func(c Column) bool { return c.ID == NameID })].Width)
+		})
+	}
+}
+
+func TestTable_ColumnsFollowTheRoom(t *testing.T) {
+	kind := &resource.Descriptor{}
+	for _, id := range []string{"Name", "Namespace", "Ready", "Status", "Age"} {
+		kind.Columns = append(kind.Columns, resource.Column{Name: id, Width: map[bool]int{false: 100}[id == "Name"]})
+	}
+	var saved *config.GVRColumnPrefs
+	table := New(Options{Layout: Columns(kind, nil), RowHeight: 10, Save: func(p *config.GVRColumnPrefs) { saved = p }})
+	table.Frame(800, 100)
+	testza.AssertEqual(t, []string{"Name", "Namespace", "Ready", "Status", "Age"}, ids(table.Columns()))
+	table.Frame(400, 100)
+	testza.AssertEqual(t, []string{"Name", "Status", "Ready", "Age", "Namespace"}, ids(table.Columns()))
+	table.OneNamespace(true)
+	testza.AssertEqual(t, []string{"Name", "Ready", "Status", "Age"}, ids(table.Columns()))
+	testza.AssertNil(t, saved, "that is no change of the user's")
+	// What he moves, he moves among those that he sees.
+	table.MoveColumn("Age", 0)
+	testza.AssertEqual(t, []string{"Name", "Age", "Ready", "Status", "Namespace"}, saved.Order)
+	testza.AssertEqual(t, saved.Order, ids(table.Columns()), "an order of the user's stays")
 }

@@ -2,62 +2,22 @@ package inproc
 
 import (
 	"context"
-	"errors"
-
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/resource"
-	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/backend"
-	"github.com/Vilsol/klados/internal/ui/yamledit"
 )
 
-func (b *Backend) Try(ctx context.Context, id cluster.ContextID, m backend.Manifest, fn func(backend.Trial, error)) {
-	read(ctx, b, string(id), func(ctx context.Context, id string) (backend.Trial, error) {
-		var t services.Trial
-		var err error
-		if s := b.resource.For(ctx); m.Create {
-			t.Result, err = s.TryCreate(id, m.GVR, namespaceOf(m), runtime.DeepCopyJSON(m.Object))
-		} else {
-			t, err = s.TryApply(id, m.GVR, runtime.DeepCopyJSON(m.Object))
-			if _, untried := errors.AsType[*services.UntriedError](err); (err == nil || untried) && t.Live == nil && len(m.Left) > 0 {
-				err = services.ErrGone
-			}
-		}
-		is := kept(t.Live)
-		if untried, no := errors.AsType[*services.UntriedError](err); no {
-			sent, err := yamledit.Whole(m.Object)
-			return backend.Trial{Untried: untried.Why, Exists: t.Live != nil, Lines: sent, Kept: is}, err
-		}
-		if err != nil {
-			return backend.Trial{}, err
-		}
-		before, err := settings(t.Live)
-		if err != nil {
-			return backend.Trial{}, err
-		}
-		after, err := settings(t.Result)
-		return backend.Trial{Exists: t.Live != nil, Lines: yamledit.Compare(before, after, false), Conflicts: t.Conflicts, Ticket: t.Ticket, Kept: is}, err
+func (b *Backend) FindKinds(ctx context.Context, id cluster.ContextID, names []backend.KindName, fn func(map[backend.KindName]backend.Found, error)) {
+	read(ctx, b, string(id), func(ctx context.Context, id string) (map[backend.KindName]backend.Found, error) {
+		return backend.FindKinds(b.resource.For(ctx), id, names)
 	}, fn)
 }
 
-// settings is the YAML of an object without what the cluster writes in it.
-func settings(obj map[string]any) (string, error) {
-	if obj == nil {
-		return "", nil
-	}
-	return yamledit.Encode(services.Settings(obj))
-}
-
-func namespaceOf(m backend.Manifest) string {
-	return (&unstructured.Unstructured{Object: m.Object}).GetNamespace()
-}
-
-func kept(obj map[string]any) backend.Kept {
-	u := unstructured.Unstructured{Object: obj}
-	return backend.Kept{Name: u.GetName(), UID: string(u.GetUID()), ResourceVersion: u.GetResourceVersion()}
+func (b *Backend) Try(ctx context.Context, id cluster.ContextID, m backend.Manifest, fn func(backend.Trial, error)) {
+	read(ctx, b, string(id), func(ctx context.Context, id string) (backend.Trial, error) {
+		return backend.TryManifest(b.resource.For(ctx), id, m)
+	}, fn)
 }
 
 func (b *Backend) Send(ctx context.Context, id cluster.ContextID, m backend.Manifest, ticket string, fn func(backend.Kept, error)) {
@@ -66,14 +26,8 @@ func (b *Backend) Send(ctx context.Context, id cluster.ContextID, m backend.Mani
 		err  error
 	}
 	once(ctx, b, func(ctx context.Context) answer {
-		var stored map[string]any
-		var err error
-		if s := b.resource.For(ctx); m.Create {
-			stored, err = s.CreateResource(string(id), m.GVR, namespaceOf(m), runtime.DeepCopyJSON(m.Object))
-		} else {
-			stored, err = s.ApplyObject(string(id), m.GVR, runtime.DeepCopyJSON(m.Object), services.ManifestAnswer{Ticket: ticket, Left: m.Left})
-		}
-		return answer{kept(stored), err}
+		kept, err := backend.SendManifest(b.resource.For(ctx), string(id), m, ticket)
+		return answer{kept, err}
 	}, func(a answer) { fn(a.kept, a.err) })
 }
 

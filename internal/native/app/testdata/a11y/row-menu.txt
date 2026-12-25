@@ -17,6 +17,7 @@ button "Containers" (not sorted, column 4 of 8)
 button "Status" (not sorted, column 5 of 8)
 button "Restarts" (not sorted, column 6 of 8)
 button "Controlled By" (not sorted, column 7 of 8)
+button "Age" (sorted downwards, column 8 of 8)
 item "pod-0000029" (Namespace ns-002, Ready 2/2, Containers app healthy, sidecar healthy, Status Running, Restarts 0, Controlled By ReplicaSet) selected
 item "pod-0000028" (Namespace ns-001, Ready 2/2, Containers app healthy, sidecar healthy, Status Running, Restarts 0, Controlled By ReplicaSet)
 scrollbar "Scroll up and down"

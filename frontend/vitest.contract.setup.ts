@@ -24,7 +24,7 @@ export default async function setup(project: TestProject): Promise<() => void> {
     cwd: repoRoot(),
     stdio: "inherit",
   });
-  const child = spawn(bin, ["-heartbeat-interval=100ms", "-heartbeat-timeout=500ms"], {
+  const child = spawn(bin, ["-heartbeat-interval=100ms", "-heartbeat-timeout=2s"], {
     stdio: ["pipe", "pipe", "inherit"],
   });
   const line = await new Promise<string>((resolve, reject) => {

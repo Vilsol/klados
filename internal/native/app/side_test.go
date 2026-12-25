@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
+	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
@@ -98,4 +99,20 @@ func TestSidebar_WithManyKinds(t *testing.T) {
 	testza.AssertLess(t, made, 60, "rows out of sight are not made")
 	u.press("Home")
 	u.sees("treeitem", "Workloads")
+}
+
+// A closed group stands for the kind in it that is open.
+func TestAClosedGroupIsMarkedForTheOpenKind(t *testing.T) {
+	u, _, _ := workload(t, 1)
+	marked := func(name string) bool {
+		for _, x := range u.look() {
+			if x.called("treeitem", name) {
+				return x.State&gui.AccessStateSelected != 0
+			}
+		}
+		return false
+	}
+	u.until("Deployments is marked", func() bool { return marked("Deployments") && !marked("Workloads") })
+	u.click("treeitem", "Workloads")
+	u.until("its group is", func() bool { return marked("Workloads") })
 }

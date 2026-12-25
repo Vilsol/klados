@@ -1,0 +1,26 @@
+[
+  "Pods on this node",
+  {"role":"searchbox","name":"Search Pods on this node"},
+  {"role":"grid","name":"Pods on this node","busy":true,"children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"ascending","children":[
+        {"role":"button","name":"Name"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Status"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Ready"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Restarts"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Age"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Namespace"}
+      ]}
+    ]}
+  ]}
+]

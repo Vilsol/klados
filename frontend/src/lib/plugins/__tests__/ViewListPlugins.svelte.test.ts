@@ -40,6 +40,7 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", ()
 
 vi.mock("$lib/stores/cluster.svelte", () => ({
   clusterStore: {
+    connectionStatus: {},
     canMutate: () => false,
     setNamespaces: vi.fn(),
     resolveOwnerGVR: () => undefined,

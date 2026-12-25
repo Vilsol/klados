@@ -6,13 +6,15 @@
   import HeaderContextMenu from "$lib/components/HeaderContextMenu.svelte";
   import {measureColumnWidth} from "$lib/components/autofit";
   import {MAX_SCROLL_PX, renderRange, rowTop, scrollLayout, toActual, toVirtual, visibleRange} from "../scroll-map";
+  import type {Fit, FitColumn} from "../column-fit";
   import {RowSlots} from "../row-slots";
   import type {ListSort, ViewStore} from "../view-store.svelte";
   import type {ViewColumn} from "../view-columns.svelte";
 
   let {
     store,
-    columns,
+    columns: given,
+    fit,
     pinnedIds = [],
     sort = null,
     compact = false,
@@ -40,6 +42,8 @@
   }: {
     store: ViewStore;
     columns: ViewColumn[];
+    /** Which of the columns stand where in so much room; without it all do, as they are given. */
+    fit?: (columns: FitColumn[], room: number) => Fit;
     pinnedIds?: string[];
     sort?: ListSort | null;
     compact?: boolean;
@@ -164,6 +168,25 @@
   // stick the pinned columns only while there is something to scroll past.
   let stickyPinned = $state(false);
   let viewWidth = $state(0);
+
+  const pinnedSet = $derived(new Set(pinnedIds));
+  // A pinned column is always in view, so in a narrow window it leaves room for the others.
+  const pinnedWidth = $derived(viewWidth ? Math.round(Math.min(400, Math.max(200, viewWidth * 0.35))) : 400);
+  // A column is no narrower than its title with the sort mark: past that the
+  // table scrolls sideways.
+  const least = (c: ViewColumn) => c.width ?? Math.max(64, 32 + 9 * c.name.length);
+  // The borders and the padding of the two halves of a row, and what stands before and behind the columns.
+  const besides = $derived(18 + [...prefixGridCols, ...suffixGridCols].reduce((sum, w) => sum + (Number.parseFloat(w) || 0), 0));
+  const fitted = $derived(
+    fit?.(
+      given.map((c) => {
+        const pinned = pinnedSet.has(c.id);
+        return {id: c.id, pinned, fixed: c.width !== undefined, width: c.width ?? (pinned ? pinnedWidth : least(c))};
+      }),
+      viewWidth && viewWidth - besides,
+    ),
+  );
+  const columns = $derived(fitted ? fitted.ids.map((id) => given.find((c) => c.id === id)).filter((c) => c !== undefined) : given);
 
   function measure() {
     if (!scrollEl) {
@@ -377,7 +400,6 @@
     };
   });
 
-  const pinnedSet = $derived(new Set(pinnedIds));
   const pinnedColumns = $derived(columns.filter((c) => pinnedSet.has(c.id)));
   const mainColumns = $derived(columns.filter((c) => !pinnedSet.has(c.id)));
   let liveMainColumns = $state<ViewColumn[]>(untrack(() => columns.filter((c) => !pinnedIds.includes(c.id))));
@@ -397,12 +419,7 @@
   // Columns in a fixed order are headers and nothing else: no list to drag in, no stops of its own.
   const FIXED = {dragDisabled: true, autoAriaDisabled: true, zoneTabIndex: -1, zoneItemTabIndex: -1};
 
-  // A pinned column is always in view, so in a narrow window it leaves room for the others.
-  const pinnedWidth = $derived(viewWidth ? Math.round(Math.min(400, Math.max(200, viewWidth * 0.35))) : 400);
-  const pinnedGridCols = $derived([...prefixGridCols, ...pinnedColumns.map((c) => `${c.width ?? pinnedWidth}px`)].join(" "));
-  // A column is no narrower than its title with the sort mark: past that the
-  // table scrolls sideways.
-  const least = (c: ViewColumn) => c.width ?? Math.max(64, 32 + 9 * c.name.length);
+  const pinnedGridCols = $derived([...prefixGridCols, ...pinnedColumns.map((c) => `${c.width ?? (c.id === "Name" ? fitted?.name : undefined) ?? pinnedWidth}px`)].join(" "));
   const mainGridCols = $derived([...liveMainColumns.map((c) => `minmax(${least(c)}px, 1fr)`), ...suffixGridCols].join(" "));
   const colCount = $derived(prefixGridCols.length + columns.length + suffixGridCols.length);
 

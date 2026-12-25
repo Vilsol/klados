@@ -75,6 +75,7 @@ object that fills it, the conformance suite compares the models.
 |---|---|---|---|---|
 | B01 | List: 100,000 rows, sorting, following changes | yes | `ui/list`, `widgets/list` | `TestChecks1To5`; without `-race` over 100,000 pods in `native:test` |
 | B01 | Columns: width, order, pin, hide, fit, reset | yes; Name cannot be unpinned, changes hold for one cluster | `ui/list/columns.go`, `overlay.go` | `TestColumns`, `TestColumnCases` (shared with the web) |
+| B01 | Columns in a narrow list: status first, namespace last or gone | yes | `ui/list/columns.go` | `TestFitCases` (shared with the web) |
 | B01 | Selection, bulk bar, bulk delete | yes; more than the web: labels, scale and restart of many | `change.go`, `ui/shell/change.go` | `TestSelection`, `TestDeleteUnderChurn`, `TestScaleAndLabels` |
 | B01 | Row menu | yes; since now also "Show only namespace", the logs of one container and the YAML in the bottom panel, which are clicks on cells and menu items on the web | `change.go` | `TestRowMenu`, `TestRowMenu_ItsNamespaceAndItsContainers` |
 | B01 | A click on the namespace, the owner or a container in a row | otherwise: a click on a row opens the row; the three are in its menu | `change.go` | the same, `TestCells` |
@@ -86,6 +87,7 @@ object that fills it, the conformance suite compares the models.
 | B01 | Cells: badge, age, progress, containers, owner, plugin states | yes | `ui/list/cell.go`, `widgets/list` | `TestCells`, `TestEveryCell` |
 | B02 | Events of an object | yes | `ui/detail/events.go` | `TestCheck7`, `TestEventsBlock` |
 | B03 | Related objects | yes | `ui/detail` | `TestRelated`, `TestTabsOfKinds` |
+| B03 | The pods of a workload and those on a node | yes, one template | `plugin/ui/builtin/pods.yaml` | `TestThePodsOfAWorkload`, `TestThePodsOnANode` |
 | B04 | Event stream | yes; filters are not kept between runs, as on the web | `events.go`, `ui/events` | `TestEvents_*` |
 | B05 | YAML: read, search, fold, wrap, managed fields, copy, save to a file | yes | `ui/yamlview`, `widgets/editor` | `TestCheck6`, `TestAWholeSession`, `TestExportOfYAML` |
 | B05 | YAML: edit, conflict, completion, hover | yes; merges by line where the web only moves the version | `unsaved.go`, `ui/yamledit` | `TestEditAndSave`, `TestEditOfWhatChanges`, `TestEdit_Completes` |
@@ -134,7 +136,7 @@ object that fills it, the conformance suite compares the models.
 | D13 | Settings: plugins | yes, as A27 | `pluginsettings.go` | `TestSettings_OfAPlugin` |
 | D13 | Settings: a cluster (read-only, TLS verification, which this client can only switch on, loading, Prometheus, namespaces, accent, removal) | yes, its name too | `settings.go` | `TestSettings_OfACluster`, `TestSettings_TLSVerification`, `TestCheck46`, `TestCheck56` |
 | D13 | Settings: volume browser | yes | `ui/prefs` | `TestSettings_WithTheKeyboardAlone`, `TestAskBeforeAHelperPodIsMade` |
-| D14 | Apply a manifest: text, file, clipboard | yes; tries it first and shows what would change. Fields that others manage are taken over, left out, or their object is, for each object or for all; the web app has one answer for all of them | `draft.go`, `draftothers.go`, `ui/manifest` | `TestApply*`, `TestAnswers_AreTheWebApps` |
+| D14 | Apply a manifest: text, file, clipboard | yes; tries it first and shows what would change. Fields that others manage are taken over, left out, or their object is, for each object or for all | `draft.go`, `draftothers.go`, `ui/manifest` | `TestApply*` |
 | D15 | Create an object from a template, with the form of a plugin | yes | `draft.go`, `draftform.go` | `TestCreate*` |
 | D16 | Volume browser | yes; the options of one pod from the menu of the claim, the palette, or each time if the settings say to ask | `volume.go`, `ui/volume`, `ui/prefs/once.go` | `TestBrowseAVolume`, `TestAskBeforeAHelperPodIsMade`, `TestBrowseAVolumeWithOtherOptions` |
 | D17 | Buttons, inputs, menus, dialogs | yes | `look`, go-gui | all of them |

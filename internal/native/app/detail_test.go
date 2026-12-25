@@ -68,7 +68,7 @@ func TestTabsOfKinds(t *testing.T) {
 		gvrBudgets:                         "Overview Budget Events YAML Drift",
 		"storage.k8s.io.v1.storageclasses": "Overview Parameters Events YAML Drift",
 		gvrWidgets:                         "Overview YAML Events Conditions Related Drift",
-		synthetic.GVRDeployments:           "Overview Details Related Logs Events Metrics YAML Drift",
+		synthetic.GVRDeployments:           "Overview Pods Details Related Logs Events Metrics YAML Drift",
 	} {
 		r.sh.OpenObject(r.nth(gvr, 0))
 		r.until(gvr, func() bool { return r.page.o.ID.GVR == gvr && len(r.page.tabs) > 0 && settled(r.tab()) })
@@ -424,4 +424,14 @@ func TestScreensOfPages(t *testing.T) {
 			r.shot(shotGone, size.scale)
 		}
 	}
+}
+
+// One word for one state: the bar and the object say the same.
+func TestAnOutageHasOneWord(t *testing.T) {
+	u, prod, _ := workload(t, 1)
+	prod.Net.Refuse()
+	u.sees("button", "Connection: unreachable. What can be done")
+	u.sees("text", "The cluster is unreachable; showing the last known state")
+	prod.Net.Restore()
+	u.misses("text", "The cluster is unreachable; showing the last known state")
 }

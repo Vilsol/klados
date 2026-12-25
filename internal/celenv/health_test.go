@@ -14,6 +14,11 @@ func conds(pairs ...string) []any {
 	return out
 }
 
+// rollout are the conditions of a Deployment that has the pods it needs.
+func rollout(status, reason string) []any {
+	return append(conds("Available", "True"), map[string]any{"type": "Progressing", "status": status, "reason": reason})
+}
+
 func TestComputeHealth(t *testing.T) {
 	cases := []struct {
 		status        map[string]any
@@ -24,6 +29,9 @@ func TestComputeHealth(t *testing.T) {
 		{map[string]any{"phase": "Pending"}, "progressing", "Pending"},
 		{map[string]any{"phase": "Running"}, "", ""},
 		{map[string]any{"conditions": conds("Available", "True", "Progressing", "True")}, "healthy", "positive conditions met"},
+		{map[string]any{"conditions": rollout("True", "ReplicaSetUpdated")}, "progressing", "rollout in progress"},
+		{map[string]any{"conditions": rollout("True", "NewReplicaSetAvailable")}, "healthy", "positive conditions met"},
+		{map[string]any{"conditions": append(rollout("True", "ReplicaSetUpdated"), conds("ReplicaFailure", "True")...)}, "unhealthy", "negative condition active"},
 		{map[string]any{"conditions": conds("Available", "True", "ReplicaFailure", "True")}, "unhealthy", "negative condition active"},
 		{map[string]any{"conditions": conds("Ready", "False")}, "unhealthy", "negative condition active"},
 		{map[string]any{"conditions": conds("Reconciling", "True")}, "progressing", "progressing"},

@@ -4,7 +4,7 @@
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {Events} from "@wailsio/runtime";
   import {push, router} from "svelte-spa-router";
-  import {paths} from "$lib/paths";
+  import {isKindAt, paths} from "$lib/paths";
   import {onDestroy, untrack} from "svelte";
   import {ListAPIResources} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {StopForward} from "$api/github.com/Vilsol/klados/internal/services/portforwardservice.js";
@@ -19,7 +19,7 @@
   import {registryLoaded} from "$lib/registry/loaded.svelte";
   import PluginSidebarGroup, {type SidebarLink} from "$lib/plugins/PluginSidebarGroup.svelte";
   import {slotRegistry} from "$lib/plugins/slots.svelte.js";
-  import {buildCRDTree} from "$lib/utils/crdTree";
+  import {buildCRDTree, kindsOf} from "$lib/utils/crdTree";
   import CRDTreeNode from "./CRDTreeNode.svelte";
   import {getLogger} from "$lib/logger";
   import SidebarResizeHandle from "./SidebarResizeHandle.svelte";
@@ -318,9 +318,12 @@
   function isActive(path: string) {
     return activePath === path;
   }
+  // The page of an object is of its kind, too.
   function isGVRActive(gvr: string) {
-    return ctx ? activePath === paths.list(ctx, gvr) : false;
+    return ctx ? isKindAt(activePath, ctx, gvr) : false;
   }
+  /** How the title of a group stands: one that is closed is marked for the open kind in it. */
+  const titleLook = (closedOver: boolean) => (closedOver ? "bg-surface-hover text-accent" : "text-muted hover:bg-surface-hover");
 
   function navigate(gvr: string) {
     if (!ctx) {
@@ -363,11 +366,14 @@
         </button>
       {/if}
       {#each Object.entries(gvrGroups) as [ groupName, gvrs ]}
+        {@const closedOver = !expandedGroups[groupName] && gvrs.some(isGVRActive)}
         <div>
           <button
             type="button"
             onclick={() => toggleGroup(groupName)}
-            class="w-full flex items-center gap-1 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-muted hover:bg-surface-hover transition-colors"
+            aria-expanded={expandedGroups[groupName] === true}
+            aria-current={closedOver ? "true" : undefined}
+            class="w-full flex items-center gap-1 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition-colors {titleLook(closedOver)}"
           >
             <ChevronRight size={12} class="transition-transform {expandedGroups[groupName] ? 'rotate-90' : ''}" />
             {groupName}
@@ -392,11 +398,14 @@
       {/each}
 
       {#if crdTree.length > 0}
+        {@const closedOver = !expandedGroups["Custom Resources"] && crdTree.some((node) => kindsOf(node).some(isGVRActive))}
         <div>
           <button
             type="button"
             onclick={() => toggleGroup('Custom Resources')}
-            class="w-full flex items-center gap-1 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-muted hover:bg-surface-hover transition-colors"
+            aria-expanded={expandedGroups["Custom Resources"] === true}
+            aria-current={closedOver ? "true" : undefined}
+            class="w-full flex items-center gap-1 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition-colors {titleLook(closedOver)}"
           >
             <ChevronRight size={12} class="transition-transform {expandedGroups['Custom Resources'] ? 'rotate-90' : ''}" />
             Custom Resources

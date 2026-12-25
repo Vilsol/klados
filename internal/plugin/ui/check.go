@@ -668,6 +668,9 @@ func (w *tw) needFlag(n *node, path []string, flag, what string) {
 // selfScopedOnly refuses data beyond the object in a template for every
 // kind (decision 5).
 func (w *tw) selfScopedOnly(n *node, path []string, what string) {
+	if w.p.in.App != nil {
+		return // klados knows on which kinds its own stand
+	}
 	if w.gvr == "*" {
 		w.problem(n, -1, path, 5, SeverityError, fmt.Sprintf("%s is not allowed in a template for every kind (gvr: \"*\"): such a template may show only its own object", what), "give the template one kind")
 	}

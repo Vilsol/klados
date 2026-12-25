@@ -24,6 +24,7 @@ FROM node:25.8.1-alpine@sha256:5209bcaca9836eb3448b650396213dbe9d9a34d31840c2ae1
 RUN npm install -g pnpm@10.33.0
 WORKDIR /src
 COPY pnpm-workspace.yaml pnpm-lock.yaml package.json ./
+COPY patches patches
 COPY frontend/package.json frontend/package.json
 COPY packages packages
 COPY apps/docs/package.json apps/docs/package.json

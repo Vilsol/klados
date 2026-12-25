@@ -138,8 +138,9 @@ type Shell struct {
 	leftovers []*Leftovers
 	exports   []*Exporting
 	// forwards are the port-forwards of the contexts that were on screen, and toOpen
-	// the IDs of those that the browser is to open.
+	// the IDs of those that the browser is to open. unfollow ends the watch of each.
 	forwards map[cluster.ContextID][]backend.Forward
+	unfollow map[cluster.ContextID]context.CancelFunc
 	toOpen   map[string]bool
 }
 
@@ -148,7 +149,7 @@ func New(ctx context.Context, b backend.Backend, post backend.Post, opt Options)
 	s := &Shell{
 		ctx: ctx, b: b, post: post, opt: opt, places: []Place{{}},
 		left: map[cluster.ContextID]backend.Left{}, looked: map[cluster.ContextID]bool{}, recent: map[cluster.ContextID][]string{},
-		forwards: map[cluster.ContextID][]backend.Forward{}, toOpen: map[string]bool{},
+		forwards: map[cluster.ContextID][]backend.Forward{}, unfollow: map[cluster.ContextID]context.CancelFunc{}, toOpen: map[string]bool{},
 	}
 	maps.Copy(s.recent, b.Saved().Recent)
 	maps.Copy(s.left, b.Saved().Left)
@@ -421,6 +422,13 @@ func (s *Shell) follow() {
 		}
 	}
 	s.began = s.began || snap.Loaded
+	for id, end := range s.unfollow {
+		if _, ok := snap.Context(id); !ok {
+			end()
+			delete(s.unfollow, id)
+			delete(s.forwards, id)
+		}
+	}
 	s.show()
 	s.lookForLeftovers(snap)
 	if kc, _ := s.active(); (kc.Status == cluster.StatusError) != s.down {

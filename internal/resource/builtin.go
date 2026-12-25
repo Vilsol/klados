@@ -65,7 +65,7 @@ var builtinDescriptors = []*Descriptor{
 			{Label: "Service Account", Expr: "spec.template.spec.serviceAccountName", RenderType: RenderText},
 			{Label: "Revision", Expr: "metadata.annotations['deployment.kubernetes.io/revision']", RenderType: RenderText},
 		},
-		DetailPanels: []string{"overview", "deployment-detail", "related", "aggregate-logs", "labels", "events", "metrics", "yaml"},
+		DetailPanels: []string{"overview", "pods", "deployment-detail", "related", "aggregate-logs", "labels", "events", "metrics", "yaml"},
 		Actions: []Action{
 			{Name: "pause", Label: "Pause Rollout", DisabledWhen: "spec.paused == true", DisabledReason: "Rollout is already paused"},
 			{Name: "resume", Label: "Resume Rollout", DisabledWhen: "!has(spec.paused) || !spec.paused", DisabledReason: "Rollout is not paused"},
@@ -96,7 +96,7 @@ var builtinDescriptors = []*Descriptor{
 			{Label: "Service Account", Expr: "spec.template.spec.serviceAccountName", RenderType: RenderText},
 			{Label: "Service Name", Expr: "spec.serviceName", RenderType: RenderText},
 		},
-		DetailPanels: []string{"overview", "related", "aggregate-logs", "labels", "events", "metrics", "yaml"},
+		DetailPanels: []string{"overview", "pods", "related", "aggregate-logs", "labels", "events", "metrics", "yaml"},
 		Actions: []Action{
 			{Name: "rollback", Label: "Rollback"},
 			{Name: "scale", Label: "Scale"},
@@ -125,7 +125,7 @@ var builtinDescriptors = []*Descriptor{
 			{Label: "Update Strategy", Expr: "spec.updateStrategy.type", RenderType: RenderBadge},
 			{Label: "Service Account", Expr: "spec.template.spec.serviceAccountName", RenderType: RenderText},
 		},
-		DetailPanels: []string{"overview", "related", "aggregate-logs", "labels", "events", "metrics", "yaml"},
+		DetailPanels: []string{"overview", "pods", "related", "aggregate-logs", "labels", "events", "metrics", "yaml"},
 		Actions: []Action{
 			{Name: "rollback", Label: "Rollback"},
 			{Name: "restart", Label: "Restart"},
@@ -148,7 +148,7 @@ var builtinDescriptors = []*Descriptor{
 			{Label: "Replicas", Expr: "status.replicas", RenderType: RenderText},
 			{Label: "Age", Expr: "metadata.creationTimestamp", RenderType: RenderAge},
 		},
-		DetailPanels: []string{"overview", "related", "aggregate-logs", "labels", "events", "yaml"},
+		DetailPanels: []string{"overview", "pods", "related", "aggregate-logs", "labels", "events", "yaml"},
 		Actions:      []Action{{Name: "delete", Label: "Delete"}},
 	},
 	{
@@ -168,7 +168,7 @@ var builtinDescriptors = []*Descriptor{
 			{Label: "Duration", Expr: "status.durationDisplay", RenderType: RenderAge},
 			{Label: "Age", Expr: "metadata.creationTimestamp", RenderType: RenderAge},
 		},
-		DetailPanels: []string{"overview", "related", "aggregate-logs", "labels", "events", "yaml"},
+		DetailPanels: []string{"overview", "pods", "related", "aggregate-logs", "labels", "events", "yaml"},
 		Actions: []Action{
 			{Name: "delete-cascade", Label: "Delete (Cascade)"},
 			{Name: "delete-orphan", Label: "Delete (Orphan Pods)"},
@@ -192,7 +192,7 @@ var builtinDescriptors = []*Descriptor{
 			{Label: "Suspend", Expr: "spec.suspend", RenderType: RenderBadge},
 			{Label: "Age", Expr: "metadata.creationTimestamp", RenderType: RenderAge},
 		},
-		DetailPanels: []string{"overview", "related", "aggregate-logs", "labels", "events", "yaml"},
+		DetailPanels: []string{"overview", "pods", "related", "aggregate-logs", "labels", "events", "yaml"},
 		Actions: []Action{
 			{Name: "trigger", Label: "Trigger Now"},
 			{Name: "suspend", Label: "Suspend", DisabledWhen: "spec.suspend == true", DisabledReason: "CronJob is already suspended"},
@@ -337,7 +337,7 @@ var builtinDescriptors = []*Descriptor{
 			{Label: "Ephemeral Storage", Expr: "status.ephemeralStorage", RenderType: RenderText},
 			{Label: "Age", Expr: "metadata.creationTimestamp", RenderType: RenderAge},
 		},
-		DetailPanels: []string{"overview", "node", "drain", "labels", "events", "metrics", "yaml"},
+		DetailPanels: []string{"overview", "pods", "node", "drain", "labels", "events", "metrics", "yaml"},
 		Actions: []Action{
 			{Name: "cordon", Label: "Cordon", DisabledWhen: "spec.unschedulable == true", DisabledReason: "Node is already cordoned"},
 			{Name: "uncordon", Label: "Uncordon", DisabledWhen: "!has(spec.unschedulable) || !spec.unschedulable", DisabledReason: "Node is not cordoned"},

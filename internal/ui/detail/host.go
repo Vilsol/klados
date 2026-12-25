@@ -408,8 +408,8 @@ func restOf(st realtime.Status) Rest {
 
 // Now is the list's state, or that nothing comes while the cluster is down.
 func (r Rest) Now(down bool) Rest {
-	if down && r.Label == "" {
-		return Rest{Known: r.Known, Label: "Cluster disconnected", Message: "Showing the last known rows"}
+	if down && !r.Blocked {
+		return Rest{Known: r.Known, Label: "Cluster unreachable", Message: "Showing the last known rows"}
 	}
 	return r
 }

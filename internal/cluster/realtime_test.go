@@ -191,7 +191,7 @@ func TestRealtimeConnector(t *testing.T) {
 		_, err := c.API(realtime.SourceKey{Context: "c", GVR: "core.v1.pods", Namespace: "ns", FieldSelector: fmt.Sprint("metadata.name=pod-", i)})
 		testza.AssertNoError(t, err)
 	}
-	testza.AssertLen(t, c.apis[conn], 1, "but not one for each object that was opened")
+	testza.AssertEqual(t, 1, len(c.apis[conn]), "but not one for each object that was opened")
 
 	m.runHooks(m.onDisconnect, "c")
 	select {

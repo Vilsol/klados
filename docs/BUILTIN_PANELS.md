@@ -160,6 +160,12 @@ the next.
   with, also one that the click before it has just changed. Its `validate` refuses to send
   that value back untouched once the object has another one (`overview.yaml`, the
   labels).
+- **A table over a view** (`pods.yaml`) shows what a list of the app would: rows come and go,
+  and there may be any number of them. A template of klados' own may have one though its `gvr`
+  is `"*"`, which a plugin's may not. Its cells are computed for every object of the kind from
+  the first look on. For one node of many, `filter` compares a cell with an argument: the list
+  of all pods, once in klados, serves every node. `total` in its title opens the view
+  with the page, before anybody looks at the tab.
 - **`self` is the object as the store has it**, without what an enricher adds
   (`status.statusDisplay`): that is for cells.
 - **The first of a list** with work in it: `repeat: "[?(…).first()]"` has the larger

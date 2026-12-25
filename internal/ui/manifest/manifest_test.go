@@ -1,7 +1,8 @@
-package manifest
+package manifest_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"slices"
@@ -10,10 +11,12 @@ import (
 
 	"github.com/MarvinJWendt/testza"
 
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/testenv"
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/backend/inproc"
+	. "github.com/Vilsol/klados/internal/ui/manifest"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
 
@@ -47,12 +50,13 @@ func write(t *testing.T, allowed bool, opt Options) *writer {
 	opt.Backend, opt.Post, opt.Window, opt.Context = be, w.Post, ctx, w.a.ID
 	opt.Changed, opt.Recheck = func() {}, func() {}
 	opt.Locked = func() string { return w.locked }
+	opt.Cluster = "prod"
 	opt.Made = func(items []*Item) { w.made = items }
 	if opt.Namespace == "" {
 		opt.Namespace = "ns-000"
 	}
 	w.Draft = Open(ctx, opt)
-	w.Until(t, "what the cluster serves", func() bool { k := w.known.Load(); return k.kinds != nil && k.namespaces != nil })
+	w.Until(t, "what the cluster serves", w.Knows)
 	return w
 }
 
@@ -64,7 +68,7 @@ func (w *writer) types(text string) {
 // problems are those of the Linter, by line.
 func (w *writer) problems() (out []string) {
 	w.t.Helper()
-	found, err := w.lint(w.text())
+	found, err := w.Lint(w.Text())
 	testza.AssertNoError(w.t, err)
 	for _, p := range found {
 		out = append(out, strings.TrimSpace(w.Session.Doc.Text().Line(w.Session.Doc.Text().LineOf(p.From)))+": "+p.Message)
@@ -127,12 +131,11 @@ const (
 // A check that comes before it is known what the cluster serves waits for that.
 func TestCheck_Early(t *testing.T) {
 	w := write(t, true, Options{})
-	kinds := w.known.Load().kinds
-	w.known.Store(&known{namespace: "ns-000"})
+	again := w.Forget()
 	w.types(several)
 	w.Check()
 	testza.AssertEqual(t, Trying, w.Stage)
-	w.learn(func(k *known) { k.kinds = kinds })
+	again()
 	w.Until(t, "the check", func() bool { return w.Stage == Asking })
 	testza.AssertEqual(t, "2 new, 1 changed", w.Summary())
 }
@@ -216,6 +219,8 @@ metadata:
 		"metadata:: metadata.name is missing",
 		"apiVersion: v1: it is the same object as that of line 18",
 	}
+	testza.AssertLen(t, w.problems(), 4, "the cluster is only asked about Foo now")
+	w.Until(t, "the answer", func() bool { return len(w.problems()) > 4 })
 	testza.AssertEqual(t, want, w.problems())
 	w.checked()
 	testza.AssertEqual(t, "1 new, 5 refused", w.Summary())
@@ -260,12 +265,15 @@ func TestApply_Refused(t *testing.T) {
 	})
 	w.types(several)
 	w.checked()
-	testza.AssertEqual(t, "Pod ns-000/fresh is left out: line 19: spec.priority: must be positive", w.says()[1])
+	testza.AssertEqual(t, "Pod ns-000/fresh is left out: line 19: spec.priority: must be positive", w.says()[0], "what is wrong is on top")
+	testza.AssertEqual(t, 19, w.Items[0].LineOfTrouble())
 	w.Back()
 	testza.AssertEqual(t, "spec.priority: must be positive", w.Session.Problems()[0].Message)
 	w.checked()
 	w.sent()
 	testza.AssertEqual(t, "1 created, 1 changed, 1 refused", w.Summary())
+	testza.AssertEqual(t, "Not all of it was done in prod", w.Page().Title)
+	testza.AssertEqual(t, "Pod ns-000/fresh is left out: line 19: spec.priority: must be positive", w.says()[0])
 	testza.AssertTrue(t, w.Unsent(), "what was refused is still to be sent")
 	testza.AssertNil(t, w.made)
 	testza.AssertEqual(t, []string{"PATCH " + theDeployment, "PATCH " + theNode}, w.a.Writes())
@@ -302,7 +310,7 @@ func TestApply_StopAndOutage(t *testing.T) {
 	w.Check()
 	w.Until(t, "the check", func() bool { return w.Stage == Writing })
 	testza.AssertContains(t, w.Trouble, "The cluster could not be asked: ")
-	testza.AssertEqual(t, several, w.text())
+	testza.AssertEqual(t, several, w.Text())
 }
 
 // Where nothing may be written all but the last step is there.
@@ -365,21 +373,21 @@ func TestCreate(t *testing.T) {
 	kind := backend.Kind{GVR: synthetic.GVRDeployments, Kind: "Deployment", Namespaced: true}
 	w := write(t, true, Options{Create: true, Kind: kind, Namespace: "ns-001"})
 	w.Until(t, "the templates", func() bool { return w.Templates != nil })
-	testza.AssertContains(t, w.text(), "metadata:\n  name: \"\"\n  namespace: ns-001\n")
+	testza.AssertContains(t, w.Text(), "metadata:\n  name: \"\"\n  namespace: ns-001\n")
 	testza.AssertFalse(t, w.Unsent(), "nobody typed it")
 	testza.AssertEqual(t, []string{`name: "": metadata.name is missing`}, w.problems())
 
 	doc := w.Session.Doc
-	at := strings.Index(w.text(), `name: ""`) + len(`name: "`)
+	at := strings.Index(w.Text(), `name: ""`) + len(`name: "`)
 	doc.SetCursor(at, false)
 	doc.Type("web")
 	testza.AssertTrue(t, w.Unsent())
-	typed := w.text()
+	typed := w.Text()
 	w.Use(1)
 	testza.AssertFalse(t, w.Unsent())
 	testza.AssertEqual(t, 1, w.Template)
 	doc.Undo()
-	testza.AssertEqual(t, typed, w.text(), "what was typed can be brought back")
+	testza.AssertEqual(t, typed, w.Text(), "what was typed can be brought back")
 	w.checked()
 	testza.AssertEqual(t, []string{"Deployment ns-001/web would be created"}, w.says())
 	w.sent()
@@ -397,8 +405,8 @@ func TestCreate(t *testing.T) {
 func TestFilled(t *testing.T) {
 	bare := "apiVersion: \"\"\nkind: \"\"\nmetadata:\n  name: \"\"\nspec: {}\n"
 	testza.AssertEqual(t, "apiVersion: example.org/v1\nkind: Foo\nmetadata:\n  name: \"\"\n  namespace: shop\nspec: {}\n",
-		filled(bare, backend.Kind{GVR: "example.org.v1.foos", Kind: "Foo", Namespaced: true}, "shop"))
-	testza.AssertEqual(t, "apiVersion: v1\nkind: Node\nmetadata:\n  name: \"\"\nspec: {}\n", filled(bare, backend.Kind{GVR: "core.v1.nodes", Kind: "Node"}, "shop"))
+		Filled(bare, backend.Kind{GVR: "example.org.v1.foos", Kind: "Foo", Namespaced: true}, "shop"))
+	testza.AssertEqual(t, "apiVersion: v1\nkind: Node\nmetadata:\n  name: \"\"\nspec: {}\n", Filled(bare, backend.Kind{GVR: "core.v1.nodes", Kind: "Node"}, "shop"))
 }
 
 const openAPI = `{"openapi":"3.0.0","components":{"schemas":{"io.k8s.api.apps.v1.Deployment":{"type":"object","description":"A Deployment.","properties":{"apiVersion":{"type":"string"},"kind":{"type":"string"},"metadata":{"type":"object","properties":{"name":{"type":"string"},"namespace":{"type":"string"}}},"spec":{"type":"object","properties":{"replicas":{"type":"integer","description":"How many pods there are to be."}}}},"x-kubernetes-group-version-kind":[{"group":"apps","kind":"Deployment","version":"v1"}]}}}}`
@@ -409,13 +417,136 @@ func TestSchema(t *testing.T) {
 	w.status(200, openAPI, func(r *http.Request) bool { return r.URL.Path == "/openapi/v3/apis/apps/v1" })
 	w.types("apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: x\nspec:\n  replicas: many\n  \n")
 	w.problems()
-	w.Until(t, "the schema", func() bool { return w.known.Load().schemas != nil })
+	w.Until(t, "the schema", func() bool { return w.Schemas() != nil })
 	testza.AssertLen(t, w.problems(), 1)
 	testza.AssertContains(t, w.problems()[0], "replicas: many: ")
-	text := w.text()
+	text := w.Text()
 	help := w.Help()
 	testza.AssertContains(t, help.Hover(w.Session, strings.Index(text, "replicas")), "How many pods there are to be.")
 	w.types("apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: x\nspec:\n  ")
-	list := help.Complete(w.Session, len(w.text()))
+	list := help.Complete(w.Session, len(w.Text()))
 	testza.AssertEqual(t, "replicas", list.Items[0].Label)
+}
+
+const (
+	gadgets = "apiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nmetadata:\n  name: gadgets.shop.org\nspec:\n  group: shop.org\n  scope: Namespaced\n  names: {plural: gadgets, kind: Gadget}\n  versions:\n  - {name: v1, served: true, storage: true}\n  - {name: v0, served: false, storage: false}\n"
+	gadget  = "apiVersion: shop.org/v1\nkind: Gadget\nmetadata:\n  name: g\n"
+)
+
+// served answers for kinds of shop.org, whatever the cluster has.
+type served struct {
+	Backend
+	asked []backend.KindName
+	kind  func() backend.Found
+}
+
+func (s *served) FindKinds(ctx context.Context, id cluster.ContextID, names []backend.KindName, fn func(Known, error)) {
+	s.Backend.FindKinds(ctx, id, names, func(found Known, err error) {
+		for _, name := range names {
+			if s.asked = append(s.asked, name); strings.HasPrefix(name.APIVersion, "shop.org/") {
+				found[name] = s.kind()
+			}
+		}
+		fn(found, err)
+	})
+}
+
+func (w *writer) serves(kind func() backend.Found) (s *served) {
+	w.SetBackend(func(b Backend) Backend {
+		s = &served{Backend: b, kind: kind}
+		return s
+	})
+	return s
+}
+
+// The definition of a kind goes out before the objects of it, wherever it stands, and
+// they wait until the cluster serves it.
+func TestApply_WithItsDefinition(t *testing.T) {
+	w := write(t, true, Options{})
+	is := backend.Found{}
+	s := w.serves(func() backend.Found { return is })
+	w.types(gadget + "---\n" + strings.Replace(gadget, "v1", "v0", 1) + "---\n" + gadgets)
+	w.checked()
+	testza.AssertEqual(t, []string{
+		"Gadget g is left out: line 7: the cluster has no Gadget in shop.org/v0",
+		"CustomResourceDefinition gadgets.shop.org would be created",
+		"Gadget ns-000/g not tried: its kind is made with it",
+	}, w.says())
+	testza.AssertEqual(t, "1 object says no namespace, and goes to ns-000.", w.Page().Filled)
+	s.asked = nil
+	w.Send()
+	w.Until(t, "the question whether it is served", func() bool { return len(s.asked) > 2 })
+	testza.AssertEqual(t, []string{"PATCH /apis/apiextensions.k8s.io/v1/customresourcedefinitions/gadgets.shop.org"}, w.a.Writes())
+	is.Kind = backend.Kind{GVR: "shop.org.v1.gadgets", Kind: "Gadget", Namespaced: true}
+	w.Until(t, "the end", func() bool { return w.Stage == Done })
+	testza.AssertEqual(t, "PATCH /apis/shop.org/v1/namespaces/ns-000/gadgets/g", w.a.Writes()[1])
+
+	// Without the definition nothing is sent of what needs it.
+	w.Back()
+	is = backend.Found{}
+	w.status(403, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Forbidden","code":403,"message":"no"}`, func(r *http.Request) bool {
+		return r.Method == http.MethodPatch && !isDry(r) && strings.Contains(r.URL.Path, "/customresourcedefinitions/")
+	})
+	w.types(gadget + "---\n" + strings.Replace(gadgets, "scope", "preserveUnknownFields: false\n  scope", 1))
+	w.checked()
+	before := len(w.a.Writes())
+	w.sent()
+	testza.AssertEqual(t, []string{"CustomResourceDefinition gadgets.shop.org failed: no", "Gadget ns-000/g not sent: the definition of its kind was not applied"}, w.says())
+	testza.AssertEqual(t, before+1, len(w.a.Writes()))
+}
+
+func TestApply_StoppedBeforeItsKindIsServed(t *testing.T) {
+	w := write(t, true, Options{})
+	s := w.serves(func() backend.Found { return backend.Found{} })
+	w.types(gadget + "---\n" + gadgets)
+	w.checked()
+	s.asked = nil
+	w.Send()
+	w.Until(t, "the question whether it is served", func() bool { return len(s.asked) > 0 })
+	w.Stop()
+	w.Until(t, "the end", func() bool { return w.Stage == Done })
+	testza.AssertEqual(t, "1 created, 1 not sent", w.Summary())
+}
+
+// The cluster is asked about a kind that it does not list, such as an older version of
+// one, and once.
+func TestCheck_KindsOfOtherVersions(t *testing.T) {
+	w := write(t, true, Options{})
+	found := backend.Found{Kind: backend.Kind{GVR: "shop.org.v1.gadgets", Kind: "Gadget", Namespaced: true}}
+	s := w.serves(func() backend.Found { return found })
+	w.types(gadget + "---\n" + several)
+	testza.AssertLen(t, w.problems(), 0, "it is not known yet")
+	w.Until(t, "the answer", func() bool { return len(s.asked) > 0 })
+	w.checked()
+	testza.AssertEqual(t, []backend.KindName{{APIVersion: "shop.org/v1", Kind: "Gadget"}}, s.asked)
+	testza.AssertEqual(t, "Gadget ns-000/g", w.Items[0].Title())
+	w.Back()
+
+	found = backend.Found{Err: errors.New("the server is busy")}
+	w.types(strings.Replace(gadget, "v1", "v2", 1))
+	w.checked()
+	testza.AssertEqual(t, "Gadget g is left out: line 2: it is not known whether the cluster has Gadget in shop.org/v2: the server is busy", w.says()[0])
+}
+
+// A check of a cluster that never said what it serves, and does not answer, ends.
+func TestCheck_NothingKnownAndNoAnswer(t *testing.T) {
+	w := write(t, true, Options{})
+	w.types(several)
+	w.a.Net.Refuse()
+	w.Until(t, "the outage", func() bool {
+		if w.Trouble != "" {
+			return true
+		}
+		if w.Stage == Asking {
+			w.Back()
+		}
+		w.Check()
+		return false
+	})
+	w.Forget()
+	w.Check()
+	testza.AssertEqual(t, "", w.Trouble)
+	w.Until(t, "the answer", func() bool { return w.Trouble != "" })
+	testza.AssertEqual(t, Writing, w.Stage)
+	testza.AssertContains(t, w.Trouble, "The cluster could not be asked: ")
 }

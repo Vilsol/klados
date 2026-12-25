@@ -6,7 +6,7 @@ interface Said {
   state?: LogsState;
 }
 
-/** The server's end of the logs of a panel, played by hand. */
+/** The server's end of what a panel has over a websocket, played by hand. */
 export class LogsSocket {
   static readonly OPEN = 1;
   static all: LogsSocket[] = [];
@@ -18,7 +18,7 @@ export class LogsSocket {
   sent: Record<string, unknown>[] = [];
   onopen?: () => void;
   onmessage?: (e: {data: string}) => void;
-  onclose?: () => void;
+  onclose?: (e?: {code: number}) => void;
 
   constructor(readonly url: string) {
     LogsSocket.all.push(this);
@@ -38,7 +38,7 @@ export class LogsSocket {
     this.readyState = 3;
   }
 
-  say(message: Said) {
+  say(message: object) {
     this.onmessage?.({data: JSON.stringify(message)});
   }
 

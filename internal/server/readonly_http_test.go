@@ -74,8 +74,8 @@ func TestReadOnly_RefusedOverEveryProtocol(t *testing.T) {
 				podThere(t)
 
 				c = newRPCClients(connect.NewClient(tc.tr()))
-				_, err = c.resource.ApplyManifest(ctx, &kladosv1.ApplyManifestRequest{Context: p.second, YamlContent: "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: x, namespace: default}\n"})
-				testza.AssertTrue(t, isPermissionDenied(err), "apply refused: %v", err)
+				_, err = c.resource.CreateResource(ctx, &kladosv1.MutateResourceRequest{Context: p.second, Gvr: "core.v1.configmaps", Namespace: "default", ObjectJson: []byte(`{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"x","namespace":"default"}}`)})
+				testza.AssertTrue(t, isPermissionDenied(err), "create refused: %v", err)
 			})
 		}
 	}

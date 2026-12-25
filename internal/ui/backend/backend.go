@@ -116,6 +116,10 @@ type Backend interface {
 	// WatchKinds gives what the cluster serves, in its order; nothing until
 	// that was found out, once the context has been active.
 	WatchKinds(ctx context.Context, id cluster.ContextID, fn func([]Kind))
+	// FindKinds asks the cluster about kinds that WatchKinds does not give: it has
+	// only the version of each that its group prefers. An error is that the cluster
+	// could not be asked.
+	FindKinds(ctx context.Context, id cluster.ContextID, names []KindName, fn func(map[KindName]Found, error))
 
 	// OpenList opens a list of the objects of one kind. changed runs whenever
 	// something List returns may have changed; draw again then. The list is
@@ -437,6 +441,16 @@ type Namespaces struct {
 	// Status says how good Names is: StateUnspecified or StateSyncing until
 	// they are known, StateForbidden for a user who may not list them.
 	Status realtime.Status
+}
+
+// KindName is a kind as an object says it.
+type KindName struct{ APIVersion, Kind string }
+
+// Found is what the cluster serves of a KindName. Without a GVR it is nothing, or
+// Err says why that is not known.
+type Found struct {
+	Kind
+	Err error
 }
 
 // Kind is a resource the API server serves.

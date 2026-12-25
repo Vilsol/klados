@@ -25,9 +25,8 @@ type TemplateScope struct {
 
 // ScopeTerms turns s into structured filter terms (FilterTerm.FIELD_LABEL
 // and FIELD_OWNER_UID), so a view table compiles no expression per object.
-// It refuses what the terms cannot say: a selector with in over more than
-// one value, or gt and lt; and names, since FIELD_NAME matches a substring.
-// Those need new FilterTerm fields.
+// It refuses what the terms cannot say: gt and lt; and names, since FIELD_NAME
+// matches a substring. Those need new FilterTerm fields.
 func ScopeTerms(s TemplateScope) ([]realtime.FilterTerm, error) {
 	var terms []realtime.FilterTerm
 	switch sel := s.LabelSelector.(type) {
@@ -58,10 +57,11 @@ func ScopeTerms(s TemplateScope) ([]realtime.FilterTerm, error) {
 					terms = append(terms, realtime.FilterTerm{Field: realtime.FilterLabel, Value: key + "=" + v, Negated: true})
 				}
 			case selection.In:
-				if len(vals) != 1 {
-					return nil, fmt.Errorf("labelSelector %q: %s in (...) with %d values has no filter term", sel, key, len(vals))
+				if len(vals) == 1 {
+					terms = append(terms, realtime.FilterTerm{Field: realtime.FilterLabel, Value: key + "=" + vals[0]})
+				} else {
+					terms = append(terms, realtime.FilterTerm{Field: realtime.FilterLabel, Key: key, Values: vals})
 				}
-				terms = append(terms, realtime.FilterTerm{Field: realtime.FilterLabel, Value: key + "=" + vals[0]})
 			default:
 				return nil, fmt.Errorf("labelSelector %q: %s %s has no filter term", sel, key, r.Operator())
 			}

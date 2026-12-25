@@ -3,6 +3,8 @@ package shell
 import (
 	"context"
 	"fmt"
+	"runtime/pprof"
+	"slices"
 	"strings"
 	"testing"
 
@@ -215,6 +217,11 @@ func TestShell_TheActiveContextGoes(t *testing.T) {
 	w.until("the list of clusters", func() bool { return w.Place() == Place{} })
 	testza.AssertContains(t, w.Notice(), "not in your kubeconfigs any more")
 	testza.AssertFalse(t, w.CanGoBack(), "its places are not there")
+	testenv.Eventually(t, "nobody follows its port-forwards", func() bool {
+		var b strings.Builder
+		_ = pprof.Lookup("goroutine").WriteTo(&b, 2)
+		return !strings.Contains(b.String(), "WatchForwards")
+	})
 	w.m.WriteKubeconfig(t, "a", "b")
 	w.until("its context", func() bool { return len(w.Snapshot().Contexts) == 2 })
 	testza.AssertTrue(t, w.CanGoBack())
@@ -307,7 +314,7 @@ func TestShell_ColumnsStayAsTheUserHasThem(t *testing.T) {
 	w.OpenCluster(w.id("a"))
 	w.rows(30)
 	table := w.List().Table
-	last := func(t *list.Table) string { return t.Columns()[len(t.Columns())-1].ID }
+	last := func(t *list.Table) string { return t.Layout().Shown[len(t.Layout().Shown)-1].ID }
 	table.ShowColumn("Node", false)
 	table.MoveColumn("Namespace", 100)
 	table.SortBy(list.NameID, false)
@@ -435,6 +442,14 @@ func TestSidebar(t *testing.T) {
 	rows := func() []SideRow { return b.Rows(snap) }
 	testza.AssertEqual(t, []string{"0 Overview", "0 Workloads", "1 Pods", "1 Jobs", "0 Config", "0 Custom Resources", "0 Helm Releases", "0 Event Stream", "0 Port Forwards"}, labels(rows()))
 	testza.AssertFalse(t, rows()[3].Available)
+	holds := func(at int) (kinds []string) {
+		for _, r := range rows()[at].Holds {
+			kinds = append(kinds, r.GVR)
+		}
+		return kinds
+	}
+	testza.AssertLen(t, holds(1), 0, "it is open")
+	testza.AssertTrue(t, slices.Contains(holds(5), "acme.cert-manager.io.v1.orders"), "deep in a closed group")
 
 	b.Reveal(snap, "acme.cert-manager.io.v1.orders")
 	testza.AssertEqual(t, []string{"0 Overview", "0 Workloads", "1 Pods", "1 Jobs", "0 Config", "0 Custom Resources", "1 cert-manager.io", "2 acme", "3 Order", "2 Certificate", "0 Helm Releases", "0 Event Stream", "0 Port Forwards"}, labels(rows()))

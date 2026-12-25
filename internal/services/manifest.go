@@ -11,14 +11,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
-	"reflect"
 	"slices"
 	"strings"
-	"sync"
 
-	"gopkg.in/yaml.v3"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -114,14 +110,12 @@ func (s *ResourceService) TryApply(contextName, gvr string, obj map[string]any) 
 	return t, err
 }
 
-// ApplyObject applies one object, on the server side as ApplyManifest does, and
-// returns it as it is then. If it would change fields that others manage, the
+// ApplyObject applies one object, on the server side, and returns it as it is then. If it would change fields that others manage, the
 // error is an *OthersError, unless the answer has the ticket of just that. The fields
 // that it leaves out are not in obj any more.
 func (s *ResourceService) ApplyObject(contextName, gvr string, obj map[string]any, answer ManifestAnswer) (map[string]any, error) {
-	return writeObject(s, contextName, applyingManifest, func(s *ResourceService, id string) (map[string]any, error) {
-		stored, _, err := s.applyAgreed(id, gvr, asStored(gvr, obj), answer)
-		return stored, err
+	return writeObject(s, contextName, "applying a manifest", func(s *ResourceService, id string) (map[string]any, error) {
+		return s.applyAgreed(id, gvr, asStored(gvr, obj), answer)
 	})
 }
 
@@ -131,9 +125,7 @@ const mostChanges = 5
 // ErrGone is of an object that would be made without the fields that were left out.
 var ErrGone = errors.New("it was deleted since klados asked, and is not made again without the fields that were left out; apply it again to make it with all of them")
 
-// applyAgreed is ApplyObject, which also says what it did, as in ApplyResult. Of the
-// answer it takes the ticket, and that fields were left out of obj.
-func (s *ResourceService) applyAgreed(id, gvr string, obj map[string]any, answer ManifestAnswer) (stored map[string]any, action string, err error) {
+func (s *ResourceService) applyAgreed(id, gvr string, obj map[string]any, answer ManifestAnswer) (stored map[string]any, err error) {
 	namespace, name := namesOf(obj)
 	apply := func(ctx context.Context, obj map[string]any, force bool, dryRun ...string) {
 		stored, err = s.engine.ServerSideApply(ctx, id, gvr, obj, metav1.PatchOptions{Force: &force, DryRun: dryRun})
@@ -145,9 +137,9 @@ func (s *ResourceService) applyAgreed(id, gvr string, obj map[string]any, answer
 		sent := obj
 		if len(answer.Left) > 0 {
 			if apierrors.IsNotFound(unread) {
-				return nil, "", ErrGone
+				return nil, ErrGone
 			} else if unread != nil {
-				return nil, "", fmt.Errorf("klados cannot tell whether it is still there, and does not make it without the fields that were left out: %w", unread)
+				return nil, fmt.Errorf("klados cannot tell whether it is still there, and does not make it without the fields that were left out: %w", unread)
 			}
 			// The API server makes no object for a request that has the uid of one.
 			sent = withMeta(obj, live, "uid")
@@ -160,7 +152,7 @@ func (s *ResourceService) applyAgreed(id, gvr string, obj map[string]any, answer
 		q := questionOf(gvr, live, obj, err)
 		switch {
 		case q != nil && q.Ticket != answer.Ticket:
-			return nil, "", q
+			return nil, q
 		case q != nil:
 			// Only over the version that was compared.
 			apply(s.ctx, withMeta(sent, live, "resourceVersion"), true)
@@ -171,23 +163,11 @@ func (s *ResourceService) applyAgreed(id, gvr string, obj map[string]any, answer
 			continue
 		}
 		if err != nil {
-			return nil, "", err
+			return nil, err
 		}
-		is := unstructured.Unstructured{Object: stored}
-		was := unstructured.Unstructured{Object: live}
-		switch {
-		case apierrors.IsNotFound(unread):
-			action = "created"
-		case unread != nil: // it may have been there
-			action = "applied"
-		case is.GetResourceVersion() != "" && is.GetResourceVersion() == was.GetResourceVersion():
-			action = "unchanged"
-		default:
-			action = "configured"
-		}
-		return stored, action, nil
+		return stored, nil
 	}
-	return nil, "", err
+	return nil, err
 }
 
 // asStored is obj with the stringData of a Secret in its data, where the API server
@@ -224,235 +204,34 @@ func withMeta(obj, live map[string]any, field string) map[string]any {
 	return obj
 }
 
-const applyingManifest = "applying a manifest"
-
-// ManifestResult is what became of the objects of a text, or what would.
-type ManifestResult struct {
-	// Sent is false if nothing was: it was a trial, or the user is to be asked first.
-	Sent    bool          `json:"sent"`
-	Objects []ApplyResult `json:"objects"`
-}
-
-// ApplyResult is that of one object. It was not applied if it has an
-// OthersError.
-type ApplyResult struct {
-	// Object is its place in the text, from 0.
-	Object    int    `json:"object"`
-	GVR       string `json:"gvr"`
-	Kind      string `json:"kind"`
-	Namespace string `json:"namespace"`
-	Name      string `json:"name"`
-	Action    string `json:"action"` // "created" | "configured" | "unchanged" | "applied"
-	Error     string `json:"error,omitempty"`
-	// Unsure: it was sent, and the answer did not come.
-	Unsure bool `json:"unsure,omitempty"`
-	// Untried is why the cluster was not asked what would become of it.
-	Untried string `json:"untried,omitempty"`
-	*OthersError
-}
-
 // ManifestAnswer is what the user said of an object with an OthersError.
 type ManifestAnswer struct {
-	// Object is its place in the text, from 0.
-	Object int
 	// Ticket is the one of the OthersError if its fields are to be taken over.
 	Ticket string
 	// Left are the fields that are left out of the object.
 	Left []string
-	// Done: it was dealt with before, and is not sent again.
-	Done bool
 }
 
-// ApplyManifest applies the objects of a text, one after another. It tries them
-// first: if some would change fields that others manage, and answers does not say
-// what to do, none is sent and the user is to be asked. An object that cannot be
-// tried, or that others changed since, may still have an OthersError when the rest
-// was sent.
-func (s *ResourceService) ApplyManifest(contextName, yamlContent string, answers ...ManifestAnswer) (ManifestResult, error) {
-	objects := objectsOf(yamlContent, answers)
-	tried, err := writeObject(s, contextName, applyingManifest, func(s *ResourceService, id string) ([]ApplyResult, error) {
-		return s.tryObjects(id, objects)
-	})
-	if err != nil || slices.ContainsFunc(tried, func(r ApplyResult) bool { return r.OthersError != nil }) {
-		return ManifestResult{Objects: tried}, err
-	}
-	out := ManifestResult{Sent: true, Objects: []ApplyResult{}}
-	for _, o := range objects {
-		out.Objects = append(out.Objects, s.send(contextName, *o))
-	}
-	return out, nil
-}
-
-// TryManifest is what ApplyManifest would do, which changes nothing.
-func (s *ResourceService) TryManifest(contextName, yamlContent string) (ManifestResult, error) {
-	tried, err := s.tryObjects(contextName, objectsOf(yamlContent, nil))
-	return ManifestResult{Objects: tried}, err
-}
-
-// manifestObject is an object of a text, with what is known of it by the text.
-type manifestObject struct {
-	ApplyResult
-	object map[string]any
-	answer ManifestAnswer
-}
-
-// objectsOf reads the objects of a text that are not done.
-func objectsOf(text string, answers []ManifestAnswer) (out []*manifestObject) {
-	decoder := yaml.NewDecoder(strings.NewReader(text))
-	for place := 0; ; place++ {
-		var doc yaml.Node
-		var raw map[string]any
-		err := decoder.Decode(&doc)
-		if err == nil {
-			asKubernetesReads(&doc)
-			err = doc.Decode(&raw)
-		}
-		if err == io.EOF {
-			return out
-		}
-		if err == nil && len(raw) == 0 {
-			place--
-			continue
-		}
-		var answer ManifestAnswer
-		if i := slices.IndexFunc(answers, func(a ManifestAnswer) bool { return a.Object == place }); i >= 0 {
-			answer = answers[i]
-		}
-		_, badType := err.(*yaml.TypeError)
-		if !answer.Done {
-			u := unstructured.Unstructured{Object: raw}
-			o := &manifestObject{ApplyResult: ApplyResult{Object: place, Kind: u.GetKind(), Namespace: u.GetNamespace(), Name: u.GetName()}, object: raw, answer: answer}
-			switch {
-			case err != nil:
-				o.Error = fmt.Sprintf("decode YAML: %v", err)
-			case u.GetAPIVersion() == "" || o.Kind == "":
-				o.Error = "missing apiVersion or kind"
-			}
-			out = append(out, o)
-		}
-		if err != nil && !badType {
-			return out
-		}
-	}
-}
-
-func (s *ResourceService) kindsOf(id string) (kindResolver, error) {
-	conn, err := s.appService.ClusterManager().GetConnection(id)
+// FindKind finds the resource of a kind in any version that is served, not only in
+// the preferred one. gvr is "" if there is none.
+func (s *ResourceService) FindKind(contextName, apiVersion, kind string) (gvr string, namespaced bool, err error) {
+	conn, err := s.appService.ClusterManager().GetConnection(contextName)
 	if err != nil {
-		return kindResolver{}, err
+		return "", false, err
 	}
-	return kindResolver{disc: conn.Discovery, known: map[string]*metav1.APIResourceList{}}, nil
-}
-
-// find finds the kind of an object, and makes of it what is sent.
-func (k kindResolver) find(o *manifestObject) error {
-	gvr, namespaced, err := k.resolve((&unstructured.Unstructured{Object: o.object}).GetAPIVersion(), o.Kind)
-	switch {
-	case err != nil:
-		return err
-	case !namespaced:
-		o.Namespace = ""
-		unstructured.RemoveNestedField(o.object, "metadata", "namespace")
-	case o.Namespace == "":
-		return fmt.Errorf("%s %s has no metadata.namespace", o.Kind, o.Name)
-	}
-	if o.object, err = Without(gvr, o.object, o.answer.Left); err != nil {
-		return err
-	}
-	o.GVR = gvr
-	return nil
-}
-
-// triedAtOnce is how many objects of a text are tried at a time.
-const triedAtOnce = 4
-
-// tryObjects says what would become of each.
-func (s *ResourceService) tryObjects(id string, objects []*manifestObject) ([]ApplyResult, error) {
-	kinds, err := s.kindsOf(id)
-	if err != nil {
-		return nil, err
-	}
-	made := map[string]bool{} // the namespaces that the text has
-	out := make([]ApplyResult, len(objects))
-	for i, o := range objects {
-		if out[i] = o.ApplyResult; o.Error != "" {
-			continue
-		}
-		if err := kinds.find(o); err != nil {
-			out[i].Error = err.Error()
-		} else {
-			out[i] = o.ApplyResult
-		}
-		made[o.Name] = made[o.Name] || o.GVR == "core.v1.namespaces"
-	}
-	var trials sync.WaitGroup
-	slots := make(chan struct{}, triedAtOnce)
-	for i, o := range objects {
-		if out[i].Error == "" {
-			trials.Go(func() {
-				slots <- struct{}{}
-				defer func() { <-slots }()
-				s.try(id, o, made[o.Namespace], &out[i])
-			})
-		}
-	}
-	trials.Wait()
-	return out, nil
-}
-
-func (s *ResourceService) try(id string, o *manifestObject, withNamespace bool, out *ApplyResult) {
-	t, err := s.TryApply(id, o.GVR, o.object)
-	untried, is := errors.AsType[*UntriedError](err)
-	switch {
-	case (err == nil || is) && t.Live == nil && len(o.answer.Left) > 0:
-		out.Error = ErrGone.Error()
-	case is:
-		out.Untried = untried.Why
-	case withNamespace && apierrors.IsNotFound(err):
-		out.Untried = "its namespace is made with it"
-	case err != nil:
-		out.Error = err.Error()
-	case t.Ticket != "" && t.Ticket != o.answer.Ticket:
-		out.OthersError = &OthersError{Conflicts: t.Conflicts, Ticket: t.Ticket}
-	case t.Live == nil:
-		out.Action = "created"
-	case reflect.DeepEqual(Settings(t.Live), Settings(t.Result)):
-		out.Action = "unchanged"
-	default:
-		out.Action = "configured"
-	}
-}
-
-// send is a request of its own for each object, so that it is known of each what
-// became of it when the cluster goes away, or turns read-only, between them.
-func (s *ResourceService) send(contextName string, o manifestObject) ApplyResult {
-	if o.Error != "" {
-		return o.ApplyResult
-	}
-	out, err := writeObject(s, contextName, applyingManifest, func(s *ResourceService, id string) (_ ApplyResult, err error) {
-		o := o // it may go on after the answer
-		if o.GVR == "" {
-			// Its kind may be there by now, with an object before it.
-			var kinds kindResolver
-			if kinds, err = s.kindsOf(id); err == nil {
-				err = kinds.find(&o)
-			}
-		}
-		if err == nil {
-			_, o.Action, err = s.applyAgreed(id, o.GVR, o.object, o.answer)
-		}
-		return o.ApplyResult, err
-	})
-	if out.Kind == "" {
-		out = o.ApplyResult
-	}
-	if others, is := errors.AsType[*OthersError](err); is {
-		out.OthersError = others
+	list, err := conn.Discovery.ServerResourcesForGroupVersion(apiVersion)
+	if apierrors.IsNotFound(err) {
+		return "", false, nil
 	} else if err != nil {
-		_, out.Unsure = errors.AsType[*cluster.UncertainWriteError](err)
-		out.Error = err.Error()
+		return "", false, fmt.Errorf("reading the kinds of %s: %w", apiVersion, err)
 	}
-	return out
+	for _, r := range list.APIResources {
+		if r.Kind == kind && !strings.Contains(r.Name, "/") {
+			gvr, err = resource.GVRStringFromAPIResource(apiVersion, r.Name)
+			return gvr, r.Namespaced, err
+		}
+	}
+	return "", false, nil
 }
 
 // Settings are an object without what the cluster writes in it.

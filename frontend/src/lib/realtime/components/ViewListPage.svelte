@@ -62,7 +62,10 @@
 
   let selected = $state.raw<Selection | null>(null);
   let drawerHost = $state<HTMLDivElement | undefined>();
+  let drawerWidth = $state(0);
   const pointing = new Pointing();
+  // The tab that the user chose in the drawer, by kind: the next object of it opens there, too.
+  let tabs = $state<Record<string, string>>({});
   const selectedDescriptor = $derived(selected && registryLoaded() ? descriptorRegistry.get(selected.gvr) : descriptor);
 
   // The watched object, only while it is the selected one: a late state of an earlier selection never shows.
@@ -232,29 +235,33 @@
   {#if descriptor}<ColumnsOfPlugin {descriptor} />{/if}
   <div class="flex-1 overflow-hidden relative" bind:this={drawerHost} {@attach pointing.over}>
     {#if descriptor}
-      {#key `${ctxName}/${gvr}`}
-        <ViewList
-          {client}
-          contextName={ctxName}
-          {gvr}
-          namespaces={selectedNamespaces}
-          clusterScoped={descriptor.clusterScoped ?? false}
-          selectedUid={selected?.gvr === gvr ? (objectStore.uid || null) : null}
-          onselect={(_row, _fetchObject, preview) => choose(gvr, preview, "row")}
-          onopenowner={openOwnerDrawer}
-          onopenresource={openResourceDrawer}
-          {sparklineGvrs}
-          {sparklineData}
-          {sparklineColumns}
-          onSparklineToggle={(cols) => { sparklineColumns = cols; if (cols.length === 0) sparklineData = {} }}
-        />
-      {/key}
+      <!-- The list ends where the drawer begins, so that its columns can use what room there is. -->
+      <div class="h-full min-w-md" style:width={selected && drawerWidth ? `calc(100% - ${drawerWidth}px)` : undefined}>
+        {#key `${ctxName}/${gvr}`}
+          <ViewList
+            {client}
+            contextName={ctxName}
+            {gvr}
+            namespaces={selectedNamespaces}
+            clusterScoped={descriptor.clusterScoped ?? false}
+            selectedUid={selected?.gvr === gvr ? (objectStore.uid || null) : null}
+            onselect={(_row, _fetchObject, preview) => choose(gvr, preview, "row")}
+            onopenowner={openOwnerDrawer}
+            onopenresource={openResourceDrawer}
+            {sparklineGvrs}
+            {sparklineData}
+            {sparklineColumns}
+            onSparklineToggle={(cols) => { sparklineColumns = cols; if (cols.length === 0) sparklineData = {} }}
+          />
+        {/key}
+      </div>
 
       {#if selected && placeholder}
         <DetailDrawer
           item={shown ?? placeholder}
           {ctxName}
           gvr={selected.gvr}
+          onwidth={(px) => { drawerWidth = px }}
           onclose={() => select(null)}
           onFetchResource={async () => shown ?? null}
         >
@@ -268,9 +275,10 @@
                 gvr={selected.gvr}
                 onopenresource={openResourceDrawer}
                 preview={selected.preview}
+                bind:tab={() => tabs[selected?.gvr ?? ""], (tab) => { if (selected) tabs[selected.gvr] = tab ?? "" }}
               />
             {:else if selected}
-              <LiveDetailPreview kind={selectedDescriptor?.kind ?? ""} preview={selected.preview} />
+              <LiveDetailPreview kind={selectedDescriptor?.kind ?? ""} preview={selected.preview} elsewhere={(tabs[selected.gvr] ?? "overview") !== "overview"} />
             {/if}
           {/snippet}
         </DetailDrawer>

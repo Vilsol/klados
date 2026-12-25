@@ -1,37 +1,21 @@
-import {describe, it, expect, vi} from "vitest";
+import {afterEach, beforeEach, describe, it, expect, vi} from "vitest";
 import {render, screen, waitFor, fireEvent, within} from "@testing-library/svelte";
-import {tick} from "svelte";
-
-vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
-  ApplyManifest: vi.fn().mockResolvedValue({
-    sent: true,
-    objects: [
-      {object: 0, gvr: "core.v1.configmaps", kind: "ConfigMap", namespace: "default", name: "my-cm", action: "created"},
-      {object: 1, gvr: "apps.v1.deployments", kind: "Deployment", namespace: "default", name: "my-app", action: "configured"},
-    ],
-  }),
-  TryManifest: vi.fn(),
-}));
+import {flushSync, tick} from "svelte";
 
 vi.mock("$lib/stores/capabilities.svelte.js", () => ({
   capabilitiesStore: {nativeDialogs: true, osWindows: true, portForwarding: true, mode: "desktop", loaded: true},
 }));
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/appservice.js", () => ({
-  BrowseManifestFile: vi.fn().mockResolvedValue("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: file-cm\n"),
+  BrowseManifestFile: vi.fn().mockResolvedValue("kind: FromAFile\n"),
   LogFrontend: vi.fn().mockResolvedValue(undefined),
   GetCapabilities: vi.fn().mockResolvedValue({nativeDialogs: true, osWindows: true, portForwarding: true, mode: "desktop"}),
 }));
 
-vi.mock("$lib/stores/notification.svelte", () => ({
-  notificationStore: {push: vi.fn()},
-}));
-
 import ApplyManifestDialog from "$lib/components/ApplyManifestDialog.svelte";
-import {ApplyManifest, TryManifest} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
-import {notificationStore} from "$lib/stores/notification.svelte";
+import {LogsSocket as Socket} from "$lib/logs/__tests__/socket";
+import type {DraftItem, DraftPage} from "$lib/manifest/draft.svelte";
 import {fireShortcutAction} from "$lib/stores/shortcutActions";
-import {flushSync} from "svelte";
 import "$lib/utils/leave-guard";
 import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
 
@@ -39,291 +23,192 @@ const listed = [
   {id: "test-ctx", name: "prod", displayName: "prod · a.yaml"},
   {id: "twin-ctx", name: "prod", displayName: "prod · b.yaml"},
 ] as unknown as KubeContext[];
-clusterStore.contexts = listed;
 
-function pressConfirm() {
-  fireShortcutAction("confirmDialog");
-  flushSync();
-}
-
+const YAML = "kind: ConfigMap\n---\nkind: Deployment\n";
 const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
-
-const APPLY_REGEX = /Apply/i;
+const button = (name: string | RegExp) => screen.queryByRole("button", {name}) as HTMLButtonElement;
+const title = () => screen.queryByRole("heading", {name: /^Apply Manifest to prod · a\.yaml/});
+const said = () => Socket.last.sent.filter((m) => m.type !== "taken" && m.type !== "show").slice(1);
 
 /** Whether the page would close without a question. */
 const closes = () => window.dispatchEvent(new Event("beforeunload", {cancelable: true}));
 
+async function paste(text: string) {
+  Object.defineProperty(navigator, "clipboard", {value: {readText: async () => text}, writable: true, configurable: true});
+  await fireEvent.click(screen.getByText("Paste from Clipboard"));
+  await waitFor(() => expect(button("Check").disabled).toBe(!text));
+}
+
+const answers = (chosen: number) =>
+  ["Leave the object out", "Leave those fields out", "Take them over"].map((label, choice) => ({choice, label, then: `then ${choice}`, chosen: choice === chosen}));
+const web: DraftItem = {id: 1, title: "Deployment shop/web", says: "is left out", sign: "!", tone: "warn", line: 3, asked: true, answers: answers(0)};
+const cm: DraftItem = {id: 0, title: "ConfigMap shop/cm", says: "would be created", sign: "+", tone: "ok", line: 1};
+const asking: DraftPage = {stage: "asking", title: "Apply 1 object to prod?", summary: "1 new, 1 left out", send: "Apply 1 object"};
+
+let seq = 0;
+function says(message: object) {
+  Socket.last.say({seq: ++seq, ...message});
+  flushSync();
+}
+
+async function checked(page: DraftPage = asking, items = [web, cm]) {
+  render(ApplyManifestDialog, {props: {open: true, ctxName: "test-ctx"}});
+  await tick();
+  await paste(YAML);
+  await fireEvent.click(button("Check"));
+  await settle();
+  says({page, order: items.map((i) => i.id), items});
+}
+
 describe("ApplyManifestDialog", () => {
-  it("renders Open File and Paste from Clipboard buttons when open", async () => {
-    render(ApplyManifestDialog, {props: {open: true, ctxName: "test-ctx"}});
-    await tick();
-    expect(screen.getByText("Open File…")).toBeTruthy();
-    expect(screen.getByText("Paste from Clipboard")).toBeTruthy();
+  beforeEach(() => {
+    vi.stubGlobal("WebSocket", Socket);
+    Socket.all = [];
+    seq = 0;
+    clusterStore.contexts = listed;
+    clusterStore.activeContext = "test-ctx";
+    clusterStore.selectedNamespaces = {"test-ctx": ["shop"], "twin-ctx": ["bank"]};
   });
+  afterEach(() => vi.unstubAllGlobals());
 
-  it("Apply button is disabled when editor is empty", async () => {
+  it("checks a text by Ctrl+Enter or the button, once, and says where objects without a namespace go", async () => {
     render(ApplyManifestDialog, {props: {open: true, ctxName: "test-ctx"}});
     await tick();
-    await waitFor(() => {
-      const btn = screen.getByRole("button", {name: APPLY_REGEX});
-      expect(btn).toBeTruthy();
-      expect((btn as HTMLButtonElement).disabled).toBe(true);
-    });
-  });
-
-  it("shows results section after Apply is clicked", async () => {
-    render(ApplyManifestDialog, {props: {open: true, ctxName: "test-ctx"}});
-    await tick();
-
-    // Simulate paste from clipboard
-    Object.defineProperty(navigator, "clipboard", {
-      value: {readText: vi.fn().mockResolvedValue("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n")},
-      writable: true,
-      configurable: true,
-    });
-    const pasteBtn = screen.getByText("Paste from Clipboard");
-    await fireEvent.click(pasteBtn);
-    await tick();
-
-    // Find and click Apply button when enabled
-    await waitFor(async () => {
-      const btns = screen.getAllByRole("button");
-      const applyBtn = btns.find((b) => b.textContent?.includes("Apply") && !(b as HTMLButtonElement).disabled);
-      if (!applyBtn) {
-        throw new Error("Apply button not enabled yet");
-      }
-      await fireEvent.click(applyBtn);
-    });
-
-    await waitFor(() => {
-      expect(screen.getByText("created")).toBeTruthy();
-    });
-  });
-
-  it("shows Cancel button", async () => {
-    render(ApplyManifestDialog, {props: {open: true, ctxName: "test-ctx"}});
-    await tick();
-    expect(screen.getByText("Cancel")).toBeTruthy();
-  });
-
-  it("applies once per Ctrl+Enter press", async () => {
-    vi.mocked(ApplyManifest).mockClear();
-    render(ApplyManifestDialog, {props: {open: true, ctxName: "test-ctx"}});
-    await tick();
-
-    Object.defineProperty(navigator, "clipboard", {
-      value: {readText: vi.fn().mockResolvedValue("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n")},
-      writable: true,
-      configurable: true,
-    });
-    await fireEvent.click(screen.getByText("Paste from Clipboard"));
-    await waitFor(() => {
-      const applyBtn = screen.getAllByRole("button").find((b) => b.textContent?.trim().startsWith("Apply"));
-      expect((applyBtn as HTMLButtonElement).disabled).toBe(false);
-    });
-
-    pressConfirm();
-    await waitFor(() => expect(screen.getByText("created")).toBeTruthy());
+    expect(title()).toBeTruthy();
+    expect(button("Check").disabled).toBe(true);
+    expect(button(/^Apply/)).toBeNull();
+    expect(screen.getByText("shop")).toBeTruthy();
+    await paste(YAML);
+    fireShortcutAction("confirmDialog");
+    fireShortcutAction("confirmDialog");
     await settle();
-    expect(ApplyManifest).toHaveBeenCalledTimes(1);
-
-    pressConfirm();
-    await settle();
-    expect(ApplyManifest).toHaveBeenCalledTimes(2);
+    expect(Socket.all).toHaveLength(1);
+    expect(Socket.last.url).toMatch(/\/ws\/manifest$/);
+    expect(Socket.last.sent).toEqual([{context: "test-ctx", namespace: "shop", text: YAML}]);
   });
 
-  it("names the cluster it applies to in its title", async () => {
+  it("takes the namespace that is chosen in its own cluster, and default where that is not one", async () => {
+    clusterStore.activeContext = "twin-ctx";
     render(ApplyManifestDialog, {props: {open: true, ctxName: "test-ctx"}});
-    await tick();
-    expect(screen.getByRole("heading", {name: /^Apply Manifest to prod · a\.yaml/})).toBeTruthy();
+    expect(screen.getByText("shop")).toBeTruthy();
+    clusterStore.selectedNamespaces = {"test-ctx": ["shop", "bank"]};
+    flushSync();
+    expect(screen.getByText("default")).toBeTruthy();
+    clusterStore.selectedNamespaces = {};
+    flushSync();
+    expect(screen.getByText("default")).toBeTruthy();
   });
 
-  it("refuses to apply once its cluster left the list, by button and by Ctrl+Enter", async () => {
-    vi.mocked(ApplyManifest).mockClear();
+  it("refuses once its cluster left the list, by button and by Ctrl+Enter", async () => {
     render(ApplyManifestDialog, {props: {open: true, ctxName: "test-ctx"}});
-    await tick();
-    Object.defineProperty(navigator, "clipboard", {
-      value: {readText: vi.fn().mockResolvedValue("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n")},
-      writable: true,
-      configurable: true,
-    });
-    await fireEvent.click(screen.getByText("Paste from Clipboard"));
-    const applyButton = () => screen.getAllByRole("button").find((b) => b.textContent?.trim().startsWith("Apply")) as HTMLButtonElement;
-    await waitFor(() => expect(applyButton().disabled).toBe(false));
-
+    await paste(YAML);
     clusterStore.contexts = listed.filter((c) => c.id !== "test-ctx");
     flushSync();
     expect(screen.getByText("This cluster is no longer listed")).toBeTruthy();
-    expect(applyButton().disabled).toBe(true);
-    pressConfirm();
-    await fireEvent.click(applyButton());
+    expect(button("Check").disabled).toBe(true);
+    fireShortcutAction("confirmDialog");
     await settle();
-    expect(ApplyManifest).not.toHaveBeenCalled();
-    clusterStore.contexts = listed;
+    expect(Socket.all).toHaveLength(0);
   });
 
-  describe("with something in it", () => {
-    const button = () => screen.getAllByRole("button").find((b) => b.textContent?.trim().startsWith("Apply")) as HTMLButtonElement;
-    const title = () => screen.queryByRole("heading", {name: /^Apply Manifest/});
-    async function paste(text: string) {
-      Object.defineProperty(navigator, "clipboard", {value: {readText: async () => text}, writable: true, configurable: true});
-      await fireEvent.click(screen.getByText("Paste from Clipboard"));
-      await waitFor(() => expect(button().textContent).toContain("("));
-    }
+  it("shows what would change, and sends what the last message showed", async () => {
+    await checked();
+    const list = screen.getByRole("listbox", {name: "Objects"});
+    expect(within(list).getAllByRole("option").map((o) => o.textContent?.replace(/\s+/g, " ").trim())).toEqual(["! Deployment shop/web is left out", "+ ConfigMap shop/cm would be created"]);
+    // The one with a question is at hand.
+    expect(within(list).getByRole("option", {selected: true}).textContent).toContain("Deployment");
+    says({shown: {id: 1, fields: [{field: "spec.replicas", manager: "autoscaler", from: "5", to: "2"}, {field: "data.password", manager: "vault", why: "They differ. The values are not shown."}]}});
+    const table = screen.getByRole("table", {name: "Fields of Deployment shop/web that others manage"});
+    expect(within(table).getAllByRole("cell").map((c) => c.textContent?.trim())).toEqual(["autoscaler", "5", "2", "vault", "They differ. The values are not shown."]);
 
-    it("asks before it is closed, and not once all of it is applied", async () => {
-      const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
-      render(ApplyManifestDialog, {props: {open: true, ctxName: "test-ctx"}});
-      await paste("# of the shop\nkind: ConfigMap\n---\n# nothing\n---\nkind: Secret\n");
-      expect(button().textContent).toContain("2");
-      await fireEvent.click(screen.getByText("Cancel"));
-      await settle();
-      expect([ask.mock.calls.length, !!title(), closes()]).toEqual([1, true, false]);
+    await fireEvent.keyDown(list, {key: "ArrowDown"});
+    expect(Socket.last.sent.at(-1)).toEqual({type: "show", id: 0});
+    says({shown: {id: 0, diff: "+ kind: ConfigMap\n@ 3 lines that stay the same\n- old: x"}});
+    expect(screen.getByLabelText("Changes of ConfigMap shop/cm").textContent).toContain("+ kind: ConfigMap");
+    fireShortcutAction("confirmDialog");
+    await settle();
+    expect([Socket.all.length, said()]).toEqual([1, []]);
 
-      vi.mocked(ApplyManifest).mockResolvedValueOnce({sent: true, objects: [{object: 0, gvr: "v1", kind: "X", namespace: "", name: "x", action: "created"}]});
-      await fireEvent.click(button());
-      await screen.findByText("created");
-      expect(closes()).toBe(true);
-      await fireEvent.click(screen.getByText("Cancel"));
-      await waitFor(() => expect(title()).toBeNull());
-      expect(ask).toHaveBeenCalledOnce();
-      ask.mockRestore();
-    });
+    await fireEvent.click(button("Apply 1 object"));
+    expect(said()).toEqual([{type: "send", seq: 3}]);
+    says({page: {...asking, stage: "sending", title: "Apply 2 objects: on the way", send: undefined}});
+    await fireEvent.click(button("Stop"));
+    expect(said().at(-1)).toEqual({type: "stop"});
+  });
 
-    it("applies nothing to a cluster that is read-only, and says so before the click", async () => {
-      vi.mocked(ApplyManifest).mockClear();
-      clusterStore.isReadOnly = true;
-      render(ApplyManifestDialog, {props: {open: true, ctxName: "test-ctx"}});
-      await paste("kind: ConfigMap");
-      expect(button().disabled).toBe(true);
-      expect(screen.getByText("Read-only: nothing is applied")).toBeTruthy();
-      pressConfirm();
-      await settle();
-      expect(ApplyManifest).not.toHaveBeenCalled();
-      clusterStore.isReadOnly = false;
-    });
+  it("answers for one object, or for all that are asked about", async () => {
+    const other = {...web, id: 2, title: "Deployment shop/api", says: "is left out too"};
+    await checked(asking, [web, other, cm]);
+    says({all: answers(0)});
+    await fireEvent.click(within(screen.getByRole("group", {name: "Deployment shop/web"})).getByRole("button", {name: "Take them over"}));
+    await fireEvent.click(within(screen.getByRole("group", {name: "All 2 objects"})).getByRole("button", {name: "Leave those fields out"}));
+    expect(said()).toEqual([{type: "choose", choice: 2, ids: [1]}, {type: "choose", choice: 1, ids: [1, 2]}]);
+    says({items: [{...web, says: "would be changed", answers: answers(2)}], all: null});
+    expect(within(screen.getByRole("group", {name: "Deployment shop/web"})).getByRole("button", {pressed: true}).textContent).toBe("Take them over");
+    expect(screen.queryByRole("group", {name: "All 2 objects"})).toBeNull();
+  });
 
-    describe("and fields that others manage", () => {
-      const replicas = {field: "spec.replicas", manager: "autoscaler", from: "5", to: "2"};
-      const web = {object: 1, gvr: "apps.v1.deployments", kind: "Deployment", namespace: "shop", name: "web", action: ""};
-      const cm = {object: 0, gvr: "core.v1.configmaps", kind: "ConfigMap", namespace: "shop", name: "cm", action: "created"};
-      const asks = {sent: false, objects: [cm, {...web, conflicts: [replicas], ticket: "t1"}]};
-      const question = () => screen.findByRole("alertdialog", {name: "Take over fields that others manage?"});
-      const YAML = "kind: ConfigMap\n---\nkind: Deployment\n";
+  it("says why nothing can be sent", async () => {
+    await checked({...asking, off: "cluster prod is read-only in your settings", why: "Nothing can be sent: cluster prod is read-only in your settings."});
+    expect(button("Apply 1 object").disabled).toBe(true);
+    expect(screen.getByText("Nothing can be sent: cluster prod is read-only in your settings.")).toBeTruthy();
+  });
 
-      async function askedAbout(...answers: object[]) {
-        vi.mocked(ApplyManifest).mockClear();
-        for (const a of answers) {
-          vi.mocked(ApplyManifest).mockResolvedValueOnce(a);
-        }
-        render(ApplyManifestDialog, {props: {open: true, ctxName: "test-ctx"}});
-        await paste(YAML);
-        await fireEvent.click(button());
-        return question();
-      }
+  it("goes back to the text with what is wrong with it", async () => {
+    await checked({stage: "writing", title: "", summary: "", trouble: "This cannot be read: line 3: no"}, []);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("This cannot be read: line 3: no"));
+    expect(button("Check").disabled).toBe(false);
+    await fireEvent.click(button("Check"));
+    await settle();
+    expect([Socket.all.length, screen.queryByRole("alert")]).toEqual([2, null]);
+    expect(Socket.last.sent[0].text).toBe(YAML);
+  });
 
-      it("shows whose they are, with the values, and applies nothing by itself or by Ctrl+Enter", async () => {
-        const q = await askedAbout(asks);
-        const row = within(q).getByRole("row", {name: /spec\.replicas/});
-        expect(within(row).getAllByRole("cell").map((c) => c.textContent?.trim())).toEqual(["autoscaler", "5", "2"]);
-        expect(within(q).getByRole("table", {name: "Fields of Deployment shop/web that others manage"})).toBeTruthy();
-        expect(document.getElementById(q.getAttribute("aria-describedby") as string)?.textContent).toContain("would change 1 field of 1 object that others manage");
-        await waitFor(() => expect(document.activeElement).toBe(within(q).getByRole("button", {name: "Cancel"})));
-        pressConfirm();
-        await settle();
-        expect(ApplyManifest).toHaveBeenCalledTimes(1);
-      });
+  it("tells a connection that broke before anything was sent from one that broke after it", async () => {
+    await checked();
+    Socket.last.drop();
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("The connection to klados broke. Nothing was sent."));
+    await fireEvent.click(button("Check"));
+    await settle();
+    says({page: asking, order: [0], items: [cm]});
+    await fireEvent.click(button("Apply 1 object"));
+    Socket.last.drop();
+    flushSync();
+    expect(screen.getByRole("alert").textContent).toContain("it is not known what became of the rest");
+    expect(button(/^Apply/)).toBeNull();
+    await fireEvent.click(button("Back to the text"));
+    expect(button("Check").disabled).toBe(false);
+  });
 
-      it.each([
-        ["Take them over", {object: 1, ticket: "t1"}],
-        ["Leave those fields out", {object: 1, left: ["spec.replicas"]}],
-      ])("%s", async (name, answer) => {
-        const q = await askedAbout(asks, {sent: true, objects: [cm, {...web, action: "configured"}]});
-        await fireEvent.click(within(q).getByRole("button", {name}));
-        await screen.findByText("1 created, 1 configured.");
-        expect(ApplyManifest).toHaveBeenLastCalledWith("test-ctx", YAML, [{object: 0}, answer]);
-        const ask = vi.spyOn(window, "confirm");
-        await fireEvent.click(screen.getByText("Cancel"));
-        await waitFor(() => expect(title()).toBeNull());
-        expect(ask).not.toHaveBeenCalled();
-        ask.mockRestore();
-      });
+  it("asks before it is closed, and not once all of it was applied", async () => {
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await checked();
+    await fireEvent.click(button("Cancel"));
+    await settle();
+    expect([ask.mock.calls.length, !!title(), closes()]).toEqual([1, true, false]);
 
-      it("goes back to the text when it is cancelled, and says that nothing was applied", async () => {
-        const q = await askedAbout(asks);
-        await fireEvent.keyDown(q, {key: "Escape"});
-        await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-        expect(title()).toBeTruthy();
-        expect(screen.getByText("Nothing was applied.")).toBeTruthy();
-        expect(screen.getByText("would be created")).toBeTruthy();
-        expect(ApplyManifest).toHaveBeenCalledTimes(1);
-        const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
-        await fireEvent.click(screen.getByText("Cancel"));
-        expect(ask).toHaveBeenCalledOnce();
-        ask.mockRestore();
-      });
+    await fireEvent.click(button("Apply 1 object"));
+    says({page: {...asking, stage: "sending"}});
+    await fireEvent.keyDown(document.activeElement ?? document.body, {key: "Escape"});
+    await waitFor(() => expect(ask.mock.lastCall?.[0]).toContain("Objects are on their way to prod · a.yaml."));
+    expect(title()).toBeTruthy();
 
-      it("says what was applied when one of them was changed meanwhile, and does not send the rest again", async () => {
-        const late = {sent: true, objects: [cm, {...web, conflicts: [{...replicas, from: "6"}], ticket: "t2"}]};
-        let q = await askedAbout(asks, late, {sent: true, objects: [{...web, action: "configured"}]});
-        await fireEvent.click(within(q).getByRole("button", {name: "Take them over"}));
-        await waitFor(() => expect(ApplyManifest).toHaveBeenCalledTimes(2));
-        q = await question();
-        await waitFor(() => expect(q.textContent).toContain("So far: 1 created, 1 not applied."));
-        await fireEvent.click(within(q).getByRole("button", {name: "Take them over"}));
-        await screen.findByText("1 created, 1 configured.");
-        expect(ApplyManifest).toHaveBeenLastCalledWith("test-ctx", YAML, [{object: 0, done: true}, {object: 1, ticket: "t2"}]);
-      });
+    says({page: {stage: "done", title: "Applied in prod", summary: "2 created", complete: true}});
+    expect(closes()).toBe(true);
+    ask.mockClear();
+    await fireEvent.click(button("Close"));
+    await waitFor(() => expect(title()).toBeNull());
+    expect(ask).not.toHaveBeenCalled();
+    ask.mockRestore();
+  });
 
-      it("shows no value of a Secret", async () => {
-        const q = await askedAbout({sent: false, objects: [{...web, kind: "Secret", conflicts: [{field: "data.password", manager: "vault", hidden: true}], ticket: "t"}]});
-        expect(within(q).getByText("They differ. The values are not shown.")).toBeTruthy();
-      });
-
-      it("says what can be done with a field that only another version of the kind has", async () => {
-        const q = await askedAbout({sent: false, objects: [{...web, conflicts: [{field: "spec.targetCPUUtilizationPercentage", manager: "ops", hidden: true, unnamed: true}], ticket: "t"}]});
-        const row = within(q).getByRole("row", {name: /spec\.targetCPU/});
-        expect(row.textContent).toContain("it can be taken over, and not left out. To leave it as it is, cancel, and remove");
-      });
-
-      it("takes nothing over once the cluster is read-only", async () => {
-        const q = await askedAbout(asks);
-        clusterStore.isReadOnly = true;
-        await waitFor(() => expect((within(q).getByRole("button", {name: "Take them over"}) as HTMLButtonElement).disabled).toBe(true));
-        expect((within(q).getByRole("button", {name: "Leave those fields out"}) as HTMLButtonElement).disabled).toBe(true);
-        expect(within(q).getByText("Read-only: nothing is applied")).toBeTruthy();
-        clusterStore.isReadOnly = false;
-      });
-
-      it("only checks on a cluster that is read-only", async () => {
-        vi.mocked(ApplyManifest).mockClear();
-        vi.mocked(TryManifest).mockResolvedValueOnce(asks);
-        clusterStore.isReadOnly = true;
-        render(ApplyManifestDialog, {props: {open: true, ctxName: "test-ctx"}});
-        await paste(YAML);
-        await fireEvent.click(screen.getByRole("button", {name: "Check"}));
-        await screen.findByText("This is what would happen. Nothing was applied.");
-        expect(screen.getByText("would be created")).toBeTruthy();
-        expect(screen.getByRole("table", {name: "Fields of Deployment web that others manage"})).toBeTruthy();
-        expect(screen.queryByRole("alertdialog")).toBeNull();
-        expect(ApplyManifest).not.toHaveBeenCalled();
-        clusterStore.isReadOnly = false;
-      });
-
-      it("asks nothing once the dialog is closed", async () => {
-        const ask = vi.spyOn(window, "confirm").mockReturnValue(true);
-        let answer: (r: object) => void = () => {};
-        vi.mocked(ApplyManifest).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
-        render(ApplyManifestDialog, {props: {open: true, ctxName: "test-ctx"}});
-        await paste(YAML);
-        await fireEvent.click(button());
-        await fireEvent.click(screen.getByText("Cancel"));
-        await waitFor(() => expect(title()).toBeNull());
-        answer(asks);
-        await waitFor(() => expect(notificationStore.push).toHaveBeenCalledWith("Apply to prod · a.yaml: Nothing was applied.", "info"));
-        expect(screen.queryByRole("alertdialog")).toBeNull();
-        ask.mockRestore();
-      });
-    });
+  it("asks still where something was refused, though it came from a file", async () => {
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(true);
+    await checked({stage: "done", title: "Not all of it was done in prod", summary: "1 created, 1 failed"});
+    await fireEvent.click(button("Close"));
+    await waitFor(() => expect(title()).toBeNull());
+    expect(ask).toHaveBeenCalledOnce();
+    expect(Socket.last.readyState).toBe(3);
+    ask.mockRestore();
   });
 });

@@ -3,6 +3,8 @@ package celenv
 import (
 	"github.com/google/cel-go/common/types"
 	"github.com/google/cel-go/common/types/ref"
+
+	"github.com/Vilsol/klados/internal/tone"
 )
 
 var (
@@ -43,7 +45,7 @@ func computeHealth(status map[string]any) (level, reason string) {
 		}
 	}
 	conditions, _ := status["conditions"].([]any)
-	var negativeTrue, positiveFalse, positiveTrue, progressingTrue bool
+	var negativeTrue, positiveFalse, positiveTrue, progressingTrue, rolling bool
 	for _, raw := range conditions {
 		c, ok := raw.(map[string]any)
 		if !ok {
@@ -58,10 +60,13 @@ func computeHealth(status map[string]any) (level, reason string) {
 		positiveFalse = positiveFalse || (positiveConditions[typ] && st == "False")
 		positiveTrue = positiveTrue || (positiveConditions[typ] && st == "True")
 		progressingTrue = progressingTrue || (progressingConditions[typ] && st == "True")
+		rolling = rolling || tone.Rolling(c)
 	}
 	switch {
 	case negativeTrue || positiveFalse:
 		return "unhealthy", "negative condition active"
+	case rolling:
+		return "progressing", "rollout in progress"
 	case positiveTrue:
 		return "healthy", "positive conditions met"
 	case progressingTrue:

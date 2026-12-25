@@ -93,6 +93,8 @@ type Table struct {
 	filter     realtime.Filter
 	refused    string
 
+	fitted         []Column // lay's, as they stand in this viewport
+	oneNamespace   bool
 	spans          []Span
 	pinnedW, mainW float32
 	pinnedRoom     float32
@@ -187,9 +189,14 @@ func (t *Table) Picking() Picking { return t.picking }
 
 // Columns are those that show, in order, the pinned ones first. Do not change
 // them.
-func (t *Table) Columns() []Column { return t.lay.Shown }
+func (t *Table) Columns() []Column { return t.cols() }
 
-func (t *Table) cols() []Column { return t.lay.Shown }
+func (t *Table) cols() []Column {
+	if t.fitted == nil {
+		t.fitted = t.lay.fit(t.viewW-t.gutter, t.oneNamespace)
+	}
+	return t.fitted
+}
 
 // SetRowHeight changes the height of the rows; the first one on screen stays.
 func (t *Table) SetRowHeight(h float32) {
@@ -387,8 +394,8 @@ func (t *Table) Frame(width, height float32) bool {
 	t.now = t.clock()
 	if width != t.viewW || height != t.viewH {
 		t.version++
-		t.spans = nil
 		t.viewW, t.viewH = width, height
+		t.refit()
 		t.clamp()
 	}
 	t.ease()

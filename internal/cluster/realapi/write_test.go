@@ -4,12 +4,15 @@ package realapi_test
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/MarvinJWendt/testza"
+	"github.com/gorilla/websocket"
 	appsv1 "k8s.io/api/apps/v1"
 	autoscalingv1 "k8s.io/api/autoscaling/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -19,6 +22,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/cluster/realapi"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/server"
 	"github.com/Vilsol/klados/internal/services"
 )
 
@@ -34,12 +38,7 @@ spec:
     spec: {containers: [{name: c, image: nginx}]}
 `
 
-// A manifest is applied kind by kind as the API server knows them: in a version
-// that is not the preferred one too, and without the namespace of what has none.
-func TestApplyManifest(t *testing.T) {
-	a := connected(t, realapi.Admin)
-	ns := a.namespace()
-	a.put("apiextensions.k8s.io.v1.customresourcedefinitions", "", `
+const toolsKind = `
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata: {name: tools.shop.example.com}
@@ -50,24 +49,104 @@ spec:
   versions:
   - {name: v1, served: true, storage: true, schema: &any {openAPIV3Schema: {type: object, x-kubernetes-preserve-unknown-fields: true}}}
   - {name: v1beta1, served: true, storage: false, schema: *any}
-`)
+`
+
+// A manifest is applied kind by kind as the API server knows them: in a version
+// that is not the preferred one too, and without the namespace of what has none.
+func TestApplyManifest(t *testing.T) {
+	a := connected(t, realapi.Admin)
+	ns := a.namespace()
+	a.put("apiextensions.k8s.io.v1.customresourcedefinitions", "", toolsKind)
 	a.awaitKind("shop.example.com.v1.tools")
 	apply := func(manifest string) string {
 		t.Helper()
-		results, err := a.Resource.ApplyManifest(a.id, manifest)
-		must(t, err)
-		testza.AssertLen(t, results.Objects, 1)
-		return results.Objects[0].Action + results.Objects[0].Error
+		page, says := a.applied(manifest)
+		if len(says) > 1 || page.Stage != "done" {
+			t.Fatal(page, says)
+		}
+		return says[0]
 	}
 	tool := "apiVersion: shop.example.com/v1beta1\nkind: Tool\nmetadata: {name: saw, namespace: " + ns + "}\nspec: {teeth: 3}\n"
-	testza.AssertEqual(t, "created", apply(tool))
-	testza.AssertEqual(t, "unchanged", apply(tool))
-	testza.AssertEqual(t, "configured", apply(strings.Replace(tool, "3", "4", 1)))
-	testza.AssertEqual(t, "created", apply(in(ns, web)))
-	testza.AssertEqual(t, "unchanged", apply(in(ns, web)))
-	testza.AssertEqual(t, "created", apply("apiVersion: v1\nkind: Namespace\nmetadata: {name: "+ns+"-made, namespace: default}\n"))
-	testza.AssertEqual(t, "Deployment web has no metadata.namespace", apply(web))
-	testza.AssertContains(t, apply(in(ns, strings.Replace(web, "replicas:", "replica:", 1))), "field not declared in schema")
+	testza.AssertEqual(t, "Tool "+ns+"/saw created", apply(tool))
+	testza.AssertEqual(t, "Tool "+ns+"/saw was so already", apply(tool))
+	testza.AssertEqual(t, "Tool "+ns+"/saw changed", apply(strings.Replace(tool, "3", "4", 1)))
+	testza.AssertEqual(t, "Deployment "+ns+"/web created", apply(in(ns, web)))
+	testza.AssertEqual(t, "Deployment "+ns+"/web was so already", apply(in(ns, web)))
+	testza.AssertEqual(t, "Namespace "+ns+"-made created", apply("apiVersion: v1\nkind: Namespace\nmetadata: {name: "+ns+"-made, namespace: default}\n"))
+	testza.AssertEqual(t, "Deployment default/web created", apply(web))
+	page, says := a.applied(in(ns, strings.Replace(web, "replicas:", "replica:", 1)))
+	testza.AssertEqual(t, "asking", page.Stage)
+	testza.AssertContains(t, says[0], "spec.replica is not a field of this kind")
+
+	// Everything in the wrong order: the definition last, its objects first, in a
+	// namespace that the text makes too.
+	made := ns + "-all"
+	page, says = a.applied(strings.NewReplacer("tools", "pots", "tool", "pot", "Tool", "Pot").Replace(`
+{apiVersion: v1, kind: List, items: [
+  {apiVersion: shop.example.com/v1beta1, kind: Tool, metadata: {name: hammer, namespace: `+made+`}, spec: {weight: 1}},
+  {apiVersion: v1, kind: Secret, metadata: {name: s, namespace: `+made+`}, stringData: {password: hush}}]}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: `+made+`}
+---
+`) + strings.NewReplacer("tools", "pots", "tool", "pot", "Tool", "Pot").Replace(toolsKind))
+	testza.AssertEqual(t, "done", page.Stage)
+	testza.AssertEqual(t, []string{"Namespace " + made + " created", "CustomResourceDefinition pots.shop.example.com created", "Pot " + made + "/hammer created", "Secret " + made + "/s created"}, says)
+	testza.AssertTrue(t, page.Complete)
+}
+
+// draftPage is what the web app gets of a manifest (internal/server/manifest.go).
+type draftPage struct {
+	Stage, Send, Off string
+	Complete         bool
+}
+
+// applied checks a text and sends what can be sent, over the websocket of the web app.
+func (a *app) applied(text string) (page draftPage, says []string) {
+	a.t.Helper()
+	srv := server.New(a.ctx, a.hub, a.Deps, server.Options{})
+	must(a.t, srv.Start(a.ctx))
+	defer func() { _ = srv.Stop() }()
+	conn, _, err := websocket.DefaultDialer.Dial(fmt.Sprintf("ws://127.0.0.1:%d/ws/manifest", srv.Port()), nil)
+	must(a.t, err)
+	defer conn.Close()
+	must(a.t, conn.SetReadDeadline(time.Now().Add(time.Minute)))
+	must(a.t, conn.WriteJSON(map[string]any{"context": a.id, "namespace": "default", "text": text}))
+	type item struct {
+		ID          int
+		Title, Says string
+	}
+	items, order, sent := map[int]item{}, []int{}, false
+	for {
+		var f struct {
+			Seq   int
+			Page  *draftPage
+			Order []int
+			Items []item
+		}
+		must(a.t, conn.ReadJSON(&f))
+		must(a.t, conn.WriteJSON(map[string]any{"type": "taken"}))
+		if f.Page != nil {
+			page = *f.Page
+		}
+		if f.Order != nil {
+			order = f.Order
+		}
+		for _, i := range f.Items {
+			items[i.ID] = i
+		}
+		if page.Stage == "asking" && page.Off == "" && !sent {
+			sent = true
+			must(a.t, conn.WriteJSON(map[string]any{"type": "send", "seq": f.Seq}))
+		} else if page.Stage == "done" || page.Stage == "asking" && page.Off != "" {
+			break
+		}
+	}
+	for _, id := range order {
+		says = append(says, items[id].Title+" "+items[id].Says)
+	}
+	return page, says
 }
 
 const (
@@ -118,36 +197,58 @@ spec:
   - {name: udp, port: 53, protocol: UDP, targetPort: 53}
 `
 
-// asked applies manifest, which is to have a question for each object of a kind.
-func (a *app) asked(manifest string, answers ...services.ManifestAnswer) map[string]services.ApplyResult {
+// asked has the question about each object of a manifest that would change fields of
+// others, by its kind.
+func (a *app) asked(manifest string) map[string]services.Trial {
 	a.t.Helper()
-	r, err := a.Resource.ApplyManifest(a.id, manifest, answers...)
-	must(a.t, err)
-	out := map[string]services.ApplyResult{}
-	for _, o := range r.Objects {
-		testza.AssertEqual(a.t, "", o.Error, o.Kind)
-		out[o.Kind] = o
+	out := map[string]services.Trial{}
+	for _, text := range strings.Split(manifest, "\n---\n") {
+		obj := object(a.t, text)
+		trial, err := a.Resource.TryApply(a.id, a.gvrOf(obj), obj)
+		must(a.t, err)
+		out[obj["kind"].(string)] = trial
 	}
 	return out
 }
 
-func fieldsOf(o services.ApplyResult) (out []string) {
-	if o.OthersError != nil {
-		for _, c := range o.Conflicts {
-			out = append(out, c.Manager+" "+c.Field+" "+c.From+" "+c.To)
+func (a *app) gvrOf(obj map[string]any) string {
+	a.t.Helper()
+	gvr, _, err := a.Resource.FindKind(a.id, obj["apiVersion"].(string), obj["kind"].(string))
+	must(a.t, err)
+	return gvr
+}
+
+// answered applies the object of a kind in a manifest.
+func (a *app) answered(manifest, kind string, answer services.ManifestAnswer) error {
+	a.t.Helper()
+	for _, text := range strings.Split(manifest, "\n---\n") {
+		if obj := object(a.t, text); obj["kind"] == kind {
+			gvr := a.gvrOf(obj)
+			obj, err := services.Without(gvr, obj, answer.Left)
+			if err == nil {
+				_, err = a.Resource.ApplyObject(a.id, gvr, obj, answer)
+			}
+			return err
 		}
+	}
+	return errors.New("there is no " + kind)
+}
+
+func fieldsOf(t services.Trial) (out []string) {
+	for _, c := range t.Conflicts {
+		out = append(out, c.Manager+" "+c.Field+" "+c.From+" "+c.To)
 	}
 	return out
 }
 
 // The fields of others are found in the object under the names that the API server
 // has for them: they are shown, taken over, or left out of what is applied.
-func TestApplyManifest_FieldsOfOthers(t *testing.T) {
+func TestApplyObject_FieldsOfOthers(t *testing.T) {
 	for _, take := range []bool{false, true} {
 		a := connected(t, realapi.Admin)
 		ns := a.namespace()
-		text := in(ns, web) + "---" + in(ns, dns)
-		testza.AssertEqual(t, "created", a.asked(text)["Service"].Action)
+		text := in(ns, web) + "\n---\n" + in(ns, dns)
+		a.applied(text)
 		theirs := metav1.PatchOptions{FieldManager: "deployer"}
 		_, err := a.kube.AppsV1().Deployments(ns).Patch(a.ctx, "web", types.StrategicMergePatchType, []byte(`{"spec":{"replicas":5,"template":{"spec":{"containers":[{"name":"c","image":"nginx:2"}]}}}}`), theirs)
 		must(t, err)
@@ -167,21 +268,17 @@ func TestApplyManifest_FieldsOfOthers(t *testing.T) {
 		// A controller that writes its status meanwhile is no reason to ask again.
 		_, err = a.kube.AppsV1().Deployments(ns).Patch(a.ctx, "web", types.MergePatchType, []byte(`{"status":{"observedGeneration":2}}`), metav1.PatchOptions{FieldManager: "controller"}, "status")
 		must(t, err)
-		var answers []services.ManifestAnswer
-		for _, o := range first {
-			answer := services.ManifestAnswer{Object: o.Object}
+		for kind, trial := range first {
+			answer := services.ManifestAnswer{}
 			if take {
-				answer.Ticket = o.Ticket
+				answer.Ticket = trial.Ticket
 			} else {
-				for _, c := range o.Conflicts {
+				for _, c := range trial.Conflicts {
 					answer.Left = append(answer.Left, c.Field)
 				}
 			}
-			answers = append(answers, answer)
+			must(t, a.answered(changed, kind, answer))
 		}
-		second := a.asked(changed, answers...)
-		testza.AssertEqual(t, []string(nil), append(fieldsOf(second["Deployment"]), fieldsOf(second["Service"])...))
-		testza.AssertEqual(t, "configured", second["Deployment"].Action)
 		d := a.deployment(ns)
 		s, err := a.kube.CoreV1().Services(ns).Get(a.ctx, "dns", getOptions)
 		must(t, err)
@@ -189,7 +286,7 @@ func TestApplyManifest_FieldsOfOthers(t *testing.T) {
 		is := []any{*d.Spec.Replicas, d.Spec.Template.Spec.Containers[0].Image, s.Labels["app.kubernetes.io/name"], s.Spec.Ports[1].TargetPort.IntValue(), s.Spec.Selector["app"]}
 		if take {
 			testza.AssertEqual(t, []any{int32(2), "nginx", "dns", 53, "web"}, is)
-			testza.AssertEqual(t, "unchanged", a.asked(changed)["Service"].Action)
+			testza.AssertLen(t, fieldsOf(a.asked(changed)["Service"]), 0)
 		} else {
 			testza.AssertEqual(t, []any{int32(5), "nginx:2", "theirs", 5353, "theirs"}, is)
 			testza.AssertLen(t, fieldsOf(a.asked(changed)["Service"]), 3, "they are still those of others")
@@ -199,7 +296,7 @@ func TestApplyManifest_FieldsOfOthers(t *testing.T) {
 
 // A Secret is asked about without its values, also when they are written as text,
 // which the API server moves to where they are kept after it looked for conflicts.
-func TestApplyManifest_SecretOfOthers(t *testing.T) {
+func TestApplyObject_SecretOfOthers(t *testing.T) {
 	a := connected(t, realapi.Admin)
 	ns := a.namespace()
 	a.put("core.v1.secrets", ns, "apiVersion: v1\nkind: Secret\nmetadata: {name: s}\ndata: {password: dGhlaXJz}\n")
@@ -207,7 +304,7 @@ func TestApplyManifest_SecretOfOthers(t *testing.T) {
 		text = "apiVersion: v1\nkind: Secret\nmetadata: {name: s, namespace: " + ns + "}\n" + text + "\n"
 		o := a.asked(text)["Secret"]
 		testza.AssertEqual(t, []services.FieldConflict{{Field: "data.password", Manager: "realapi.test", Hidden: true}}, o.Conflicts)
-		testza.AssertNil(t, a.asked(text, services.ManifestAnswer{Left: []string{"data.password"}})["Secret"].OthersError)
+		must(t, a.answered(text, "Secret", services.ManifestAnswer{Left: []string{"data.password"}}))
 		is, err := a.kube.CoreV1().Secrets(ns).Get(a.ctx, "s", getOptions)
 		must(t, err)
 		testza.AssertEqual(t, "theirs", string(is.Data["password"]))
@@ -216,7 +313,7 @@ func TestApplyManifest_SecretOfOthers(t *testing.T) {
 
 // Somebody else writes the object in another version, which has the field under
 // another name: the user is told that it differs, and asked again when it changed.
-func TestApplyManifest_FieldOfAnotherVersion(t *testing.T) {
+func TestApplyObject_FieldOfAnotherVersion(t *testing.T) {
 	a := connected(t, realapi.Admin)
 	ns := a.namespace()
 	theirs := func(cpu string) {
@@ -237,13 +334,11 @@ spec:
 `)
 	first := a.asked(text)["HorizontalPodAutoscaler"]
 	testza.AssertEqual(t, []services.FieldConflict{{Field: "spec.targetCPUUtilizationPercentage", Manager: "ops", Hidden: true, Unnamed: true}}, first.Conflicts)
-	left, err := a.Resource.ApplyManifest(a.id, text, services.ManifestAnswer{Left: []string{first.Conflicts[0].Field}})
-	must(t, err)
-	testza.AssertContains(t, left.Objects[0].Error, "cannot be left out")
+	testza.AssertContains(t, fmt.Sprint(a.answered(text, "HorizontalPodAutoscaler", services.ManifestAnswer{Left: []string{first.Conflicts[0].Field}})), "cannot be left out")
 	theirs("20")
-	second := a.asked(text, services.ManifestAnswer{Ticket: first.Ticket})["HorizontalPodAutoscaler"]
-	testza.AssertNotNil(t, second.OthersError, "it was asked about 50, and not about 20")
-	testza.AssertEqual(t, "configured", a.asked(text, services.ManifestAnswer{Ticket: second.Ticket})["HorizontalPodAutoscaler"].Action)
+	second, asked := errors.AsType[*services.OthersError](a.answered(text, "HorizontalPodAutoscaler", services.ManifestAnswer{Ticket: first.Ticket}))
+	testza.AssertTrue(t, asked, "it was asked about 50, and not about 20")
+	must(t, a.answered(text, "HorizontalPodAutoscaler", services.ManifestAnswer{Ticket: second.Ticket}))
 }
 
 func (a *app) deployment(ns string) *appsv1.Deployment {
@@ -392,11 +487,10 @@ func TestLargeObjects(t *testing.T) {
 	a.eventually("the list", func() bool { return v.Status().State == realtime.StateLive })
 	big := strings.Repeat("x", 1<<20-100)
 	apply := func(data string) string {
-		results, err := a.Resource.ApplyManifest(a.id, "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: big, namespace: "+ns+"}\ndata: {"+data+"}\n")
-		must(t, err)
-		return results.Objects[0].Error
+		_, says := a.applied("apiVersion: v1\nkind: ConfigMap\nmetadata: {name: big, namespace: " + ns + "}\ndata: {" + data + "}\n")
+		return says[0]
 	}
-	testza.AssertEqual(t, "", apply("a: "+big))
+	testza.AssertEqual(t, "ConfigMap "+ns+"/big created", apply("a: "+big))
 	a.eventually("the big one", func() bool { return rows(v)["big"] != nil })
 	testza.AssertContains(t, apply("a: "+big+", b: "+big), "may not be more than 1048576 bytes")
 }

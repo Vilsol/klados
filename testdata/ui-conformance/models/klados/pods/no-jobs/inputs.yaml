@@ -1,0 +1,4 @@
+object: klados/deployment.json
+patch: {apiVersion: batch/v1, kind: CronJob, spec: {selector: null}}
+data:
+  jobs: {value: []}

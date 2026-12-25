@@ -138,7 +138,10 @@ func (t FilterTerm) Matches(r *Record) bool {
 	case FilterNamespace:
 		ok = r.Namespace == t.Value
 	case FilterLabel:
-		ok = matchKeyValue(r.Labels, t.Value)
+		if ok = matchKeyValue(r.Labels, t.Value); len(t.Values) > 0 {
+			v, has := r.Labels[t.Key]
+			ok = has && slices.Contains(t.Values, v)
+		}
 	case FilterAnnotation:
 		ok = matchKeyValue(r.Annotations, t.Value)
 	case FilterOwnerUID:

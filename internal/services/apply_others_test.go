@@ -1,12 +1,13 @@
 package services_test
 
 import (
+	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
+	"gopkg.in/yaml.v3"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -142,67 +143,65 @@ func (s *shared) value(name, key string) string {
 	return v
 }
 
-func (s *shared) text(objects ...string) string {
-	var docs []string
-	for _, o := range objects {
-		name, data, _ := strings.Cut(o, " ")
-		docs = append(docs, "apiVersion: v1\nkind: "+s.kind+"\nmetadata: {name: "+name+", namespace: default}\ndata: {"+data+"}\n")
-	}
-	return strings.Join(docs, "---\n")
+// object is one of the kind, as in "web size: '3', mode: fast".
+func (s *shared) object(text string) map[string]any {
+	name, data, _ := strings.Cut(text, " ")
+	var obj map[string]any
+	testza.AssertNoError(s.t, yaml.Unmarshal([]byte("{apiVersion: v1, kind: "+s.kind+", metadata: {name: "+name+", namespace: default}, data: {"+data+"}}"), &obj))
+	return obj
 }
 
-func (s *shared) apply1(text string, answers ...services.ManifestAnswer) (services.ManifestResult, []string) {
+func (s *shared) gvr() string { return "core.v1." + strings.ToLower(s.kind) + "s" }
+
+// asked is the question about an object, of a trial.
+func (s *shared) asked(text string) services.Trial {
 	s.t.Helper()
-	r, err := s.ApplyManifest("ctx", text, answers...)
+	t, err := s.TryApply("ctx", s.gvr(), s.object(text))
 	testza.AssertNoError(s.t, err)
-	return r, said(r)
+	return t
 }
 
-func said(r services.ManifestResult) (out []string) {
-	for _, o := range r.Objects {
-		says := o.Action + o.Error + o.Untried
-		if o.OthersError != nil {
-			says += services.Others(o.Conflicts)
-		}
-		out = append(out, fmt.Sprintf("%d %s %s", o.Object, o.Name, says))
+func (s *shared) applied(text string, answer services.ManifestAnswer) error {
+	s.t.Helper()
+	obj, err := services.Without(s.gvr(), s.object(text), answer.Left)
+	testza.AssertNoError(s.t, err)
+	_, err = s.ApplyObject("ctx", s.gvr(), obj, answer)
+	return err
+}
+
+func question(err error) string {
+	if q, is := errors.AsType[*services.OthersError](err); is {
+		return services.Others(q.Conflicts)
 	}
-	return out
+	return fmt.Sprint(err)
 }
 
-// One object with fields of others holds all of a text back until the user said
-// what to do. Then each is sent once.
-func TestApplyManifest_AsksFirst(t *testing.T) {
+func TestApplyObject_TakesOverOrLeavesOut(t *testing.T) {
+	const web = "web size: '3', mode: slow, mine: x"
 	for _, take := range []bool{true, false} {
 		s := newShared(t, "ConfigMap")
 		s.has("web", "size", "5", "hpa")
 		s.has("web", "mode", "slow", "admin")
-		text := s.text("new a: b", "web size: '3', mode: slow, mine: x")
-		r, says := s.apply1(text)
-		testza.AssertFalse(t, r.Sent)
-		testza.AssertEqual(t, []string{"0 new created", "1 web hpa: data.size"}, says)
-		testza.AssertEqual(t, []services.FieldConflict{{Field: "data.size", Manager: "hpa", From: `"5"`, To: `"3"`}}, r.Objects[1].Conflicts)
+		testza.AssertEqual(t, "hpa: data.size", question(s.applied(web, services.ManifestAnswer{})))
+		trial := s.asked(web)
+		testza.AssertEqual(t, []services.FieldConflict{{Field: "data.size", Manager: "hpa", From: `"5"`, To: `"3"`}}, trial.Conflicts)
 		testza.AssertLen(t, s.sent, 0)
 
-		answer := services.ManifestAnswer{Object: 1, Left: []string{"data.size"}}
+		answer := services.ManifestAnswer{Left: []string{"data.size"}}
 		if take {
-			answer = services.ManifestAnswer{Object: 1, Ticket: r.Objects[1].Ticket}
+			answer = services.ManifestAnswer{Ticket: trial.Ticket}
 		}
-		r, says = s.apply1(text, answer)
-		testza.AssertTrue(t, r.Sent)
-		testza.AssertEqual(t, []string{"0 new created", "1 web configured"}, says)
-		testza.AssertEqual(t, map[bool][]string{true: {"new", "web taken"}, false: {"new", "web"}}[take], s.sent)
+		testza.AssertNoError(t, s.applied(web, answer))
+		testza.AssertEqual(t, map[bool][]string{true: {"web taken"}, false: {"web"}}[take], s.sent)
 		testza.AssertEqual(t, map[bool]string{true: "3", false: "5"}[take], s.value("web", "size"))
 		testza.AssertEqual(t, "x", s.value("web", "mine"))
-		if take {
-			_, says = s.apply1(text)
-			testza.AssertEqual(t, []string{"0 new unchanged", "1 web unchanged"}, says)
-		}
 	}
 }
 
 // An answer is good for what the user saw: other values, fields or managers since
 // are asked about again, and nothing is sent.
-func TestApplyManifest_AsksAgainForWhatChanged(t *testing.T) {
+func TestApplyObject_AsksAgainForWhatChanged(t *testing.T) {
+	const web = "web size: '3', mode: fast"
 	for name, change := range map[string]func(s *shared){
 		"value":   func(s *shared) { s.has("web", "size", "6", "hpa") },
 		"field":   func(s *shared) { s.has("web", "mode", "slow", "admin") },
@@ -210,137 +209,122 @@ func TestApplyManifest_AsksAgainForWhatChanged(t *testing.T) {
 	} {
 		s := newShared(t, "ConfigMap")
 		s.has("web", "size", "5", "hpa")
-		text := s.text("web size: '3', mode: fast")
-		r, _ := s.apply1(text)
+		ticket := s.asked(web).Ticket
 		change(s)
-		again, _ := s.apply1(text, services.ManifestAnswer{Ticket: r.Objects[0].Ticket})
-		testza.AssertFalse(t, again.Sent, name)
-		testza.AssertNotNil(t, again.Objects[0].OthersError, name)
+		q, is := errors.AsType[*services.OthersError](s.applied(web, services.ManifestAnswer{Ticket: ticket}))
+		testza.AssertTrue(t, is, name)
 		testza.AssertLen(t, s.sent, 0, name)
-		again, _ = s.apply1(text, services.ManifestAnswer{Ticket: again.Objects[0].Ticket})
-		testza.AssertEqual(t, "configured", again.Objects[0].Action, name)
+		testza.AssertNoError(t, s.applied(web, services.ManifestAnswer{Ticket: q.Ticket}), name)
 	}
 	// What has nothing to do with the question is no reason to ask again.
 	s := newShared(t, "ConfigMap")
 	s.has("web", "size", "5", "hpa")
-	r, _ := s.apply1(s.text("web size: '3'"))
+	ticket := s.asked("web size: '3'").Ticket
 	s.has("web", "status", "busy", "controller")
-	_, says := s.apply1(s.text("web size: '3'"), services.ManifestAnswer{Ticket: r.Objects[0].Ticket})
-	testza.AssertEqual(t, []string{"0 web configured"}, says)
+	testza.AssertNoError(t, s.applied("web size: '3'", services.ManifestAnswer{Ticket: ticket}))
 }
 
 // Somebody changes the object between the last look at it and the write.
-func TestApplyManifest_ChangedWhileItIsSent(t *testing.T) {
+func TestApplyObject_ChangedWhileItIsSent(t *testing.T) {
+	const web = "web size: '3', mode: fast"
 	s := newShared(t, "ConfigMap")
 	s.has("web", "size", "5", "hpa")
-	text := s.text("first a: b", "web size: '3', mode: fast")
-	r, _ := s.apply1(text)
+	ticket := s.asked(web).Ticket
 	writes := 0
-	s.before = func() {
-		if writes++; writes == 2 { // "first", then "web"
-			s.has("web", "mode", "slow", "admin")
+	once := func(change func()) func() {
+		writes = 0
+		return func() {
+			if writes++; writes == 1 {
+				change()
+			}
 		}
 	}
-	r, says := s.apply1(text, services.ManifestAnswer{Object: 1, Ticket: r.Objects[1].Ticket})
-	testza.AssertTrue(t, r.Sent)
-	testza.AssertEqual(t, []string{"0 first created", "1 web admin: data.mode; hpa: data.size"}, says)
-	testza.AssertEqual(t, []string{"first"}, s.sent)
-
-	// What was sent is not sent again.
-	_, says = s.apply1(text, services.ManifestAnswer{Done: true}, services.ManifestAnswer{Object: 1, Left: []string{"data.mode", "data.size"}})
-	testza.AssertEqual(t, []string{"1 web unchanged"}, says)
-	testza.AssertEqual(t, []string{"first", "web"}, s.sent)
+	s.before = once(func() { s.has("web", "mode", "slow", "admin") })
+	testza.AssertEqual(t, "admin: data.mode; hpa: data.size", question(s.applied(web, services.ManifestAnswer{Ticket: ticket})))
+	testza.AssertLen(t, s.sent, 0)
 
 	// A change of something else is waited out.
-	r, _ = s.apply1(text, services.ManifestAnswer{Done: true})
-	writes = 0
-	s.before = func() {
-		if writes++; writes == 1 {
-			s.has("web", "status", "busy", "controller")
-		}
-	}
-	_, says = s.apply1(text, services.ManifestAnswer{Done: true}, services.ManifestAnswer{Object: 1, Ticket: r.Objects[0].Ticket})
-	testza.AssertEqual(t, []string{"1 web configured"}, says)
+	ticket = s.asked(web).Ticket
+	s.before = once(func() { s.has("web", "status", "busy", "controller") })
+	testza.AssertNoError(t, s.applied(web, services.ManifestAnswer{Ticket: ticket}))
 	testza.AssertEqual(t, "busy", s.value("web", "status"))
 	testza.AssertEqual(t, 2, writes)
 
 	// So is one by which the others gave the field up.
 	s = newShared(t, "ConfigMap")
 	s.has("web", "size", "5", "hpa")
-	text = s.text("web size: '3'")
-	r, _ = s.apply1(text)
+	ticket = s.asked("web size: '3'").Ticket
 	s.has("web", "size", "5", "")
-	_, says = s.apply1(text, services.ManifestAnswer{Ticket: r.Objects[0].Ticket})
-	testza.AssertEqual(t, []string{"0 web configured"}, says)
+	testza.AssertNoError(t, s.applied("web size: '3'", services.ManifestAnswer{Ticket: ticket}))
 	testza.AssertEqual(t, []string{"web"}, s.sent)
 }
 
 // The object is deleted after the question. Without its fields it would be made, with
 // the defaults of the cluster for them.
-func TestApplyManifest_DeletedSinceItWasAsked(t *testing.T) {
-	const gone = "web it was deleted since klados asked, and is not made again without the fields that were left out; apply it again to make it with all of them"
+func TestApplyObject_DeletedSinceItWasAsked(t *testing.T) {
+	const web = "web size: '3', mode: fast"
 	for _, late := range []bool{false, true} {
 		s := newShared(t, "ConfigMap")
 		s.has("web", "size", "5", "hpa")
-		text := s.text("web size: '3', mode: fast", "other a: b")
-		r, _ := s.apply1(text)
+		ticket := s.asked(web).Ticket
 		if remove := func() { delete(s.live, "web"); delete(s.managers, "web") }; late {
 			s.before = remove // while it is sent
 		} else {
 			remove()
 		}
-		answer := services.ManifestAnswer{Left: []string{"data.size"}}
-		_, says := s.apply1(text, answer)
-		testza.AssertEqual(t, []string{"0 " + gone, "1 other created"}, says)
-		testza.AssertEqual(t, []string{"other"}, s.sent)
+		testza.AssertEqual(t, services.ErrGone, s.applied(web, services.ManifestAnswer{Left: []string{"data.size"}}))
+		testza.AssertLen(t, s.sent, 0)
 
 		// Taken over, it is made as it is in the text.
 		s.before = func() {}
-		_, says = s.apply1(text, services.ManifestAnswer{Ticket: r.Objects[0].Ticket})
-		testza.AssertEqual(t, []string{"0 web created", "1 other unchanged"}, says)
+		testza.AssertNoError(t, s.applied(web, services.ManifestAnswer{Ticket: ticket}))
 		testza.AssertEqual(t, "3", s.value("web", "size"))
 	}
 }
 
 // The values of a Secret are in no question, and still count.
-func TestApplyManifest_SecretsAreNotShown(t *testing.T) {
+func TestApplyObject_SecretsAreNotShown(t *testing.T) {
+	const web = "web password: aHVzaA=="
 	s := newShared(t, "Secret")
 	s.has("web", "password", "c2VjcmV0", "vault")
-	text := s.text("web password: aHVzaA==")
-	r, _ := s.apply1(text)
-	testza.AssertEqual(t, []services.FieldConflict{{Field: "data.password", Manager: "vault", Hidden: true}}, r.Objects[0].Conflicts)
+	first := s.asked(web)
+	testza.AssertEqual(t, []services.FieldConflict{{Field: "data.password", Manager: "vault", Hidden: true}}, first.Conflicts)
 	s.has("web", "password", "bmV3ZXI=", "vault")
-	again, _ := s.apply1(text, services.ManifestAnswer{Ticket: r.Objects[0].Ticket})
-	testza.AssertFalse(t, again.Sent)
-	testza.AssertNotEqual(t, r.Objects[0].Ticket, again.Objects[0].Ticket)
+	again, is := errors.AsType[*services.OthersError](s.applied(web, services.ManifestAnswer{Ticket: first.Ticket}))
+	testza.AssertTrue(t, is)
+	testza.AssertNotEqual(t, first.Ticket, again.Ticket)
 }
 
-func TestApplyManifest_LeavesOutWhatIsThere(t *testing.T) {
-	s := newShared(t, "ConfigMap")
-	s.has("web", "size", "5", "hpa")
-	_, says := s.apply1(s.text("web size: '3'"), services.ManifestAnswer{Left: []string{"data.other"}})
-	testza.AssertEqual(t, []string{"0 web data.other cannot be left out: the object has no field of that name, which may be that of another version of its kind. Remove what stands for it from the text, or take the field over"}, says)
-	testza.AssertLen(t, s.sent, 0)
-}
-
-func TestTryManifest(t *testing.T) {
-	s := newShared(t, "ConfigMap")
-	s.has("web", "size", "5", "hpa")
-	s.has("same", "a", "b", "")
-	r, err := s.TryManifest("ctx", s.text("web size: '3'", "same a: b", "same a: c", "new a: b")+"---\nkind: Nothing\n")
-	testza.AssertNoError(t, err)
-	testza.AssertFalse(t, r.Sent)
-	testza.AssertEqual(t, []string{"0 web hpa: data.size", "1 same unchanged", "2 same configured", "3 new created", "4  missing apiVersion or kind"}, said(r))
-	testza.AssertLen(t, slices.Concat(s.sent), 0)
+func TestWithout_LeavesOutWhatIsThere(t *testing.T) {
+	_, err := services.Without("core.v1.configmaps", newShared(t, "ConfigMap").object("web size: '3'"), []string{"data.other"})
+	testza.AssertEqual(t, "data.other cannot be left out: the object has no field of that name, which may be that of another version of its kind. Remove what stands for it from the text, or take the field over", fmt.Sprint(err))
 }
 
 // Text of a Secret counts as what the API server makes of it.
-func TestApplyManifest_TextOfASecret(t *testing.T) {
+func TestApplyObject_TextOfASecret(t *testing.T) {
 	s := newShared(t, "Secret")
 	s.has("web", "password", "c2VjcmV0", "vault")
-	text := strings.Replace(s.text("web password: hush"), "\ndata:", "\nstringData:", 1)
-	r, says := s.apply1(text)
-	testza.AssertEqual(t, []string{"0 web vault: data.password"}, says)
-	s.apply1(text, services.ManifestAnswer{Ticket: r.Objects[0].Ticket})
+	obj := s.object("web password: hush")
+	obj["stringData"] = obj["data"]
+	delete(obj, "data")
+	trial, err := s.TryApply("ctx", s.gvr(), obj)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, "vault: data.password", services.Others(trial.Conflicts))
+	_, err = s.ApplyObject("ctx", s.gvr(), obj, services.ManifestAnswer{Ticket: trial.Ticket})
+	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, "aHVzaA==", s.value("web", "password"))
+}
+
+// A kind is found in any version that is served, also in one that its group does not
+// prefer.
+func TestFindKind(t *testing.T) {
+	s := newShared(t, "ConfigMap")
+	for name, want := range map[string]string{
+		"v1 ConfigMap": "core.v1.configmaps true", "v1 Nothing": " false", "example.org/v1 ConfigMap": " false",
+	} {
+		apiVersion, kind, _ := strings.Cut(name, " ")
+		gvr, namespaced, err := s.FindKind("ctx", apiVersion, kind)
+		testza.AssertNoError(t, err)
+		testza.AssertEqual(t, want, fmt.Sprint(gvr, " ", namespaced), name)
+	}
 }

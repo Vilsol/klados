@@ -4,6 +4,11 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@sudorandom/connect-bidi-web@0.3.0':
+    hash: 153f9d13a1213462529afe17c53f66b22e7ea11451d9e0acec82f563b61daad4
+    path: patches/@sudorandom__connect-bidi-web@0.3.0.patch
+
 importers:
 
   .:
@@ -164,7 +169,7 @@ importers:
         version: 3.0.0
       '@sudorandom/connect-bidi-web':
         specifier: 0.3.0
-        version: 0.3.0(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.1.2(@bufbuild/protobuf@2.17.0))
+        version: 0.3.0(patch_hash=153f9d13a1213462529afe17c53f66b22e7ea11451d9e0acec82f563b61daad4)(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.1.2(@bufbuild/protobuf@2.17.0))
       '@tanstack/svelte-virtual':
         specifier: ^3.13.23
         version: 3.13.23(svelte@5.55.1)
@@ -3919,7 +3924,7 @@ snapshots:
       ts-dedent: 2.2.0
       type-fest: 5.10.0
 
-  '@sudorandom/connect-bidi-web@0.3.0(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.1.2(@bufbuild/protobuf@2.17.0))':
+  '@sudorandom/connect-bidi-web@0.3.0(patch_hash=153f9d13a1213462529afe17c53f66b22e7ea11451d9e0acec82f563b61daad4)(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.1.2(@bufbuild/protobuf@2.17.0))':
     dependencies:
       '@bufbuild/protobuf': 2.17.0
       '@connectrpc/connect': 2.1.2(@bufbuild/protobuf@2.17.0)

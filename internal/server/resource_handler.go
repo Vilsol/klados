@@ -235,23 +235,3 @@ func (h *ResourceHandler) GetAllTemplateGVRs(ctx context.Context, req *kladosv1.
 	}
 	return &kladosv1.StringListResponse{Values: result}, nil
 }
-
-func (h *ResourceHandler) ApplyManifest(ctx context.Context, req *kladosv1.ApplyManifestRequest) (*kladosv1.JsonResponse, error) {
-	var answers []services.ManifestAnswer
-	for _, a := range req.GetAnswers() {
-		answers = append(answers, services.ManifestAnswer{Object: int(a.GetObject()), Ticket: a.GetTicket(), Left: a.GetLeft(), Done: a.GetDone()})
-	}
-	result, err := h.svc.For(ctx).ApplyManifest(req.GetContext(), req.GetYamlContent(), answers...)
-	if err != nil {
-		return nil, apiError(err)
-	}
-	return jsonResponse(result)
-}
-
-func (h *ResourceHandler) TryManifest(ctx context.Context, req *kladosv1.ApplyManifestRequest) (*kladosv1.JsonResponse, error) {
-	result, err := h.svc.For(ctx).TryManifest(req.GetContext(), req.GetYamlContent())
-	if err != nil {
-		return nil, apiError(err)
-	}
-	return jsonResponse(result)
-}

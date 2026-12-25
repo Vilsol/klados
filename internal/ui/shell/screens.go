@@ -128,6 +128,7 @@ func (s *Shell) openList(gvr string, snap *state.Snapshot) *List {
 				}
 			}
 			l.Table = list.New(options)
+			l.Table.OneNamespace(len(l.src.Query().Namespaces) == 1)
 			l.ask(columns.Sort, realtime.Filter{})
 			if l.filter != "" {
 				l.Table.SetFilter(l.filter)
@@ -281,6 +282,7 @@ func (l *List) setNamespaces(selected []string) {
 	q.Namespaces = selected
 	l.src.SetQuery(q)
 	if l.Table != nil {
+		l.Table.OneNamespace(len(selected) == 1)
 		l.Table.SetSource(l.src)
 		l.Table.Unpick()
 	}

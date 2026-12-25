@@ -8,6 +8,7 @@
   import {ObjectFidelity, type Row, ViewQuerySchema} from "../../../gen/klados/v1/realtime_pb";
   import {DeleteResource, GetResource, GetResourceRaw} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {paths} from "$lib/paths";
+  import {outage} from "$lib/utils/connection";
   import {serverMessage} from "$lib/utils/errors";
   import {openLink} from "$lib/utils/links";
   import ColumnPicker from "$lib/components/ColumnPicker.svelte";
@@ -26,8 +27,10 @@
   import type {Suggestion} from "$lib/search/autocomplete";
   import type {SearchTerm} from "$lib/search/parser";
   import {bottomPanelStore} from "$lib/stores/bottom-panel.svelte";
+  import {capabilitiesStore} from "$lib/stores/capabilities.svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
+  import {portForwardDialogStore} from "$lib/stores/portForwardDialog.svelte";
   import {fireShortcutAction} from "$lib/stores/shortcutActions";
   import {shortcutStore} from "$lib/stores/shortcuts.svelte";
   import {volumeBrowserStore} from "$lib/stores/volumeBrowser.svelte";
@@ -42,6 +45,7 @@
   import {renderer} from "$lib/plugins/panels/renderer.svelte";
   import type {TemplateEntry} from "$lib/plugins/template-entry";
   import type {Ref} from "$lib/plugins/ui/model";
+  import {fitColumns} from "../column-fit";
   import {takeSearch} from "../list-search";
   import type {RowPreview} from "../row-preview";
   import {facetSuggestions, filterColumns, filterTerms, type FilterTermInit, suggestionRequest} from "../search";
@@ -104,6 +108,9 @@
     "batch.v1.cronjobs",
   ]);
 
+  /** The kinds whose ports can be forwarded, as in the native client (internal/ui/shell/forwards.go). */
+  const FORWARD_GVRS = new Set(["core.v1.pods", "core.v1.services", ...POD_OWNER_GVRS].filter((kind) => kind !== "batch.v1.cronjobs"));
+
   const store = untrack(() => new ViewStore({client, scheduler}));
   const columns = new ViewColumns();
   const selection = new ViewSelection(store);
@@ -125,9 +132,10 @@
   // Helm releases, which klados makes of Secrets, are changed on their page.
   const canMutate = $derived(clusterStore.canMutate() && !(registryLoaded() && descriptorRegistry.get(gvr).isVirtual));
   const isPod = $derived(gvr === "core.v1.pods");
+  const canForward = $derived(capabilitiesStore.portForwarding && FORWARD_GVRS.has(gvr));
   const canViewLogs = $derived(isPod || POD_OWNER_GVRS.has(gvr));
   const canOpenTerminal = $derived(isPod && canMutate);
-  const status = $derived(store.shownStatus);
+  const status = $derived({...store.shownStatus, ...outage(clusterStore.connectionStatus[contextName], store.shownStatus.phase, "rows")});
   const details = $derived(store.details);
   // For metadata-only rows only (Row.fidelity): a server that does not send
   // it leaves every pending cell neutral rather than guess why it waits.
@@ -436,6 +444,10 @@
     });
   }
 
+  function forwardPort({namespace, name}: Row) {
+    portForwardDialogStore.target = {context: contextName, gvr, namespace, name, port: 0};
+  }
+
   // One facet request in flight: the Session caps requests and has no cancel, so keystrokes
   // that are superseded while one runs never go out.
   let facetSeq = 0;
@@ -501,6 +513,7 @@
 <ViewTable
   {store}
   columns={columns.visible}
+  fit={(shown, room) => fitColumns(shown, columns.all.map((e) => e.col.id), room, namespaces.length === 1)}
   pinnedIds={columns.pinnedIds()}
   sort={columns.sort}
   compact={columns.compact}
@@ -743,6 +756,9 @@
     {/if}
     {#if canOpenTerminal}
       <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={fromMenu((row) => void openPanel(row, "terminal"))}>Open terminal</button>
+    {/if}
+    {#if canForward}
+      <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={fromMenu((row) => forwardPort(row))}>Forward a port…</button>
     {/if}
     <PluginMenuItems
       {gvr}

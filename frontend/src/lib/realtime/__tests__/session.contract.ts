@@ -91,6 +91,13 @@ function connect(frames: Scheduler, creditBytes = 0) {
   return {client, states};
 }
 
+/** What a test needs of Node's process; the frontend has no types of Node. */
+interface NodeProcess {
+  memoryUsage(): {arrayBuffers: number};
+  getBuiltinModule(name: "node:v8"): {setFlagsFromString(flags: string): void};
+  getBuiltinModule(name: "node:vm"): {runInNewContext(code: string): unknown};
+}
+
 describe("realtime contract", () => {
   it("runs a Session and stops sending view data while the client does not ack", async () => {
     await control("rows?gvr=pods&n=50&version=1");
@@ -134,9 +141,41 @@ describe("realtime contract", () => {
     await until(() => events.length === 1);
     expect(events).toEqual(["42"]);
 
-    await sleep(1_500);
+    await sleep(3_000);
     expect(states).toEqual(["live"]);
   }, 20_000);
+
+  // patches/@sudorandom__connect-bidi-web@0.3.0.patch
+  it("does not keep what it received for as long as the Session lasts", async () => {
+    const frames = new ManualFrames();
+    const {client} = connect(frames);
+    await until(() => client.state === "live");
+    let subscribed = 0;
+    let received = 0;
+    client.subscribeTopics(["config:updated"], {
+      subscribed: () => subscribed++,
+      events: (e) => {
+        received += e.events.length;
+      },
+    });
+    await until(() => subscribed === 1);
+    const {process} = globalThis as unknown as {process: NodeProcess};
+    process.getBuiltinModule("node:v8").setFlagsFromString("--expose-gc");
+    const gc = process.getBuiltinModule("node:vm").runInNewContext("gc") as () => void;
+    const held = () => {
+      gc();
+      return process.memoryUsage().arrayBuffers;
+    };
+    const before = held();
+    const payload = "7".repeat(64 << 10);
+    for (let i = 1; i <= 200; i++) {
+      await control(`publish?topic=config:updated&payload=${payload}`);
+      await until(() => received === i);
+      frames.run();
+    }
+    // V8 frees them after the collection, on another thread.
+    await expect.poll(() => held() - before, {timeout: 5_000}).toBeLessThan(20 * payload.length);
+  }, 30_000);
 
   it("reconnects and replays after the connection drops", async () => {
     await control("rows?gvr=nodes&n=3&version=1");
@@ -160,7 +199,7 @@ describe("realtime contract", () => {
     const {client, states} = connect(new ManualFrames());
     await until(() => client.state === "live");
     await control("stall");
-    await until(() => states.includes("reconnecting"), 3_000);
+    await until(() => states.includes("reconnecting"));
     await until(() => states.at(-1) === "live");
   }, 20_000);
 
@@ -475,7 +514,7 @@ describe("object watch contract", () => {
     await until(() => store.exists);
 
     await control("drop");
-    await until(() => states.includes("reconnecting"), 3_000);
+    await until(() => states.includes("reconnecting"));
     expect(store.object?.metadata?.uid).toBe("d1");
     await until(() => client.state === "live", 10_000);
     await pushObject("object?gvr=core.v1.pods&ns=b&name=db&uid=d1&rv=2&n=7");

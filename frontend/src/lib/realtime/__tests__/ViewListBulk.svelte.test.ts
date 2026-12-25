@@ -26,7 +26,7 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () =
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({DeleteResource: vi.fn()}));
 const access = vi.hoisted(() => ({mutate: true}));
 vi.mock("$lib/stores/cluster.svelte", () => ({
-  clusterStore: {canMutate: () => access.mutate, setNamespaces: vi.fn(), resolveOwnerGVR: () => undefined, activeContext: "kind", label: (id: string) => ({kfirst: "kind · home.yaml", kind: "kind · work.yaml"})[id] ?? "Unlisted cluster", contexts: [{id: "kfirst", name: "kind", displayName: "kind · home.yaml"}, {id: "kind", name: "kind", displayName: "kind · work.yaml"}]},
+  clusterStore: {connectionStatus: {}, canMutate: () => access.mutate, setNamespaces: vi.fn(), resolveOwnerGVR: () => undefined, activeContext: "kind", label: (id: string) => ({kfirst: "kind · home.yaml", kind: "kind · work.yaml"})[id] ?? "Unlisted cluster", contexts: [{id: "kfirst", name: "kind", displayName: "kind · home.yaml"}, {id: "kind", name: "kind", displayName: "kind · work.yaml"}]},
 }));
 
 beforeAll(() => {

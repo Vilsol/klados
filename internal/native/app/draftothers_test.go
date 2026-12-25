@@ -12,7 +12,6 @@ import (
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
-	"github.com/Vilsol/klados/internal/ui/manifest"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
 
@@ -137,22 +136,6 @@ func TestApply_AnswersForAll(t *testing.T) {
 	u.press("Escape", "Tab", "Enter")
 	u.misses("dialog", "…")
 	testza.AssertLen(t, prod.Writes(), 0)
-}
-
-// The words of the question are those of the web app.
-func TestAnswers_AreTheWebApps(t *testing.T) {
-	var web strings.Builder
-	for _, name := range []string{"ApplyConflicts", "FieldConflicts"} {
-		text, err := os.ReadFile("../../../frontend/src/lib/components/" + name + ".svelte")
-		must(t, err)
-		web.Write(text)
-	}
-	for _, words := range []string{
-		answers[manifest.LeaveFields].label, answers[manifest.LeaveFields].then, answers[manifest.TakeFields].label, answers[manifest.TakeFields].then,
-		takeOver, `["Field", "Managed by", "Now", "Would become"]`, notSet, strings.TrimSpace(differ), unshown, unnamed, "that others manage, such as an autoscaler or another tool.",
-	} {
-		testza.AssertContains(t, web.String(), words)
-	}
 }
 
 func TestScreensOfOthers(t *testing.T) {

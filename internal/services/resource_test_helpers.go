@@ -35,7 +35,7 @@ func NewResourceServiceForTest(
 	}
 }
 
-// NewResourceServiceForApplyTest creates a ResourceService for testing ApplyManifest,
+// NewResourceServiceForApplyTest creates a ResourceService for testing ApplyObject,
 // with an injectable Discovery client (needed for GVR resolution).
 func NewResourceServiceForApplyTest(
 	clientset kubernetes.Interface,
