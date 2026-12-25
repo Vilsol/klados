@@ -175,7 +175,7 @@ export class ActionRunner {
       const typed = await ask({
         question,
         problem: mistyped ? answer?.message : undefined,
-        preview: preview && host.preview && (() => (shown ??= host.preview?.({...first, agreed: {question: id, typed: ""}}) as Promise<ActionPreview>)),
+        preview: preview && host.preview ? () => (shown ??= host.preview?.({...first, agreed: {question: id, typed: ""}}) as Promise<ActionPreview>) : undefined,
         previewed: shown && true,
       });
       if (typed === undefined) {

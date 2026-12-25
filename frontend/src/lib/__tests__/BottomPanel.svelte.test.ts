@@ -13,7 +13,6 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/windowservice.js", () =
 }));
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
-  UpdateResource: vi.fn().mockResolvedValue(undefined),
   GetResource: vi.fn().mockResolvedValue({}),
 }));
 

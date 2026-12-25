@@ -36,7 +36,7 @@
     title,
     unit,
     series,
-    thresholds = [],
+    thresholds: lines = [],
     annotations = [],
     loading = false,
     height = 200,
@@ -44,6 +44,8 @@
     zoomRange = null,
     onzoom,
   }: Props = $props();
+
+  const thresholds = $derived(lines.map((l) => ({...l, series: l.series ?? []})));
 
   const COLORS = ["#3b82f6", "#ef4444", "#22c55e", "#f59e0b", "#8b5cf6", "#06b6d4", "#ec4899", "#84cc16", "#f97316", "#14b8a6"];
 
@@ -71,10 +73,10 @@
 
   function seriesLabel(s: TimeSeries, i: number): string {
     return (
-      s.labels.container ||
-      s.labels.pod ||
-      s.labels.node ||
-      Object.values(s.labels).find((v) => v) ||
+      s.labels?.container ||
+      s.labels?.pod ||
+      s.labels?.node ||
+      Object.values(s.labels ?? {}).find((v) => v) ||
       (series.length === 1 ? title : `series${i + 1}`)
     );
   }

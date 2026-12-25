@@ -1,7 +1,7 @@
 // Objects the realtime cache hands out are not the cluster's: Secret values
 // and ConfigMap binaryData are blanked and last-applied-configuration and
 // managedFields are dropped (internal/realtime/store/record.go). Saving is a
-// full replace, so UpdateResource refuses anything built from one.
+// full replace, so UpdateResourceRaw refuses anything built from one.
 //
 // The mark is a non-enumerable symbol on the object and on every object and
 // array nested in it, so JSON, YAML and the wire never see it and shallow

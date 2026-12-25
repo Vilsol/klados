@@ -15,9 +15,8 @@ import {getLogger} from "$lib/logger";
 
 const log = getLogger("plugins");
 // biome-ignore lint/style/noExportedImports: re-exported for consumers
-import type {PermsSummary} from "$api/github.com/Vilsol/klados/internal/plugin/models.js";
+import type {PermsSummary, ResourcePerm} from "$api/github.com/Vilsol/klados/internal/plugin/models.js";
 import type {
-  PluginInfo,
   CommandEntry,
   ContextMenuEntry,
   DetailTabEntry,
@@ -33,20 +32,13 @@ import {clusterStore} from "$lib/stores/cluster.svelte.js";
 import {createPluginContext} from "$lib/plugins/context.js";
 import type {PluginManifest} from "$lib/plugins/types/manifest.js";
 import type {PluginContext} from "$lib/plugins/types/context.js";
-import {type TemplateEntry, templateEntries, type TemplateSlot, type WirePlugin} from "$lib/plugins/template-entry";
+import {type TemplateEntry, templateEntries, type TemplateSlot} from "$lib/plugins/template-entry";
 import {ListResources, GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
 import {serverMessage} from "$lib/utils/errors";
 import {Order} from "$lib/utils/order";
 import {descriptorRegistry} from "$lib/registry/index";
 
-export type {PermsSummary};
-
-export interface ResourcePerm {
-  group: string;
-  version: string;
-  resource: string;
-  verbs: string[];
-}
+export type {PermsSummary, ResourcePerm};
 
 export interface RegisteredDetailTab {
   pluginName: string;
@@ -193,13 +185,13 @@ class SlotRegistry {
   async loadPlugins(): Promise<void> {
     const newest = this.#lists.ask();
     try {
-      const plugins: PluginInfo[] = (await ListPlugins()) ?? [];
+      const plugins = await ListPlugins();
       if (!newest()) {
         return;
       }
-      this.templates = templateEntries(plugins as unknown as WirePlugin[]);
+      this.templates = templateEntries(plugins);
       this.statuses = Object.fromEntries(plugins.map((p) => [p.name, {status: p.status, error: p.error}]));
-      this.perms = Object.fromEntries(plugins.map((p): [string, PermsSummary] => [p.name, p.permissions ?? ({} as PermsSummary)]));
+      this.perms = Object.fromEntries(plugins.map((p): [string, PermsSummary] => [p.name, p.permissions ?? {}]));
       this.#contexts.clear();
     } catch {
       // Contexts fall back to no permissions.

@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Web-transport facade for klados.v1.ClusterService.
 
 import { cluster, fromJsonBytes } from "$lib/transport/clients";
@@ -7,67 +6,63 @@ export function ListContexts() {
     return cluster.listContexts({}).then((r) => fromJsonBytes(r.resultJson) ?? []);
 }
 
-export function Connect(contextName) {
+export function Connect(contextName: string) {
     return cluster.connect({ context: contextName }).then(() => undefined);
 }
 
-export function Disconnect(contextName) {
+export function Disconnect(contextName: string) {
     return cluster.disconnect({ context: contextName }).then(() => undefined);
 }
 
-export function Activate(contextName) {
+export function Activate(contextName: string) {
     return cluster.activate({ context: contextName }).then(() => undefined);
 }
 
-export function Deactivate(contextName) {
+export function Deactivate(contextName: string) {
     return cluster.deactivate({ context: contextName }).then(() => undefined);
 }
 
-export function ListNamespaces(contextName) {
+export function ListNamespaces(contextName: string) {
     return cluster.listNamespaces({ context: contextName }).then((r) => r.values);
 }
 
-export function SwitchNamespace(contextName, $namespace) {
+export function SwitchNamespace(contextName: string, $namespace: string) {
     return cluster.switchNamespace({ context: contextName, namespace: $namespace }).then(() => undefined);
 }
 
-export function GetActiveNamespace(contextName) {
+export function GetActiveNamespace(contextName: string) {
     return cluster.getActiveNamespace({ context: contextName }).then((r) => r.namespace);
 }
 
-export function GetStatus(contextName) {
-    return cluster.getStatus({ context: contextName }).then((r) => r.status);
-}
-
-export function CreateNamespace(contextName, name) {
+export function CreateNamespace(contextName: string, name: string) {
     return cluster.createNamespace({ context: contextName, name }).then(() => undefined);
 }
 
-export function DeleteNamespace(contextName, name) {
+export function DeleteNamespace(contextName: string, name: string) {
     return cluster.deleteNamespace({ context: contextName, name }).then(() => undefined);
 }
 
-export function AddKubeconfigPath(path) {
+export function AddKubeconfigPath(path: string) {
     return cluster.addKubeconfigPath({ path }).then((r) => fromJsonBytes(r.resultJson) ?? []);
 }
 
-export function ImportKubeconfigContent(content) {
+export function ImportKubeconfigContent(content: string) {
     return cluster.importKubeconfigContent({ content }).then((r) => fromJsonBytes(r.resultJson) ?? []);
 }
 
-export function RemoveKubeconfigPath(path) {
+export function RemoveKubeconfigPath(path: string) {
     return cluster.removeKubeconfigPath({ path }).then((r) => fromJsonBytes(r.resultJson) ?? []);
 }
 
 export function ListKubeconfigIssues() {
-    return cluster.listKubeconfigIssues({}).then((r) => fromJsonBytes(r.resultJson) ?? {errors: []});
+    return cluster.listKubeconfigIssues({}).then((r) => fromJsonBytes(r.resultJson));
 }
 
-export function ApplyParkedState(name, context) {
+export function ApplyParkedState(name: string, context: string) {
     return cluster.applyParkedState({ name, context }).then(() => undefined);
 }
 
-export function DiscardParkedState(name) {
+export function DiscardParkedState(name: string) {
     return cluster.discardParkedState({ name }).then(() => undefined);
 }
 
@@ -75,10 +70,10 @@ export function DismissTLSNotice() {
     return cluster.dismissTLSNotice({}).then(() => undefined);
 }
 
-export function PreviewParkedState(name, context) {
+export function PreviewParkedState(name: string, context?: string) {
     return cluster.previewParkedState({ name, context: context ?? "" }).then((r) => fromJsonBytes(r.resultJson));
 }
 
-export function GetClusterInfo(ctxName) {
+export function GetClusterInfo(ctxName: string) {
     return cluster.getClusterInfo({ context: ctxName }).then((r) => fromJsonBytes(r.resultJson));
 }

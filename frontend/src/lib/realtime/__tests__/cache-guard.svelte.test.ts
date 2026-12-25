@@ -1,4 +1,4 @@
-// Defence in depth behind the YAML fix: UpdateResource (a full replace) refuses
+// Defence in depth behind the YAML fix: UpdateResourceRaw (a full replace) refuses
 // an object that is, or was edited from, the realtime cache's stripped copy.
 
 import {EditorView} from "@codemirror/view";
@@ -6,16 +6,16 @@ import {fireEvent, render, waitFor} from "@testing-library/svelte";
 import {afterEach, describe, expect, it, vi} from "vitest";
 
 const transport = vi.hoisted(() => ({
-  updateResource: vi.fn(),
+  updateResourceRaw: vi.fn(),
 }));
 
 vi.mock("$lib/transport/clients", () => ({
-  resource: {updateResource: transport.updateResource},
+  resource: {updateResourceRaw: transport.updateResourceRaw},
   fromJsonBytes: (b: unknown) => b,
   toJsonBytes: (o: unknown) => o,
 }));
 
-const {UpdateResource} = await import("$api/github.com/Vilsol/klados/internal/services/resourceservice.js");
+const {UpdateResourceRaw} = await import("$api/github.com/Vilsol/klados/internal/services/resourceservice.js");
 const {CACHED_SAVE_REFUSED, fromCache, markCached} = await import("../cache-marks");
 const {YAMLEditor} = await import("@klados/ui");
 
@@ -49,19 +49,19 @@ describe("cache marks", () => {
   });
 });
 
-describe("UpdateResource", () => {
+describe("UpdateResourceRaw", () => {
   it("refuses an object from the cache, or one edited from it, without sending anything", async () => {
     const cached = markCached(secret());
-    await expect(UpdateResource("ctx", "core.v1.secrets", "default", cached)).rejects.toThrow(CACHED_SAVE_REFUSED);
-    await expect(UpdateResource("ctx", "core.v1.secrets", "default", {...cached, metadata: {...cached.metadata, labels: {}}})).rejects.toThrow(CACHED_SAVE_REFUSED);
-    await expect(UpdateResource("ctx", "core.v1.secrets", "default", secret(), cached)).rejects.toThrow(CACHED_SAVE_REFUSED);
-    expect(transport.updateResource).not.toHaveBeenCalled();
+    await expect(UpdateResourceRaw("ctx", "core.v1.secrets", "default", cached)).rejects.toThrow(CACHED_SAVE_REFUSED);
+    await expect(UpdateResourceRaw("ctx", "core.v1.secrets", "default", {...cached, metadata: {...cached.metadata, labels: {}}})).rejects.toThrow(CACHED_SAVE_REFUSED);
+    await expect(UpdateResourceRaw("ctx", "core.v1.secrets", "default", secret(), cached)).rejects.toThrow(CACHED_SAVE_REFUSED);
+    expect(transport.updateResourceRaw).not.toHaveBeenCalled();
   });
 
   it("sends an object read from the API server", async () => {
-    transport.updateResource.mockResolvedValue({resultJson: {ok: true}});
-    await expect(UpdateResource("ctx", "core.v1.secrets", "default", secret(), secret())).resolves.toEqual({ok: true});
-    expect(transport.updateResource).toHaveBeenCalledWith({context: "ctx", gvr: "core.v1.secrets", namespace: "default", objectJson: secret()});
+    transport.updateResourceRaw.mockResolvedValue({resultJson: {ok: true}});
+    await expect(UpdateResourceRaw("ctx", "core.v1.secrets", "default", secret(), secret())).resolves.toEqual({ok: true});
+    expect(transport.updateResourceRaw).toHaveBeenCalledWith({context: "ctx", gvr: "core.v1.secrets", namespace: "default", objectJson: secret()});
   });
 
   it("refuses a YAML edit that started from a cached object, whatever host wired the editor", async () => {
@@ -73,7 +73,7 @@ describe("UpdateResource", () => {
       namespace: "default",
       name: "creds",
       onNotify,
-      onSave: (c: string, g: string, ns: string, parsed: Record<string, unknown>, base: Record<string, unknown>) => UpdateResource(c, g, ns, parsed, base),
+      onSave: (c: string, g: string, ns: string, parsed: Record<string, unknown>, base: Record<string, unknown>) => UpdateResourceRaw(c, g, ns, parsed, base).then((r) => r ?? null),
     });
     await fireEvent.click([...container.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Edit") as HTMLElement);
     const el = container.querySelector(".cm-editor");
@@ -85,6 +85,6 @@ describe("UpdateResource", () => {
     view.dispatch({changes: {from, to: from + "app: web".length, insert: "app: web2"}});
     await fireEvent.click([...container.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Save") as HTMLElement);
     await waitFor(() => expect(onNotify).toHaveBeenCalledWith(CACHED_SAVE_REFUSED, "error"));
-    expect(transport.updateResource).not.toHaveBeenCalled();
+    expect(transport.updateResourceRaw).not.toHaveBeenCalled();
   });
 });

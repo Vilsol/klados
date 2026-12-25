@@ -62,7 +62,7 @@ export interface DescriptorDef {
 /** A plugin's descriptor, which may leave out tabs and actions of klados. */
 type PluginDescriptor = DescriptorDef & {without: string[]};
 
-function defOf(d: Descriptor): DescriptorDef {
+function defOf(d: Omit<Descriptor, "available">): DescriptorDef {
   return {
     group: d.group ?? "",
     version: d.version ?? "",

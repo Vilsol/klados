@@ -13,7 +13,7 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/pluginservice.js", asyn
   RevealSecret,
   ListPlugins: vi.fn().mockResolvedValue([]),
 }));
-vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({GetResource: vi.fn(), ListResources: vi.fn(), GetResourceRaw: vi.fn(), UpdateResource: vi.fn()}));
+vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({GetResource: vi.fn(), ListResources: vi.fn(), GetResourceRaw: vi.fn()}));
 
 import {slotRegistry} from "../../slots.svelte.js";
 import {renderer} from "../renderer.svelte";

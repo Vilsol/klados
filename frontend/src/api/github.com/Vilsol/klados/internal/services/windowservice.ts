@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Pop-out panels: desktop mode opens a real OS window via the WindowService
 // RPC (exactly the pre-split behaviour: focus-if-exists, panel:closed on
 // close); the web build falls back to a browser window. Cross-window
@@ -11,7 +10,7 @@ import { Events } from "@wailsio/runtime";
 // Browser-mode panel windows, kept so pop-in can close the one it opened.
 const browserPanels = new Map();
 
-function openBrowserPanel(panelID, title) {
+function openBrowserPanel(panelID: string, title: string) {
     const url = new URL(globalThis.location.href);
     url.search = `?panel=${encodeURIComponent(panelID)}`;
     const win = globalThis.open(url.toString(), `klados-panel-${panelID}`, "width=1000,height=600");
@@ -31,7 +30,7 @@ function openBrowserPanel(panelID, title) {
     }, 1000);
 }
 
-function closeBrowserPanel(panelID) {
+function closeBrowserPanel(panelID: string) {
     const win = browserPanels.get(panelID);
     browserPanels.delete(panelID);
     if (win && !win.closed) {
@@ -39,7 +38,7 @@ function closeBrowserPanel(panelID) {
     }
 }
 
-export function OpenPanelWindow(panelID, title) {
+export function OpenPanelWindow(panelID: string, title: string) {
     return windowSvc
         .openPanelWindow({ panelId: panelID, title })
         .then(() => undefined)
@@ -52,7 +51,7 @@ export function OpenPanelWindow(panelID, title) {
         });
 }
 
-export function ClosePanelWindow(panelID) {
+export function ClosePanelWindow(panelID: string) {
     return windowSvc
         .closePanelWindow({ panelId: panelID })
         .then(() => undefined)

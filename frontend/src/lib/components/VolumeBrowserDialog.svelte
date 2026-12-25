@@ -17,7 +17,7 @@
 
   let {open = $bindable(), context, namespace, pvcName, initial, onsubmit, oncancel}: Props = $props();
 
-  let value = $state<VolumeBrowserConfig>({} as VolumeBrowserConfig);
+  let value = $state<VolumeBrowserConfig>({});
 
   $effect(() => {
     // Re-seed when dialog (re)opens or initial changes
@@ -30,19 +30,19 @@
   );
 
   function toOverrides(): SpawnOverridesDTO {
-    const o: Partial<SpawnOverridesDTO> = {};
+    const o: SpawnOverridesDTO = {};
     if (value.image) o.image = value.image;
     if (value.mountPath) o.mountPath = value.mountPath;
     if (value.readOnly != null) o.readOnly = value.readOnly;
     if (value.activeDeadlineSeconds != null) o.activeDeadlineSeconds = value.activeDeadlineSeconds;
-    if (value.resources != null) o.resources = value.resources as SpawnOverridesDTO["resources"];
+    if (value.resources != null) o.resources = value.resources;
     if (value.nodeSelector && Object.keys(value.nodeSelector).length > 0) {
       o.nodeSelector = value.nodeSelector;
     }
     if (value.tolerations && value.tolerations.length > 0) {
       o.tolerations = value.tolerations;
     }
-    return o as SpawnOverridesDTO;
+    return o;
   }
 
   function submit() {

@@ -17,7 +17,6 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", ()
   GetResource: vi.fn(),
   ListResources: vi.fn(),
   GetResourceRaw: vi.fn(),
-  UpdateResource: vi.fn(),
 }));
 
 import {openDialog} from "../open-dialog";

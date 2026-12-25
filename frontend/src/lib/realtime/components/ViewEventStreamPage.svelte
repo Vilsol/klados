@@ -115,7 +115,7 @@
   let involvedGVR = $state("");
   const objects = () => new ObjectStore({
     client,
-    fallback: async (t: ObjectTarget) => ((await GetResource(t.context, t.gvr, t.namespace, t.name)) as K8sObject | null) ?? undefined,
+    fallback: (t: ObjectTarget) => GetResource(t.context, t.gvr, t.namespace, t.name),
   });
   const whole = untrack(objects);
   const involved = untrack(objects);

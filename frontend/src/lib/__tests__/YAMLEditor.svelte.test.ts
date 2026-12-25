@@ -6,7 +6,6 @@ import {Code, ConnectError} from "@connectrpc/connect";
 import type {DescriptorDef} from "$lib/registry/index";
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
-  UpdateResource: vi.fn().mockResolvedValue(null),
   GetResource: vi.fn().mockResolvedValue(null),
   GetResourceRaw: vi.fn().mockResolvedValue(null),
   UpdateResourceRaw: vi.fn().mockResolvedValue(null),
@@ -17,7 +16,6 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/schemaservice.js", () =
 }));
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/drainservice.js", () => ({
-  IsActive: vi.fn().mockResolvedValue(false),
   ListActive: vi.fn().mockResolvedValue([]),
 }));
 

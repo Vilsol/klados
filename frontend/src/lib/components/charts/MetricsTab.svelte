@@ -94,7 +94,7 @@
           return;
         }
 
-        const metricsRes = res as unknown as MetricsResponse;
+        const metricsRes = res;
 
         if (metricsRes.source ? metricsRes.source === "prometheus" : capability?.hasPrometheus) {
           response = metricsRes;
@@ -102,11 +102,11 @@
           // Accumulate rolling data for metrics-server live mode
           untrack(() => {
             const nextMap = new Map(rollingData);
-            for (const metric of metricsRes.metrics) {
-              for (const series of metric.series) {
-                const key = `${metric.name}:${series.labels.container ?? series.labels.pod ?? ""}`;
+            for (const metric of metricsRes.metrics ?? []) {
+              for (const series of metric.series ?? []) {
+                const key = `${metric.name}:${series.labels?.container ?? series.labels?.pod ?? ""}`;
                 const existing = nextMap.get(key) ?? [];
-                const latest = series.points.at(-1);
+                const latest = series.points?.at(-1);
                 if (latest) {
                   existing.push(latest);
                   // Keep last 60 points (~15min at 15s interval)
@@ -177,10 +177,10 @@
       }));
     }
 
-    const metric = response.metrics.find((m) => m.name === metricName);
+    const metric = response.metrics?.find((m) => m.name === metricName);
     const all = metric?.series ?? [];
     // Drop series where every label value is empty (e.g. Prometheus container="" artifact)
-    return all.filter((s) => Object.values(s.labels).some((v) => v));
+    return all.filter((s) => Object.values(s.labels ?? {}).some((v) => v));
   }
 
   function getContainerNames(): string[] {
@@ -188,9 +188,9 @@
       return [];
     }
     const names = new Set<string>();
-    for (const metric of response.metrics) {
-      for (const s of metric.series) {
-        const c = s.labels.container ?? s.labels.pod;
+    for (const metric of response.metrics ?? []) {
+      for (const s of metric.series ?? []) {
+        const c = s.labels?.container ?? s.labels?.pod;
         if (c) {
           names.add(c);
         }
@@ -200,7 +200,7 @@
   }
 
   function getContainerSeries(container: string, metricName: string): TimeSeries[] {
-    return getSeriesForMetric(metricName).filter((s) => (s.labels.container ?? s.labels.pod) === container);
+    return getSeriesForMetric(metricName).filter((s) => (s.labels?.container ?? s.labels?.pod) === container);
   }
 </script>
 
@@ -217,8 +217,8 @@
     <span>Install metrics-server or configure a Prometheus endpoint to enable metrics.</span>
   </div>
 {:else}
-  {@const cpuMetric = response?.metrics.find((m) => m.unit === 'cores' || m.name.toLowerCase().includes('cpu'))}
-  {@const memMetric = response?.metrics.find((m) => m.unit === 'bytes' || m.name.toLowerCase().includes('mem'))}
+  {@const cpuMetric = response?.metrics?.find((m) => m.unit === 'cores' || m.name.toLowerCase().includes('cpu'))}
+  {@const memMetric = response?.metrics?.find((m) => m.unit === 'bytes' || m.name.toLowerCase().includes('mem'))}
   {@const cpuName = cpuMetric?.name ?? 'CPU Usage'}
   {@const memName = memMetric?.name ?? 'Memory Usage'}
   {@const containers = getContainerNames()}

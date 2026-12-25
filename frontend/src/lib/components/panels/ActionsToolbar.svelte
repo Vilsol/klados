@@ -135,16 +135,21 @@
 
   const scaleValid = $derived(scaleReplicas !== null && Number.isInteger(scaleReplicas) && scaleReplicas >= 0);
 
-  const doScale = () =>
-    withBusy(
+  const doScale = async () => {
+    if (scaleReplicas === null) {
+      return;
+    }
+    const replicas = scaleReplicas;
+    await withBusy(
       setBusy,
-      () => ScaleResource(ctxName, gvr, namespace, name, scaleReplicas),
-      `Scaled ${name} to ${scaleReplicas}`,
+      () => ScaleResource(ctxName, gvr, namespace, name, replicas),
+      `Scaled ${name} to ${replicas}`,
       "Scale failed",
       () => {
         scaleOpen = false;
       },
     );
+  };
 
   const doRestart = () =>
     withBusy(setBusy, () => RestartResource(ctxName, gvr, namespace, name), `Restarted ${name}`, "Restart failed");
@@ -198,7 +203,7 @@
         return;
       }
       const sc = await GetResource(ctxName, "storage.k8s.io.v1.storageclasses", "", scName);
-      expandAllowed = sc?.spec?.allowVolumeExpansion !== false;
+      expandAllowed = sc?.allowVolumeExpansion === true;
       if (!expandAllowed) {
         expandError = "This StorageClass does not allow volume expansion";
       }

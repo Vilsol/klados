@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Web-transport facade for klados.v1.AppService.
 
 import { app, fromJsonBytes } from "$lib/transport/clients";
@@ -7,29 +6,25 @@ export function GetSession() {
     return app.getSession({}).then((r) => fromJsonBytes(r.resultJson));
 }
 
-export function SaveUIState(sidebarCollapsed, terminalFontSize, sidebarWidth) {
+export function SaveUIState(sidebarCollapsed: boolean, terminalFontSize: number, sidebarWidth: number) {
     return app.saveUIState({ sidebarCollapsed, terminalFontSize, sidebarWidth }).then(() => undefined);
 }
 
-export function LogFrontend(level, message, attrsJSON) {
+export function LogFrontend(level: string, message: string, attrsJSON: string) {
     return app.logFrontend({ level, message, attrsJson: attrsJSON }).then(() => undefined);
 }
 
-export function SetReadOnly(enabled) {
+export function SetReadOnly(enabled: boolean) {
     return app.setReadOnly({ enabled }).then(() => undefined);
 }
 
-export function SetLastActiveContext(name) {
+export function SetLastActiveContext(name: string) {
     return app.setLastActiveContext({ context: name }).then(() => undefined);
-}
-
-export function GetClusterHealth(connCtx) {
-    return app.getClusterHealth({ context: connCtx }).then((r) => fromJsonBytes(r.resultJson));
 }
 
 // Why the cluster does not let the user do each of actions to any of objects
 // ({namespace, name}), by action. What is not in it may be done, or is not known.
-export function GetRefusals(contextName, gvr, objects, actions, some = false) {
+export function GetRefusals(contextName: string, gvr: string, objects: {namespace: string; name: string}[], actions: string[], some = false) {
     return app.getRefusals({ context: contextName, gvr, objects, actions, some }).then((r) => r.refusals);
 }
 

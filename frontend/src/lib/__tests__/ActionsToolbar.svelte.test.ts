@@ -49,6 +49,7 @@ vi.mock("svelte-spa-router", () => ({push: vi.fn()}));
 
 import {Events} from "@wailsio/runtime";
 import {push} from "svelte-spa-router";
+import {GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
 import {notificationStore} from "$lib/stores/notification.svelte";
 import ActionsToolbar from "$lib/components/panels/ActionsToolbar.svelte";
 import LiveDetailHarness, {fakeLiveDetail} from "./stubs/LiveDetailHarness.svelte";
@@ -184,6 +185,19 @@ describe("ActionsToolbar confirmations", () => {
 
     expect(dialog.textContent).toMatch(/scheduled runs .*skipped/i);
   });
+
+  for (const [allowed, sc] of [[true, {allowVolumeExpansion: true}], [false, {allowVolumeExpansion: false}], [false, {}]] as const) {
+    it(`a claim whose class says ${JSON.stringify(sc)} can ${allowed ? "" : "not "}be expanded`, async () => {
+      vi.mocked(GetResource).mockResolvedValue(sc);
+      render(LiveDetailHarness, {
+        props: toolbar({obj: {spec: {storageClassName: "fast"}}, ctxName: "ctx", gvr: "core.v1.persistentvolumeclaims", namespace: "ns", name: "target", actions: [{name: "expand", label: "Expand"}]}),
+      });
+      await fireEvent.click(screen.getByRole("button", {name: "Expand"}));
+      const dialog = await screen.findByRole("dialog");
+      await waitFor(() => expect(dialog.textContent).not.toContain("Checking"));
+      expect(dialog.textContent?.includes("does not allow volume expansion")).toBe(!allowed);
+    });
+  }
 
   it("cronjob resume runs without confirmation", async () => {
     renderToolbar("batch.v1.cronjobs", "ns", [{name: "resume", label: "Resume"}]);

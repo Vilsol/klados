@@ -5,7 +5,6 @@ import type {DescriptorDef} from "$lib/registry/index";
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
   GetResource: vi.fn().mockResolvedValue({}),
   ListResources: vi.fn().mockResolvedValue([]),
-  UpdateResource: vi.fn().mockResolvedValue({}),
 }));
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/schemaservice.js", () => ({

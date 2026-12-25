@@ -70,7 +70,7 @@
     let warned = false;
     for (let i = 0; i < 50; i++) {
       try {
-        const forwards = (await ListForwards(ctx)) as ForwardSpec[];
+        const forwards = await ListForwards(ctx);
         portForwardStore.apply(ctx, forwards);
         const fw = forwards.find((f) => f.id === id);
         if (!fw) {

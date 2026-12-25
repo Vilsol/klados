@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type {PluginInfo} from "$api/github.com/Vilsol/klados/internal/plugin/models.js";
   import {onDestroy} from "svelte";
   import {Events} from "@wailsio/runtime";
   import {RefreshCw, Trash2, ChevronDown, ChevronRight, FolderOpen} from "lucide-svelte";
@@ -36,27 +37,6 @@
   /** How many operations of a plugin are listed. */
   const OPERATIONS = 5;
 
-  interface PluginInfo {
-    name: string;
-    version: string;
-    displayName: string;
-    description?: string;
-    status: string;
-    error?: string;
-    conflictWarnings?: string[];
-    leavesOut?: string[];
-    dir?: string;
-    /** What it may do, in klados' words. */
-    grants?: PluginGrant[];
-    /** False for one from before klados asked. */
-    confirmed?: boolean;
-    development?: boolean;
-    /** How many parts of it are JavaScript of its own, and whether that runs. */
-    components?: number;
-    componentsRun?: boolean;
-    componentsChanged?: boolean;
-  }
-
   let plugins = $state<PluginInfo[]>([]);
   let failed = $derived(plugins.filter((p) => p.status === "errored"));
   let asking = $derived(plugins.filter((p) => p.status === "asks"));
@@ -82,7 +62,7 @@
     const newest = order.ask();
     const result = await ListPlugins().catch(() => []);
     if (newest()) {
-      plugins = (result ?? []) as PluginInfo[];
+      plugins = result;
     }
   }
 
