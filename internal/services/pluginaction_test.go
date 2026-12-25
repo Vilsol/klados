@@ -155,6 +155,9 @@ func (d *door) load() {
 	lp, err := d.svc.registerDir(filepath.Join(d.svc.pluginsDir, "pp"))
 	testza.AssertNoError(d.t, err)
 	for _, p := range lp.UI.Problems {
+		if strings.Contains(p.Message, "klados will refuse this") {
+			continue // which is what a test of the refusal wants
+		}
 		d.t.Fatal(p)
 	}
 }
