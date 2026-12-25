@@ -10,7 +10,7 @@ detailTab "Argo CD"
   button "Sync with options": dialog
   button "Refresh past the cache": patch
   section "Last sync"
-    field "State": Failed (error)
+    field "State": Failed (error) {one or more objects failed to apply, reason: Deployment.apps "billing" is invalid: spec.template.spec.containers[0].image: Required value (retried 5 times).}
     field "Started": 2026-12-20T11:30:00Z
     field "Took": 2m
     field "By": grace

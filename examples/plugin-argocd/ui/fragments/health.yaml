@@ -1,0 +1,11 @@
+# A health of Argo CD, of an application or of one object. It calls broken what other
+# projects call degraded.
+schema: ui/1.1
+params:
+  word: {type: string}
+  why: {type: string}
+  unknown: {type: string, required: false, default: "'Unknown'", description: What stands for no health at all}
+value:
+  badge: "params.word == '' ? params.unknown : params.word"
+  tone: "{'Healthy': 'ok', 'Progressing': 'info', 'Degraded': 'error', 'Missing': 'warn'}[?params.word].orValue('neutral')"
+  tooltip: params.why

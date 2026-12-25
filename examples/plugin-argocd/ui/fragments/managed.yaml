@@ -1,0 +1,7 @@
+# An object that an application manages, which can be opened if it is on this cluster.
+schema: ui/1.1
+params:
+  of: {type: map}
+value:
+  ref: "let.here && has(params.of.name) && has(params.of.kind) ? {'group': params.of.?group.orValue(''), 'kind': params.of.kind, 'namespace': params.of.?namespace.orValue(''), 'name': params.of.name} : {}"
+  empty: "${params.of.?name.orValue('')}"

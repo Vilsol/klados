@@ -1,14 +1,10 @@
-schema: ui/1.0
+schema: ui/1.1
 slot: listColumn
 id: health
 label: Health
 gvr: argoproj.io.v1alpha1.applications
 order: 20
 width: m
-value:
-  badge: "status.?health.status.orValue('') == '' ? 'Unknown' : status.health.status"
-  # Argo CD calls broken what other projects call degraded.
-  tone: "{'Healthy': 'ok', 'Progressing': 'info', 'Degraded': 'error', 'Missing': 'warn'}[?status.?health.status.orValue('')].orValue('neutral')"
-  tooltip: "status.?health.message.orValue('')"
+value: {include: health, params: {word: "status.?health.status.orValue('')", why: "status.?health.message.orValue('')"}}
 # The worst first.
 sortBy: "{'Degraded': 0, 'Missing': 1, 'Unknown': 2, 'Progressing': 3, 'Suspended': 4, 'Healthy': 5}[?status.?health.status.orValue('Unknown')].orValue(2)"
