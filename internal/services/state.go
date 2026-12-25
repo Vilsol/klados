@@ -10,6 +10,7 @@ import (
 
 	"github.com/Vilsol/slox"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/session"
 	"github.com/Vilsol/klados/internal/statefile"
@@ -129,9 +130,11 @@ func (a *AppService) takeIn(reload bool, reread func() (bool, error)) (bool, err
 		return p
 	}
 	before := paths()
-	a.parkMu.Lock()
-	changed, err := reread()
-	a.parkMu.Unlock()
+	changed, err := func() (bool, error) {
+		a.parkMu.Lock()
+		defer a.parkMu.Unlock()
+		return reread()
+	}()
 	if err != nil || !changed {
 		return false, err
 	}
@@ -145,8 +148,8 @@ func (a *AppService) takeIn(reload bool, reread func() (bool, error)) (bool, err
 func (a *AppService) FollowConfig(reread func() (bool, error)) {
 	ctx, cancel := context.WithCancel(a.ctx)
 	var done sync.WaitGroup
-	done.Go(func() {
-		var told string
+	var told string
+	follow := func() {
 		for {
 			select {
 			case <-ctx.Done():
@@ -162,7 +165,8 @@ func (a *AppService) FollowConfig(reread func() (bool, error)) {
 				a.Emit("config:followed", nil)
 			}
 		}
-	})
+	}
+	done.Go(func() { caught.Loop(ctx, "following the settings", follow) })
 	a.unfollow = func() { cancel(); done.Wait() }
 }
 

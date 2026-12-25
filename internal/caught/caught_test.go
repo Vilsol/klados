@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/Vilsol/slox"
@@ -97,4 +99,25 @@ func TestStops_NotUnderGoTest(t *testing.T) {
 	defer func() { testza.AssertEqual(t, "seen", recover()) }()
 	defer Panic(context.Background(), "a test", nil)
 	panic("seen")
+}
+
+// A mistake now and then does not add up to a rest of a minute.
+func TestLoop_ForgetsWhatWasLongAgo(t *testing.T) {
+	Expect(t)
+	ctx, _ := logging()
+	synctest.Test(t, func(t *testing.T) {
+		var ended time.Time
+		runs, longest := 0, time.Duration(0)
+		Loop(ctx, "a loop", func() {
+			if runs++; runs > 1 {
+				longest = max(longest, time.Since(ended))
+			}
+			if runs < 20 {
+				time.Sleep(time.Hour)
+				ended = time.Now()
+				panic(runs)
+			}
+		})
+		testza.AssertTrue(t, longest < time.Second, longest)
+	})
 }
