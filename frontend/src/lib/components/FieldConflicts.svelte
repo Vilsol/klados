@@ -1,12 +1,11 @@
 <script lang="ts">
-  import type {FieldConflict} from "$lib/utils/manifest";
-  import {visibleName} from "$lib/utils/visible";
+  import type {DraftField} from "$lib/manifest/draft.svelte";
 
-  let {conflicts, label}: {conflicts: FieldConflict[]; label: string} = $props();
+  let {conflicts, label}: {conflicts: DraftField[]; label: string} = $props();
 </script>
 
 {#snippet value(json: string | undefined)}
-  {#if json}<code class="font-mono break-words">{visibleName(json)}</code>{:else}<span class="text-muted">not set</span>{/if}
+  {#if json}<code class="font-mono break-words">{json}</code>{:else}<span class="text-muted">not set</span>{/if}
 {/snippet}
 
 <table class="w-full table-fixed text-xs text-start" aria-label={label}>
@@ -18,10 +17,10 @@
   <tbody>
     {#each conflicts as c}
       <tr class="align-top border-t border-border">
-        <th scope="row" class="text-start font-mono font-normal break-words pe-3 py-1">{visibleName(c.field)}</th>
-        <td class="break-words pe-3 py-1">{visibleName(c.manager)}</td>
-        {#if c.hidden}
-          <td colspan="2" class="text-muted py-1">They differ. {c.unnamed ? "Only another version of the kind has this field, so it can be taken over, and not left out. To leave it as it is, cancel, and remove what stands for it from the text." : "The values are not shown."}</td>
+        <th scope="row" class="text-start font-mono font-normal break-words pe-3 py-1">{c.field}</th>
+        <td class="break-words pe-3 py-1">{c.manager}</td>
+        {#if c.why}
+          <td colspan="2" class="text-muted py-1">{c.why}</td>
         {:else}
           <td class="pe-3 py-1">{@render value(c.from)}</td>
           <td class="py-1">{@render value(c.to)}</td>

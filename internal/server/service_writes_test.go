@@ -105,10 +105,6 @@ var serviceWrites = map[string]serviceWrite{
 		_, err := s.ApplyObject(id, deploymentGVR, aDeployment(), services.ManifestAnswer{})
 		return err
 	}),
-	"ResourceService.ApplyManifest": onResource("applying a manifest", func(s *services.ResourceService, id string) error {
-		_, err := s.ApplyManifest(id, "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: x, namespace: default}\n")
-		return err
-	}),
 	"ClusterService.CreateNamespace": {action: "creating a namespace", call: func(ctx context.Context, d Deps, id string) error {
 		return d.Cluster.For(ctx).CreateNamespace(id, "x")
 	}},
@@ -187,7 +183,7 @@ var (
 		"MetricsService": "GetResourceMetrics GetNamespaceMetrics GetListMetrics GetRowMetrics GetPluginMetrics AskMetrics RedetectSources",
 		"PluginService":  "OpenObjectStream RevealSecret",
 		"ResourceService": "ListResources ListResourcesWithVersion GetResource GetResourceRaw ListAPIResources GetRolloutHistory " +
-			"GetTemplates GetAllTemplateGVRs TryApply TryManifest TryCreate",
+			"GetTemplates GetAllTemplateGVRs TryApply TryCreate FindKind",
 		"SchemaService": "GetSchema",
 		// Both delete orphans when the settings say so, through CleanupOrphans.
 		"VolumeBrowserService": "ScanOrphans TriggerOrphanScan OnClusterConnected",
@@ -365,23 +361,6 @@ func TestReadOnly_TurnedOnMidwayStopsTheOperation(t *testing.T) {
 		}
 		return a
 	}
-
-	t.Run("a manifest of several objects", func(t *testing.T) {
-		a := turnOnAfterTheFirstWrite(t)
-		results, err := a.srv.deps.Resource.ApplyManifest(a.id, `
-{apiVersion: v1, kind: ConfigMap, metadata: {name: one, namespace: default}}
----
-{apiVersion: v1, kind: ConfigMap, metadata: {name: two, namespace: default}}
----
-{apiVersion: v1, kind: ConfigMap, metadata: {name: three, namespace: default}}
-`)
-		testza.AssertNoError(t, err)
-		testza.AssertLen(t, a.api.writes(), 1)
-		testza.AssertLen(t, results.Objects, 3)
-		testza.AssertEqual(t, "", results.Objects[0].Error)
-		testza.AssertEqual(t, "applying a manifest"+refusal, results.Objects[1].Error)
-		testza.AssertEqual(t, "applying a manifest"+refusal, results.Objects[2].Error)
-	})
 
 	t.Run("a clean-up of orphans", func(t *testing.T) {
 		a := turnOnAfterTheFirstWrite(t)

@@ -1,6 +1,7 @@
 package manifest
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"regexp"
@@ -9,6 +10,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/ui/backend"
@@ -18,13 +20,13 @@ import (
 	"github.com/Vilsol/klados/internal/ui/yamledit"
 )
 
-// named is a kind as an object says it.
-type named struct{ apiVersion, kind string }
-
 // known is what the checks go by. It is never changed, so they may run on any
 // goroutine.
 type known struct {
-	kinds map[named]backend.Kind
+	// kinds are those that the cluster lists, nil while they are not known, and found
+	// the others that it was asked about.
+	kinds map[backend.KindName]backend.Kind
+	found map[backend.KindName]backend.Found
 	// namespaces is nil while they are not known.
 	namespaces map[string]bool
 	schemas    map[string]*schema.Schema // by GVR
@@ -32,14 +34,61 @@ type known struct {
 	create     bool
 }
 
-func byName(kinds []backend.Kind) map[named]backend.Kind {
+func (k *known) kind(name backend.KindName) (kind backend.Found, asked bool) {
+	if kind, listed := k.kinds[name]; listed {
+		return backend.Found{Kind: kind}, true
+	}
+	kind, asked = k.found[name]
+	return kind, asked
+}
+
+func nameOf(obj map[string]any) backend.KindName {
+	u := unstructured.Unstructured{Object: obj}
+	return backend.KindName{APIVersion: u.GetAPIVersion(), Kind: u.GetKind()}
+}
+
+// unasked are the kinds that the cluster is still to be asked about.
+func (k *known) unasked(docs []yamledit.Doc) (out []backend.KindName) {
+	for _, doc := range docs {
+		name := nameOf(doc.Object)
+		if _, asked := k.kind(name); !asked && !doc.Partial && name.APIVersion != "" && name.Kind != "" && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// defined are the kinds that an object defines, if it is a CustomResourceDefinition.
+func defined(obj map[string]any) map[backend.KindName]backend.Kind {
+	if (&unstructured.Unstructured{Object: obj}).GetKind() != "CustomResourceDefinition" {
+		return nil
+	}
+	of := func(path ...string) string {
+		s, _, _ := unstructured.NestedString(obj, append([]string{"spec"}, path...)...)
+		return s
+	}
+	all, _, _ := unstructured.NestedFieldNoCopy(obj, "spec", "versions")
+	versions, _ := all.([]any)
+	out := map[backend.KindName]backend.Kind{}
+	for _, v := range versions {
+		if v, _ := v.(map[string]any); v["served"] == true {
+			group := of("group") + "/" + fmt.Sprint(v["name"])
+			if gvr, err := resource.GVRStringFromAPIResource(group, of("names", "plural")); err == nil {
+				out[backend.KindName{APIVersion: group, Kind: of("names", "kind")}] = backend.Kind{GVR: gvr, Kind: of("names", "kind"), Namespaced: of("scope") == "Namespaced"}
+			}
+		}
+	}
+	return out
+}
+
+func byName(kinds []backend.Kind) map[backend.KindName]backend.Kind {
 	if len(kinds) == 0 {
 		return nil
 	}
-	out := map[named]backend.Kind{}
+	out := map[backend.KindName]backend.Kind{}
 	for _, k := range kinds {
 		if api := apiVersionOf(k.GVR); api != "" {
-			out[named{api, k.Kind}] = k
+			out[backend.KindName{APIVersion: api, Kind: k.Kind}] = k
 		}
 	}
 	return out
@@ -73,28 +122,34 @@ func with[V any](m map[string]V, key string, v V) map[string]V {
 	return m
 }
 
-// items are the objects of a text, namespaces first, and what is wrong with
-// them, by line.
+// items are the objects of a text in the order in which they are sent, and what is
+// wrong with them, by line.
 func (k *known) items(docs []yamledit.Doc) (out []*Item, wrong []yamledit.Error) {
 	made := map[string]bool{} // the namespaces that the text has
+	kinds := map[backend.KindName]backend.Kind{}
 	for _, doc := range docs {
-		if doc.Object["apiVersion"] == "v1" && doc.Object["kind"] == "Namespace" {
+		if nameOf(doc.Object) == (backend.KindName{APIVersion: "v1", Kind: "Namespace"}) {
 			made[(&unstructured.Unstructured{Object: doc.Object}).GetName()] = true
 		}
+		maps.Copy(kinds, defined(doc.Object))
 	}
 	seen := map[string]int{}
+	definitions := map[backend.KindName]*Item{}
 	for i := range docs {
 		if docs[i].Partial {
 			continue // what is not in it may only be left out
 		}
-		item, field, why := k.item(&docs[i])
+		item, field, why := k.item(&docs[i], kinds)
+		for name := range defined(docs[i].Object) {
+			definitions[name] = item
+		}
 		id := item.GVR + " " + item.Namespace + "/" + item.Name
 		switch {
-		case why != "":
+		case why != "" || item.GVR == "":
 		case seen[id] != 0:
 			why = fmt.Sprintf("it is the same object as that of line %d", seen[id])
 		case item.Namespace != "" && made[item.Namespace] && !k.namespaces[item.Namespace]:
-			item.Trial.Untried = "its namespace is made with it"
+			item.Trial.Untried = cmp.Or(item.Trial.Untried, "its namespace is made with it")
 		case item.Namespace != "" && k.namespaces != nil && !k.namespaces[item.Namespace]:
 			field, why = "metadata.namespace", fmt.Sprintf("there is no namespace %s in the cluster", item.Namespace)
 		}
@@ -108,18 +163,30 @@ func (k *known) items(docs []yamledit.Doc) (out []*Item, wrong []yamledit.Error)
 		out = append(out, item)
 	}
 	slices.SortStableFunc(out, func(a, b *Item) int { return order(a) - order(b) })
+	for n, item := range out {
+		if item.ID = n; item.Trial.Untried == ofItsKind {
+			item.definition = definitions[nameOf(item.object)]
+		}
+	}
 	return out, wrong
 }
 
+const ofItsKind = "its kind is made with it"
+
+// order has first what others are made in, or of.
 func order(i *Item) int {
-	if i.GVR == "core.v1.namespaces" {
+	switch i.GVR {
+	case "core.v1.namespaces":
 		return 0
+	case "apiextensions.k8s.io.v1.customresourcedefinitions":
+		return 1
 	}
-	return 1
+	return 2
 }
 
-// item is an object as it is sent, or what is wrong with it, at which field.
-func (k *known) item(doc *yamledit.Doc) (item *Item, field, why string) {
+// item is an object as it is sent, or what is wrong with it, at which field. made are
+// the kinds that the text defines. It has no GVR while its kind is not known.
+func (k *known) item(doc *yamledit.Doc, made map[backend.KindName]backend.Kind) (item *Item, field, why string) {
 	u := unstructured.Unstructured{Object: doc.Object}
 	item = &Item{Kind: u.GetKind(), Name: u.GetName(), Namespace: u.GetNamespace(), Line: doc.Line, object: doc.Object, sends: doc.Object, doc: doc}
 	if item.Name == "" && k.create {
@@ -131,12 +198,19 @@ func (k *known) item(doc *yamledit.Doc) (item *Item, field, why string) {
 	case item.Kind == "":
 		return item, "kind", "kind is missing"
 	}
-	kind, ok := k.kinds[named{u.GetAPIVersion(), item.Kind}]
+	kind, asked := k.kind(nameOf(doc.Object))
+	if own, ok := made[nameOf(doc.Object)]; ok && kind.GVR == "" && kind.Err == nil {
+		kind.Kind, item.Trial.Untried = own, ofItsKind
+	}
 	switch {
-	case !ok && k.kinds != nil:
+	case kind.Err != nil:
+		return item, "kind", fmt.Sprintf("it is not known whether the cluster has %s in %s: %s", item.Kind, u.GetAPIVersion(), cluster.Cause(kind.Err))
+	case asked && kind.GVR == "":
 		return item, "kind", fmt.Sprintf("the cluster has no %s in %s", item.Kind, u.GetAPIVersion())
 	case item.Name == "":
 		return item, "metadata.name", "metadata.name is missing"
+	case kind.GVR == "":
+		return item, "", ""
 	}
 	item.GVR = kind.GVR
 	switch {
@@ -144,7 +218,7 @@ func (k *known) item(doc *yamledit.Doc) (item *Item, field, why string) {
 		item.Namespace = ""
 		unstructured.RemoveNestedField(doc.Object, "metadata", "namespace")
 	case item.Namespace == "":
-		item.Namespace = k.namespace
+		item.Namespace, item.filled = k.namespace, true
 		u.SetNamespace(k.namespace)
 	}
 	// The cluster has these for itself, and refuses an object that brings some.
@@ -167,9 +241,12 @@ func (d *Draft) lint(t string) ([]editor.Diagnostic, error) {
 	if k.kinds != nil {
 		_, more := k.items(docs)
 		wrong = append(wrong, more...)
+		if names := k.unasked(docs); len(names) > 0 {
+			d.opt.Post(func() { d.find(names) })
+		}
 	}
 	return schema.Validate(r, docs, wrong, func(apiVersion, kind string) *schema.Schema {
-		of := k.kinds[named{apiVersion, kind}]
+		of, _ := k.kind(backend.KindName{APIVersion: apiVersion, Kind: kind})
 		if k.schemas[of.GVR] == nil {
 			d.opt.Post(func() { d.schemaOf(apiVersion, kind) })
 		}

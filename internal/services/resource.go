@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/Vilsol/slox"
-	"gopkg.in/yaml.v3"
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -21,7 +20,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/client-go/discovery"
 	appsv1client "k8s.io/client-go/kubernetes/typed/apps/v1"
 
 	"github.com/Vilsol/klados/internal/cluster"
@@ -768,47 +766,6 @@ func bareSkeletonTemplate(gvr string) resource.Template {
 		Content: "apiVersion: \"\"\nkind: \"\"\nmetadata:\n  name: \"\"\nspec: {}\n",
 		Source:  "schema",
 	}
-}
-
-// asKubernetesReads makes strings of what YAML has other types for and JSON
-// has not: dates, and the names of fields.
-func asKubernetesReads(n *yaml.Node) {
-	if n.ShortTag() == "!!timestamp" {
-		n.Tag = "!!str"
-	}
-	for i, child := range n.Content {
-		if n.Kind == yaml.MappingNode && i%2 == 0 && child.Kind == yaml.ScalarNode && child.ShortTag() != "!!merge" {
-			child.Tag = "!!str"
-			continue
-		}
-		asKubernetesReads(child)
-	}
-}
-
-// kindResolver finds the resources of kinds in any version that is served, not
-// only in the preferred one, and asks for each version once.
-type kindResolver struct {
-	disc  discovery.DiscoveryInterface
-	known map[string]*metav1.APIResourceList
-}
-
-func (k kindResolver) resolve(apiVersion, kind string) (gvr string, namespaced bool, err error) {
-	list := k.known[apiVersion]
-	if list == nil {
-		if list, err = k.disc.ServerResourcesForGroupVersion(apiVersion); err != nil && !errors.IsNotFound(err) {
-			return "", false, fmt.Errorf("reading the kinds of %s: %w", apiVersion, err)
-		}
-	}
-	if list != nil {
-		for _, r := range list.APIResources {
-			if r.Kind == kind && !strings.Contains(r.Name, "/") {
-				k.known[apiVersion] = list
-				gvr, err := resource.GVRStringFromAPIResource(apiVersion, r.Name)
-				return gvr, r.Namespaced, err
-			}
-		}
-	}
-	return "", false, fmt.Errorf("no resource found for kind %q (apiVersion: %q)", kind, apiVersion)
 }
 
 func nestedString(obj map[string]any, path ...string) (string, bool, error) {
