@@ -3,6 +3,7 @@ package cluster
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -186,6 +187,11 @@ func TestRealtimeConnector(t *testing.T) {
 	testza.AssertNoError(t, err)
 	again, _ := c.API(key)
 	testza.AssertTrue(t, api == again, "APIs are cached per connection")
+	for i := range 20 {
+		_, err := c.API(realtime.SourceKey{Context: "c", GVR: "core.v1.pods", Namespace: "ns", FieldSelector: fmt.Sprint("metadata.name=pod-", i)})
+		testza.AssertNoError(t, err)
+	}
+	testza.AssertLen(t, c.apis[conn], 1, "but not one for each object that was opened")
 
 	m.runHooks(m.onDisconnect, "c")
 	select {
