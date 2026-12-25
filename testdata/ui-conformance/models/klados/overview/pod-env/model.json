@@ -727,6 +727,7 @@
                                                               "label": "Forward port 15001",
                                                               "kind": "openPanel",
                                                               "intent": "default",
+                                                              "icon": "external-link",
                                                               "mutates": false,
                                                               "target": {
                                                                 "gvr": "core.v1.pods",

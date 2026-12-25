@@ -1,5 +1,6 @@
 <script lang="ts">
   import type {Action, Ref, ValueChips} from "../model";
+  import Icon from "./Icon.svelte";
   import MoreEntries from "./MoreEntries.svelte";
   import {TONE_BADGE, TONE_FILL} from "./tones";
 
@@ -40,7 +41,7 @@
           {@const action = chip.onClick}
           <button
             type="button"
-            class="min-w-0 min-h-6 break-words text-start px-1.5 py-0.5 text-xs rounded border focus-visible:outline-2 focus-visible:outline-accent {action.disabled ? 'cursor-not-allowed' : 'cursor-pointer hover:border-accent'} {TONE_BADGE[chip.tone ?? '']}"
+            class="inline-flex items-center gap-1 min-w-0 min-h-6 text-start px-1.5 py-0.5 text-xs rounded border focus-visible:outline-2 focus-visible:outline-accent {action.disabled ? 'cursor-not-allowed' : 'cursor-pointer hover:border-accent hover:bg-accent/10'} {chip.tone || action.disabled ? TONE_BADGE[chip.tone ?? ''] : 'border-accent/50 text-accent'}"
             aria-disabled={action.disabled ? "true" : undefined}
             title={action.disabled ? action.disabledReason : (chip.tooltip ?? action.label)}
             onclick={(e) => {
@@ -48,7 +49,7 @@
               if (!action.disabled) {
                 onaction(action);
               }
-            }}>{chip.text}</button
+            }}><span class="min-w-0 break-words">{chip.text}</span>{#if action.icon}<Icon name={action.icon} size="xs" />{/if}</button
           >
         {:else}
           <span class="min-w-0 break-words px-1.5 py-0.5 text-xs rounded border {TONE_BADGE[chip.tone ?? '']}" title={chip.tooltip}>{chip.text}</span>

@@ -1,0 +1,13 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "pods",
+  "label": "Pods",
+  "blocks": [
+    {
+      "t": "table",
+      "k": "0",
+      "state": "pending"
+    }
+  ]
+}

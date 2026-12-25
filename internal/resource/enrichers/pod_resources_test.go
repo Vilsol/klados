@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
 func TestPodResources(t *testing.T) {
@@ -29,5 +30,36 @@ func TestPodResources(t *testing.T) {
 }
 
 func TestWorkloadStatus(t *testing.T) {
-	testza.AssertEqual(t, []string{"ScaledDown", "Ready", "NotReady"}, []string{workloadStatus(0, 0), workloadStatus(3, 3), workloadStatus(2, 3)})
+	testza.AssertEqual(t, []string{"ScaledDown", "Ready", "NotReady", "Updating"}, []string{workloadStatus(0, 0, true), workloadStatus(3, 3, false), workloadStatus(2, 3, true), workloadStatus(3, 3, true)})
+}
+
+func TestRollouts(t *testing.T) {
+	condition := func(kind, status, reason string) any {
+		return map[string]any{"type": kind, "status": status, "reason": reason}
+	}
+	available, short := condition("Available", "True", ""), condition("Available", "False", "")
+	rolling, done, stuck := condition("Progressing", "True", "ReplicaSetUpdated"), condition("Progressing", "True", "NewReplicaSetAvailable"), condition("Progressing", "False", "ProgressDeadlineExceeded")
+	for _, c := range []struct {
+		name, want string
+		enrich     interface {
+			Enrich(string, *unstructured.Unstructured) error
+		}
+		spec, status map[string]any
+	}{
+		{"a new version beside the old one", "Updating", &DeploymentEnricher{}, map[string]any{"replicas": int64(3)}, map[string]any{"readyReplicas": int64(3), "conditions": []any{available, rolling}}},
+		{"one less for a while, as planned", "Updating", &DeploymentEnricher{}, map[string]any{"replicas": int64(3)}, map[string]any{"readyReplicas": int64(2), "conditions": []any{available, rolling}}},
+		{"less than it needs", "NotReady", &DeploymentEnricher{}, map[string]any{"replicas": int64(3)}, map[string]any{"readyReplicas": int64(1), "conditions": []any{short, rolling}}},
+		{"all are of the new version", "Ready", &DeploymentEnricher{}, map[string]any{"replicas": int64(3)}, map[string]any{"readyReplicas": int64(3), "conditions": []any{available, done}}},
+		{"it does not get on", "NotReady", &DeploymentEnricher{}, map[string]any{"replicas": int64(3)}, map[string]any{"readyReplicas": int64(2), "conditions": []any{available, stuck}}},
+		{"a StatefulSet, pod by pod", "Updating", &StatefulSetEnricher{}, map[string]any{"replicas": int64(3)}, map[string]any{"readyReplicas": int64(3), "updatedReplicas": int64(1), "currentRevision": "a", "updateRevision": "b"}},
+		{"its partition is reached", "Ready", &StatefulSetEnricher{}, map[string]any{"replicas": int64(3), "updateStrategy": map[string]any{"rollingUpdate": map[string]any{"partition": int64(2)}}}, map[string]any{"readyReplicas": int64(3), "updatedReplicas": int64(1), "currentRevision": "a", "updateRevision": "b"}},
+		{"its pods wait to be deleted", "Ready", &StatefulSetEnricher{}, map[string]any{"replicas": int64(3), "updateStrategy": map[string]any{"type": "OnDelete"}}, map[string]any{"readyReplicas": int64(3), "currentRevision": "a", "updateRevision": "b"}},
+		{"a DaemonSet, node by node", "Updating", &DaemonSetEnricher{}, nil, map[string]any{"numberReady": int64(3), "desiredNumberScheduled": int64(3), "updatedNumberScheduled": int64(1)}},
+		{"on all nodes", "Ready", &DaemonSetEnricher{}, nil, map[string]any{"numberReady": int64(3), "desiredNumberScheduled": int64(3), "updatedNumberScheduled": int64(3)}},
+	} {
+		obj := &unstructured.Unstructured{Object: map[string]any{"spec": c.spec, "status": c.status}}
+		testza.AssertNoError(t, c.enrich.Enrich("", obj), c.name)
+		got, _, _ := unstructured.NestedString(obj.Object, "status", "statusDisplay")
+		testza.AssertEqual(t, c.want, got, c.name)
+	}
 }

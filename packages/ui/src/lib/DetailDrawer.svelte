@@ -13,12 +13,15 @@
     onclose,
     onFetchResource,
     children,
+    onwidth,
   }: {
     item: Record<string, any>
     ctxName: string
     gvr: string
     onclose: () => void
     onFetchResource?: (ctx: string, gvr: string, ns: string, name: string) => Promise<Record<string, any> | null>
+    /** How wide it is, in pixels: first and whenever the user drags it. */
+    onwidth?: (px: number) => void
     children: Snippet<[{ obj: Record<string, any>; onrefresh: () => void; onupdate: (updated: Record<string, any>) => void }]>
   } = $props()
 
@@ -53,6 +56,7 @@
 
   // Resize state
   let drawerWidth = $state(Math.max(280, Math.floor(window.innerWidth / 3)))
+  $effect(() => onwidth?.(drawerWidth))
   let dragging = $state(false)
   let dragStartX = 0
   let dragStartWidth = 0

@@ -2540,6 +2540,34 @@ async function panelChecks(browser) {
       await page.keyboard.press("Escape");
     });
 
+    await check("from node to node the drawer stays at its tab: the pods of each, and a drain that is left without an error", async () => {
+      const errors = [];
+      const note = (e) => errors.push(e.message);
+      page.on("pageerror", note);
+      const pods = (await (await fetch(`${server.api}/api/v1/pods`)).json()).items;
+      const node = (name) => page.locator("[role=grid] [role=row]", {hasText: name}).first().click();
+      const drawer = page.locator('[role=dialog][aria-label^="Resource detail"]');
+      const shows = (name) =>
+        until(`the pods on ${name}`, async () => {
+          const names = await drawer.locator("[data-row-index] [data-col=name]").allInnerTexts();
+          return names.length > 0 && names.every((n) => pods.find((p) => p.metadata.name === n)?.spec.nodeName === name);
+        });
+      await openList(page, "core.v1.nodes");
+      await node("node-0000000");
+      await drawer.getByRole("button", {name: "Pods", exact: true}).click();
+      await shows("node-0000000");
+      await node("node-0000001");
+      await shows("node-0000001");
+      await drawer.getByRole("button", {name: "Drain", exact: true}).last().click();
+      for (const name of ["node-0000001", "node-0000000", "node-0000001"]) {
+        await node(name);
+        await drawer.getByRole("button", {name: `Drain ${name}`}).waitFor();
+      }
+      await page.keyboard.press("Escape");
+      page.off("pageerror", note);
+      assert(errors.length === 0, errors.join());
+    });
+
     await check("a drain says which data it deletes, asks, and leaves the node empty but for the pods that the user keeps", async () => {
       const pods = async () => (await (await fetch(`${server.api}/api/v1/pods`)).json()).items.filter((p) => p.spec.nodeName === "node-0000000").map((p) => p.metadata.name);
       const [keeps] = await pods();

@@ -1,0 +1,24 @@
+{
+  "about": "How the columns of a list stand in the room there is, for both clients: internal/ui/list (TestFitCases) and frontend/src/lib/realtime/column-fit.ts (view-columns.cases.test.ts). `kind` is the order of the kind (the default is `pods`), `shown` what the user has of it, in his order (the default is all), with `pinned` first (the default is Name) and `fixed` those of a width that he chose. `room` is without checkboxes and buttons, `one` that a single namespace is selected. `name` is the width that Name gets.",
+  "pods": [["Name", 340], ["Namespace", 150], ["Ready", 80], ["Containers", 140], ["Status", 140], ["Restarts", 80], ["Age", 80]],
+  "cases": [
+    {"name": "with room for all, all stand as the kind has them", "room": 1100, "want": ["Name", "Namespace", "Ready", "Containers", "Status", "Restarts", "Age"], "width": 340},
+    {"name": "Name gives way first", "room": 900, "want": ["Name", "Namespace", "Ready", "Containers", "Status", "Restarts", "Age"], "width": 230},
+    {"name": "to the last pixel", "room": 870, "want": ["Name", "Namespace", "Ready", "Containers", "Status", "Restarts", "Age"], "width": 200},
+    {"name": "then the last ones scroll, for as long as the status is in view", "room": 710, "want": ["Name", "Namespace", "Ready", "Containers", "Status", "Restarts", "Age"], "width": 200},
+    {"name": "else it comes first, and the namespace goes behind the others", "room": 709, "want": ["Name", "Status", "Ready", "Containers", "Restarts", "Age", "Namespace"], "width": 200},
+    {"name": "the only namespace goes altogether, before anything scrolls", "room": 800, "one": true, "want": ["Name", "Ready", "Containers", "Status", "Restarts", "Age"], "width": 280},
+    {"name": "without it the status is in view for longer", "room": 560, "one": true, "want": ["Name", "Ready", "Containers", "Status", "Restarts", "Age"], "width": 200},
+    {"name": "and comes first when it is not", "room": 559, "one": true, "want": ["Name", "Status", "Ready", "Containers", "Restarts", "Age"], "width": 200},
+    {"name": "with room for it, the only namespace stays", "room": 900, "one": true, "want": ["Name", "Namespace", "Ready", "Containers", "Status", "Restarts", "Age"], "width": 230},
+    {"name": "the order of the user stays", "room": 480, "one": true, "shown": ["Name", "Namespace", "Age", "Ready", "Status"], "want": ["Name", "Namespace", "Age", "Ready", "Status"], "width": 200},
+    {"name": "a hidden column is no order of the user", "room": 480, "shown": ["Name", "Namespace", "Ready", "Status", "Age"], "want": ["Name", "Status", "Ready", "Age", "Namespace"], "width": 200},
+    {"name": "what is pinned stays", "room": 480, "one": true, "pinned": ["Name", "Namespace"], "want": ["Name", "Namespace", "Status", "Ready", "Containers", "Restarts", "Age"], "width": 200},
+    {"name": "a width of the user stays", "room": 480, "fixed": ["Name"], "want": ["Name", "Status", "Ready", "Containers", "Restarts", "Age", "Namespace"], "width": 340},
+    {"name": "of a kind without a status four columns are in view", "kind": [["Name", 340], ["Namespace", 150], ["Ready", 80], ["Available", 90], ["Age", 80]], "room": 520, "want": ["Name", "Namespace", "Ready", "Available", "Age"], "width": 200},
+    {"name": "or the namespace goes behind them", "kind": [["Name", 340], ["Namespace", 150], ["Ready", 80], ["Available", 90], ["Age", 80]], "room": 500, "want": ["Name", "Ready", "Available", "Age", "Namespace"], "width": 200},
+    {"name": "nothing is pinned", "room": 480, "pinned": [], "want": ["Name", "Status", "Ready", "Containers", "Restarts", "Age", "Namespace"], "width": 200},
+    {"name": "a kind without a status or a namespace", "kind": [["Name", 340], ["Roles", 150], ["Age", 80]], "room": 300, "want": ["Name", "Roles", "Age"], "width": 200},
+    {"name": "no room is known yet", "room": 0, "want": ["Name", "Namespace", "Ready", "Containers", "Status", "Restarts", "Age"], "width": 340}
+  ]
+}

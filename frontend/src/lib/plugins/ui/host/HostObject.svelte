@@ -18,6 +18,8 @@
   import {contextClient} from "$lib/realtime/index";
   import {ObjectStore} from "$lib/realtime/object-store.svelte";
   import {GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
+  import {clusterStore} from "$lib/stores/cluster.svelte";
+  import {outage} from "$lib/utils/connection";
   import BlockState from "../blocks/BlockState.svelte";
   import HostFrame from "./HostFrame.svelte";
 
@@ -87,7 +89,7 @@
         : status.message,
   );
   const notice = $derived(
-    phase === "deleted" ? `${target.name} no longer exists in the cluster. This is the last of it.` : phase === "live" ? "" : status.message,
+    phase === "deleted" ? `${target.name} no longer exists in the cluster. This is the last of it.` : (outage(clusterStore.connectionStatus[target.context], phase, "state")?.message ?? (phase === "live" ? "" : status.message)),
   );
 </script>
 

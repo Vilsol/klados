@@ -150,6 +150,85 @@ func (l *Layout) Prefs() *config.GVRColumnPrefs {
 	return p
 }
 
+const (
+	// narrowName is how narrow Name gets before the other columns give way.
+	narrowName = 200
+	// looked is how many columns have to be in view of a kind without a status.
+	looked = 4
+)
+
+// fit is how the columns stand in so much room, by the rules that the web list has,
+// too (testdata/list-columns/fit.json). First Name gets narrower. Where they do not fit
+// then, the namespace goes if it is the only one that the user selected, and the last
+// ones scroll. Where not even the status would be in view, it comes right behind the
+// name, and the namespace behind all others. Neither moves a column that is pinned, nor
+// any of a user who ordered them.
+func (l *Layout) fit(room float32, oneNamespace bool) []Column {
+	name := l.index(NameID)
+	if l.kind == nil || name < 0 || room <= 0 {
+		return l.Shown
+	}
+	cols := slices.Clone(l.Shown)
+	least := min(cols[name].base(), narrowName)
+	if cols[name].Fixed {
+		least = cols[name].base()
+	}
+	at := func(id string) int { return slices.IndexFunc(cols, func(c Column) bool { return c.ID == id }) }
+	others := func(of []Column) (sum float32) {
+		for _, c := range of {
+			if c.ID != NameID {
+				sum += c.base()
+			}
+		}
+		return sum
+	}
+	take := func(id string) (c Column, ok bool) {
+		i := at(id)
+		if i < 0 || cols[i].Pinned {
+			return c, false
+		}
+		c = cols[i]
+		cols = slices.Delete(cols, i, i+1)
+		return c, true
+	}
+	if least+others(cols) > room && l.asTheKind() {
+		if oneNamespace {
+			take("Namespace")
+		}
+		inView := at("Status") + 1
+		if inView == 0 {
+			inView = min(len(cols), looked)
+		}
+		if least+others(cols[:inView]) > room {
+			if c, ok := take("Namespace"); ok {
+				cols = append(cols, c)
+			}
+			if c, ok := take("Status"); ok {
+				cols = slices.Insert(cols, max(l.Pinned(), at(NameID)+1), c)
+			}
+		}
+	}
+	name = at(NameID)
+	cols[name].Width = min(max(room-others(cols), least), cols[name].base())
+	return cols
+}
+
+// asTheKind says whether the columns that are not pinned stand in the order of the kind.
+func (l *Layout) asTheKind() bool {
+	last := -1
+	for _, c := range l.Shown {
+		if c.Pinned {
+			continue
+		}
+		at := slices.IndexFunc(l.kind.Columns, func(k resource.Column) bool { return k.ColumnID() == c.ID })
+		if at < last {
+			return false
+		}
+		last = at
+	}
+	return true
+}
+
 func (l *Layout) index(id string) int {
 	return slices.IndexFunc(l.Shown, func(c Column) bool { return c.ID == id })
 }
@@ -257,8 +336,26 @@ func (t *Table) own(l Layout) Layout {
 }
 
 func (t *Table) arrange() {
-	t.spans = nil
+	t.spans, t.fitted = nil, nil
 	t.reformat()
+}
+
+// refit has the columns stand as the room for them says now.
+func (t *Table) refit() {
+	was := t.cols()
+	t.spans, t.fitted = nil, nil
+	if !slices.EqualFunc(was, t.cols(), func(a, b Column) bool { return a.ID == b.ID }) {
+		t.reformat()
+	}
+}
+
+// OneNamespace says whether the rows are of one namespace that the user selected.
+func (t *Table) OneNamespace(is bool) {
+	if is != t.oneNamespace {
+		t.oneNamespace = is
+		t.version++
+		t.refit()
+	}
 }
 
 // changed has the user's change of the columns drawn and kept, if it was one.
@@ -275,11 +372,29 @@ func (t *Table) keep() {
 	}
 }
 
-// ShowColumn, PinColumn and MoveColumn are the user's changes, by the rules of
-// Layout.
+// ShowColumn and PinColumn are the user's changes, by the rules of Layout.
 func (t *Table) ShowColumn(id string, on bool) { t.changed(t.lay.Show(id, on)) }
 func (t *Table) PinColumn(id string, on bool)  { t.changed(t.lay.Pin(id, on)) }
-func (t *Table) MoveColumn(id string, to int)  { t.changed(t.lay.Move(id, to)) }
+
+// MoveColumn moves among the columns as they stand now, which are the user's then.
+func (t *Table) MoveColumn(id string, to int) {
+	was := t.lay.Shown
+	shown := slices.Clone(t.cols())
+	for i, c := range shown {
+		shown[i] = was[t.lay.index(c.ID)]
+	}
+	for _, c := range was {
+		if !slices.ContainsFunc(shown, func(s Column) bool { return s.ID == c.ID }) {
+			shown = append(shown, c)
+		}
+	}
+	t.lay.Shown = shown
+	if is := t.lay.Move(id, to); is {
+		t.changed(is)
+	} else {
+		t.lay.Shown = was
+	}
+}
 
 // ResetColumns goes back to the columns and the sort of the kind.
 func (t *Table) ResetColumns() {
@@ -387,12 +502,13 @@ func (t *Table) ScrollLeft(dx float32) {
 // Resize gives column i a width of the user's. The others keep theirs as they
 // are now: none jumps while one is dragged.
 func (t *Table) Resize(i int, w float32) {
+	cols := t.cols()
 	for j, s := range t.Spans() {
-		t.cols()[j].Width, t.cols()[j].Fixed = s.W, true
+		t.lay.SetWidth(cols[j].ID, s.W)
 	}
-	t.lay.SetWidth(t.cols()[i].ID, w)
-	t.spans = nil
+	t.lay.SetWidth(cols[i].ID, w)
 	t.version++
+	t.refit()
 	t.keep()
 }
 

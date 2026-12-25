@@ -363,6 +363,23 @@ func (at Place) badge(text, tone string, dot bool, more string, k Ink) gui.View 
 	})
 }
 
+// button is a chip that does something, and looks like it.
+func (at Place) button(text, tone string, does *model.Action) gui.View {
+	t := at.Colors.Tones[toneOf(tone)]
+	ink := Ink{Size: small, Color: t.Text}
+	if tone == "" && at.Panel.actions.Off(does) == "" {
+		ink.Color, t.Line, t.Fill = at.Colors.Link, at.Colors.Link, gui.ColorTransparent
+	}
+	content := []gui.View{at.In(at.Width-28).Line(text, ink, "")}
+	if icon := panelview.Or(does.Icon, ""); icon != "" {
+		content = append(content, at.Icon(icon, "", 11, ink.Color))
+	}
+	return gui.Row(gui.ContainerCfg{
+		Sizing: gui.FitFit, Color: t.Fill, ColorBorder: t.Line, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), VAlign: gui.VAlignMiddle,
+		Padding: gui.NewPadding(1, 6, 1, 6), Spacing: gui.SpacingPx(4), Content: content,
+	})
+}
+
 func timeWords(d *model.ValueTime, now time.Time) (words, more string) {
 	at := panelview.Or(d.At, time.Time{})
 	switch panelview.Or(d.Format, model.ValueTimeFormatRelative) {
@@ -605,7 +622,7 @@ func (at Place) chips(id string, d *model.ValueChips, says string) gui.View {
 				Do: func(w *gui.Window) { open(w, ref) },
 			}.View(at, at.In(at.Width-14).Silent(chip.Text, Ink{Size: small, Color: t.Text}, false))}
 		} else if chip.OnClick != nil && at.Panel.actions.Can(chip.OnClick) {
-			cfg.Content = []gui.View{at.does(part, gui.AccessRoleButton, chip.OnClick, panelview.Clean(chip.Text), tip, at.badge(chip.Text, tone, false, "", Ink{Size: small}))}
+			cfg.Content = []gui.View{at.does(part, gui.AccessRoleButton, chip.OnClick, panelview.Clean(chip.Text), tip, at.button(chip.Text, tone, chip.OnClick))}
 		} else {
 			cfg.Content = []gui.View{at.badge(chip.Text, tone, false, tip, Ink{Size: small})}
 			if tip != "" {

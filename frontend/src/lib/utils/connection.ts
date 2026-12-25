@@ -16,3 +16,14 @@ export function connectionLabel(status: ConnectionStatusType, problem: Connectio
   }
   return status;
 }
+
+/**
+ * What a watch says of a cluster that is known to be down, in the word that the connection has for it; undefined
+ * while it is not. Without a connection the cluster is disconnected, which the watch says itself.
+ */
+export function outage(status: ConnectionStatusType | undefined, phase: string, shows: string): {phase: "error"; label: string; message: string} | undefined {
+  if (status !== "error" || !["live", "partial", "polling", "relisting", "syncing", "error", "disconnected"].includes(phase)) {
+    return undefined;
+  }
+  return {phase: "error", label: "Cluster unreachable", message: `The cluster is unreachable; showing the last known ${shows}`};
+}

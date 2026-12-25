@@ -37,6 +37,8 @@
   /** What only the panel of an entry knows. */
   let headers = $state<Record<string, {present: boolean; label?: string}>>({});
   const path = ({to, plugin}: SidebarLink) => (ctx ? (to.page ? paths.page(ctx, plugin, to.page) : paths.list(ctx, to.gvr ?? "")) : "");
+  const isOpen = (link: SidebarLink) => Boolean(ctx && activePath === path(link));
+  const closedOver = $derived(!expanded && entries.some(isOpen));
   const missing = ({to}: SidebarLink) => ctx && to.gvr && !descriptorRegistry.isGVRAvailable(to.gvr);
 </script>
 
@@ -45,8 +47,9 @@
     type="button"
     onclick={ontoggle}
     aria-expanded={expanded}
+    aria-current={closedOver ? "true" : undefined}
     title="From plugins"
-    class="w-full flex items-center gap-1 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-muted hover:bg-surface-hover transition-colors"
+    class="w-full flex items-center gap-1 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition-colors {closedOver ? 'bg-surface-hover text-accent' : 'text-muted hover:bg-surface-hover'}"
   >
     <ChevronRight size={12} class="shrink-0 transition-transform {expanded ? 'rotate-90' : ''}" />
     <span dir="auto" class="truncate">{category}</span>
@@ -59,7 +62,7 @@
         {@const panel = template && (template.depends || template.badge)}
         {@const r = panel || entry.icon ? renderer.use() : undefined}
         {@const header = headers[entry.key] ?? {present: !template?.depends}}
-        {@const active = ctx && activePath === path(entry)}
+        {@const active = isOpen(entry)}
         <button
           type="button"
           onclick={() => ctx && push(path(entry))}

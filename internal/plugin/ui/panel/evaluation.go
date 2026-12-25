@@ -308,6 +308,7 @@ func (e *evaluation) draw(ctx context.Context, b *ui.Bindings, tables map[string
 	now := maps.Clone(declared)
 	e.tables = map[string]string{}
 	for table, v := range res.Tables {
+		in.offerTable(v.Query)
 		if v.Total {
 			if key := in.count(v.Query, now); key != "" {
 				e.tables[table] = key

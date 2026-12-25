@@ -754,8 +754,11 @@ func (a *App) sideGroups() []shell.SideGroup {
 	return out
 }
 
-// sideShows says whether the row leads to what is on screen.
+// sideShows says whether the row leads to what is on screen, or is closed over it.
 func (a *App) sideShows(r shell.SideRow, gvr string) bool {
+	if slices.ContainsFunc(r.Holds, func(in shell.SideRow) bool { return a.sideShows(in, gvr) }) {
+		return true
+	}
 	at := a.sh.Place().Plugin
 	if r.To != "" {
 		return r.To == a.sh.Place().Page && r.Forward == ""

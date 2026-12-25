@@ -45,6 +45,7 @@
     overview: "Overview",
     yaml: "YAML",
     events: "Events",
+    pods: "Pods",
     "deployment-detail": "Details",
     logs: "Logs",
     terminal: "Terminal",
@@ -94,6 +95,7 @@
     onopenresource,
     deleted = false,
     waiting,
+    tab = $bindable(),
   }: {
     obj: Record<string, KubernetesResource>;
     descriptor: DescriptorDef;
@@ -105,6 +107,8 @@
     deleted?: boolean;
     /** Stands in the Overview until it is there. */
     waiting?: Snippet;
+    /** The tab that the user chose. While the object lacks it, the first one shows. */
+    tab?: string;
   } = $props();
 
   const splittablePanels = new Set<string>(["logs", "terminal", "aggregate-logs", "yaml"]);
@@ -149,7 +153,7 @@
     ),
     ...pluginTabs.map((t) => ({key: t.id, label: t.label})),
   ]);
-  let activePanel = $state("");
+  const activePanel = $derived((tabs.find((t) => t.key === tab) ?? tabs[0])?.key ?? "");
   let panelContainer = $state("");
   let panelHost = $state<HTMLDivElement | undefined>();
 
@@ -169,7 +173,7 @@
     if (panel !== activePanel && activePanel === "yaml" && !confirmDiscardEdits(panelHost)) {
       return;
     }
-    activePanel = panel;
+    tab = panel;
   }
 
   /** Shows a container in the tab of the page for it, if there is one. */
@@ -188,13 +192,6 @@
       switchPanel(key);
     }
   }
-  $effect(() => {
-    const allPanels = tabs.map((t) => t.key);
-    if (allPanels.length > 0 && !allPanels.includes(activePanel)) {
-      activePanel = allPanels[0];
-    }
-  });
-
   const basePluginURL = $derived(streamingStore.config ? streamingStore.pluginsBaseUrl() : null);
 
   function makePluginCtx(tab: import("$lib/plugins/slots.svelte.js").RegisteredDetailTab) {

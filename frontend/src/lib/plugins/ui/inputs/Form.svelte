@@ -15,12 +15,18 @@
 
   const uid = $props.id();
   const formId = $derived(`${uid}-${block.id ?? "form"}`);
-  const form = untrack(() => new FormState(block, {id: block.id, send: host?.send && ((u) => host?.send?.(u))}));
+  // The panel around it goes first when the page changes: what the form says on its way out goes to the host it had.
+  let last = untrack(() => host);
+  $effect.pre(() => {
+    last = host;
+  });
+  const form = untrack(() => new FormState(block, {id: block.id, send: host?.send && ((u) => last?.send?.(u))}));
   $effect.pre(() => void form.apply(block));
   $effect(() => host?.onreopen?.(() => form.resend()));
+  const id = untrack(() => block.id);
   $effect(() => () => {
     form.close();
-    host?.closed?.(block.id);
+    last?.closed?.(id);
   });
 
   $effect(() => untrack(() => host?.opened?.({state: form, complain, submit: send})));

@@ -72,6 +72,7 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 	objects := map[string]map[string]any{
 		"overview":      {"metadata": pod["metadata"], "spec": pod["spec"], "status": pod["status"]},
 		"sc-parameters": {"parameters": quantities},
+		"pods":          {"kind": "CronJob"},
 		"conditions":    {"status": map[string]any{"conditions": conditions}},
 		"resourcequota": {"status": map[string]any{"hard": quantities, "used": quantities}},
 		"limitrange": {"spec": map[string]any{"limits": append(list(n, func(i int) map[string]any {
@@ -137,6 +138,7 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 		"drain": {State: DataReady, Value: map[string]any{"known": true, "active": false, "keepEmptyDir": false, "pods": int64(n), "gone": int64(0), "outcome": "failed", "message": "The pods did not leave.", "left": pods, "log": "",
 			"dropped": int64(0), "plan": map[string]any{"evict": int64(n), "emptyDir": pods, "refuses": "", "problem": ""}}},
 		"roleBindings":        {State: DataReady, Value: []any{}},
+		"jobs":                {State: DataReady, Value: list(500, func(i int) map[string]any { return map[string]any{"metadata": map[string]any{"name": names[i]}} })},
 		"classes":             {State: DataReady, Value: list(500, func(i int) map[string]any { return map[string]any{"metadata": named(i)} })},
 		"clusterRoleBindings": {State: DataReady, Value: list(500, func(i int) map[string]any { return map[string]any{"metadata": named(i)} })},
 		"endpoints":           {State: DataReady, Value: map[string]any{"subsets": []any{map[string]any{"addresses": list(n, func(i int) map[string]any { return map[string]any{"ip": fmt.Sprintf("10.0.%d.%d", i/250, i%250)} })}}}},
@@ -159,8 +161,8 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 			assertValidModel(t, r.JSON)
 			testza.AssertLen(t, r.Diagnostics, 0)
 			testza.AssertGreater(t, len(r.Model.Blocks), 0, "all of it is cut")
-			if slices.Contains([]string{"helm-overview", "helm-values", "helm-manifest", "helm-notes"}, tmpl.ID) {
-				return // they list nothing
+			if slices.Contains([]string{"helm-overview", "helm-values", "helm-manifest", "helm-notes", "pods"}, tmpl.ID) {
+				return // they list nothing, or a view
 			}
 			testza.AssertTrue(t, len(r.Model.Notices) > 0 || bytes.Contains(r.JSON, []byte(`"more":`)) || bytes.Contains(r.JSON, []byte(`"window":{"offset":0,"count":100,"found":`)), "nothing says that there is more")
 		})

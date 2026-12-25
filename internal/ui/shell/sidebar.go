@@ -33,6 +33,8 @@ type SideRow struct {
 	To, Forward string
 	Tone        list.Tone
 	State       string
+	// Holds are the kinds and pages in a row that is closed.
+	Holds []SideRow
 }
 
 // Leaf says whether the row leads somewhere, and is not to be opened and closed.
@@ -221,8 +223,15 @@ func (b *Sidebar) list(snap *state.Snapshot) []SideRow {
 			r.Open = true
 			return append([]SideRow{r}, rows...)
 		}
+		rows := in()
 		if r.Open = b.isOpen(r.Key); r.Open {
-			return append([]SideRow{r}, in()...)
+			return append([]SideRow{r}, rows...)
+		}
+		for _, row := range rows {
+			if row.Leaf() {
+				r.Holds = append(r.Holds, row)
+			}
+			r.Holds = append(r.Holds, row.Holds...)
 		}
 		return []SideRow{r}
 	}

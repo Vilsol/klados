@@ -22,6 +22,22 @@ describe("Sidebar", () => {
     sessionStore.sidebarCollapsed = false;
   });
 
+  it("marks a closed group for the open kind in it", async () => {
+    clusterStore.activeContext = "ka";
+    window.location.hash = "#/c/ka/core.v1.secrets/default/token";
+    const {unmount} = render(Sidebar);
+    const title = () => screen.getByRole("button", {name: "Config"});
+    await waitFor(() => expect(title().getAttribute("aria-current")).toBe("true"));
+    expect(title().getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("button", {name: "Storage"}).getAttribute("aria-current")).toBeNull();
+    await fireEvent.click(title());
+    expect(title().getAttribute("aria-current")).toBeNull();
+    expect(screen.getByRole("button", {name: "Secrets"}).className).toContain("text-accent");
+    unmount();
+    window.location.hash = "";
+    clusterStore.activeContext = null;
+  });
+
   it("follows port forwards in every connected context, not only the active one", async () => {
     const {clusterStore} = await import("$lib/stores/cluster.svelte");
     const {ListForwards} = await import("$api/github.com/Vilsol/klados/internal/services/portforwardservice.js");
