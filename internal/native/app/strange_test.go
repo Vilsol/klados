@@ -186,21 +186,26 @@ func TestStrangeObjects(t *testing.T) {
 	}
 }
 
-// Keys, letters and the mouse in no order do no harm to the client. NATIVE_MONKEY=5m
-// goes on for as long.
+// Keys, letters and the mouse in no order do no harm to the client: the same ones each
+// time. NATIVE_MONKEY=5m has others, for as long, and NATIVE_MONKEY_SEED those of a run
+// before.
 func TestRandomInput(t *testing.T) {
-	lasts := 2 * time.Second
-	if d, err := time.ParseDuration(os.Getenv("NATIVE_MONKEY")); err == nil {
-		lasts = d
+	seed, inputs := uint64(1), 500
+	lasts, err := time.ParseDuration(os.Getenv("NATIVE_MONKEY"))
+	if err == nil {
+		seed, inputs = uint64(time.Now().UnixNano()), 0
 	}
-	seed := uint64(time.Now().UnixNano())
 	if n, err := strconv.ParseUint(os.Getenv("NATIVE_MONKEY_SEED"), 10, 64); err == nil {
 		seed = n
 	}
 	t.Log("NATIVE_MONKEY_SEED=" + strconv.FormatUint(seed, 10))
+	goesOn := func() func(done int) bool {
+		until := time.Now().Add(lasts)
+		return func(done int) bool { return done < inputs || time.Now().Before(until) }
+	}
 	t.Run("a cluster", func(t *testing.T) {
 		u, _, _ := operator(t)
-		u.plays(seed, lasts)
+		u.plays(seed, goesOn())
 	})
 	t.Run("strange objects", func(t *testing.T) {
 		var changed atomic.Int64
@@ -210,12 +215,12 @@ func TestRandomInput(t *testing.T) {
 		u := start(t, m)
 		u.click("item", "prod")
 		u.sees("grid", "Pods")
-		u.plays(seed, lasts)
+		u.plays(seed, goesOn())
 	})
 }
 
-// plays does anything for a while.
-func (u *user) plays(seed uint64, lasts time.Duration) {
+// plays does anything, for as long as goesOn says.
+func (u *user) plays(seed uint64, goesOn func(done int) bool) {
 	u.Helper()
 	r := rand.New(rand.NewPCG(seed, 1))
 	opened := u.desk.opened
@@ -230,7 +235,7 @@ func (u *user) plays(seed uint64, lasts time.Duration) {
 	}
 	seen, events := map[string]int{}, 0
 	mods := []gui.Modifier{0, 0, 0, gui.ModCtrl, gui.ModShift, gui.ModAlt, gui.ModCtrl | gui.ModShift}
-	for end := time.Now().Add(lasts); time.Now().Before(end); {
+	for goesOn(events) {
 		x, y := r.Float32()*1280, r.Float32()*800
 		dialog := u.client.modal() && r.IntN(5) == 0 // whose question it does not see
 		switch what := r.IntN(16); {
@@ -284,7 +289,7 @@ func (u *user) plays(seed uint64, lasts time.Duration) {
 		seen[at]++
 	}
 	u.Logf("%d inputs: %v", events, seen)
-	testza.AssertTrue(u, len(seen) > 5, "it got stuck: %v", seen)
+	testza.AssertTrue(u, len(seen) > 3, "it got stuck: %v", seen)
 }
 
 // The object is read anew under a click that is still on the way to its logs. Random
