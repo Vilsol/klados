@@ -177,6 +177,7 @@ func TestApply_HidesTheValuesOfSecrets(t *testing.T) {
 	u.desk.clipboard = secretOfNs + "stringData: {password: ours-pl4nted, added: ours-pl4nted}\n---\n" + refused
 	u.press("Ctrl+O", "Ctrl+V", "Ctrl+Enter")
 	u.reads("item", "Secret ns-000/refused", "is left out: data[password]: what the cluster said of this is hidden")
+	u.reads("item", "Secret ns-000/s", "vault") // the end of the check moves the choice there
 	u.click("item", "Secret ns-000/refused")
 	u.sees("button", "Reveal values of Secret ns-000/refused")
 	nothing()

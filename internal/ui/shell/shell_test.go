@@ -291,6 +291,7 @@ func TestShell_GoingToAPlaceConnectsItsCluster(t *testing.T) {
 	testza.AssertEqual(t, cluster.StatusDisconnected, status(b).Status)
 
 	m.Clusters["b"].Net.Silence()
+	w.OpenKind(synthetic.GVRNodes) // a list that has rows from before stays
 	w.Store.Connect(b)
 	w.until("the try", func() bool { return title() == "Connecting to b…" })
 	was := w.Place()
@@ -300,6 +301,7 @@ func TestShell_GoingToAPlaceConnectsItsCluster(t *testing.T) {
 	testza.AssertTrue(t, w.Banner().Connect)
 	m.Clusters["b"].Net.Restore()
 	w.OpenCluster(b)
+	w.OpenKind(synthetic.GVRPods)
 	w.rows(7)
 }
 
