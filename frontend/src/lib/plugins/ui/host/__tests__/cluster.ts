@@ -7,7 +7,6 @@ import {parseLogLine} from "@klados/ui";
 import {ExecService} from "../../../../../gen/klados/v1/exec_pb";
 import {FilterTerm_Field, SourceState, type ViewQuery} from "../../../../../gen/klados/v1/realtime_pb";
 import {ResourceService} from "../../../../../gen/klados/v1/resource_pb";
-import {SchemaService} from "../../../../../gen/klados/v1/schema_pb";
 import {RealtimeClient} from "../../../../realtime/client";
 import {type FakeSession, FakeServer} from "../../../../realtime/__tests__/fake";
 import {bytes, FetchResponder, type Obj, sendObject} from "../../../../realtime/__tests__/scripted-objects";
@@ -341,8 +340,7 @@ export function installClusters(byContext: Map<string, FixtureCluster>): void {
         return {sessionId};
       },
       closeExecSession: (r) => closeIn("shells", r.sessionId),
-    })
-    .service(SchemaService, {getSchema: () => ({resultJson: bytes({})})});
+    });
   const handlers = new Map(router.handlers.map((h) => [h.requestPath, createFetchHandler(h)]));
   globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);

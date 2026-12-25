@@ -1,12 +1,8 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte'
   import { Dialog } from 'bits-ui'
-  import { EditorView, tooltips, hoverTooltip } from '@codemirror/view'
-  import { EditorState, StateEffect, Compartment } from '@codemirror/state'
-  import { linter } from '@codemirror/lint'
-  import { yamlSchemaLinter, yamlSchemaHover } from 'codemirror-json-schema/yaml'
-  import { stateExtensions, handleRefresh } from 'codemirror-json-schema'
-  import { yamlSchemaCompletion } from 'codemirror-yaml-completion'
+  import { EditorView } from '@codemirror/view'
+  import { EditorState, Compartment, type Extension } from '@codemirror/state'
   import { yaml as yamlLang } from '@codemirror/lang-yaml'
   import { parseYaml, parseYamlDocument, toYaml } from './kube-yaml'
   import DiffView from './DiffView.svelte'
@@ -22,11 +18,10 @@
     gvr,
     namespace,
     name,
-    kind = '',
     onSave,
     onGetResource,
     isConflict = () => false,
-    onGetSchema,
+    help,
     onNotify,
     onSetEditorMode,
     onOpenUrl,
@@ -39,13 +34,13 @@
     gvr: string
     namespace: string
     name: string
-    kind?: string
     /** base is the object the edited text derives from, so the host can refuse one it must not write back. */
     onSave?: (ctx: string, gvr: string, ns: string, parsed: Record<string, any>, base: Record<string, any>) => Promise<Record<string, any> | null>
     onGetResource?: (ctx: string, gvr: string, ns: string, name: string) => Promise<Record<string, any> | null>
     /** True for a save that lost to a newer version of the object (a 409); it starts the conflict flow instead of a toast. */
     isConflict?: (e: unknown) => boolean
-    onGetSchema?: (ctx: string, gvr: string, kind: string) => Promise<Record<string, any>>
+    /** What helps with the text (marks, completions), made anew for each view of it. */
+    help?: () => Extension
     onNotify?: (msg: string, type: 'info' | 'success' | 'error') => void
     onSetEditorMode?: (mode: string) => void
     onOpenUrl?: (url: string) => void
@@ -66,8 +61,6 @@
   const rainbowCompartment = new Compartment()
   const wrapCompartment = new Compartment()
   let conflictError = $state<string | null>(null)
-  let schemaLoaded = $state(false)
-  let schema: Record<string, any> | null = null
   let hideManagedFields = $state(true)
   let editBase = ''
   // The object the edited text derives from: current moves on while editing,
@@ -115,30 +108,16 @@
   })
 
 
-  function baseExtensions(withSchema: Record<string, any> | null) {
+  function baseExtensions() {
     return [
       ...cmYamlExtensions({
-        lang: withSchema ? safeSchemaExtensions(withSchema) : undefined,
+        lang: [yamlLang(), help?.() ?? []],
         lineWrapping: false,
         rainbowIndent: false,
       }),
       wrapCompartment.of(lineWrapping ? [EditorView.lineWrapping] : []),
       rainbowCompartment.of([rainbowIndentTheme, rainbowIndent]),
     ]
-  }
-
-  function safeSchemaExtensions(s: Record<string, any>) {
-    try {
-      return [
-        yamlLang(),
-        linter(yamlSchemaLinter(), { needsRefresh: handleRefresh }),
-        hoverTooltip(yamlSchemaHover()),
-        stateExtensions(s as any),
-        yamlSchemaCompletion(s as any),
-      ]
-    } catch {
-      return yamlLang()
-    }
   }
 
   // Where the user is: the caret if it is in view, or else the first line in view.
@@ -152,7 +131,7 @@
 
   function initEditor(content: string, readonly: boolean) {
     const extensions = [
-      ...baseExtensions(schema ?? null),
+      ...baseExtensions(),
       EditorView.editable.of(!readonly),
       EditorState.readOnly.of(readonly),
       EditorView.contentAttributes.of({
@@ -183,34 +162,13 @@
     }
   }
 
-  onMount(async () => {
+  onMount(() => {
     container.addEventListener('focusin', () => onSetEditorMode?.('editor'))
     container.addEventListener('focusout', (e) => {
       if (!container.contains(e.relatedTarget as Node)) onSetEditorMode?.('normal')
     })
 
     initEditor(makeYaml(current), true)
-
-    // Load schema in background and append extensions to the live editor without rebuilding
-    if (ctxName && gvr && kind) {
-      try {
-        const s = await onGetSchema?.(ctxName, gvr, kind)
-        if (s && Object.keys(s).length > 0 && view) {
-          schema = s
-          const exts = safeSchemaExtensions(s)
-          if (!Array.isArray(exts) || exts.length > 0) {
-            try {
-              view.dispatch({ effects: StateEffect.appendConfig.of(exts) })
-              schemaLoaded = true
-            } catch {
-              // Schema extensions incompatible — editor still works
-            }
-          }
-        }
-      } catch {
-        // Schema is optional
-      }
-    }
   })
 
   let untrackEdits: (() => void) | undefined
@@ -399,10 +357,6 @@
       onclick={copyYaml}
       class="text-xs px-2.5 py-1 rounded border border-border hover:bg-surface-hover transition-colors shrink-0"
     >Copy</button>
-
-    {#if schemaLoaded && !conflictError}
-      <span class="text-xs text-muted">Schema active</span>
-    {/if}
   </div>
 
   <div bind:this={container} inert={saving} class="flex-1 overflow-hidden" data-focus-mode="editor"></div>

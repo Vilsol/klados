@@ -30,8 +30,7 @@ vi.mock("$api/github.com/Vilsol/klados/internal/cluster/models.js", async (impor
   };
 });
 
-// Avoid loading the real cluster store (it pulls codemirror-json-schema via
-// transitive imports from other components). vi.mock is hoisted, so use a
+// Avoid loading the real cluster store. vi.mock is hoisted, so use a
 // top-level-safe shared object.
 vi.mock("$lib/stores/cluster.svelte", () => {
   const state: {contexts: Array<Record<string, unknown>>; label: (id: string) => string} = {

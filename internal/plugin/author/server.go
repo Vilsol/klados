@@ -15,6 +15,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/plugin/ui"
+	"github.com/Vilsol/klados/internal/ui/editor/schema"
 )
 
 // Server is the preview in the browser: a page of klados' own (frontend/preview)
@@ -147,6 +148,18 @@ func (s *Server) Handler(addr net.Addr) http.Handler {
 			IDs   []string       `json:"ids"`
 		}
 		s.with(w, r, &req, &req.Look, func(ctx context.Context, p *Panel) (any, error) { return p.Rows(ctx, req.Query, req.IDs) })
+	})
+	mux.HandleFunc("POST /api/help", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			schema.Question
+			Schema map[string]any `json:"schema"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequest)).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		of := schema.New(req.Schema)
+		answer(w, req.Of(&schema.Completer{Default: of}, of.LintValue), nil)
 	})
 	_, port, _ := net.SplitHostPort(addr.String())
 	hosts := []string{addr.String(), "localhost:" + port}

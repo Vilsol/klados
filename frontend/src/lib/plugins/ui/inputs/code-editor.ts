@@ -9,15 +9,15 @@ import {linter} from "@codemirror/lint";
 import {search, searchKeymap, searchPanelOpen} from "@codemirror/search";
 import {Compartment, EditorState, type Extension} from "@codemirror/state";
 import {oneDarkHighlightStyle} from "@codemirror/theme-one-dark";
-import {EditorView, hoverTooltip, keymap, lineNumbers, tooltips, ViewPlugin} from "@codemirror/view";
+import {EditorView, keymap, lineNumbers, tooltips, ViewPlugin} from "@codemirror/view";
 import {cmEditorTheme} from "@klados/ui";
-import {handleRefresh, stateExtensions} from "codemirror-json-schema";
-import {yamlSchemaHover, yamlSchemaLinter} from "codemirror-json-schema/yaml";
-import {yamlSchemaCompletion} from "codemirror-yaml-completion";
+import {yamlHelp} from "$lib/yaml/help";
+import type {FormSources} from "./host";
 
 export interface EditorOptions {
   language: string;
-  schema?: Record<string, unknown>;
+  /** A JSON Schema, or the GVR of a kind that has one. */
+  schema?: string | Record<string, unknown>;
   dark: boolean;
   readonly: boolean;
   /** Attributes of the element that takes the focus. */
@@ -29,29 +29,14 @@ export interface CodeEditor {
   destroy: () => void;
 }
 
-function language({language: lang, schema}: EditorOptions): Extension {
+function language({language: lang, schema}: EditorOptions, help: FormSources["help"]): Extension {
   if (lang === "json") {
     return [json(), linter(jsonParseLinter())];
   }
   if (lang !== "yaml") {
     return [];
   }
-  if (!schema) {
-    return yaml();
-  }
-  try {
-    const s = schema as Parameters<typeof stateExtensions>[0];
-    return [
-      yaml(),
-      linter(yamlSchemaLinter(), {needsRefresh: handleRefresh}),
-      hoverTooltip(yamlSchemaHover()),
-      stateExtensions(s),
-      yamlSchemaCompletion(schema as Parameters<typeof yamlSchemaCompletion>[0]),
-    ];
-  } catch {
-    // A schema the library cannot read only costs its help.
-    return yaml();
-  }
+  return [yaml(), schema && help ? yamlHelp(help(schema)) : []];
 }
 
 /**
@@ -90,10 +75,16 @@ const tabKeys = ViewPlugin.define((view) => {
   return {destroy: () => doc.removeEventListener("keydown", onKey, true)};
 });
 
-export function createEditor(parent: HTMLElement, text: string, options: EditorOptions, onchange: (text: string) => void): CodeEditor {
+export function createEditor(
+  parent: HTMLElement,
+  text: string,
+  options: EditorOptions,
+  onchange: (text: string) => void,
+  help?: FormSources["help"],
+): CodeEditor {
   const variable = new Compartment();
   const extensions = (o: EditorOptions): Extension => [
-    language(o),
+    language(o, help),
     syntaxHighlighting(o.dark ? oneDarkHighlightStyle : defaultHighlightStyle),
     EditorState.readOnly.of(o.readonly),
     EditorView.contentAttributes.of(o.attrs),

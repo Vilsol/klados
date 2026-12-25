@@ -1,0 +1,184 @@
+{
+  "about": "Where completion is asked for in a YAML text (§), and what both editors offer there, in the order in which it is shown: `offers`. internal/ui/editor/schema (TestCompletionCases) finds it for both; the web app has it from there (frontend/src/lib/manifest/help.ts, help.cases.test.ts). `schemas` are what the cluster says of its kinds, `take` is a completion that is taken, and `gives` the text after it, with the caret. `kind` is that of a text which does not say its own, as in the dialog that creates one.",
+  "schemas": {
+    "v1 Pod": {
+      "type": "object",
+      "properties": {
+        "apiVersion": {"type": "string"},
+        "kind": {"type": "string"},
+        "metadata": {"$ref": "#/definitions/ObjectMeta"},
+        "spec": {"$ref": "#/definitions/PodSpec", "description": "What the pod is to be."}
+      },
+      "definitions": {
+        "ObjectMeta": {
+          "type": "object",
+          "properties": {
+            "annotations": {"type": "object", "additionalProperties": {"type": "string"}},
+            "labels": {"type": "object", "additionalProperties": {"type": "string"}},
+            "name": {"type": "string"},
+            "namespace": {"type": "string"}
+          }
+        },
+        "PodSpec": {
+          "type": "object",
+          "required": ["containers"],
+          "properties": {
+            "containers": {"type": "array", "items": {"$ref": "#/definitions/Container"}},
+            "hostNetwork": {"type": "boolean"},
+            "nodeSelector": {"type": "object", "additionalProperties": {"type": "string"}},
+            "restartPolicy": {"type": "string", "enum": ["Never", "Always", "OnFailure"]},
+            "volumes": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "emptyDir": {"type": "object", "properties": {"medium": {"type": "string"}}}}}}
+          }
+        },
+        "Container": {
+          "type": "object",
+          "required": ["name"],
+          "properties": {
+            "command": {"type": "array", "items": {"type": "string"}},
+            "env": {"type": "array", "items": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}, "value": {"type": "string"}}}},
+            "image": {"type": "string", "description": "The image."},
+            "name": {"type": "string"},
+            "stdin": {"type": "boolean"}
+          }
+        }
+      }
+    },
+    "v1 Service": {
+      "type": "object",
+      "properties": {
+        "apiVersion": {"type": "string"},
+        "kind": {"type": "string"},
+        "metadata": {"type": "object", "properties": {"name": {"type": "string"}}},
+        "spec": {
+          "type": "object",
+          "properties": {
+            "ports": {"type": "array", "items": {"type": "object", "required": ["port"], "properties": {"port": {"type": "integer"}, "protocol": {"type": "string", "enum": ["TCP", "UDP"]}, "targetPort": {"x-kubernetes-int-or-string": true}}}},
+            "selector": {"type": "object", "additionalProperties": {"type": "string"}},
+            "type": {"type": "string", "enum": ["ClusterIP", "NodePort"]}
+          }
+        }
+      }
+    },
+    "example.com/v1 Widget": {
+      "type": "object",
+      "properties": {
+        "apiVersion": {"type": "string"},
+        "kind": {"type": "string"},
+        "spec": {
+          "type": "object",
+          "properties": {
+            "colors": {"type": "array", "items": {"type": "string", "enum": ["red", "green"]}},
+            "free": {"type": "object", "x-kubernetes-preserve-unknown-fields": true},
+            "half": {"type": "object", "x-kubernetes-preserve-unknown-fields": true, "properties": {"known": {"type": "string"}}},
+            "level": {"type": "integer", "enum": [1, 2]},
+            "mode": {"type": "string", "enum": ["off", "on"]}
+          }
+        }
+      }
+    }
+  },
+  "cases": [
+    {"name": "the first key of an item, after its dash", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  containers:", "    - §"],
+      "offers": ["name", "command", "env", "image", "stdin"], "take": "name", "gives": ["apiVersion: v1", "kind: Pod", "spec:", "  containers:", "    - name: §"]},
+    {"name": "the first key of an item, begun", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  containers:", "    - na§"],
+      "offers": ["name"], "take": "name", "gives": ["apiVersion: v1", "kind: Pod", "spec:", "  containers:", "    - name: §"]},
+    {"name": "the first key of an item, on the line below its dash", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  containers:", "    -", "      §"],
+      "offers": ["name", "command", "env", "image", "stdin"]},
+    {"name": "the first key of the second item", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  containers:", "    - name: a", "      image: b", "    - §"],
+      "offers": ["name", "command", "env", "image", "stdin"]},
+    {"name": "the first key of an item that has others", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  containers:", "    - §", "      image: b"],
+      "offers": ["name", "command", "env", "stdin"]},
+    {"name": "a list with its dashes below the key", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  containers:", "  - §"],
+      "offers": ["name", "command", "env", "image", "stdin"]},
+    {"name": "the next key in such a list", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  containers:", "  - name: a", "    §"],
+      "offers": ["command", "env", "image", "stdin"]},
+    {"name": "after such a list", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  hostNetwork: true", "  containers:", "  - name: a", "  §"],
+      "offers": ["nodeSelector", "restartPolicy", "volumes"]},
+    {"name": "before such a list", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  §", "  containers:", "  - name: a", "  hostNetwork: true"],
+      "offers": ["nodeSelector", "restartPolicy", "volumes"]},
+    {"name": "a list in a list", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  containers:", "    - name: a", "      env:", "        - name: b", "          §"],
+      "offers": ["value"]},
+
+    {"name": "an empty line, first of all", "text": ["§", "apiVersion: v1", "kind: Pod"], "offers": ["metadata", "spec"]},
+    {"name": "an empty line at the end", "text": ["apiVersion: v1", "kind: Pod", "metadata:", "  name: a", "§"], "offers": ["spec"]},
+    {"name": "an empty line in a mapping", "text": ["apiVersion: v1", "kind: Pod", "metadata:", "  name: a", "  §", "  labels:", "    a: b", "spec: {}"], "offers": ["annotations", "namespace"],
+      "take": "namespace", "gives": ["apiVersion: v1", "kind: Pod", "metadata:", "  name: a", "  namespace: §", "  labels:", "    a: b", "spec: {}"]},
+    {"name": "an empty line before the first key of a mapping", "text": ["apiVersion: v1", "kind: Pod", "metadata:", "  §", "  name: a"], "offers": ["annotations", "labels", "namespace"]},
+    {"name": "an empty mapping", "text": ["apiVersion: v1", "kind: Pod", "metadata:", "  §"], "offers": ["annotations", "labels", "name", "namespace"]},
+    {"name": "an empty mapping with more after it", "text": ["apiVersion: v1", "kind: Pod", "metadata:", "  §", "spec:", "  containers: []"], "offers": ["annotations", "labels", "name", "namespace"]},
+    {"name": "an empty line in an item", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  containers:", "    - name: a", "      §", "      image: b"], "offers": ["command", "env", "stdin"]},
+    {"name": "an empty line after a list", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  containers:", "    - name: a", "  §"], "offers": ["hostNetwork", "nodeSelector", "restartPolicy", "volumes"]},
+    {"name": "an empty line to the left of where the text goes on", "text": ["apiVersion: v1", "kind: Pod", "spec:", "§", "  containers: []"], "offers": ["metadata"]},
+    {"name": "spaces behind the caret", "text": ["apiVersion: v1", "kind: Pod", "metadata:", "  §    ", "  name: a"], "offers": ["annotations", "labels", "namespace"]},
+    {"name": "lines with nothing but spaces around it", "text": ["apiVersion: v1", "kind: Pod", "metadata:", "      ", "  name: a", "   ", "  §", " ", "  labels: {}"], "offers": ["annotations", "namespace"]},
+    {"name": "keys that nobody declares", "text": ["apiVersion: v1", "kind: Pod", "metadata:", "  labels:", "    §"], "offers": []},
+    {"name": "part of a word", "text": ["apiVersion: v1", "kind: Pod", "metadata:", "  space§"], "offers": ["namespace"], "take": "namespace", "gives": ["apiVersion: v1", "kind: Pod", "metadata:", "  namespace: §"]},
+    {"name": "letters of a word", "text": ["apiVersion: v1", "kind: Pod", "metadata:", "  nmsp§"], "offers": ["namespace"]},
+    {"name": "a word that begins one name and is in another", "text": ["apiVersion: v1", "kind: Pod", "metadata:", "  na§"], "offers": ["name", "namespace", "annotations"]},
+    {"name": "a key that is there and gets another name", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  host§: true"], "offers": ["hostNetwork"],
+      "take": "hostNetwork", "gives": ["apiVersion: v1", "kind: Pod", "spec:", "  hostNetwork§: true"]},
+    {"name": "in the middle of a value", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  restartPolicy: N§everr # no"], "offers": ["Never", "OnFailure"], "take": "Never", "gives": ["apiVersion: v1", "kind: Pod", "spec:", "  restartPolicy: Never§ # no"]},
+    {"name": "in the middle of a key", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  vol§um: []"], "offers": ["volumes"], "take": "volumes", "gives": ["apiVersion: v1", "kind: Pod", "spec:", "  volumes§: []"]},
+    {"name": "keys in quotes", "text": ["apiVersion: v1", "kind: Pod", "metadata:", "  \"name\": a", "  'labels': {}", "  §"], "offers": ["annotations", "namespace"]},
+    {"name": "letters of more than a byte before it", "text": ["# Žurnāls 🐈", "apiVersion: v1", "kind: Pod", "metadata:", "  name: žurnāls-🐈", "  na§"], "offers": ["namespace", "annotations"],
+      "take": "namespace", "gives": ["# Žurnāls 🐈", "apiVersion: v1", "kind: Pod", "metadata:", "  name: žurnāls-🐈", "  namespace: §"]},
+
+    {"name": "the values of an enum", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  restartPolicy: §"], "offers": ["Always", "Never", "OnFailure"], "take": "Never", "gives": ["apiVersion: v1", "kind: Pod", "spec:", "  restartPolicy: Never§"]},
+    {"name": "a value of an enum, begun", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  restartPolicy: On§"], "offers": ["OnFailure"], "take": "OnFailure", "gives": ["apiVersion: v1", "kind: Pod", "spec:", "  restartPolicy: OnFailure§"]},
+    {"name": "a value that is there", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  restartPolicy: Always§"], "offers": []},
+    {"name": "a value right after the colon", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  restartPolicy:§"], "offers": ["Always", "Never", "OnFailure"], "take": "Never", "gives": ["apiVersion: v1", "kind: Pod", "spec:", "  restartPolicy: Never§"]},
+    {"name": "a value after many spaces", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  restartPolicy:   §"], "offers": ["Always", "Never", "OnFailure"]},
+    {"name": "a boolean", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  hostNetwork: §"], "offers": ["false", "true"], "take": "true", "gives": ["apiVersion: v1", "kind: Pod", "spec:", "  hostNetwork: true§"]},
+    {"name": "a boolean in an item", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  containers:", "    - stdin: f§"], "offers": ["false"]},
+    {"name": "any text", "text": ["apiVersion: v1", "kind: Pod", "metadata:", "  name: §"], "offers": []},
+    {"name": "values that YAML would read as something else", "text": ["apiVersion: example.com/v1", "kind: Widget", "spec:", "  mode: §"], "offers": ["off", "on"], "take": "on", "gives": ["apiVersion: example.com/v1", "kind: Widget", "spec:", "  mode: \"on\"§"]},
+    {"name": "numbers", "text": ["apiVersion: example.com/v1", "kind: Widget", "spec:", "  level: §"], "offers": ["1", "2"], "take": "2", "gives": ["apiVersion: example.com/v1", "kind: Widget", "spec:", "  level: 2§"]},
+    {"name": "an item that is a value", "text": ["apiVersion: example.com/v1", "kind: Widget", "spec:", "  colors:", "    - red", "    - §"], "offers": ["green", "red"], "take": "green", "gives": ["apiVersion: example.com/v1", "kind: Widget", "spec:", "  colors:", "    - red", "    - green§"]},
+
+    {"name": "a list of objects", "text": ["apiVersion: v1", "kind: List", "items:", "  - apiVersion: v1", "    kind: \"Service\" # its own", "    spec:", "      §"], "offers": ["ports", "selector", "type"]},
+    {"name": "the second object of a list", "text": ["apiVersion: v1", "kind: List", "items:", "- apiVersion: v1", "  kind: Service", "  spec:", "    type: NodePort", "- spec:", "    containers:", "    - §", "  kind: Pod", "  apiVersion: v1"], "offers": ["name", "command", "env", "image", "stdin"]},
+    {"name": "a field of an object in a list", "text": ["apiVersion: v1", "kind: List", "items:", "  - kind: Pod", "    apiVersion: v1", "    §"], "offers": ["metadata", "spec"]},
+    {"name": "an object in a list that says no kind yet", "text": ["apiVersion: v1", "kind: List", "items:", "  - §"], "offers": []},
+
+    {"name": "a second document of another kind", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  containers: []", "---", "apiVersion: v1", "kind: Service", "spec:", "  §"], "offers": ["ports", "selector", "type"]},
+    {"name": "the top of a second document", "text": ["apiVersion: v1", "kind: Pod", "metadata: {}", "--- # the service", "§", "apiVersion: v1", "kind: Service"], "offers": ["metadata", "spec"]},
+    {"name": "the first document of two", "text": ["apiVersion: v1", "kind: Pod", "§", "---", "apiVersion: v1", "kind: Service", "spec: {}"], "offers": ["metadata", "spec"]},
+    {"name": "a document of a kind that nobody knows", "text": ["apiVersion: v1", "kind: Pod", "---", "apiVersion: v1", "kind: Nothing", "§"], "offers": []},
+    {"name": "a text that does not say its kind", "text": ["§"], "offers": []},
+    {"name": "a text that does not say its kind, which was chosen", "kind": "v1 Pod", "text": ["metadata:", "  §"], "offers": ["annotations", "labels", "name", "namespace"]},
+    {"name": "a text that says only half of its kind, which was chosen", "kind": "v1 Pod", "text": ["§", "kind: Pod"], "offers": ["apiVersion", "metadata", "spec"]},
+    {"name": "another kind than the one that was chosen", "kind": "v1 Pod", "text": ["apiVersion: v1", "kind: Service", "spec:", "  §"], "offers": ["ports", "selector", "type"]},
+
+    {"name": "a mapping with an anchor", "text": ["apiVersion: v1", "kind: Pod", "metadata: &meta", "  §"], "offers": ["annotations", "labels", "name", "namespace"]},
+    {"name": "an item with an anchor", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  containers:", "    - &first", "      name: a", "      §"], "offers": ["command", "env", "image", "stdin"]},
+    {"name": "an item that begins with an anchor", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  containers:", "    - &first name: a", "      §"], "offers": ["command", "env", "image", "stdin"]},
+    {"name": "after the name of an anchor", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  restartPolicy: &always §"], "offers": ["Always", "Never", "OnFailure"]},
+    {"name": "beside an alias", "text": ["apiVersion: v1", "kind: Pod", "metadata: &meta {name: a}", "spec:", "  nodeSelector: *meta", "  §"], "offers": ["containers", "hostNetwork", "restartPolicy", "volumes"]},
+    {"name": "in the name of an alias", "text": ["apiVersion: v1", "kind: Pod", "spec: *me§"], "offers": []},
+    {"name": "a mapping in braces", "text": ["apiVersion: v1", "kind: Pod", "metadata: {name: a, §}"], "offers": ["annotations", "labels", "namespace"], "take": "labels", "gives": ["apiVersion: v1", "kind: Pod", "metadata: {name: a, labels: §}"]},
+    {"name": "an empty mapping in braces", "text": ["apiVersion: v1", "kind: Pod", "metadata: {§}"], "offers": ["annotations", "labels", "name", "namespace"]},
+    {"name": "an item in braces", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  containers: [{name: a}, {im§, stdin: true}]"], "offers": ["image"]},
+    {"name": "a value in braces", "text": ["apiVersion: v1", "kind: Service", "spec:", "  ports:", "    - {port: 80, protocol: §}"], "offers": ["TCP", "UDP"]},
+    {"name": "braces over many lines", "text": ["apiVersion: v1", "kind: Service", "spec: {", "  \"type\": \"NodePort\",", "  §", "  selector: {a: b}", "}"], "offers": ["ports"]},
+    {"name": "a list in brackets over many lines", "text": ["apiVersion: v1", "kind: Service", "spec:", "  ports: [", "    {port: 80},", "    {", "      §"], "offers": ["port", "protocol", "targetPort"]},
+    {"name": "after a value in braces", "text": ["apiVersion: v1", "kind: Pod", "spec: {restartPolicy: Always §}"], "offers": []},
+    {"name": "after braces", "text": ["apiVersion: v1", "kind: Pod", "metadata: {name: a}", "§"], "offers": ["spec"]},
+
+    {"name": "the fields of a custom resource", "text": ["apiVersion: example.com/v1", "kind: Widget", "spec:", "  §"], "offers": ["colors", "free", "half", "level", "mode"]},
+    {"name": "fields that a custom resource leaves open", "text": ["apiVersion: example.com/v1", "kind: Widget", "spec:", "  free:", "    a:", "      §"], "offers": []},
+    {"name": "fields that a custom resource leaves open in part", "text": ["apiVersion: example.com/v1", "kind: Widget", "spec:", "  half:", "    mine: 1", "    §"], "offers": ["known"]},
+
+    {"name": "below a line that is no YAML yet", "text": ["apiVersion: v1", "kind: Pod", "metadata:", "  name: a: b", "  labels", "spec:", "  §"], "offers": ["containers", "hostNetwork", "nodeSelector", "restartPolicy", "volumes"]},
+    {"name": "below a tab", "text": ["apiVersion: v1", "kind: Pod", "metadata:", "\tname: a", "spec:", "  §"], "offers": ["containers", "hostNetwork", "nodeSelector", "restartPolicy", "volumes"]},
+    {"name": "below lines that stand too far left and right", "text": ["apiVersion: v1", "kind: Pod", "metadata:", "    name: a", "  labels: {}", "spec:", "  containers:", "    - name: a", "      §"], "offers": ["command", "env", "image", "stdin"]},
+    {"name": "after a document with an open bracket", "text": ["a: [b, c", "---", "apiVersion: v1", "kind: Service", "spec:", "  §"], "offers": ["ports", "selector", "type"]},
+    {"name": "after a document with an open quote", "text": ["a: \"b", "---", "apiVersion: v1", "kind: Service", "spec:", "  §"], "offers": ["ports", "selector", "type"]},
+
+    {"name": "a comment", "text": ["apiVersion: v1", "kind: Pod", "# na§"], "offers": []},
+    {"name": "a comment after a value", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  restartPolicy: Always # Ne§"], "offers": []},
+    {"name": "a text of many lines", "text": ["apiVersion: v1", "kind: Pod", "metadata:", "  annotations:", "    a: |", "      na§"], "offers": []},
+    {"name": "after a text of many lines", "text": ["apiVersion: v1", "kind: Pod", "metadata:", "  annotations:", "    a: |", "      kind: Service", "      name: b", "  §"], "offers": ["labels", "name", "namespace"]},
+    {"name": "in quotes", "text": ["apiVersion: v1", "kind: Pod", "metadata:", "  name: \"na§\""], "offers": []},
+    {"name": "after a value", "text": ["apiVersion: v1", "kind: Pod", "spec:", "  restartPolicy: Always §"], "offers": []}
+  ]
+}

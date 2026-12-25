@@ -3,18 +3,6 @@ import {render, screen, fireEvent} from "@testing-library/svelte";
 import {tick} from "svelte";
 
 // @klados/ui barrel may pull codemirror; mock the usual suspects
-vi.mock("codemirror-json-schema", () => ({
-  stateExtensions: () => [],
-  handleRefresh: () => [],
-}));
-vi.mock("codemirror-json-schema/yaml", () => ({
-  yamlSchemaLinter: () => [],
-  yamlSchemaHover: () => [],
-  yamlSchema: () => [],
-}));
-vi.mock("codemirror-yaml-completion", () => ({
-  yamlSchemaCompletion: () => [],
-}));
 
 import VolumeBrowserDialog from "$lib/components/VolumeBrowserDialog.svelte";
 import type {VolumeBrowserConfig} from "$lib/stores/preferences.svelte";

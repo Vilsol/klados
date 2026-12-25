@@ -7,9 +7,6 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", ()
   GetResource: vi.fn().mockResolvedValue({}),
 }));
 
-vi.mock("$api/github.com/Vilsol/klados/internal/services/schemaservice.js", () => ({
-  GetSchema: vi.fn().mockResolvedValue(null),
-}));
 
 vi.mock("@klados/ui", () => ({YAMLEditor: vi.fn()}));
 vi.mock("$lib/components/panels/AggregateLogsPanel.svelte", () => ({default: vi.fn()}));

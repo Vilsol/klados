@@ -165,7 +165,6 @@ var readOnlySafe = map[string]bool{
 	kladosv1connect.ResourceServiceGetDescriptorsProcedure:            true,
 	kladosv1connect.ResourceServiceGetTemplatesProcedure:              true,
 	kladosv1connect.ResourceServiceGetAllTemplateGVRsProcedure:        true,
-	kladosv1connect.SchemaServiceGetSchemaProcedure:                   true,
 	kladosv1connect.VolumeBrowserServiceStopProcedure:                 true,
 	kladosv1connect.VolumeBrowserServiceAttachTabProcedure:            true,
 	kladosv1connect.VolumeBrowserServiceListManagedProcedure:          true,

@@ -21,6 +21,7 @@
     namespace,
     text,
     create = false,
+    gvr = "",
     width = 960,
     typed,
     ready,
@@ -39,6 +40,8 @@
     namespace: string;
     text: ManifestText;
     create?: boolean;
+    /** The kind of an object that does not say its own. */
+    gvr?: string;
     width?: number;
     /** Something else that the user wrote would be lost with the dialog. */
     typed?: () => boolean;
@@ -110,11 +113,10 @@
     }
   }
 
-  // A text that a form makes is not the user's to mend.
   $effect(() => {
-    if (stage === "writing" && !gone && !ready) {
-      const of = {context: ctxName, namespace, create};
-      return untrack(() => text.checkedFor(of));
+    if (stage === "writing" && !gone) {
+      const of = {of: "objects" as const, context: ctxName, namespace, create, ...(gvr && {gvr})};
+      return untrack(() => text.helpedFor(of));
     }
   });
 

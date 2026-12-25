@@ -1,14 +1,7 @@
 <script lang="ts">
   import {Combobox} from "@klados/ui";
   import {tick, untrack} from "svelte";
-  import {hoverTooltip} from "@codemirror/view";
-  import {linter} from "@codemirror/lint";
-  import {yamlSchemaLinter, yamlSchemaHover} from "codemirror-json-schema/yaml";
-  import {stateExtensions, handleRefresh} from "codemirror-json-schema";
-  import {yamlSchemaCompletion} from "codemirror-yaml-completion";
-  import {yaml as yamlLang} from "@codemirror/lang-yaml";
   import {GetAllTemplateGVRs, GetTemplates} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
-  import {GetSchema} from "$api/github.com/Vilsol/klados/internal/services/schemaservice.js";
   import {ManifestText} from "$lib/manifest/text.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
@@ -110,7 +103,6 @@
     templates = [];
     selectedTemplateName = "";
     noTemplate = "";
-    text.readAs();
     if (current) {
       GetTemplates(
         ctxName,
@@ -133,19 +125,6 @@
             noTemplate = `There is no template: ${serverMessage(e)}`;
           }
         });
-      GetSchema(ctxName, kind, "")
-        .then((schema) => {
-          if (current && schema && Object.keys(schema).length > 0) {
-            text.readAs([
-              yamlLang(),
-              linter(yamlSchemaLinter(), {needsRefresh: handleRefresh}),
-              hoverTooltip(yamlSchemaHover()),
-              stateExtensions(schema),
-              yamlSchemaCompletion(schema),
-            ]);
-          }
-        })
-        .catch((e) => log.warn("Failed to fetch schema for autocomplete", {error: String(e)}));
     }
     return () => {
       current = false;
@@ -205,6 +184,7 @@
   {ctxName}
   title="Create Resource in"
   create
+  gvr={selectedGvr}
   {namespace}
   {text}
   width={maker ? 1100 : 960}

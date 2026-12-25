@@ -1,22 +1,13 @@
 import {cmYamlExtensions} from "@klados/ui";
 import {yaml} from "@codemirror/lang-yaml";
-import {linter} from "@codemirror/lint";
-import {Compartment, EditorState, type Extension, StateEffect, type Text} from "@codemirror/state";
+import {Compartment, EditorState, type Extension} from "@codemirror/state";
 import {EditorView} from "@codemirror/view";
 import {untrack} from "svelte";
 import {confirmKey} from "$lib/utils/editor-dialog";
-import {type Mark, ManifestChecks} from "./checks";
-import type {DraftRequest} from "./draft.svelte";
+import {type TextRequest, YamlSocket} from "$lib/yaml/ask";
+import {yamlHelp} from "$lib/yaml/help";
 
 const LOCKED = [EditorState.readOnly.of(true), EditorView.editable.of(false)];
-
-/** There is more to say of the text than when it was looked at. */
-const looksAgain = StateEffect.define();
-
-function inText(doc: Text, {line, text}: Mark) {
-  const {from, to, text: all} = doc.line(Math.min(Math.max(line, 1), doc.lines));
-  return {from: from + all.length - all.trimStart().length, to, severity: "error" as const, message: text};
-}
 
 /** The text of an open dialog, in its editor. */
 export class ManifestText {
@@ -28,11 +19,9 @@ export class ManifestText {
   readonly written = $derived(this.value !== this.#given && !this.empty);
 
   #view: EditorView | undefined;
-  readonly #language = new Compartment();
   readonly #lock = new Compartment();
-  readonly #marks = new Compartment();
-  #lang: Extension = yaml();
-  #linter: Extension = [];
+  readonly #helped = new Compartment();
+  #help: Extension = [];
   #locked = false;
 
   /** An attachment: the editor is in the element. */
@@ -44,9 +33,9 @@ export class ManifestText {
           doc: this.value,
           extensions: [
             confirmKey,
-            ...cmYamlExtensions({lang: this.#language.of(this.#lang)}),
+            ...cmYamlExtensions({lang: yaml()}),
             this.#lock.of(this.#locked ? LOCKED : []),
-            this.#marks.of(this.#linter),
+            this.#helped.of(this.#help),
             EditorView.updateListener.of((update) => {
               if (update.docChanged) {
                 this.value = update.state.doc.toString();
@@ -82,29 +71,15 @@ export class ManifestText {
     });
   }
 
-  /** Has the editor read it as something else than plain YAML, such as that of a kind. */
-  readAs(lang?: Extension) {
-    this.#lang = lang ?? yaml();
-    this.#view?.dispatch({effects: this.#language.reconfigure(this.#lang)});
+  /** Has the server help with writing it, until what it returns is called. */
+  helpedFor(of: TextRequest): () => void {
+    this.#helpWith(yamlHelp(new YamlSocket(of)));
+    return () => this.#helpWith([]);
   }
 
-  /** Marks what the server finds wrong with the text while it is written, until what it returns is called. */
-  checkedFor(of: Omit<DraftRequest, "text">): () => void {
-    const checks = new ManifestChecks(of, () => this.#view?.dispatch({effects: looksAgain.of(null)}));
-    this.#lintWith(
-      linter(async ({state: {doc}}) => (await checks.find(doc.toString())).map((mark) => inText(doc, mark)), {
-        needsRefresh: (update) => update.transactions.some((t) => t.effects.some((e) => e.is(looksAgain))),
-      }),
-    );
-    return () => {
-      checks.close();
-      this.#lintWith([]);
-    };
-  }
-
-  #lintWith(to: Extension) {
-    this.#linter = to;
-    this.#view?.dispatch({effects: this.#marks.reconfigure(to)});
+  #helpWith(to: Extension) {
+    this.#help = to;
+    this.#view?.dispatch({effects: this.#helped.reconfigure(to)});
   }
 
   /** While it is locked the user can read it only. */

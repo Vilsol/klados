@@ -7,7 +7,6 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", ()
   GetResourceRaw: vi.fn().mockResolvedValue({kind: "ConfigMap", metadata: {name: "cm", resourceVersion: "1"}}),
   UpdateResourceRaw: vi.fn(),
 }));
-vi.mock("$api/github.com/Vilsol/klados/internal/services/schemaservice.js", () => ({GetSchema: vi.fn().mockResolvedValue({})}));
 vi.mock("@klados/ui", () => ({
   YAMLEditor: vi.fn((_a: unknown, props: Record<string, unknown>) => {
     editorProps.current = props;

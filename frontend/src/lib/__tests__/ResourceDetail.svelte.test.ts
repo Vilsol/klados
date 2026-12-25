@@ -28,9 +28,6 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/drainservice.js", () =>
   ListActive: vi.fn().mockResolvedValue([]),
 }));
 
-vi.mock("$api/github.com/Vilsol/klados/internal/services/schemaservice.js", () => ({
-  GetSchema: vi.fn().mockResolvedValue({}),
-}));
 
 // CodeMirror DOM operations don't work in jsdom — skip by mocking YAMLEditor
 // ConfirmDialog and Tooltip are used by ActionsToolbar (child of ResourceDetail), whose buttons are in tooltips

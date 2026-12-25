@@ -17,7 +17,6 @@ import { MetricsService } from "../../gen/klados/v1/metrics_pb";
 import { PluginService } from "../../gen/klados/v1/plugin_pb";
 import { PortForwardService } from "../../gen/klados/v1/portforward_pb";
 import { ResourceService } from "../../gen/klados/v1/resource_pb";
-import { SchemaService } from "../../gen/klados/v1/schema_pb";
 import { VolumeBrowserService } from "../../gen/klados/v1/volumebrowser_pb";
 import { WindowService } from "../../gen/klados/v1/window_pb";
 
@@ -40,7 +39,6 @@ export const metrics: Client<typeof MetricsService> = createClient(MetricsServic
 export const plugin: Client<typeof PluginService> = createClient(PluginService, transport);
 export const portforward: Client<typeof PortForwardService> = createClient(PortForwardService, transport);
 export const resource: Client<typeof ResourceService> = createClient(ResourceService, transport);
-export const schema: Client<typeof SchemaService> = createClient(SchemaService, transport);
 export const volumebrowser: Client<typeof VolumeBrowserService> = createClient(VolumeBrowserService, transport);
 export const window: Client<typeof WindowService> = createClient(WindowService, transport);
 

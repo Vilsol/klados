@@ -26,7 +26,6 @@ const api = vi.hoisted(() => ({
 }));
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => api);
-vi.mock("$api/github.com/Vilsol/klados/internal/services/schemaservice.js", () => ({GetSchema: vi.fn().mockResolvedValue({})}));
 vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () => ({
   GetColumnPrefs: vi.fn().mockResolvedValue(null),
   GetCompactRows: vi.fn().mockResolvedValue(false),

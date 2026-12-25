@@ -39,6 +39,7 @@ type panelMessage struct {
 	panelLogsMessage
 	panelDraftMessage
 	panelEventsMessage
+	panelTextMessage
 }
 
 // post has fn run in run, after what was posted before. It never waits.
