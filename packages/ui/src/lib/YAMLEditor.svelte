@@ -141,6 +141,15 @@
     }
   }
 
+  // Where the user is: the caret if it is in view, or else the first line in view.
+  function caret(of: EditorView, length: number): number {
+    const { scrollTop, clientHeight } = of.scrollDOM
+    const top = of.lineBlockAtHeight(scrollTop).from
+    const { head } = of.state.selection.main
+    const seen = head >= top && head <= of.lineBlockAtHeight(scrollTop + clientHeight).to
+    return Math.min(seen ? head : top, length)
+  }
+
   function initEditor(content: string, readonly: boolean) {
     const extensions = [
       ...baseExtensions(schema ?? null),
@@ -153,8 +162,9 @@
     // Create new editor before destroying old one so a failed init leaves content intact
     try {
       const newView = new EditorView({
-        state: EditorState.create({ doc: content, extensions }),
+        state: EditorState.create({ doc: content, extensions, selection: view && { anchor: caret(view, content.length) } }),
         parent: container,
+        scrollTo: view?.scrollSnapshot(),
       })
       view?.destroy()
       view = newView
@@ -215,6 +225,7 @@
     editFrom = current
     editBase = makeYaml(current)
     initEditor(editBase, false)
+    view?.focus()
   }
 
   function cancelEdit() {

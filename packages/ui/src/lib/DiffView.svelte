@@ -20,7 +20,15 @@
   let container: HTMLDivElement
   let view: MergeView | EditorView | undefined
 
+  // What did not change is folded away, or a change of one line in a long
+  // object has to be looked for.
+  const collapseUnchanged = { margin: 3, minSize: 4 }
+
   const sharedExts = [
+    EditorView.theme({
+      '.cm-gutters': { background: 'transparent', border: 'none' },
+      '.cm-collapsedLines': { background: 'var(--color-surface-hover)', color: 'var(--color-muted)' },
+    }),
     EditorView.editable.of(false),
     EditorView.lineWrapping,
     yamlLang(),
@@ -45,6 +53,7 @@
         parent: container,
         a: { doc: _original, extensions: sharedExts },
         b: { doc: _modified, extensions: sharedExts },
+        collapseUnchanged,
       })
     } else {
       view = new EditorView({
@@ -53,7 +62,7 @@
           doc: _modified,
           extensions: [
             ...sharedExts,
-            unifiedMergeView({ original: _original, mergeControls: false }),
+            unifiedMergeView({ original: _original, mergeControls: false, collapseUnchanged }),
           ],
         }),
       })
