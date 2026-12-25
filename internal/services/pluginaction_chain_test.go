@@ -2,6 +2,8 @@ package services
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
@@ -282,7 +284,7 @@ func TestBulk_IsChecked(t *testing.T) {
 	assertRefused(t, RefusedDisabled, again(keys("b")))
 	res := again(keys("b", "gone"))
 	assertRefused(t, RefusedDisabled, res)
-	testza.AssertContains(t, res.Message, "none of the 2 rows can be changed: ")
+	testza.AssertContains(t, res.Message, `none of the 2 rows can be changed: it is off: "b is suspended"`, "the plugin's words are quoted")
 	testza.AssertNoError(t, d.cfg.Update(func(c *config.Config) { c.ReadOnly = true }))
 	assertRefused(t, RefusedReadOnly, again(keys("a")))
 	testza.AssertLen(t, d.api.allSent(), 0)
@@ -344,4 +346,72 @@ func TestBulk_ViewRows(t *testing.T) {
 	op := d.until(res.Operation, ended)
 	testza.AssertEqual(t, "Deleted 2 pods", op.Result)
 	testza.AssertEqual(t, []string{"ua", "ub"}, d.api.changed)
+}
+
+// What was not done is not said of ten objects alone when there are more.
+func TestBulk_SaysHowManyMoreFailed(t *testing.T) {
+	var objs []map[string]any
+	var names []string
+	for i := range 13 {
+		names = append(names, fmt.Sprintf("p%02d", i))
+		objs = append(objs, pod(names[i], "u"+names[i], map[string]any{}))
+	}
+	d, req := newMany(t, objs...)
+	d.api.answer = func(w sentWrite) map[string]any {
+		if w.path == podPath("p00") {
+			return nil
+		}
+		return apiStatus(403, "Forbidden", "no")
+	}
+	req.Action, req.Rows = "0:bulk:delete", keys(names...)
+	testza.AssertEqual(t, ActionConfirm, d.run(req).Status)
+	op := d.until(d.confirm(req).Operation, ended)
+	testza.AssertContains(t, op.Result, "Deleted 1 pods. Not done: Pod default/p01: ")
+	testza.AssertContains(t, op.Result, "Pod default/p10: ")
+	testza.AssertTrue(t, strings.HasSuffix(op.Result, "; and 2 more"), op.Result)
+}
+
+const parts = `schema: ui/1.1
+slot: detailTab
+id: tab
+label: Tab
+gvr: core.v1.pods
+blocks:
+  - table:
+      rows: "spec.parts.map(p, {'name': p})"
+      rowKey: row.name
+      select: multi
+      columns: [{label: Name, value: row.name}]
+      bulkActions:
+        - {label: Remove, target: "ref('core.v1.pods', metadata.namespace, metadata.name)", patch: {body: "{'spec': {'parts': spec.parts.filter(p, p != row.name)}}"}}
+        - {label: Forget, target: "ref('core.v1.pods', metadata.namespace, metadata.name)", patch: {body: "{'spec': {row.name: null}}"}}
+        - {label: Take, target: "ref('core.v1.pods', metadata.namespace, metadata.name)", patch: {type: json, body: "[{'op': 'remove', 'path': '/spec/parts/0'}]"}}
+`
+
+// Rows may be parts of one object. What is done to it for one was made from what it was
+// before the others, so nothing is written over that another row wrote.
+func TestBulk_RowsOfOneObject(t *testing.T) {
+	d := newWriterWith(t, "pods:"+allVerbs, map[string]string{"tab": parts})
+	ask := func(action string) (ActionRequest, *ActionConfirmation) {
+		t.Helper()
+		req := d.open("detailTab", "tab", action, pod("web", "u1", map[string]any{"parts": []any{"a", "b", "c"}, "a": "1", "b": "2"}))
+		req.Rows = keys("a", "b")
+		res := d.run(req)
+		testza.AssertEqual(t, ActionConfirm, res.Status, res.Message)
+		return req, res.Confirmation
+	}
+	for _, action := range []string{"0:bulk:remove", "0:bulk:take"} {
+		_, q := ask(action)
+		testza.AssertEqual(t, 1, q.Effect.Count, action)
+		testza.AssertEqual(t, "web", q.Target.Name)
+		testza.AssertEqual(t, []ConfirmLeave{{Row: "b", Why: "another selected row changes the same of Pod default/web"}}, q.LeftOut)
+	}
+
+	req, q := ask("0:bulk:forget")
+	testza.AssertLen(t, q.LeftOut, 0)
+	testza.AssertEqual(t, 1, q.Effect.Count, "it is one object")
+	testza.AssertEqual(t, "web", q.Target.Name)
+	op := d.until(d.confirm(req).Operation, ended)
+	testza.AssertEqual(t, "Changed 1 pods", op.Result)
+	testza.AssertEqual(t, []string{"u1", "u1"}, d.api.changed)
 }

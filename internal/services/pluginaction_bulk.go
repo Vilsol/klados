@@ -1,9 +1,11 @@
 package services
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +23,8 @@ import (
 
 const (
 	maxBulkRows = 100
+	// maxFailed is of how many rows the result has the reason.
+	maxFailed = 10
 	// bulkChecks is how many rows are looked at at a time, and bulkCheckTime how
 	// long all of them may take.
 	bulkChecks    = 8
@@ -107,6 +111,7 @@ func (s *PluginService) checkBulk(ctx context.Context, req *ActionRequest, asked
 
 	c := &checkedAction{at: over.at, plugin: req.Plugin, shown: shown, manifest: lp.Manifest, allowed: s.allowed(lp), mutates: true, tokens: make([]string, len(rows))}
 	agreed := 0
+	taken := map[string][]*checkedAction{}
 	for i, row := range rows {
 		switch {
 		case asked != nil && asked.rows[i] == "":
@@ -117,11 +122,15 @@ func (s *PluginService) checkBulk(ctx context.Context, req *ActionRequest, asked
 		if errs[i] == nil && asked != nil && row.token() != asked.rows[i] {
 			errs[i] = refusal(RefusedChanged, "it changed since you were asked")
 		}
+		if errs[i] == nil && !row.apart(taken[row.object()]) {
+			row, errs[i] = nil, refusal(RefusedChanged, "another selected row changes the same of %s", row.objectName())
+		}
 		if errs[i] != nil {
 			c.left = append(c.left, ConfirmLeave{Row: rowName(row, req.Rows[i]), Why: leftWhy(errs[i])})
 			continue
 		}
 		c.bulk, c.tokens[i] = append(c.bulk, row), row.token()
+		taken[row.object()] = append(taken[row.object()], row)
 	}
 	if len(c.bulk) == 0 {
 		return nil, noneLeft(errs, len(req.Rows))
@@ -148,6 +157,35 @@ func (s *PluginService) checkBulk(ctx context.Context, req *ActionRequest, asked
 	return c, nil
 }
 
+// object stands for the one that a row changes.
+func (c *checkedAction) object() string {
+	t := c.act.Target
+	return cmp.Or(c.targetUID, t.GVR+"|"+t.Namespace+"|"+t.Name)
+}
+
+// apart: c can be done after others of the same object. Each was made from what that was
+// before all of them, so c must not write over what they wrote, nor be held to a version.
+func (c *checkedAction) apart(others []*checkedAction) bool {
+	paths := func(c *checkedAction) [][]string {
+		if p := c.act.Effect.Patch; p != nil && p.Type == "merge" && p.Subresource == "" && !p.IfUnchanged {
+			paths, _, _ := patchPaths(p.Type, p.Body)
+			return paths
+		}
+		return [][]string{{}} // all of it
+	}
+	return !slices.ContainsFunc(others, func(o *checkedAction) bool { return overlap(paths(c), paths(o)) })
+}
+
+// objects are the first rows of each object.
+func (c *checkedAction) objects() (out []*checkedAction) {
+	for _, row := range c.bulk {
+		if !slices.ContainsFunc(out, func(o *checkedAction) bool { return o.object() == row.object() }) {
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
 // guarded: what panics for one row ends that row, and not klados.
 func guarded(ctx context.Context, do func() error) error {
 	_, err := caught.Do(ctx, "a row of a bulk action", func() (struct{}, error) { return struct{}{}, do() })
@@ -159,7 +197,7 @@ func guarded(ctx context.Context, do func() error) error {
 func noneLeft(errs []error, n int) error {
 	for _, err := range errs {
 		if e, ok := errors.AsType[*ActionRefusal](err); ok && n > 1 {
-			return &ActionRefusal{Code: e.Code, Message: fmt.Sprintf("none of the %d rows can be changed: %s", n, e.Message)}
+			return &ActionRefusal{Code: e.Code, Message: fmt.Sprintf("none of the %d rows can be changed: %s", n, leftWhy(err))}
 		}
 		if err != nil {
 			return err
@@ -205,11 +243,12 @@ func (c *checkedAction) objectName() string {
 // askedOfMany tells which objects a bulk action is about.
 func (c *checkedAction) askedOfMany(out *ActionConfirmation) {
 	out.LeftOut = c.left
-	if len(c.bulk) == 1 {
-		out.Target, out.TargetUID = c.bulk[0].target(), c.bulk[0].targetUID
+	objects := c.objects()
+	if len(objects) == 1 {
+		out.Target, out.TargetUID = objects[0].target(), objects[0].targetUID
 		return
 	}
-	for _, row := range c.bulk {
+	for _, row := range objects {
 		out.Objects = append(out.Objects, row.objectName())
 	}
 }
@@ -217,7 +256,7 @@ func (c *checkedAction) askedOfMany(out *ActionConfirmation) {
 func saysBulk(c *checkedAction) ConfirmEffect {
 	one := c.bulk[0]
 	out := one.effect.says(one)
-	out.Count = len(c.bulk)
+	out.Count = len(c.objects())
 	if out.Count == 1 {
 		return out
 	}
@@ -270,8 +309,9 @@ func startBulk(_ context.Context, s *PluginService, c *actionCall) (ActionOutcom
 }
 
 func (s *PluginService) runBulk(ctx context.Context, c *actionCall, tell func(done int, did string)) ActionResult {
-	res, done, changed := ActionResult{Status: ActionDone}, 0, map[string]int{}
-	var failed, kinds []string
+	res, done, ok, changed := ActionResult{Status: ActionDone}, 0, 0, map[string]int{}
+	var failed, rest, kinds []string
+	seen := map[string]bool{}
 	for _, l := range c.left {
 		// The user was told that it would be done.
 		res.Status, failed = ActionFailed, append(failed, l.Row+": "+l.Why)
@@ -289,12 +329,12 @@ func (s *PluginService) runBulk(ctx context.Context, c *actionCall, tell func(do
 	for i, row := range c.bulk {
 		if ctx.Err() != nil {
 			res.Status = ActionCancelled
-			failed = append(failed, fmt.Sprintf("the last %d (cancelled)", len(c.bulk)-i))
+			rest = append(rest, fmt.Sprintf("the last %d (cancelled)", len(c.bulk)-i))
 			break
 		}
 		if _, err := s.runningPlugin(c.plugin); err != nil {
 			res.Status = ActionFailed
-			failed = append(failed, fmt.Sprintf("the last %d: %s", len(c.bulk)-i, err))
+			rest = append(rest, fmt.Sprintf("the last %d: %s", len(c.bulk)-i, err))
 			break
 		}
 		began, r := time.Now(), *c.request
@@ -312,22 +352,23 @@ func (s *PluginService) runBulk(ctx context.Context, c *actionCall, tell func(do
 		s.logAction(s.ctx, false, &r, row, one, began)
 		done++
 		if err == nil {
-			kind := row.kind().Resource
-			if changed[kind]++; changed[kind] == 1 {
-				kinds = append(kinds, kind)
+			ok++
+			if kind := row.kind().Resource; !seen[row.object()] {
+				seen[row.object()] = true
+				if changed[kind]++; changed[kind] == 1 {
+					kinds = append(kinds, kind)
+				}
 			}
 			tell(done, did())
 			continue
 		}
-		if len(failed) < 10 {
-			failed = append(failed, row.objectName()+": "+one.Message)
-		}
+		failed = append(failed, row.objectName()+": "+one.Message)
 		if one.Status == ActionUncertain || res.Status == ActionDone {
 			res.Status = one.Status
 		}
 		if one.Refusal == RefusedReadOnly || one.Refusal == RefusedUnavailable || one.Refusal == RefusedContext {
 			if left := len(c.bulk) - i - 1; left > 0 {
-				failed = append(failed, fmt.Sprintf("the last %d (not tried)", left))
+				rest = append(rest, fmt.Sprintf("the last %d (not tried)", left))
 			}
 			break
 		}
@@ -338,17 +379,19 @@ func (s *PluginService) runBulk(ctx context.Context, c *actionCall, tell func(do
 	}
 	says, cancel := context.WithTimeout(s.ctx, resolveTime)
 	defer cancel()
-	n := 0
-	for _, kind := range kinds {
-		n += changed[kind]
-	}
-	c.act.DoneTo(n)
+	c.act.DoneTo(ok)
 	success := c.act.Succeeded(says, nil)
-	if n > 0 && len(success.Refresh) > 0 {
+	if ok > 0 && len(success.Refresh) > 0 {
 		c.shown.Live.Refresh(success.Refresh)
 	}
+	if more := len(failed) - maxFailed; more > 0 {
+		failed, rest = failed[:maxFailed], append([]string{fmt.Sprintf("and %d more", more)}, rest...)
+	}
 	if len(failed) > 0 {
-		res.Message = plainText(did()+". Not done: "+strings.Join(failed, "; "), 2000)
+		rest = append([]string{plainText(strings.Join(failed, "; "), 1700)}, rest...)
+	}
+	if len(rest) > 0 {
+		res.Message = did() + ". Not done: " + strings.Join(rest, "; ")
 		return res
 	}
 	res.Success.Toast = did()

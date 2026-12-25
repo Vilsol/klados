@@ -403,7 +403,7 @@ Rules:
   rest of the template still draws.
 - **Several kinds (1.1).** `lookupAll` takes `kinds: [GVR]` instead of `gvr`, at most 8: the
   objects of each, one kind after the other, in one list of at most `max`. A kind that the
-  cluster does not serve has none. One that cannot be read is said to be missing, below the
+  cluster does not serve has none. Each that cannot be read is said to be missing, below the
   view and in `sources.<name>`. The filter is asked about the objects of all, so it says
   `item.?spec.?sourceRef` where not all have the field.
 - **`when` on a source.** A source may have a `when` (CEL over the object
@@ -3518,7 +3518,10 @@ A table of rows and a view table have it alike:
 - **Then it goes on as an operation** (6.3), one row after the other: with progress in every window, and
   a cancel that stops after the object in progress. It goes on past what fails, and stops when the cluster
   turned read-only or cannot be reached. It ends with what was changed and what was not, with the reason for
-  the first ten, and names the rows that were agreed to and could not be done any more. It has no undo, and `onSuccess` has its `toast` and `refresh`.
+  the first ten and the number of the others, the rows among them that were agreed to and could not be done any more. It has no undo, and `onSuccess` has its `toast` and `refresh`.
+- **Rows that are parts of one object** (its containers, the keys of a ConfigMap) are evaluated over it as it was
+  before the first of them. So a merge patch is made for each row that changes other fields than those before it, and
+  any other row is left out: it would undo what the first wrote. The object counts once.
 - **In the request** a row of a table of rows is its `k`, one of a view table its object. At most 100.
 
 ### 4.11 Slots
