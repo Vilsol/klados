@@ -248,6 +248,7 @@ func (a *App) init(w *gui.Window) {
 	a.commands(w)
 	a.b.OnTopics(ctx, []string{"config:followed"}, func(realtime.TopicEvent) { a.settingsFollowed(w) })
 	w.SetView(a.net.view(a.view))
+	a.tellDrawing(w)
 }
 
 // missesFont says once that text on screen has characters that no font can draw.

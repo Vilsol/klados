@@ -1,0 +1,1124 @@
+Without a GPU the CPU draws the window, all of it for each frame: 50 ms at 4K. Now
+only what differs from the frame before is drawn and handed to the screen
+(soft/damage.go), and all of it takes a quarter of that: panels are stored and not
+blended through a mask, and the marks of a canvas are not masked with all that is
+between them. Window.CPURenderer says that it is so, and why.
+
+--- a/gui/backend/gl/platform_x11.go
++++ b/gui/backend/gl/platform_x11.go
+@@ -362,6 +362,7 @@
+ 			b.Destroy()
+ 			return nil, pick, &softInitError{err: serr}
+ 		}
++		gui.SetWindowCPURenderer(w, pick.why())
+ 	} else if gerr := b.initGLResources(w); gerr != nil {
+ 		b.Destroy()
+ 		return nil, pick, fmt.Errorf("gl: initGLResources: %w", gerr)
+--- a/gui/backend/gl/renderer_env.go
++++ b/gui/backend/gl/renderer_env.go
+@@ -4,8 +4,11 @@
+ 
+ import (
+ 	"encoding/binary"
++	"image"
+ 	"log"
+ 	"os"
++	"runtime"
++	"sync"
+ 	"sync/atomic"
+ 	"time"
+ )
+@@ -74,6 +77,32 @@
+ // frequency of 0 or 1 ("hardware default") on Windows.
+ const defaultFrameInterval = time.Second / 60
+ 
++// swizzleRect is swizzleBGRA for a part of a picture whose rows are stride bytes
++// apart in both. A large part is shared among a few threads.
++func swizzleRect(dst, src []byte, stride int, r image.Rectangle) {
++	if r.Dx()*r.Dy() >= 1<<18 {
++		swizzleWide(dst, src, stride, r, min(4, runtime.GOMAXPROCS(0)))
++		return
++	}
++	for y := r.Min.Y; y < r.Max.Y; y++ {
++		from, to := y*stride+r.Min.X*4, y*stride+r.Max.X*4
++		swizzleBGRA(dst[from:to], src[from:to])
++	}
++}
++
++func swizzleWide(dst, src []byte, stride int, r image.Rectangle, threads int) {
++	var all sync.WaitGroup
++	for part := range threads {
++		all.Go(func() {
++			from, to := r.Min.Y+r.Dy()*part/threads, r.Min.Y+r.Dy()*(part+1)/threads
++			for y := from; y < to; y++ {
++				swizzleBGRA(dst[y*stride+r.Min.X*4:y*stride+r.Max.X*4], src[y*stride+r.Min.X*4:])
++			}
++		})
++	}
++	all.Wait()
++}
++
+ // swizzleBGRA converts premultiplied RGBA to the B, G, R, A byte order of a
+ // little-endian 32 bpp TrueColor ZPixmap, which is also the order of a 32 bpp
+ // BI_RGB DIB section on Windows. Alpha is copied: a depth-24 visual and an
+--- a/gui/backend/gl/renderer_pick_linux.go
++++ b/gui/backend/gl/renderer_pick_linux.go
+@@ -12,6 +12,8 @@
+ 	"unsafe"
+ 
+ 	"github.com/ebitengine/purego"
++
++	"github.com/go-gui-org/go-gui/gui"
+ )
+ 
+ // This file is step 3 of #1265: with GOGUI_RENDERER unset, the X11 backend
+@@ -48,6 +50,13 @@
+ 	// keeps it so that a soft path that also fails reports the GPU cause,
+ 	// which still matches ErrNoGPUContext.
+ 	eglErr error
++	// driver is the software rasterizer that made auto-pick choose soft.
++	driver string
++}
++
++// why is c for the application.
++func (c rendererChoice) why() gui.CPURenderer {
++	return gui.CPURenderer{Asked: c.soft && !c.auto, Driver: c.driver, Err: c.eglErr}
+ }
+ 
+ // pickRenderer decides how the next X11 window draws. GOGUI_RENDERER is read
+@@ -126,7 +135,7 @@
+ 		return rendererChoice{auto: true},
+ 			fmt.Sprintf("gl: could not read GL_RENDERER (%v); using GL", res.probeErr)
+ 	case isSoftwareRasterizer(res.renderer):
+-		return rendererChoice{soft: true, auto: true},
++		return rendererChoice{soft: true, auto: true, driver: res.renderer},
+ 			fmt.Sprintf("gl: GL_RENDERER %q is a software rasterizer; drawing with "+
+ 				"the CPU renderer (GOGUI_RENDERER=gl keeps GL; custom shaders are "+
+ 				"not drawn)", res.renderer)
+--- a/gui/backend/gl/softpresent_wayland_linux.go
++++ b/gui/backend/gl/softpresent_wayland_linux.go
+@@ -54,6 +54,8 @@
+ 	mem  []byte
+ 	buf  wl.Buffer
+ 	busy bool
++	// stale is where mem differs from the frame drawn last.
++	stale image.Rectangle
+ }
+ 
+ // wlSlotRing hands out a free buffer of the frame's size. alloc and free are
+@@ -169,7 +171,7 @@
+ 		return nil, fmt.Errorf("wayland: soft: mmap: %w", err)
+ 	}
+ 	pool := d.shm.CreatePool(fd, int32(n))
+-	s := &wlSoftSlot{w: w, h: h, mem: mem}
++	s := &wlSoftSlot{w: w, h: h, mem: mem, stale: image.Rect(0, 0, int(w), int(h))}
+ 	s.buf = pool.CreateBuffer(0, w, h, w*4, format)
+ 	pool.Destroy()
+ 	// One closure per slot, made here and never per frame.
+@@ -188,20 +190,6 @@
+ 	}
+ }
+ 
+-// copyBGRA swizzles img into dst, rows packed at 4 bytes per pixel. One
+-// swizzleBGRA call covers a tight image; a strided one goes row by row.
+-func copyBGRA(dst []byte, img *image.RGBA) {
+-	w, h := img.Rect.Dx(), img.Rect.Dy()
+-	row := w * 4
+-	if img.Stride == row {
+-		swizzleBGRA(dst, img.Pix[:row*h])
+-		return
+-	}
+-	for y := range h {
+-		swizzleBGRA(dst[y*row:(y+1)*row], img.Pix[y*img.Stride:y*img.Stride+row])
+-	}
+-}
+-
+ // present draws w and commits it. It reports whether a buffer was
+ // committed. false (every slot held, or a frame that could not be drawn)
+ // leaves the window dirty, and the loop blocks until the next event: a
+@@ -229,13 +217,20 @@
+ 		return false
+ 	}
+ 	sp.errLogged = false
+-	copyBGRA(slot.mem, img)
++	damage := sp.r.Damage()
++	for _, s := range sp.ring.slots {
++		if s != nil {
++			s.stale = s.stale.Union(damage)
++		}
++	}
++	swizzleRect(slot.mem, img.Pix, img.Stride, slot.stale.Intersect(img.Rect))
++	slot.stale = image.Rectangle{}
+ 	// The frame callback is asked for before the commit it belongs to, as
+ 	// the GL path does before its swap.
+ 	ww.requestFrame(now)
+ 	ww.surface.Attach(slot.buf, 0, 0)
+ 	if ww.surface.Version() >= 4 {
+-		ww.surface.DamageBuffer(0, 0, physW, physH)
++		ww.surface.DamageBuffer(int32(damage.Min.X), int32(damage.Min.Y), int32(damage.Dx()), int32(damage.Dy()))
+ 	} else {
+ 		ww.surface.Damage(0, 0, ww.logW, ww.logH)
+ 	}
+@@ -296,7 +291,7 @@
+ 	if !d.shm.Valid() {
+ 		return errNoShm
+ 	}
+-	d.soft = true
++	d.soft, d.softWhy = true, gui.CPURenderer{Asked: true}
+ 	return nil
+ }
+ 
+@@ -305,7 +300,8 @@
+ // they differ (#1265). The probe's context is current on this thread only
+ // while it runs; New and runAppE have locked the thread.
+ func (d *wlDisplay) autoPickSoft(dpy uintptr) {
+-	soft, why := waylandAutoSoft(probeContext(dpy, d.eglConfig), d.shm.Valid())
++	res := probeContext(dpy, d.eglConfig)
++	soft, why := waylandAutoSoft(res, d.shm.Valid())
+ 	if why != "" {
+ 		log.Print(why)
+ 	}
+@@ -316,7 +312,7 @@
+ 	// only GOGUI_RENDERER=soft avoids loading it.
+ 	eglTerminate(dpy)
+ 	d.eglDpy, d.eglConfig = 0, 0
+-	d.soft = true
++	d.soft, d.softWhy = true, gui.CPURenderer{Driver: res.renderer}
+ }
+ 
+ // initGLWayland gives a configured window its EGL window, surface and
+--- a/gui/backend/gl/softpresent_wayland_linux_test.go
++++ b/gui/backend/gl/softpresent_wayland_linux_test.go
+@@ -179,37 +179,29 @@
+ 	}
+ }
+ 
+-// TestCopyBGRA: the frame lands in the buffer as B, G, R, A per pixel, the
+-// memory order of the little-endian [A]RGB8888 formats, for a tight image
+-// and for one whose stride is wider than its rows.
+-func TestCopyBGRA(t *testing.T) {
+-	tight := image.NewRGBA(image.Rect(0, 0, 2, 2))
+-	copy(tight.Pix, []byte{
+-		1, 2, 3, 4, 5, 6, 7, 8,
+-		9, 10, 11, 12, 13, 14, 15, 16,
+-	})
+-	want := []byte{
+-		3, 2, 1, 4, 7, 6, 5, 8,
+-		11, 10, 9, 12, 15, 14, 13, 16,
+-	}
+-	dst := make([]byte, 16)
+-	copyBGRA(dst, tight)
+-	if string(dst) != string(want) {
+-		t.Fatalf("tight: %v, want %v", dst, want)
+-	}
+-
+-	// A sub-image of a 4-wide image: stride 16 bytes, rows of 8.
+-	wide := image.NewRGBA(image.Rect(0, 0, 4, 2))
+-	for i := range wide.Pix {
+-		wide.Pix[i] = 0xee
+-	}
+-	copy(wide.Pix[0:8], tight.Pix[0:8])
+-	copy(wide.Pix[16:24], tight.Pix[8:16])
+-	sub := wide.SubImage(image.Rect(0, 0, 2, 2)).(*image.RGBA)
+-	dst = make([]byte, 16)
+-	copyBGRA(dst, sub)
+-	if string(dst) != string(want) {
+-		t.Fatalf("strided: %v, want %v", dst, want)
++// TestSwizzleRect: only the rectangle lands in the buffer, as B, G, R, A per pixel,
++// the memory order of the little-endian [A]RGB8888 formats.
++func TestSwizzleRect(t *testing.T) {
++	for _, size := range []image.Point{{4, 3}, {1024, 600}} {
++		img := image.NewRGBA(image.Rectangle{Max: size})
++		for i := range img.Pix {
++			img.Pix[i] = byte(i%251 + 1)
++		}
++		r := image.Rect(1, 1, size.X-1, size.Y)
++		dst := make([]byte, len(img.Pix))
++		swizzleRect(dst, img.Pix, img.Stride, r)
++		for y := range size.Y {
++			for x := range size.X {
++				i := img.PixOffset(x, y)
++				want := [4]byte{}
++				if image.Pt(x, y).In(r) {
++					want = [4]byte{img.Pix[i+2], img.Pix[i+1], img.Pix[i], img.Pix[i+3]}
++				}
++				if got := [4]byte(dst[i:]); got != want {
++					t.Fatalf("%v: pixel %d,%d is %v, want %v", size, x, y, got, want)
++				}
++			}
++		}
+ 	}
+ }
+ 
+--- a/gui/backend/gl/softpresent_x11.go
++++ b/gui/backend/gl/softpresent_x11.go
+@@ -12,8 +12,8 @@
+ // DPI, cursors, window state — is the ordinary X11 platform code, shared
+ // with GL.
+ //
+-// Full frame on every redraw, 1x first: step 1 measured 7–15 ms per frame at
+-// 1x against llvmpipe's 2–3x CPU.
++// Only what differs from the frame before is drawn and uploaded
++// (soft/damage.go).
+ 
+ import (
+ 	"fmt"
+@@ -136,7 +136,7 @@
+ 	}
+ 	sp.errLogged = false
+ 	sp.last, sp.lastW, sp.lastH = img.Pix, img.Rect.Dx(), img.Rect.Dy()
+-	sp.put()
++	sp.put(sp.r.Damage())
+ 	sp.pace()
+ 	return true
+ }
+@@ -146,7 +146,7 @@
+ // nil before the first frame, and the first frame covers the window anyway.
+ func (sp *softPresent) repaint() {
+ 	if sp.last != nil {
+-		sp.put()
++		sp.put(image.Rect(0, 0, sp.lastW, sp.lastH))
+ 		// No pace after a repaint, so wait here instead: the next frame
+ 		// rewrites the shm segment this put is read from.
+ 		if sp.shm != nil {
+--- a/gui/backend/gl/softpresent_x11_upload.go
++++ b/gui/backend/gl/softpresent_x11_upload.go
+@@ -30,6 +30,7 @@
+ import (
+ 	"encoding/binary"
+ 	"fmt"
++	"image"
+ 	"log"
+ 
+ 	"github.com/jezek/xgb"
+@@ -100,11 +101,14 @@
+ 	s.mem = nil
+ }
+ 
+-// put uploads sp.last: through the shm segment when the window has one or
+-// can get one, with core PutImage otherwise.
+-func (sp *softPresent) put() {
++// put uploads region of sp.last: through the shm segment when the window has one
++// or can get one, with core PutImage otherwise.
++func (sp *softPresent) put(region image.Rectangle) {
++	if region.Empty() {
++		return
++	}
+ 	if sp.shmOK {
+-		err := sp.putShm()
++		err := sp.putShm(region)
+ 		if err == nil {
+ 			return
+ 		}
+@@ -113,12 +117,12 @@
+ 		log.Printf("%v; using core PutImage", err)
+ 		sp.shmOK = false
+ 	}
+-	sp.putCore()
++	sp.putCore(region)
+ }
+ 
+-// putShm swizzles sp.last into the segment and shows it with one
++// putShm swizzles region of sp.last into the segment and shows it with one
+ // ShmPutImage. A new frame size gets a new segment first.
+-func (sp *softPresent) putShm() error {
++func (sp *softPresent) putShm(region image.Rectangle) error {
+ 	if s := sp.shm; s == nil || s.w != sp.lastW || s.h != sp.lastH {
+ 		sp.shm.free(sp.conn)
+ 		sp.shm = nil
+@@ -127,29 +131,30 @@
+ 			return err
+ 		}
+ 		sp.shm = seg
++		region = image.Rect(0, 0, sp.lastW, sp.lastH)
+ 	}
+-	w, h := uint16(sp.lastW), uint16(sp.lastH)
+-	swizzleBGRA(sp.shm.mem, sp.last[:sp.lastW*sp.lastH*4])
++	swizzleRect(sp.shm.mem, sp.last, sp.lastW*4, region)
+ 	// SendEvent 0: no completion event. The round trip in pace or sync
+ 	// is what says the server is done with the segment.
+-	shm.PutImage(sp.conn, xproto.Drawable(sp.win), sp.gc, w, h, 0, 0, w, h, 0, 0,
++	x, y, w, h := uint16(region.Min.X), uint16(region.Min.Y), uint16(region.Dx()), uint16(region.Dy())
++	shm.PutImage(sp.conn, xproto.Drawable(sp.win), sp.gc, uint16(sp.lastW), uint16(sp.lastH), x, y, w, h, int16(x), int16(y),
+ 		sp.depth, xproto.ImageFormatZPixmap, 0, sp.shm.seg, 0)
+ 	return nil
+ }
+ 
+-// putCore uploads sp.last with core PutImage in row bands that each fit one
++// putCore uploads the rows of region with core PutImage in bands that each fit one
+ // request. Each request is built in sp.req, reused across bands and frames:
+ // the header is written in place and the band swizzled straight after it.
+ // xgb's NewRequest returns once the bytes are on the wire (or the
+ // connection is gone), so the buffer is free again for the next band.
+-func (sp *softPresent) putCore() {
++func (sp *softPresent) putCore(region image.Rectangle) {
+ 	rows := bandRows(sp.lastW, sp.maxReq)
+ 	rowBytes := sp.lastW * 4
+ 	if need := putImageHeader + rows*rowBytes; cap(sp.req) < need {
+ 		sp.req = make([]byte, need)
+ 	}
+-	for y := 0; y < sp.lastH; y += rows {
+-		n := min(rows, sp.lastH-y)
++	for y := region.Min.Y; y < region.Max.Y; y += rows {
++		n := min(rows, region.Max.Y-y)
+ 		req := sp.req[:putImageHeader+n*rowBytes]
+ 		putImageRequestHeader(req, uint32(sp.win), uint32(sp.gc),
+ 			uint16(sp.lastW), uint16(n), int16(y), sp.depth)
+--- a/gui/backend/gl/wayland_linux.go
++++ b/gui/backend/gl/wayland_linux.go
+@@ -5,6 +5,7 @@
+ import (
+ 	"errors"
+ 	"fmt"
++	"log"
+ 	"runtime"
+ 	"strings"
+ 	"sync"
+@@ -69,6 +70,8 @@
+ 	// presents through wl_shm (#1265 step 4), by GOGUI_RENDERER=soft or
+ 	// by the probe of eglDpy. eglDpy is then zero.
+ 	soft bool
++	// softWhy is why.
++	softWhy gui.CPURenderer
+ 	// seat is the input seat, nil when the compositor offers none.
+ 	// seatName is its registry global name, to notice its removal.
+ 	seat     *wlSeat
+@@ -205,11 +208,17 @@
+ 		// Named soft loads no EGL at all (softpresent_wayland_linux.go).
+ 		return d, d.useNamedSoft()
+ 	}
+-	if err = wl.LoadEGL(); err != nil {
+-		return d, err
++	if err = wl.LoadEGL(); err == nil {
++		err = loadEGL()
+ 	}
+-	if err = loadEGL(); err != nil {
+-		return d, err
++	if err != nil {
++		if env != rendererEnvAuto || !d.shm.Valid() {
++			return d, err
++		}
++		// X11 needs libEGL no less, and is not always there.
++		log.Printf("gl: wayland: no GPU context (%v); drawing with the CPU renderer", err)
++		d.soft, d.softWhy = true, gui.CPURenderer{Err: err}
++		return d, nil
+ 	}
+ 	var native uintptr
+ 	if eglGetPlatformDisplay != nil {
+@@ -534,6 +543,7 @@
+ 		if err := b.initSoftWayland(w); err != nil {
+ 			return fail(err)
+ 		}
++		gui.SetWindowCPURenderer(w, d.softWhy)
+ 	} else if err := b.initGLWayland(w); err != nil {
+ 		return fail(err)
+ 	}
+--- a/gui/backend/soft/damage.go
++++ b/gui/backend/soft/damage.go
+@@ -0,0 +1,293 @@
++package soft
++
++import (
++	"hash/maphash"
++	"image"
++	"slices"
++	"strings"
++
++	"github.com/go-gui-org/go-gui/gui"
++	"github.com/go-gui-org/go-gui/gui/backend/internal/gpu"
++)
++
++// Most frames of a window differ from the one before in little: the row under
++// the pointer, a caret, a clock. A frameLog holds what a frame was drawn from,
++// so that the next one is drawn only where it differs.
++
++// drawn is one command of a frame. Two that are equal, but for the slices, paint
++// the same pixels, unless fresh.
++type drawn struct {
++	kind  gui.RenderKind
++	style gui.TextStyle
++	text  string
++	font  string
++	nums  [22]float32
++	color gui.Color
++	flags [4]bool
++	// sum is that of a layout's glyphs.
++	sum uint64
++	// clip is what was in force, and box, within it, holds all that it paints.
++	clip, box image.Rectangle
++	// fresh: it may paint something else though it is the same command, as that
++	// is behind a pointer or in a file.
++	fresh bool
++	// tris and cols are where frameLog has the triangles and their colors.
++	tris, cols [2]int
++}
++
++// same reports whether a and b are equal but for their triangles.
++func (d drawn) same(o drawn) bool {
++	d.box, d.tris, d.cols = o.box, o.tris, o.cols
++	return d == o
++}
++
++type frameLog struct {
++	cmds []drawn
++	tris []float32
++	cols []gui.Color
++	// whole: a part of the frame is drawn on a layer, which knows nothing of
++	// damage.
++	whole bool
++	bg    gui.Color
++	// from is the first command that has to be drawn, but for the clips.
++	from int
++}
++
++func (l *frameLog) trisOf(d *drawn) []float32   { return l.tris[d.tris[0]:d.tris[1]] }
++func (l *frameLog) colsOf(d *drawn) []gui.Color { return l.cols[d.cols[0]:d.cols[1]] }
++
++var layoutSeed = maphash.MakeSeed()
++
++// record has l hold cmds, as r would draw them into a buffer of the given bounds.
++func (l *frameLog) record(r *renderer, cmds []gui.RenderCmd, bg gui.Color, bounds image.Rectangle) {
++	clear(l.cmds) // the texts
++	l.cmds, l.tris, l.cols, l.whole, l.bg = l.cmds[:0], l.tris[:0], l.cols[:0], false, bg
++	clip := bounds
++	for i := range cmds {
++		cmd := &cmds[i]
++		d := drawn{kind: cmd.Kind, clip: clip}
++		var box image.Rectangle
++		s := r.scale
++		x, y, w, h := cmd.X*s, cmd.Y*s, cmd.W*s, cmd.H*s
++		switch cmd.Kind {
++		case gui.RenderClip:
++			if clip = bounds; w > 0 && h > 0 {
++				clip = deviceRect(x, y, w, h).Intersect(bounds)
++			}
++			d.clip = clip
++		case gui.RenderNone, gui.RenderCustomShader, gui.RenderFilterComposite, gui.RenderLayoutPlaced:
++		case gui.RenderRect, gui.RenderStrokeRect:
++			box = boxOf(gpu.SnapRect(cmd.X, cmd.Y, cmd.W, cmd.H, s))
++		case gui.RenderCircle:
++			rad := cmd.Radius * s
++			box = boxOf(x-rad, y-rad, 2*rad, 2*rad)
++		case gui.RenderLine:
++			x1, y1, pad := cmd.OffsetX*s, cmd.OffsetY*s, max(cmd.Thickness*s, 1)
++			box = boxOf(min(x, x1)-pad, min(y, y1)-pad, max(x, x1)-min(x, x1)+2*pad, max(y, y1)-min(y, y1)+2*pad)
++		case gui.RenderShadow, gui.RenderBlur:
++			pad := clampBlur(cmd.BlurRadius*s)*blurExpand + clampBlur(cmd.Spread*s)
++			if cmd.Kind == gui.RenderShadow {
++				x, y = x+cmd.OffsetX*s, y+cmd.OffsetY*s
++			}
++			box = boxOf(x-pad, y-pad, w+2*pad, h+2*pad)
++		case gui.RenderText:
++			box = l.text(&d, cmd, s, bounds)
++		case gui.RenderLayout, gui.RenderRTF:
++			box = l.layout(&d, cmd, s, bounds)
++		case gui.RenderSvg:
++			if n := len(cmd.Triangles); n > 0 && n <= maxSvgTriangleFloats {
++				d.tris[0], d.cols[0] = len(l.tris), len(l.cols)
++				l.tris, l.cols = append(l.tris, cmd.Triangles...), append(l.cols, cmd.VertexColors...)
++				d.tris[1], d.cols[1] = len(l.tris), len(l.cols)
++				box = r.trisBox(cmd)
++			}
++		case gui.RenderGradient, gui.RenderGradientBorder, gui.RenderImage:
++			d.fresh, box = true, boxOf(x-1, y-1, w+2, h+2)
++		case gui.RenderLayoutTransformed, gui.RenderTextPath:
++			d.fresh, box = true, bounds
++		default:
++			l.whole = true
++		}
++		d.box = box.Intersect(clip)
++		d.text, d.font, d.color = cmd.Text, cmd.FontName, cmd.Color
++		d.flags = [4]bool{cmd.Fill, cmd.HasXform, cmd.HasVertexAlpha, cmd.VertexColorsFlat}
++		d.nums = [22]float32{cmd.X, cmd.Y, cmd.W, cmd.H, cmd.Radius, cmd.Thickness, cmd.BlurRadius, cmd.Spread, cmd.Scale,
++			cmd.OffsetX, cmd.OffsetY, cmd.FontSize, cmd.RotAngle, cmd.RotCX, cmd.RotCY, cmd.VertexAlphaScale,
++			cmd.TransX, cmd.TransY, cmd.ScaleX, cmd.ScaleY, cmd.XformXY, cmd.XformYX}
++		l.cmds = append(l.cmds, d)
++	}
++}
++
++// boxOf is deviceRect for what may be no box at all.
++func boxOf(x, y, w, h float32) image.Rectangle {
++	if !validBox(x, y, w, h) {
++		return image.Rectangle{}
++	}
++	return deviceRect(x, y, w, h)
++}
++
++// text is where cmd paints. Glyphs reach out of their line, by less than the size
++// of the font; how far the text goes to the right is not asked.
++func (l *frameLog) text(d *drawn, cmd *gui.RenderCmd, s float32, bounds image.Rectangle) image.Rectangle {
++	size, line, x := cmd.FontSize, float32(0), cmd.X
++	if st := cmd.TextStylePtr; st != nil {
++		d.style = *st
++		size, line = max(size, st.Size), max(st.CellHeight, st.LineSpacing)
++		if st.Align != gui.TextAlignLeft {
++			x = 0
++		}
++		d.fresh = st.AffineTransform != nil || st.Gradient != nil || st.Features != nil || st.RotationRadians != 0
++	}
++	if d.fresh = d.fresh || cmd.LayoutTransform != nil || cmd.TextGradient != nil; d.fresh {
++		return bounds
++	}
++	y := cmd.Y - size
++	h := 4.5*size + line
++	if cmd.W > 0 || strings.ContainsAny(cmd.Text, "\n\r\v\f\u0085\u2028\u2029") {
++		h = max(h, float32(bounds.Max.Y)/s-y)
++	}
++	x -= size
++	return boxOf(x*s, y*s, float32(bounds.Max.X)-x*s, h*s)
++}
++
++// layout is where cmd paints.
++func (l *frameLog) layout(d *drawn, cmd *gui.RenderCmd, s float32, bounds image.Rectangle) image.Rectangle {
++	lay := cmd.LayoutPtr
++	if lay == nil {
++		return image.Rectangle{}
++	}
++	d.fresh = cmd.TextGradient != nil
++	var h maphash.Hash
++	h.SetSeed(layoutSeed)
++	x0, y0, x1, y1, pad := 0.0, 0.0, float64(max(lay.Width, lay.VisualWidth)), float64(max(lay.Height, lay.VisualHeight)), 0.0
++	for i := range lay.Items {
++		it := &lay.Items[i]
++		maphash.WriteComparable(&h, *it)
++		x0, x1 = min(x0, it.X), max(x1, it.X+it.Width)
++		y0, y1 = min(y0, it.Y-it.Ascent), max(y1, it.Y+it.Descent)
++		pad = max(pad, it.Ascent+it.Descent)
++	}
++	for i := range lay.Glyphs {
++		maphash.WriteComparable(&h, lay.Glyphs[i])
++	}
++	d.sum = h.Sum64()
++	k := float64(s)
++	return boxOf(cmd.X*s+float32((x0-pad)*k), cmd.Y*s+float32((y0-pad)*k), float32((x1-x0+2*pad)*k), float32((y1-y0+2*pad)*k))
++}
++
++// trisBox is where a RenderSvg paints.
++func (r *renderer) trisBox(cmd *gui.RenderCmd) image.Rectangle {
++	x0, y0, x1, y1 := vertsBounds(r.svgVertices(cmd, len(cmd.Triangles)/2))
++	return boxOf(x0-1, y0-1, x1-x0+2, y1-y0+2)
++}
++
++// changed is where a frame of cmds, which l holds, differs from that of before, in
++// a buffer of the given bounds.
++func (l *frameLog) changed(r *renderer, before *frameLog, cmds []gui.RenderCmd, bounds image.Rectangle) image.Rectangle {
++	if l.bg != before.bg || l.whole || before.whole {
++		return bounds
++	}
++	a, b := before.cmds, l.cmds
++	var damage image.Rectangle
++	differ := func(i, j int) bool {
++		x, y := &a[i], &b[j]
++		if !x.same(*y) {
++			return true
++		}
++		if x.fresh {
++			damage = damage.Union(x.box)
++		}
++		return false
++	}
++	from := 0
++	for from < min(len(a), len(b)) && !differ(from, from) {
++		damage = damage.Union(l.trisChanged(r, before, &a[from], &b[from], &cmds[from]))
++		from++
++	}
++	toA, toB := len(a), len(b)
++	if len(a) == len(b) {
++		// As many: each is compared with the one in its place.
++		for i := from; i < len(a); i++ {
++			if differ(i, i) {
++				damage = damage.Union(a[i].box).Union(b[i].box)
++			} else {
++				damage = damage.Union(l.trisChanged(r, before, &a[i], &b[i], &cmds[i]))
++			}
++		}
++		from = len(a)
++	} else {
++		for toA > from && toB > from && !differ(toA-1, toB-1) {
++			toA, toB = toA-1, toB-1
++			damage = damage.Union(l.trisChanged(r, before, &a[toA], &b[toB], &cmds[toB]))
++		}
++	}
++	for i := from; i < toA; i++ {
++		damage = damage.Union(a[i].box)
++	}
++	for i := from; i < toB; i++ {
++		damage = damage.Union(b[i].box)
++	}
++	return damage.Intersect(bounds)
++}
++
++// uncover has l forget what cannot be seen within damage: all before the last
++// panel that covers it. It reports whether there is one.
++func (l *frameLog) uncover(damage image.Rectangle) bool {
++	for i := len(l.cmds) - 1; i >= 0; i-- {
++		d := &l.cmds[i]
++		if d.kind == gui.RenderRect && d.flags[0] && d.color.A == 255 && !(d.nums[4] > 0) && damage.In(d.box) {
++			l.from = i
++			return true
++		}
++	}
++	l.from = 0
++	return false
++}
++
++// trisChanged is where the triangles of two commands that are otherwise the same
++// differ. All the shapes of a canvas can be in one command, and one of them more
++// in the next frame.
++func (l *frameLog) trisChanged(r *renderer, before *frameLog, a, b *drawn, cmd *gui.RenderCmd) image.Rectangle {
++	ta, tb, ca, cb := before.trisOf(a), l.trisOf(b), before.colsOf(a), l.colsOf(b)
++	if slices.Equal(ta, tb) && slices.Equal(ca, cb) {
++		return image.Rectangle{}
++	}
++	colored := len(cb) > 0
++	if len(ta)%6 != 0 || len(tb)%6 != 0 || colored != (len(ca) > 0) || colored && (len(ca) != len(ta)/2 || len(cb) != len(tb)/2) {
++		return a.box.Union(b.box)
++	}
++	na, nb := len(ta)/6, len(tb)/6
++	equal := func(i, j int) bool {
++		return slices.Equal(ta[i*6:i*6+6], tb[j*6:j*6+6]) && (!colored || slices.Equal(ca[i*3:i*3+3], cb[j*3:j*3+3]))
++	}
++	part := *cmd
++	part.VertexColors = nil
++	var damage image.Rectangle
++	add := func(tris []float32) {
++		if part.Triangles = tris; len(tris) > 0 {
++			damage = damage.Union(r.trisBox(&part))
++		}
++	}
++	if na == nb {
++		for from := 0; from < nb; from++ {
++			to := from
++			for to < nb && !equal(to, to) {
++				to++
++			}
++			add(ta[from*6 : to*6])
++			add(tb[from*6 : to*6])
++			from = to
++		}
++		return damage.Intersect(b.clip)
++	}
++	from := 0
++	for from < min(na, nb) && equal(from, from) {
++		from++
++	}
++	for na > from && nb > from && equal(na-1, nb-1) {
++		na, nb = na-1, nb-1
++	}
++	add(ta[from*6 : na*6])
++	add(tb[from*6 : nb*6])
++	return damage.Intersect(b.clip)
++}
+--- a/gui/backend/soft/draw.go
++++ b/gui/backend/soft/draw.go
+@@ -51,6 +51,12 @@
+ 	maxImageBytes     int64
+ 	maxImagePixels    int64
+ 
++	// log, if not nil, has the box of each command, of which only those that
++	// reach into rootBuf.limit are drawn.
++	log *frameLog
++	// covered: a panel hides what is behind the first command that is drawn.
++	covered bool
++
+ 	// warm marks the atlas-warming pass: only the text kinds run, so
+ 	// shapes, gradients and images rasterize exactly once.
+ 	warm bool
+@@ -81,6 +87,8 @@
+ 	imgSrc   imageSrc
+ 	blurTmp  []uint8
+ 	svgBatch []float32
++	parts    []triPart
++	shapes   []triShape
+ }
+ 
+ // drawAll replays every command in cmds. With warm set it draws only the
+@@ -98,6 +106,9 @@
+ 	}
+ 	for i := range cmds {
+ 		cmd := &cmds[i]
++		if r.log != nil && cmd.Kind != gui.RenderClip && (i < r.log.from || !r.log.cmds[i].box.Overlaps(r.rootBuf.limit)) {
++			continue
++		}
+ 		if r.warm {
+ 			switch cmd.Kind {
+ 			case gui.RenderText, gui.RenderLayout, gui.RenderRTF,
+--- a/gui/backend/soft/draw_shapes.go
++++ b/gui/backend/soft/draw_shapes.go
+@@ -1,6 +1,7 @@
+ package soft
+ 
+ import (
++	"image"
+ 	"math"
+ 
+ 	"golang.org/x/image/vector"
+@@ -46,10 +47,32 @@
+ 	}
+ 	rad := cmd.Radius * s
+ 	region := r.buf.region(x, y, w, h)
+-	r.buf.fillPath(region, r.buf.solid(cmd.Color),
+-		func(z *vector.Rasterizer, ox, oy float32) {
+-			pathRoundRect(z, ox, oy, x, y, w, h, rad, false)
+-		})
++	fill := func(region image.Rectangle) {
++		r.buf.fillPath(region, r.buf.solid(cmd.Color),
++			func(z *vector.Rasterizer, ox, oy float32) {
++				pathRoundRect(z, ox, oy, x, y, w, h, rad, false)
++			})
++	}
++	if cmd.Color.A != 255 || !(rad >= 0) {
++		fill(region)
++		return
++	}
++	// The edges lie between pixels, so what is not beside a corner is covered in
++	// full. The panels of a window are most of its pixels, several times over.
++	round := int(math.Ceil(float64(min(rad, min(w, h)/2))))
++	top, middle, bottom := rows(region, int(y)+round, int(y+h)-round)
++	fill(top)
++	r.buf.store(middle, cmd.Color.R, cmd.Color.G, cmd.Color.B, 255)
++	fill(bottom)
++}
++
++// rows splits r into what is above y0, between and from y1 on.
++func rows(r image.Rectangle, y0, y1 int) (above, between, below image.Rectangle) {
++	y0 = min(max(y0, r.Min.Y), r.Max.Y)
++	y1 = min(max(y1, y0), r.Max.Y)
++	above, between, below = r, r, r
++	above.Max.Y, between.Min.Y, between.Max.Y, below.Min.Y = y0, y0, y1, y1
++	return above, between, below
+ }
+ 
+ // drawStrokeRect paints a rectangular ring: the outer rounded rect with
+@@ -78,13 +101,20 @@
+ 		return
+ 	}
+ 	th = min(th, min(w, h)/2)
+-	region := r.buf.region(x, y, w, h)
+-	r.buf.fillPath(region, r.buf.solid(cmd.Color),
+-		func(z *vector.Rasterizer, ox, oy float32) {
+-			pathRoundRect(z, ox, oy, x, y, w, h, rad, false)
+-			pathRoundRect(z, ox, oy, x+th, y+th,
+-				w-2*th, h-2*th, rad-th, true)
+-		})
++	// Between the corners only the sides are painted, and not what they enclose.
++	round := int(math.Ceil(float64(max(th, min(rad, min(w, h)/2)))))
++	top, middle, bottom := rows(r.buf.region(x, y, w, h), int(y)+round, int(y+h)-round)
++	left, right := middle, middle
++	left.Max.X = min(left.Max.X, int(math.Ceil(float64(x+th))))
++	right.Min.X = max(right.Min.X, left.Max.X, int(math.Floor(float64(x+w-th))))
++	for _, region := range [...]image.Rectangle{top, left, right, bottom} {
++		r.buf.fillPath(region, r.buf.solid(cmd.Color),
++			func(z *vector.Rasterizer, ox, oy float32) {
++				pathRoundRect(z, ox, oy, x, y, w, h, rad, false)
++				pathRoundRect(z, ox, oy, x+th, y+th,
++					w-2*th, h-2*th, rad-th, true)
++			})
++	}
+ }
+ 
+ // drawCircle fills a circle centred on (X, Y), as the GL backend does.
+--- a/gui/backend/soft/draw_svg.go
++++ b/gui/backend/soft/draw_svg.go
+@@ -255,19 +255,66 @@
+ 	return verts
+ }
+ 
+-// fillTriangleRun fills every triangle as one path in color c.
++// fillTriangleRun fills every triangle as one path in color c: or as several, of
++// shapes that lie apart. The marks of a canvas are one run, and a path costs as
++// much as the box around it, which for the lines of a table is all of the table.
+ func (r *renderer) fillTriangleRun(verts []float32, c gui.Color) {
+ 	if len(verts) == 0 || c.A == 0 {
+ 		return
+ 	}
+-	minX, minY, maxX, maxY := vertsBounds(verts)
+-	region := r.buf.region(minX, minY, maxX-minX, maxY-minY)
+-	r.buf.fillPath(region, r.buf.solid(c),
+-		func(z *vector.Rasterizer, ox, oy float32) {
+-			for i := 0; i < len(verts); i += 6 {
+-				emitTriangle(z, ox, oy, verts[i:i+6])
++	for _, shape := range r.shapesApart(verts) {
++		r.buf.fillPath(shape.box.Intersect(r.buf.clip), r.buf.solid(c),
++			func(z *vector.Rasterizer, ox, oy float32) {
++				for part := shape.first; part >= 0; part = r.parts[part].next {
++					for i := r.parts[part].from; i < r.parts[part].to; i += 6 {
++						emitTriangle(z, ox, oy, verts[i:i+6])
++					}
++				}
++			})
++	}
++}
++
++// triPart is verts[from:to], and what comes after it of the same shape, or -1.
++type triPart struct{ from, to, next int }
++
++// triShape is some of the parts, none of whose pixels are in another shape's box.
++type triShape struct {
++	box         image.Rectangle
++	first, last int
++}
++
++// maxShapes bounds how many shapes are compared with one another.
++const maxShapes = 1024
++
++func (r *renderer) shapesApart(verts []float32) []triShape {
++	parts, shapes := r.parts[:0], r.shapes[:0]
++	for i := 0; i < len(verts); i += 6 {
++		x0, y0, x1, y1 := vertsBounds(verts[i : i+6])
++		box := deviceRect(x0, y0, x1-x0, y1-y0)
++		if n := len(shapes) - 1; n >= 0 && (box.Overlaps(shapes[n].box) || box.Empty() || n >= maxShapes) {
++			shapes[n].box, parts[n].to = shapes[n].box.Union(box), i+6
++			continue
++		}
++		parts = append(parts, triPart{i, i + 6, -1})
++		shapes = append(shapes, triShape{box, len(parts) - 1, len(parts) - 1})
++	}
++	for joined := true; joined; {
++		joined = false
++		for i := 0; i < len(shapes); i++ {
++			for j := i + 1; j < len(shapes); j++ {
++				if a, b := &shapes[i], shapes[j]; a.box.Overlaps(b.box) {
++					parts[a.last].next = b.first
++					a.box, a.last = a.box.Union(b.box), b.last
++					shapes[j] = shapes[len(shapes)-1]
++					shapes = shapes[:len(shapes)-1]
++					j--
++					joined = true
++				}
+ 			}
+-		})
++		}
++	}
++	r.parts, r.shapes = parts, shapes
++	return shapes
+ }
+ 
+ // vertsBounds is the bounding box of an interleaved x/y vertex slice.
+--- a/gui/backend/soft/framebuffer.go
++++ b/gui/backend/soft/framebuffer.go
+@@ -26,7 +26,10 @@
+ type buffer struct {
+ 	img  *image.RGBA
+ 	clip image.Rectangle
+-	rast vector.Rasterizer
++	// limit bounds every clip rectangle: what is drawn again of a window whose
++	// last frame is still in the buffer.
++	limit image.Rectangle
++	rast  vector.Rasterizer
+ 
+ 	// dirty is the union of every pixel rectangle written since the
+ 	// buffer was last cleared. A layer composite walks it instead of
+@@ -72,7 +75,7 @@
+ 
+ func newBuffer(w, h int) *buffer {
+ 	img := image.NewRGBA(image.Rect(0, 0, w, h))
+-	return &buffer{img: img, clip: img.Bounds()}
++	return &buffer{img: img, clip: img.Bounds(), limit: img.Bounds()}
+ }
+ 
+ // markDirty widens the written-pixels box. Callers that composite their
+@@ -89,8 +92,8 @@
+ 	b.dirty = b.dirty.Union(r)
+ }
+ 
+-// clear paints the whole buffer with c, ignoring the clip rect. c is
+-// straight (non-premultiplied) as every gui.Color is.
++// clear paints the buffer with c, within its limit and ignoring the clip rect. c
++// is straight (non-premultiplied) as every gui.Color is.
+ //
+ // One pixel is stored and then doubled with copy, which is a memmove. A
+ // loop that stored four bytes per pixel was the largest single cost of a
+@@ -98,6 +101,10 @@
+ func (b *buffer) clear(c gui.Color) {
+ 	r, g, bl, a := premul(c)
+ 	b.dirty = b.img.Bounds()
++	if b.limit != b.dirty {
++		b.store(b.limit, r, g, bl, a)
++		return
++	}
+ 	pix := b.img.Pix
+ 	if len(pix) < 4 {
+ 		return
+@@ -116,10 +123,28 @@
+ // in the render stream. A degenerate rect restores the full buffer.
+ func (b *buffer) setClip(x, y, w, h float32) {
+ 	if w <= 0 || h <= 0 {
+-		b.clip = b.img.Bounds()
++		b.clip = b.limit
++		return
++	}
++	b.clip = deviceRect(x, y, w, h).Intersect(b.limit)
++}
++
++// store sets the pixels of region to a premultiplied color.
++func (b *buffer) store(region image.Rectangle, cr, cg, cb, ca uint8) {
++	region = region.Intersect(b.img.Rect)
++	if region.Empty() {
+ 		return
+ 	}
+-	b.clip = deviceRect(x, y, w, h).Intersect(b.img.Bounds())
++	n := region.Dx() * 4
++	first := b.img.Pix[b.img.PixOffset(region.Min.X, region.Min.Y):][:n]
++	first[0], first[1], first[2], first[3] = cr, cg, cb, ca
++	for i := 4; i < n; {
++		i += copy(first[i:], first[:i])
++	}
++	for y := region.Min.Y + 1; y < region.Max.Y; y++ {
++		copy(b.img.Pix[b.img.PixOffset(region.Min.X, y):][:n], first)
++	}
++	b.markDirty(region)
+ }
+ 
+ // region returns the pixel rectangle a shape of the given device-space
+--- a/gui/backend/soft/renderer.go
++++ b/gui/backend/soft/renderer.go
+@@ -43,6 +43,11 @@
+ 	r     *renderer
+ 	root  *buffer
+ 	scale float32
++	// last is what root was drawn from, nil if that is not known, and spare is
++	// for the next frame. measured is tm.changes of then.
++	last, spare *frameLog
++	measured    int
++	damage      image.Rectangle
+ }
+ 
+ // NewRenderer prepares w for live software rendering at the given device
+@@ -92,7 +97,7 @@
+ 	}
+ 	if lr.root == nil || lr.root.img.Rect.Dx() != width ||
+ 		lr.root.img.Rect.Dy() != height {
+-		lr.root = newBuffer(width, height)
++		lr.root, lr.last = newBuffer(width, height), nil
+ 	}
+ 	// The GPU backends set this under the same lock before replaying the
+ 	// stream; render kinds that size by device pixels read it.
+@@ -102,11 +107,39 @@
+ 		w.BackingScale = lr.scale
+ 		w.InvalidateLayout()
+ 	}
+-	lr.r.bind(lr.root)
+-	lr.r.drawPass(w.Renderers(), w.FrameBackground())
++	if lr.measured != lr.tm.changes {
++		lr.measured, lr.last = lr.tm.changes, nil
++	}
++	cmds, bounds := w.Renderers(), lr.root.img.Rect
++	now := lr.spare
++	if now == nil {
++		now = &frameLog{}
++	}
++	now.record(lr.r, cmds, w.FrameBackground(), bounds)
++	lr.damage = bounds
++	if lr.last != nil {
++		lr.damage = now.changed(lr.r, lr.last, cmds, bounds)
++	}
++	lr.last, lr.spare = nil, lr.last // nil: until all of it is drawn
++	if !lr.damage.Empty() {
++		lr.r.bind(lr.root)
++		if !now.whole {
++			lr.root.limit, lr.root.clip = lr.damage, lr.damage
++			lr.r.log, lr.r.covered = now, now.uncover(lr.damage)
++		}
++		lr.r.drawPass(cmds, w.FrameBackground())
++		lr.r.log = nil
++	}
++	lr.last = now
+ 	return lr.root.img, nil
+ }
+ 
++// Damage is where the image of the last Draw differs from that of the one before:
++// empty for nowhere.
++//
++// exportaudit:keep — the soft present paths of gui/backend/gl
++func (lr *Renderer) Damage() image.Rectangle { return lr.damage }
++
+ // SetScale moves the renderer to a new device pixel ratio, as when a window
+ // crosses to a monitor with another scale. The window keeps its text
+ // measurer: the text system moves to the new density in place
+@@ -127,6 +160,7 @@
+ 	}
+ 	lr.scale = scale
+ 	lr.r.scale = scale
++	lr.last = nil
+ 	return nil
+ }
+ 
+@@ -157,4 +191,5 @@
+ 	// first and never reach r.
+ 	lr.r = nil
+ 	lr.root = nil
++	lr.last, lr.spare = nil, nil
+ }
+--- a/gui/backend/soft/render.go
++++ b/gui/backend/soft/render.go
+@@ -139,6 +139,8 @@
+ 	r.brackets = r.brackets[:0]
+ 	r.winClipSet = false
+ 	root.clip = root.img.Bounds()
++	root.limit = root.clip
++	r.log, r.covered = nil, false
+ }
+ 
+ // drawPass clears the bound root to bg and replays cmds once, for real:
+@@ -147,7 +149,9 @@
+ func (r *renderer) drawPass(cmds []gui.RenderCmd, bg gui.Color) {
+ 	r.warm = false
+ 	r.setTarget(r.rootBuf)
+-	r.rootBuf.clear(bg)
++	if !r.covered {
++		r.rootBuf.clear(bg)
++	}
+ 	r.drawAll(cmds)
+ 	r.textSys.Commit()
+ 	// A stream that ended inside a begin/end bracket still has its
+--- a/gui/backend/soft/text.go
++++ b/gui/backend/soft/text.go
+@@ -19,6 +19,8 @@
+ 	textSys *glyph.TextSystem
+ 	back    *glyphBackend
+ 	scale   float32
++	// changes counts what has the same commands draw other glyphs.
++	changes int
+ }
+ 
+ // setScale moves the text system to a new device scale in place, as the GL
+@@ -127,6 +129,7 @@
+ // (gui.Window.SetTextHinting, #1334).
+ func (tm *textMeasurer) SetHinting(on bool) {
+ 	tm.textSys.SetHinting(on)
++	tm.changes++
+ }
+ 
+ func guiStyleToGlyphConfig(s gui.TextStyle) glyph.TextConfig {
+--- a/gui/cpu_renderer.go
++++ b/gui/cpu_renderer.go
+@@ -0,0 +1,18 @@
++package gui
++
++// CPURenderer is why the backend draws a window on the CPU and not with the GPU.
++type CPURenderer struct {
++	// Asked: GOGUI_RENDERER=soft.
++	Asked bool
++	// Driver is the GL driver that was found, which draws on the CPU itself.
++	Driver string
++	// Err is why there is no GL at all.
++	Err error
++}
++
++// CPURenderer is nil while w is drawn with the GPU, or not on a screen. It is known
++// when OnInit runs. So far only the Linux backend says it.
++func (w *Window) CPURenderer() *CPURenderer { return w.cpuRenderer.Load() }
++
++// SetWindowCPURenderer is for backends.
++func SetWindowCPURenderer(w *Window, why CPURenderer) { w.cpuRenderer.Store(&why) }
+--- a/gui/window_state.go
++++ b/gui/window_state.go
+@@ -121,6 +121,7 @@
+ 	// rendersShaders is set by a backend that runs custom shaders;
+ 	// see RendersShaders.
+ 	rendersShaders atomic.Bool
++	cpuRenderer    atomic.Pointer[CPURenderer]
+ 	// importsDMABuf is set by a backend that draws frames lent by
+ 	// PixelSurface.UpdateDMABuf; see ImportsDMABuf.
+ 	importsDMABuf atomic.Bool
