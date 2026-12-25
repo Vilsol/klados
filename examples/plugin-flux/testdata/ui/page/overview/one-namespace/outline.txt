@@ -16,3 +16,6 @@ page "Flux"
     row: HelmRelease | podinfo | shop | Failed (error) {Helm upgrade failed for release shop/podinfo with chart podinfo@6.5.4: context deadline exceeded} | Helm upgrade failed for release shop/podinfo with chart podinfo@6.5.4: context deadline exceeded | 2026-12-20T11:40:00Z
       button "Reconcile now": patch, disabled Read-only mode is on for test
       button "Suspend": patch, disabled Read-only mode is on for test, asks Suspend podinfo?
+    button "Reconcile now": patch, disabled Read-only mode is on for test, asks Reconcile now
+    button "Suspend": patch, disabled Read-only mode is on for test, asks Suspend
+    button "Resume": patch, disabled Read-only mode is on for test, asks Resume

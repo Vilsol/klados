@@ -47,6 +47,55 @@
           annotations:
             reconcile.fluxcd.io/requestedAt: "2026-12-20T12:00:00Z"
       type: merge
+  key: 1:bulk:reconcile
+  kind: patch
+  label: Reconcile now
+  mutates: true
+  row: ks-infrastructure
+  target:
+    gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations
+    name: infrastructure
+    namespace: flux-system
+- effect:
+    patch:
+      body:
+        spec:
+          suspend: true
+      type: merge
+      undo:
+        spec:
+          suspend: false
+  key: 1:bulk:suspend
+  kind: patch
+  label: Suspend
+  mutates: true
+  row: ks-infrastructure
+  target:
+    gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations
+    name: infrastructure
+    namespace: flux-system
+- effect:
+    patch:
+      body:
+        spec:
+          suspend: false
+      type: merge
+  key: 1:bulk:resume
+  kind: patch
+  label: Resume
+  mutates: true
+  row: ks-tenants
+  target:
+    gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations
+    name: tenants
+    namespace: flux-system
+- effect:
+    patch:
+      body:
+        metadata:
+          annotations:
+            reconcile.fluxcd.io/requestedAt: "2026-12-20T12:00:00Z"
+      type: merge
   key: 1[ks-infrastructure]:reconcile
   kind: patch
   label: Reconcile now

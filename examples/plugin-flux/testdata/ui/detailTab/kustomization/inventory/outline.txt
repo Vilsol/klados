@@ -6,10 +6,10 @@ detailTab "Flux"
   tab "Overview"
   tab "Inventory": 6, open
     table "6 objects": Kind | Name | Namespace | API
-      row: Namespace | shop | — | v1
-      row: Service | web | shop | v1
-      row: Deployment | web | shop | apps/v1
-      row: HorizontalPodAutoscaler | web | shop | autoscaling/v2
+      row: Namespace | {missing: Does not exist} shop | — | v1
+      row: Service | {missing: Does not exist} web | shop | v1
+      row: Deployment | {missing: Does not exist} web | shop | apps/v1
+      row: HorizontalPodAutoscaler | {missing: Does not exist} web | shop | autoscaling/v2
       row: ClusterRole | shop:reader | — | rbac.authorization.k8s.io/v1
       row: RoleBinding | shop:reader | shop | rbac.authorization.k8s.io/v1
   tab "Dependencies": 2

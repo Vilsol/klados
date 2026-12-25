@@ -1,13 +1,14 @@
 schema: ui/1.1
-description: "Asks the source to look for something new. What is made of it follows by itself when there is."
+description: "Asks the source to look for something new, and then the object itself to apply what there is."
 params:
   of: {type: map}
   ref: {type: map}
 action:
   id: reconcile-source
-  label: Reconcile its source
+  label: Reconcile with source
   icon: git-branch
   target: refOf(params.ref, params.of.metadata.namespace)
   kinds: [source.toolkit.fluxcd.io.v1.gitrepositories, source.toolkit.fluxcd.io.v1.ocirepositories, source.toolkit.fluxcd.io.v1.helmrepositories, source.toolkit.fluxcd.io.v1.helmcharts, source.toolkit.fluxcd.io.v1.buckets]
   patch: {body: "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now)}}}"}
-  onSuccess: {toast: "Asked Flux to reconcile ${params.ref.kind} ${params.ref.name}"}
+  onSuccess:
+    run: {include: reconcile, params: {of: params.of}}

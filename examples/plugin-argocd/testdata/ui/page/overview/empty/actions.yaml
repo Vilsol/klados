@@ -41,6 +41,14 @@
   key: 1.0:4:show-those-in-trouble
   kind: navigate
   label: Show those in trouble
+- error: the table has no row to do it to
+  key: 1.1/applications.1:bulk:sync
+  kind: patch
+  label: Sync
+- error: the table has no row to do it to
+  key: 1.1/applications.1:bulk:refresh
+  kind: patch
+  label: Refresh
 - key: 1.1/applications.1:row:sync
   kind: patch
   label: Sync

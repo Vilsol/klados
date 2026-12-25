@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "displayName": "Flux CD",
   "description": "What Flux applies, from where, and what is in its way.",
-  "minHostVersion": "2.0.0",
+  "minHostVersion": "2.4.0",
   "permissions": {
     "resources": [
       {"group": "kustomize.toolkit.fluxcd.io", "version": "v1", "resource": "kustomizations", "verbs": ["get", "list", "watch", "patch"]},
@@ -17,14 +17,7 @@
     ]
   },
   "extensions": {
-    "descriptors": [
-      "descriptors/kustomizations.yaml",
-      "descriptors/helmreleases.yaml",
-      "descriptors/gitrepositories.yaml",
-      "descriptors/ocirepositories.yaml",
-      "descriptors/helmrepositories.yaml",
-      "descriptors/helmcharts.yaml"
-    ],
+    "descriptors": ["descriptors/flux.yaml"],
     "sidebar": [
       {"category": "Flux", "label": "Kustomizations", "gvr": "kustomize.toolkit.fluxcd.io.v1.kustomizations", "icon": "layers"},
       {"category": "Flux", "label": "Helm releases", "gvr": "helm.toolkit.fluxcd.io.v2.helmreleases", "icon": "package"},

@@ -1,6 +1,0 @@
-group: source.toolkit.fluxcd.io
-version: v1
-resource: helmrepositories
-kind: HelmRepository
-columns: [{name: Age, expr: metadata.creationTimestamp, renderType: age}]
-without: [conditions]

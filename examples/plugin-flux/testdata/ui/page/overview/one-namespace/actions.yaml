@@ -41,6 +41,26 @@
   kind: navigate
   label: Show them
 - disabled: Read-only mode is on for test
+  key: 1:bulk:reconcile
+  kind: patch
+  label: Reconcile now
+  mutates: true
+  row: hr-podinfo
+  target:
+    gvr: helm.toolkit.fluxcd.io.v2.helmreleases
+    name: podinfo
+    namespace: shop
+- disabled: Read-only mode is on for test
+  key: 1:bulk:suspend
+  kind: patch
+  label: Suspend
+  mutates: true
+  row: hr-podinfo
+  target:
+    gvr: helm.toolkit.fluxcd.io.v2.helmreleases
+    name: podinfo
+    namespace: shop
+- disabled: Read-only mode is on for test
   key: 1[hr-podinfo]:reconcile
   kind: patch
   label: Reconcile now
