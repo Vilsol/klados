@@ -23,10 +23,6 @@ export function ListManaged(contextName) {
     return volumebrowser.listManaged({ context: contextName }).then((r) => fromJsonBytes(r.resultJson) ?? []);
 }
 
-export function ScanOrphans(contextName) {
-    return volumebrowser.scanOrphans({ context: contextName }).then((r) => fromJsonBytes(r.resultJson) ?? []);
-}
-
 export function CleanupOrphans(contextName, asked = []) {
     return volumebrowser.cleanupOrphans({ context: contextName, asked }).then(() => undefined);
 }

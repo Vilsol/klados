@@ -110,7 +110,7 @@ func TestAll_FitsTheConfig(t *testing.T) {
 }
 
 func TestModel_SaysWhereAValueComesFrom(t *testing.T) {
-	m, cfg, changes := page(t, `{"schemaVersion":1,"theme":"dark","fontSize":14,"volumeBrowser":{"image":"alpine:edge"},"clusters":{"k1":{"compactRows":true},"k2":{"readOnly":true}}}`)
+	m, cfg, changes := page(t, `{"schemaVersion":1,"theme":"dark","fontSize":14,"volumeBrowser":{"image":"alpine:3.25"},"clusters":{"k1":{"compactRows":true},"k2":{"readOnly":true}}}`)
 	l := m.named(t, "Colours")
 	testza.AssertEqual(t, []any{2, "From config.json", ""}, []any{l.On, l.From, l.Back})
 	testza.AssertEqual(t, "Klados’ own", m.named(t, "Image").From, "config.json has the same")
@@ -149,7 +149,7 @@ func TestModel_SaysWhereAValueComesFrom(t *testing.T) {
 	l = m.named(t, "Compact rows")
 	testza.AssertEqual(t, []any{-1, "Changed here", "On"}, []any{l.On, l.From, l.Back})
 	testza.AssertEqual(t, "As for all clusters", m.named(t, "Image").From)
-	testza.AssertEqual(t, "alpine:edge", m.named(t, "Image").Else)
+	testza.AssertEqual(t, "alpine:3.25", m.named(t, "Image").Else)
 
 	m.For("k2")
 	l = m.named(t, "Read-only")

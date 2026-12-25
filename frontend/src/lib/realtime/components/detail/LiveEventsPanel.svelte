@@ -153,7 +153,7 @@
     {#if query}{@render times()}{/if}
     <div class="flex items-center gap-2 px-3 py-1.5 border-b border-border text-xs">
       {@render count()}
-      {#if warnings.length > 0}
+      {#if warnings.length > 0 || warningsOnly}
         <button
           class="px-2 py-0.5 rounded border transition-colors {warningsOnly ? 'border-amber-500 bg-amber-500/10 text-amber-500' : 'border-border text-muted hover:bg-surface-hover'}"
           aria-pressed={warningsOnly}

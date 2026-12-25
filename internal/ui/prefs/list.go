@@ -65,7 +65,7 @@ var All = []Setting{
 		{config.FullSweepAlways, "Always", "Load it right after the names"}, {config.FullSweepOnDemand, "On demand", "Only with Load details, a sort or a filter by a column that needs it, or an export"}, {config.FullSweepAuto, "By size", "Always, but on demand for kinds with very many objects"},
 	}},
 
-	{Path: "volumeBrowser/image", Page: Volumes, Title: "Image", Help: "Of the pod that has the volume mounted. It needs a shell.", For: Both, Default: "alpine:edge", Parse: word, Hint: "alpine:edge"},
+	{Path: "volumeBrowser/image", Page: Volumes, Title: "Image", Help: "Of the pod that has the volume mounted. It needs a shell.", For: Both, Default: "alpine:3.25", Parse: word, Hint: "alpine:3.25"},
 	{Path: "volumeBrowser/mountPath", Page: Volumes, Title: "Mounted at", For: Both, Default: "/mnt/volume", Parse: path, Hint: "/mnt/volume"},
 	{Path: "volumeBrowser/readOnly", Page: Volumes, Title: "Mount read-only", Words: "protect", For: Both, Default: false, Choices: onOff},
 	{Path: "volumeBrowser/promptBeforeSpawn", Page: Volumes, Title: "Ask before the pod is made", Words: "prompt confirm", For: Both, Default: false, Choices: onOff},

@@ -49,7 +49,7 @@ func browseError(err error) error {
 	if errors.Is(err, ErrNoFileDialog) {
 		return connect.NewError(connect.CodeFailedPrecondition, err.Error()).WithCause(err)
 	}
-	return connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+	return apiError(err)
 }
 
 func (h *AppHandler) BrowseKubeconfigFile(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.AppBrowseFileResponse, error) {
@@ -116,7 +116,7 @@ func (h *AppHandler) OpenURL(ctx context.Context, req *kladosv1.AppOpenURLReques
 		return nil, connect.NewError(connect.CodeUnimplemented, errDesktopOnly.Error()).WithCause(errDesktopOnly)
 	}
 	if err := h.desktop.OpenURL(req.GetUrl()); err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+		return nil, apiError(err)
 	}
 	return &kladosv1.EmptyResponse{}, nil
 }
@@ -127,7 +127,7 @@ func (h *AppHandler) ShowLogFile(ctx context.Context, req *kladosv1.EmptyRequest
 		return nil, connect.NewError(connect.CodeUnimplemented, errDesktopOnly.Error()).WithCause(errDesktopOnly)
 	}
 	if err := h.desktop.ShowFile(h.caps.LogFile); err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+		return nil, apiError(err)
 	}
 	return &kladosv1.EmptyResponse{}, nil
 }
@@ -146,7 +146,7 @@ func (h *WindowHandler) OpenPanelWindow(ctx context.Context, req *kladosv1.Windo
 		return nil, connect.NewError(connect.CodeUnimplemented, errDesktopOnly.Error()).WithCause(errDesktopOnly)
 	}
 	if err := h.desktop.OpenPanelWindow(req.GetPanelId(), req.GetTitle()); err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+		return nil, apiError(err)
 	}
 	return &kladosv1.EmptyResponse{}, nil
 }
@@ -156,7 +156,7 @@ func (h *WindowHandler) ClosePanelWindow(ctx context.Context, req *kladosv1.Wind
 		return nil, connect.NewError(connect.CodeUnimplemented, errDesktopOnly.Error()).WithCause(errDesktopOnly)
 	}
 	if err := h.desktop.ClosePanelWindow(req.GetPanelId()); err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+		return nil, apiError(err)
 	}
 	return &kladosv1.EmptyResponse{}, nil
 }

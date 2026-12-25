@@ -29,7 +29,6 @@ service ResourceService {
   rpc RestartResource(ResourceRefRequest) returns (EmptyResponse);
   rpc PauseRollout(NamespacedNameRequest) returns (EmptyResponse);
   rpc ResumeRollout(NamespacedNameRequest) returns (EmptyResponse);
-  rpc GetRolloutHistory(ResourceRefRequest) returns (JsonResponse);
   rpc RollbackToRevision(RollbackToRevisionRequest) returns (EmptyResponse);
   rpc DeleteJobCascade(NamespacedNameRequest) returns (EmptyResponse);
   rpc DeleteJobOrphan(NamespacedNameRequest) returns (EmptyResponse);

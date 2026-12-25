@@ -151,7 +151,7 @@
         .filter((t) => tabHeaders[t.key]?.present ?? !t.depends)
         .map((t) => ({order: t.order, entry: {key: t.key, label: tabHeaders[t.key]?.label || t.label || t.id, icon: t.icon}})),
     ),
-    ...pluginTabs.map((t) => ({key: t.id, label: t.label})),
+    ...pluginTabs.map((t) => ({key: scriptTab(t.pluginName, t.id), label: t.label})),
   ]);
   const activePanel = $derived((tabs.find((t) => t.key === tab) ?? tabs[0])?.key ?? "");
   let panelContainer = $state("");
@@ -185,9 +185,12 @@
     switchPanel(panel);
     return true;
   }
+  /** Two plugins may name a tab alike. */
+  const scriptTab = (plugin: string, id: string) => `script:${plugin}/${id}`;
+
   /** The tab a template leads to: one of the app's, or one of that plugin. */
   function showTab(plugin: string, tab: string) {
-    const key = [tab, `template:${plugin}/detailTab/${tab}`].find((k) => tabs.some((t) => t.key === k));
+    const key = [tab, `template:${plugin}/detailTab/${tab}`, scriptTab(plugin, tab)].find((k) => tabs.some((t) => t.key === k));
     if (key) {
       switchPanel(key);
     }
@@ -306,7 +309,7 @@
       {/if}
     {/each}
     {#each pluginTabs as pt}
-      {#if activePanel === pt.id}
+      {#if activePanel === scriptTab(pt.pluginName, pt.id)}
         {#if basePluginURL}
           <PluginMount pluginName={pt.pluginName} component={pt.component} componentProps={{resource: obj, ctx: makePluginCtx(pt)}} failed="Plugin component failed to load" />
         {:else}

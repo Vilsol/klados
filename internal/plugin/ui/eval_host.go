@@ -250,7 +250,7 @@ func (ev *ev) chart(b *Block, spec *pnode, s *bind, e *el) {
 	b.Height = orText(spec.litString("height"), "m")
 	b.Series = []*Series{}
 	series := spec.list("series")
-	measures := ev.measures(series, key, Ranges[b.Range], s)
+	measures := ev.measures(series, b.K, Ranges[b.Range], s)
 	for i, sn := range series {
 		ser := &Series{Unit: sn.litString("unit")}
 		if r := ev.text(sn.get("label"), s); e.take(r) {

@@ -27,7 +27,7 @@ clusterStore.contexts = [
 
 function defaults(): VolumeBrowserConfig {
   return {
-    image: "alpine:edge",
+    image: "alpine:3.25",
     mountPath: "/mnt/volume",
     orphanCleanupOnStartup: "prompt",
   };
@@ -50,8 +50,8 @@ describe("VolumeBrowserDialog", () => {
         oncancel: vi.fn(),
       },
     });
-    const image = screen.getByPlaceholderText("alpine:edge") as HTMLInputElement;
-    expect(image.value).toBe("alpine:edge");
+    const image = screen.getByPlaceholderText("alpine:3.25") as HTMLInputElement;
+    expect(image.value).toBe("alpine:3.25");
     const mount = screen.getByPlaceholderText("/mnt/volume") as HTMLInputElement;
     expect(mount.value).toBe("/mnt/volume");
     expect(screen.getByText(/ns1\/data-pvc/)).toBeTruthy();
@@ -76,7 +76,7 @@ describe("VolumeBrowserDialog", () => {
     await fireEvent.click(btn);
     expect(onsubmit).toHaveBeenCalledTimes(1);
     const arg = onsubmit.mock.calls[0][0];
-    expect(arg.image).toBe("alpine:edge");
+    expect(arg.image).toBe("alpine:3.25");
     expect(arg.mountPath).toBe("/mnt/volume");
   });
 

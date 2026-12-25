@@ -158,10 +158,17 @@ func (a *AppService) refusal(id, action, gvr string, objects []ObjectName, may f
 }
 
 func (a *AppService) refusalOfSome(id, action, gvr string, objects []ObjectName, may func(cluster.Access) cluster.Verdict) string {
+	asked := Judged(objects, itself)
+	lacks := make([]*need, len(asked))
+	var wg sync.WaitGroup
+	for i, o := range asked {
+		wg.Go(func() { lacks[i] = a.lacks(id, action, gvr, o, may) }) // at once, as the question is on screen
+	}
+	wg.Wait()
 	what, judged := "", map[ObjectName]bool{}
-	for _, o := range Judged(objects, itself) {
-		if lacks := a.lacks(id, action, gvr, o, may); lacks != nil {
-			what, judged[o] = lacks.what, true
+	for i, o := range asked {
+		if lacks[i] != nil {
+			what, judged[o] = lacks[i].what, true
 		}
 	}
 	if len(judged) == 0 {

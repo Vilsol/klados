@@ -62,7 +62,7 @@ The guide for writing one is [plugin-ui](plugin-ui/README.md).
 | `KLADOS_WEBKIT_RENDERER` | Linux, desktop app: how the window is drawn, if it stays empty, flickers or closes. `cpu` is the slowest and the safest. The others are in [ARCHITECTURE.md](ARCHITECTURE.md#linux-webview-renderer) |
 | `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` | Where klados keeps [its files](INSTALL.md#what-klados-writes), on every system |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | The way to your clusters, as for kubectl. A `proxy-url` in the kubeconfig comes first |
-| `HOME` | `~/.docker/config.json` has the logins for the registries of plugins |
+| `DOCKER_CONFIG` | The folder whose `config.json` has the logins for the registries of plugins. Without it `~/.docker` |
 | `LC_ALL`, `LC_MESSAGES`, `LANG` | Native client: the language of numbers and of the texts of plugins. klados itself is in English |
 
 klados looks at these, too, which the system sets: `WAYLAND_DISPLAY` and `GDK_BACKEND`, to choose the renderer;

@@ -187,7 +187,7 @@ var (
 			"GetTemplates GetAllTemplateGVRs TryApply TryCreate FindKind",
 		"SchemaService": "GetSchema",
 		// Both delete orphans when the settings say so, through CleanupOrphans.
-		"VolumeBrowserService": "ScanOrphans TriggerOrphanScan OnClusterConnected",
+		"VolumeBrowserService": "TriggerOrphanScan OnClusterConnected",
 	}
 	localMethods = map[string]string{
 		"AppService": "Startup Shutdown Second Serve Admit ContextID StateContextID ReadOnly CheckWritable ForceReadOnly DisablePortForwarding ForwardOnlyWhenAsked ImportInto Imported Emit On Ctx " +
@@ -197,7 +197,7 @@ var (
 		"ClusterService": "Startup Shutdown For SetVolumeBrowserService SetHelmService ListContexts Connect Disconnect Activate Deactivate " +
 			"SwitchNamespace GetActiveNamespace GetStatus AddKubeconfigPath ImportKubeconfigContent RemoveKubeconfigPath ListKubeconfigIssues " +
 			"ApplyParkedState DiscardParkedState PreviewParkedState DismissTLSNotice",
-		"ConfigService": "Startup Shutdown SetAppService GetTheme SetTheme GetTerminalWebGL SetTerminalWebGL " +
+		"ConfigService": "Startup Shutdown SetAppService GetTheme SetTheme SetTerminalWebGL " +
 			"GetColumnPrefs SetColumnPrefs DeleteColumnPrefs GetCompactRows SetCompactRows SetRealtimeLoading GetConfig " +
 			"GetResolvedPrefs SetAccentColor SetContainerStateColors SetFontSize SetStartupBehavior SetKeybinding ResetKeybindings GetClusterPrefs " +
 			"SetClusterPrefs UpdateClusterSettings DeleteClusterPrefs GetSavedFilters SetSavedFilters SetVolumeBrowser SetClusterSavedFilters",
@@ -208,7 +208,7 @@ var (
 		"MetricsService": "Startup Shutdown SetPluginService GetCapabilities SetPrometheusEndpoint",
 		"PluginService": "Startup Shutdown ActivePlugin WarnPlugin Disable Enrichment Functions SetRealtime MergeDescriptor ReloadPlugin ReloadPluginManual EnablePlugin DisablePlugin " +
 			"UninstallPlugin InstallPlugin InstallPluginWith ReviewPlugin AgreeToPlugin DeclinePlugin TrustPluginComponents DevelopPlugin UseKladosColumns ComponentsDir EmitClusterEvent SaveRegistryCredentials AddInsecureRegistry GetPluginStorageKey " +
-			"SetPluginStorageKey DeletePluginStorageKey ListPluginStorageKeys ListPlugins DescribePlugins GetPluginDescriptors GetPluginSidebarEntries " +
+			"SetPluginStorageKey DeletePluginStorageKey ListPlugins DescribePlugins GetPluginDescriptors GetPluginSidebarEntries " +
 			"GetPluginDetailTabs GetPluginCommands SetActionPanels SetDrain SetHelm RecentActions Operations CancelOperation PanelText GetPluginOverviewFields GetPluginListColumns GetPluginContextMenuItems GetPluginHeaderWidgets " +
 			"GetPluginStatusBarWidgets GetPluginMetricQueries GetPluginSettings SetPluginSettings GetPluginSettingsSchema ShownSettings PluginSettingsForUser",
 		"PortForwardService":   "Startup Shutdown StopForward ListForwards RemoveSavedPortForward ListSavedPortForwards",

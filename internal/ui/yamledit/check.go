@@ -35,7 +35,7 @@ const (
 // for a small one some milliseconds; one error is always found.
 func Check(text string) (docs []Doc, wrong []Error) {
 	text = strings.TrimPrefix(text, "\ufeff")
-	left, lines := 2*parseCost*len(text)+4<<20, 0
+	left, lines, aliased := 2*parseCost*len(text)+4<<20, 0, 0
 	for _, part := range documents(text) {
 		if len(wrong) >= mostErrors {
 			break
@@ -61,7 +61,7 @@ func Check(text string) (docs []Doc, wrong []Error) {
 				continue // for all that is known, it is one
 			}
 			moved(root, lines)
-			obj, bad := valuesOf(root)
+			obj, bad := valuesOf(root, &aliased)
 			if wrong = append(wrong, bad...); obj != nil {
 				docs = append(docs, Doc{Object: obj, Line: root.Line, Partial: partial || len(bad) > 0, Node: root})
 			}

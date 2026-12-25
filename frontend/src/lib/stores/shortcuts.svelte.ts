@@ -1,3 +1,4 @@
+import {System} from "@wailsio/runtime";
 import {preferencesStore} from "./preferences.svelte";
 
 export type FocusMode = "normal" | "terminal" | "editor";
@@ -44,6 +45,11 @@ function buildKeyCombo(e: KeyboardEvent): string {
     parts.push(key);
   }
   return parts.join("+");
+}
+
+// On a Mac Cmd does what Ctrl does, unless the user has bound the key with Cmd itself.
+function withCommand(e: KeyboardEvent, combo: string): string {
+  return e.metaKey && !e.ctrlKey && System.IsMac() ? ["Control", ...combo.split("+").filter((p) => p !== "Meta")].join("+") : combo;
 }
 
 // A focused element inside [data-focus-mode] puts shortcuts in that mode, so
@@ -133,6 +139,8 @@ export class ShortcutStore {
     }
 
     const mode = this.focusMode === "normal" ? (regionMode(el) ?? "normal") : this.focusMode;
+    const bound = this._shortcuts.some((s) => this.getEffectiveKeys(s).toLowerCase() === combo.toLowerCase());
+    const pressed = bound ? combo : withCommand(e, combo);
     for (const def of this._shortcuts) {
       const effective = this.getEffectiveKeys(def);
       if (effective === "") {
@@ -140,7 +148,7 @@ export class ShortcutStore {
         continue;
       }
       // Caps Lock turns the letter's case, Shift is named by itself.
-      if (combo.toLowerCase() !== effective.toLowerCase()) {
+      if (pressed.toLowerCase() !== effective.toLowerCase()) {
         continue;
       }
       const modes = def.modes ?? ["normal"];

@@ -63,16 +63,3 @@ export function BrowsePluginFile() {
 export function ShowLogFile() {
     return app.showLogFile({}).then(() => undefined);
 }
-
-function unavailable(name) {
-    return () => Promise.reject(new Error(`${name} is not available in the web build`));
-}
-
-export const ClusterManager = unavailable("AppService.ClusterManager");
-export const Config = unavailable("AppService.Config");
-export const Ctx = unavailable("AppService.Ctx");
-export const ExecManager = unavailable("AppService.ExecManager");
-export const LogStreamer = unavailable("AppService.LogStreamer");
-export const PortForwardManager = unavailable("AppService.PortForwardManager");
-export const VolumeBrowserManager = unavailable("AppService.VolumeBrowserManager");
-export const RegisterPluginsDir = unavailable("AppService.RegisterPluginsDir");

@@ -110,6 +110,7 @@ class DescriptorRegistry {
   private availableGVRs = new Set<string>();
   private discovery = new Map<string, APIResource>();
   private readonly pluginAnswers = new Order();
+  private pluginDefs: (Descriptor | null)[] = [];
 
   async load() {
     try {
@@ -143,17 +144,18 @@ class DescriptorRegistry {
 
   private async mergePluginDescriptors() {
     const newest = this.pluginAnswers.ask();
-    const pluginDefs: (Descriptor | null)[] = await GetPluginDescriptors().catch((e: unknown) => {
+    const read: (Descriptor | null)[] | null = await GetPluginDescriptors().catch((e: unknown) => {
       log.error("Failed to load plugin descriptors", {error: String(e)});
-      return [];
+      return this.pluginDefs;
     });
     if (!newest()) {
       return;
     }
+    this.pluginDefs = read ?? [];
     const descriptors = new Map(this.builtins);
     const ofPlugins = new Map<string, PluginDescriptor[]>();
     try {
-      for (const d of pluginDefs ?? []) {
+      for (const d of this.pluginDefs) {
         if (!d) {
           continue;
         }

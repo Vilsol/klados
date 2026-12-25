@@ -58,7 +58,7 @@ func Parse(text string) (map[string]any, error) {
 	var obj map[string]any
 	if len(roots) > 0 {
 		var bad []Error
-		if obj, bad = valuesOf(roots[0]); bad != nil {
+		if obj, bad = valuesOf(roots[0], new(int)); bad != nil {
 			return nil, &bad[0]
 		}
 	}
@@ -82,8 +82,9 @@ func second(line int) *Error {
 // those before it.
 func ParseAll(text string) (docs []Doc, err error) {
 	roots, err := rootsOf(strings.NewReader(text))
+	aliased := 0
 	for _, root := range roots {
-		obj, bad := valuesOf(root)
+		obj, bad := valuesOf(root, &aliased)
 		if bad != nil {
 			return docs, &bad[0]
 		}
@@ -102,8 +103,9 @@ func ParseAll(text string) (docs []Doc, err error) {
 func Items(doc Doc) (docs []Doc, wrong []Error) {
 	if kind, _ := doc.Object["kind"].(string); strings.HasSuffix(kind, "List") {
 		if items := valueOf(doc.Node, "items"); items != nil && items.Kind == yaml.SequenceNode {
+			aliased := 0
 			for _, item := range items.Content {
-				obj, bad := valuesOf(item)
+				obj, bad := valuesOf(item, &aliased)
 				if wrong = append(wrong, bad...); obj != nil {
 					docs = append(docs, Doc{Object: obj, Line: item.Line, Partial: doc.Partial, Node: item})
 				}

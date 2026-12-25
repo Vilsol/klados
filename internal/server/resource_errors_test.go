@@ -1,9 +1,13 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect/v2"
@@ -62,4 +66,18 @@ func TestAPIErrorCodes(t *testing.T) {
 		})
 	}
 	testza.AssertNil(t, apiError(nil))
+}
+
+// A handler that says CodeUnknown by itself hides what the cluster said.
+func TestHandlersLeaveTheCodeToAPIError(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	testza.AssertNoError(t, err)
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") || f == "resource_errors.go" {
+			continue
+		}
+		src, err := os.ReadFile(f)
+		testza.AssertNoError(t, err)
+		testza.AssertFalse(t, bytes.Contains(src, []byte("connect.CodeUnknown")), f)
+	}
 }

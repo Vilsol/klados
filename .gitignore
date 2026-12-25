@@ -61,5 +61,13 @@ frontend/src/gen/
 # Wails binding-generator output — unused (transport is ConnectRPC; see frontend/src/api)
 frontend/bindings/
 
+# Editors and tools
+/.idea/
+/.vscode/
+.codegraph/
+.DS_Store
+*.test
+*.prof
+
 # Audit reports (contain exploit repro tests; keep out of history)
 /docs/audit/

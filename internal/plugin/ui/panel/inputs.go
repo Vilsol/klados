@@ -559,17 +559,19 @@ func (in *inputs) trim() {
 	in.m.mu.Lock()
 	defer in.m.mu.Unlock()
 	for e := range in.evals {
-		for _, key := range e.tables {
-			now[key] = true
-		}
-		for key := range e.queries {
-			asked[key] = true
-		}
-		for _, key := range e.drew {
-			asked[key] = true
-		}
-		for key := range e.reads {
-			read[key] = true
+		for ; e != nil; e = e.from { // what a new one is still to adopt
+			for _, key := range e.tables {
+				now[key] = true
+			}
+			for key := range e.queries {
+				asked[key] = true
+			}
+			for _, key := range e.drew {
+				asked[key] = true
+			}
+			for key := range e.reads {
+				read[key] = true
+			}
 		}
 	}
 	for key, r := range in.data {

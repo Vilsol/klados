@@ -285,6 +285,14 @@ func (r *Registry) Validate(d *Descriptor) error {
 			return fmt.Errorf("overview field %q expr %q: %w", f.Label, f.Expr, err)
 		}
 	}
+	for _, a := range d.Actions {
+		if a.DisabledWhen == "" {
+			continue
+		}
+		if err := r.parse(a.DisabledWhen); err != nil {
+			return fmt.Errorf("action %q disabledWhen %q: %w", a.Name, a.DisabledWhen, err)
+		}
+	}
 	return nil
 }
 

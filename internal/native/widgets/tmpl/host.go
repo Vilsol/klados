@@ -538,7 +538,7 @@ func (at Place) events(id string, h *hosted, d *model.BlockEvents) []gui.View {
 		says += ", the newest " + strconv.Itoa(len(shown)) + " shown"
 	}
 	head := []gui.View{at.fit(0, at.Line(says, muted, ""))}
-	if n := len(warnings); n > 0 {
+	if n := len(warnings); n > 0 || h.warnings {
 		t, label, state := c.Tones[list.Warn], "Warnings "+strconv.Itoa(n), gui.AccessStateNone
 		press := Press{ID: id + ":warnings", Role: gui.AccessRoleButton, Says: label, Border: c.Border, Hot: c.Hover, Radius: 4, Padding: gui.NewPadding(2, 8, 2, 8), Do: func(w *gui.Window) {
 			h.warnings = !h.warnings

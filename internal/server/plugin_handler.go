@@ -72,7 +72,7 @@ func (h *PluginHandler) InstallPlugin(ctx context.Context, req *kladosv1.PluginI
 
 func consentResponse(answer services.PluginAnswer, err error) (*kladosv1.PluginConsentResponse, error) {
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+		return nil, apiError(err)
 	}
 	resp := &kladosv1.PluginConsentResponse{}
 	if answer.Question != nil {
@@ -124,7 +124,7 @@ func (h *PluginHandler) AddInsecureRegistry(ctx context.Context, req *kladosv1.P
 func (h *PluginHandler) GetPluginStorageKey(ctx context.Context, req *kladosv1.PluginStorageKeyRequest) (*kladosv1.PluginStorageValueResponse, error) {
 	val, err := h.svc.GetPluginStorageKey(req.GetPluginName(), req.GetKey())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+		return nil, apiError(err)
 	}
 	return &kladosv1.PluginStorageValueResponse{Value: val}, nil
 }
@@ -136,14 +136,6 @@ func (h *PluginHandler) SetPluginStorageKey(ctx context.Context, req *kladosv1.P
 
 func (h *PluginHandler) DeletePluginStorageKey(ctx context.Context, req *kladosv1.PluginStorageKeyRequest) (*kladosv1.EmptyResponse, error) {
 	return emptyResponse(h.svc.DeletePluginStorageKey(req.GetPluginName(), req.GetKey()))
-}
-
-func (h *PluginHandler) ListPluginStorageKeys(ctx context.Context, req *kladosv1.PluginNameRequest) (*kladosv1.StringListResponse, error) {
-	keys, err := h.svc.ListPluginStorageKeys(req.GetName())
-	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
-	}
-	return &kladosv1.StringListResponse{Values: keys}, nil
 }
 
 func (h *PluginHandler) ListPlugins(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.JsonResponse, error) {
@@ -192,14 +184,10 @@ func (h *PluginHandler) GetPluginStatusBarWidgets(ctx context.Context, req *klad
 	return jsonResponse(h.svc.GetPluginStatusBarWidgets())
 }
 
-func (h *PluginHandler) GetPluginMetricQueries(ctx context.Context, req *kladosv1.PluginGVRRequest) (*kladosv1.JsonResponse, error) {
-	return jsonResponse(h.svc.GetPluginMetricQueries(req.GetGvr()))
-}
-
 func (h *PluginHandler) GetPluginSettings(ctx context.Context, req *kladosv1.PluginNameRequest) (*kladosv1.PluginSettingsResponse, error) {
 	val, err := h.svc.PluginSettingsForUser(req.GetName())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+		return nil, apiError(err)
 	}
 	return &kladosv1.PluginSettingsResponse{Value: val}, nil
 }
@@ -211,7 +199,7 @@ func (h *PluginHandler) SetPluginSettings(ctx context.Context, req *kladosv1.Plu
 func (h *PluginHandler) GetPluginSettingsSchema(ctx context.Context, req *kladosv1.PluginNameRequest) (*kladosv1.PluginSettingsResponse, error) {
 	val, err := h.svc.GetPluginSettingsSchema(req.GetName())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+		return nil, apiError(err)
 	}
 	return &kladosv1.PluginSettingsResponse{Value: val}, nil
 }

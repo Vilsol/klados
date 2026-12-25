@@ -29,7 +29,7 @@ func FuzzValues(f *testing.F) {
 		}
 		asStrings(roots[0])
 		want, err := decoded(roots[0])
-		d := decoder{open: map[*yaml.Node]bool{}}
+		d := decoder{open: map[*yaml.Node]bool{}, aliased: new(int)}
 		got := d.value(roots[0])
 		if (err == nil) != (len(d.wrong) == 0) && !infinite(want) {
 			t.Fatalf("%q: %v, but %v", text, err, d.wrong)

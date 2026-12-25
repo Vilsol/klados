@@ -231,7 +231,7 @@ func TestBrowseAVolumeWithOtherOptions(t *testing.T) {
 	u.types("volume of the claim with")
 	u.press("Enter")
 	u.isAt("textbox", "Image")
-	u.sees("text", "alpine:edge")
+	u.sees("text", "alpine:3.25")
 	u.press("Ctrl+A")
 	u.types("busybox:1")
 	u.click("textbox", "Mounted at")
@@ -254,7 +254,7 @@ func TestBrowseAVolumeWithOtherOptions(t *testing.T) {
 	testza.AssertTrue(t, pod.Spec.Containers[0].VolumeMounts[0].ReadOnly || pod.Spec.Volumes[0].PersistentVolumeClaim.ReadOnly)
 	testza.AssertEqual(t, map[string]string{"disk": "ssd"}, pod.Spec.NodeSelector)
 	testza.AssertEqual(t, int64(3600), *pod.Spec.ActiveDeadlineSeconds)
-	testza.AssertEqual(t, "alpine:edge", u.client.b.Settings("").VolumeBrowser.Image)
+	testza.AssertEqual(t, "alpine:3.25", u.client.b.Settings("").VolumeBrowser.Image)
 }
 
 // left makes a pod in a cluster as another klados of this user did.

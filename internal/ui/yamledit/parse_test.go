@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
@@ -88,4 +89,27 @@ func TestParseAll(t *testing.T) {
 	testza.AssertEqual(t, []Error{{4, "spec.replicsa is not a field of this kind"}, {5, "spec.a.b is not a field of this kind"}}, refused.At)
 	refused = docs[1].Locate(apierrors.NewBadRequest(`failed to create typed patch object (x/y; apps/v1, Kind=Deployment): .spec.replicsa: field not declared in schema`)).(*Refused)
 	testza.AssertEqual(t, []Error{{4, "spec.replicsa is not a field of this kind"}}, refused.At)
+}
+
+// What comes of the aliases is bounded for a text, however many objects it has: a megabyte
+// of small ones would take all of the memory.
+func TestAliasesOfManyDocuments(t *testing.T) {
+	many := "a: &a [x, x, x, x, x, x, x, x, x, x]\n"
+	for _, l := range []string{"ab", "bc", "cd", "de"} {
+		many += fmt.Sprintf("%c: &%c [%s]\n", l[1], l[1], strings.TrimSuffix(strings.Repeat("*"+l[:1]+", ", 10), ", "))
+	}
+	many += "f: [*e, *e]\n---\n"
+	few := "a: &a [x]\nb: *a\n---\n"
+
+	docs, wrong := Check(strings.Repeat(many, 5) + strings.Repeat("a: 1\n---\n", 3))
+	testza.AssertEqual(t, 4, len(docs), "one of them, and those without any")
+	testza.AssertEqual(t, 4, len(wrong))
+	testza.AssertTrue(t, len(wrong) > 0 && strings.Contains(wrong[0].Text, "excessive aliasing"))
+	docs, err := ParseAll(strings.Repeat(many, 5))
+	testza.AssertEqual(t, 1, len(docs))
+	testza.AssertNotNil(t, err)
+
+	docs, wrong = Check(strings.Repeat(few, 1000))
+	testza.AssertEqual(t, 1000, len(docs))
+	testza.AssertLen(t, wrong, 0)
 }

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
@@ -441,5 +442,17 @@ func assertFileExists(t *testing.T, dir, rel string) {
 	path := filepath.Join(dir, rel)
 	if _, err := os.Stat(path); err != nil {
 		t.Errorf("expected file %s to exist: %v", path, err)
+	}
+}
+
+// fullDisk takes nothing.
+type fullDisk struct{}
+
+func (fullDisk) Write([]byte) (int, error) { return 0, syscall.ENOSPC }
+
+func TestWriteArchive_AFullDiskIsSaid(t *testing.T) {
+	for _, compress := range []bool{false, true} {
+		// So little that all of it waits until the end.
+		testza.AssertErrorIs(t, writeArchive(fullDisk{}, compress, []byte("{}"), []byte("{}"), nil), syscall.ENOSPC, compress)
 	}
 }

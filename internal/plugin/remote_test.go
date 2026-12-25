@@ -432,3 +432,10 @@ func fileExistsRemote(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
 }
+
+func TestSaveDockerCredentials_WhereDockerHasThem(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("DOCKER_CONFIG", dir)
+	testza.AssertNoError(t, SaveDockerCredentials("registry.example.com", "user", "pass"))
+	testza.AssertTrue(t, fileExistsRemote(filepath.Join(dir, "config.json")))
+}

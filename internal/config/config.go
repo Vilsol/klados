@@ -42,7 +42,7 @@ func defaultVolumeBrowser() VolumeBrowserConfig {
 	readOnly := false
 	promptBeforeSpawn := false
 	return VolumeBrowserConfig{
-		Image:                  "alpine:edge",
+		Image:                  "alpine:3.25",
 		MountPath:              "/mnt/volume",
 		ReadOnly:               &readOnly,
 		ActiveDeadlineSeconds:  &deadline,

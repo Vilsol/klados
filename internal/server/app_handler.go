@@ -75,7 +75,7 @@ func (h *AppHandler) SetLastActiveContext(ctx context.Context, req *kladosv1.Con
 func (h *AppHandler) GetClusterHealth(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.JsonResponse, error) {
 	health, err := h.svc.GetClusterHealth(ctx, req.GetContext())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+		return nil, apiError(err)
 	}
 	return jsonResponse(health)
 }

@@ -25,7 +25,7 @@
   let startupCluster = $state<string>("");
   let terminalWebGL = $state<boolean>(false);
   let volumeBrowser = $state<VBConfig>({
-    image: "alpine:edge",
+    image: "alpine:3.25",
     mountPath: "/mnt/volume",
     orphanCleanupOnStartup: "prompt",
   });

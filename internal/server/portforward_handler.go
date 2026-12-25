@@ -39,7 +39,7 @@ func (h *PortForwardHandler) StartForward(ctx context.Context, req *kladosv1.Por
 		int(m.GetLocalPort()), int(m.GetRemotePort()),
 	)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+		return nil, apiError(err)
 	}
 	return jsonResponse(spec)
 }
@@ -57,7 +57,7 @@ func (h *PortForwardHandler) ConnectSavedForward(ctx context.Context, req *klado
 	}
 	spec, err := h.svc.ConnectSavedForward(req.GetContext(), req.GetSavedId())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+		return nil, apiError(err)
 	}
 	return jsonResponse(spec)
 }

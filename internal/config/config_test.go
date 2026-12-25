@@ -402,7 +402,7 @@ func TestContainerStateColorsPartialOmitsUnset(t *testing.T) {
 
 func TestDefaultConfig_VolumeBrowser(t *testing.T) {
 	cfg := DefaultConfig()
-	testza.AssertEqual(t, "alpine:edge", cfg.VolumeBrowser.Image)
+	testza.AssertEqual(t, "alpine:3.25", cfg.VolumeBrowser.Image)
 	testza.AssertEqual(t, "/mnt/volume", cfg.VolumeBrowser.MountPath)
 	testza.AssertNotNil(t, cfg.VolumeBrowser.ReadOnly)
 	testza.AssertFalse(t, *cfg.VolumeBrowser.ReadOnly)
@@ -465,7 +465,7 @@ func TestVolumeBrowser_RoundTrip(t *testing.T) {
 func TestVolumeBrowser_NilDeadlinePreserved(t *testing.T) {
 	cfg := tempConfig(t)
 	cfg.VolumeBrowser = VolumeBrowserConfig{
-		Image:                 "alpine:edge",
+		Image:                 "alpine:3.25",
 		ActiveDeadlineSeconds: nil,
 	}
 	testza.AssertNoError(t, cfg.Save())

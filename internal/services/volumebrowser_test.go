@@ -241,18 +241,6 @@ func TestVolumeBrowserService_ListManaged_ReturnsDTOs(t *testing.T) {
 	testza.AssertEqual(t, "t", out[0].TerminalTabID)
 }
 
-func TestVolumeBrowserService_ScanOrphans_ReturnsDTOs(t *testing.T) {
-	mgr := &fakeVBManager{
-		scanResult: []volumebrowser.OrphanPod{{ContextName: "c", Namespace: "ns", PodName: "p", PVCName: "pvc"}},
-	}
-	svc := newVolumeBrowserServiceForTest(mgr, &fakeCfgResolver{})
-
-	out, err := svc.ScanOrphans("c")
-	testza.AssertNoError(t, err)
-	testza.AssertLen(t, out, 1)
-	testza.AssertEqual(t, "p", out[0].PodName)
-}
-
 func TestVolumeBrowserService_CleanupOrphans_Delegates(t *testing.T) {
 	mgr := &fakeVBManager{}
 	svc := newVolumeBrowserServiceForTest(mgr, &fakeCfgResolver{})

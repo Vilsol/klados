@@ -208,7 +208,7 @@ func (ev *ev) answered(q MetricQuery, r res, m *pnode) (*MetricAnswer, res) {
 }
 
 // measure is what is known of what a series of a chart asks for. of tells it from the
-// others whatever the range is, and id is the query whose answer a is.
+// others of the panel whatever the range is, and id is the query whose answer a is.
 type measure struct {
 	of, id string
 	a      *MetricAnswer
@@ -216,10 +216,11 @@ type measure struct {
 }
 
 // measures are those of the series that have a query, or the usage of the object, over
-// the last minutes; nil for others. When the user has chosen another range all of a
-// chart keep the samples from before, as pending ones, until each has an answer or
-// failed: a chart shows one range at a time, and its place does not go meanwhile.
-func (ev *ev) measures(series []*pnode, choice string, minutes int, s *bind) []*measure {
+// the last minutes; nil for others. chart is its key. When the user has chosen another
+// range all of a chart keep the samples from before, as pending ones, until each has an
+// answer or failed: a chart shows one range at a time, and its place does not go
+// meanwhile.
+func (ev *ev) measures(series []*pnode, chart string, minutes int, s *bind) []*measure {
 	refresh := 30 * time.Second
 	if minutes > 60 {
 		refresh = time.Minute
@@ -236,7 +237,7 @@ func (ev *ev) measures(series []*pnode, choice string, minutes int, s *bind) []*
 			m.id = q.Identity()
 			m.a, m.r = ev.answered(q, r, sn)
 			q.Minutes = 0
-			m.of = choice + "|" + q.Identity()
+			m.of = chart + "|" + q.Identity()
 		}
 		was := ev.in.Drew[m.of]
 		waits = waits || m.r.st == stPending

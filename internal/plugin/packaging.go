@@ -185,18 +185,20 @@ func Pack(pluginDir string, compress bool) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("creating archive: %w", err)
 	}
-	defer f.Close()
-
-	var tw *tar.Writer
-	if compress {
-		gw := gzip.NewWriter(f)
-		defer gw.Close()
-		tw = tar.NewWriter(gw)
-	} else {
-		tw = tar.NewWriter(f)
+	if err := errors.Join(writeArchive(f, compress, layoutData, indexData, blobs), f.Close()); err != nil {
+		_ = root.Remove(out)
+		return "", fmt.Errorf("writing archive: %w", err)
 	}
-	defer tw.Close()
+	return outPath, nil
+}
 
+func writeArchive(w io.Writer, compress bool, layoutData, indexData []byte, blobs map[string][]byte) error {
+	var gw *gzip.Writer
+	if compress {
+		gw = gzip.NewWriter(w)
+		w = gw
+	}
+	tw := tar.NewWriter(w)
 	for _, entry := range []struct {
 		name string
 		data []byte
@@ -205,17 +207,22 @@ func Pack(pluginDir string, compress bool) (string, error) {
 		{"index.json", indexData},
 	} {
 		if err := writeTarEntry(tw, entry.name, entry.data); err != nil {
-			return "", err
+			return err
 		}
 	}
 
 	for digest, data := range blobs {
 		if err := writeTarEntry(tw, "blobs/sha256/"+strings.TrimPrefix(digest, "sha256:"), data); err != nil {
-			return "", err
+			return err
 		}
 	}
-
-	return outPath, nil
+	if err := tw.Close(); err != nil {
+		return err
+	}
+	if gw != nil {
+		return gw.Close()
+	}
+	return nil
 }
 
 // Unpack extracts a plugin from an OCI tar archive into pluginsDir.
