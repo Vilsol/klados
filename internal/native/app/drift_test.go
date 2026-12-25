@@ -47,7 +47,7 @@ func TestDrift(t *testing.T) {
 
 	// The next one was never applied.
 	u.client.sh.OpenObject(u.client.nth(pods, 0))
-	u.sees("tab", "Logs")
+	u.sees("tab", "Terminal") // which a Deployment has not
 	u.click("tab", "Drift")
 	u.sees("group", "No last applied configuration. …")
 }
