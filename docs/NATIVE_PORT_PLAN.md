@@ -2320,6 +2320,8 @@ display can show of N5.8.
   does so on a goroutine of its own, five times a second at the most: 4 to 10 ms
   for 50,000. It is the `backend.List` under the page's `list.Table`, whose rows
   stay until there is an answer.
+  Of kinds and reasons it offers the 500 that most events have: whoever writes
+  events makes them up.
 - **Following.** At the top, sorted by last seen, the list shows what comes; the
   pointer holds no row there (`list.Options.Follows`). A selected row does, and so
   does the first one of a list that was scrolled: then the page says "Paused, 12

@@ -63,7 +63,7 @@ type Answer struct {
 	// Total and Warnings are the events that the filter leaves, All those there
 	// are.
 	Total, Warnings, All int
-	// Kinds and Reasons are those of all events, by name.
+	// Kinds and Reasons are those of all events, by name (choices).
 	Kinds, Reasons []Choice
 	// Timeline stays the same one while nothing in it changes.
 	Timeline *Timeline

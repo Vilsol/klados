@@ -30,8 +30,9 @@ const (
 type eventsPanel struct {
 	*panelLoop
 	stream *events.Stream
-	now    func() time.Time // by the clock of the browser
-	dirty  bool             // something may be new
+	now    func() time.Time // by the clock of the browser, in zone
+	zone   *time.Location
+	dirty  bool // something may be new
 
 	// What the browser asked for.
 	rev     uint32
@@ -56,15 +57,15 @@ type panelEventsMessage struct {
 	Labels *int `json:"labels"`
 	// Shown is whether anybody sees the page.
 	Shown *bool `json:"shown"`
+	// Zone is the minutes that the browser's clock is ahead of UTC, which summer time changes.
+	Zone *int `json:"zone"`
 }
 
 type eventsQuery struct {
 	// Rev is what the answers to it have.
 	Rev uint32 `json:"rev"`
-	// Context and Zone, the minutes that the browser's clock is ahead of UTC, are read
-	// from the first message only.
+	// Context is read from the first message only.
 	Context    string       `json:"context"`
-	Zone       int          `json:"zone"`
 	Namespaces []string     `json:"namespaces"`
 	Sort       string       `json:"sort"`
 	Descending bool         `json:"descending"`
@@ -125,8 +126,8 @@ func (p *eventsPanel) open(ctx context.Context, s *Server, first panelEventsMess
 		id = known
 	}
 	b := panelBackend{s: s, post: p.post, contextID: id}
-	zone := time.FixedZone("", first.Query.Zone*60)
-	p.now = func() time.Time { return time.Now().In(zone) }
+	p.zone = time.UTC
+	p.now = func() time.Time { return time.Now().In(p.zone) }
 	p.stream = events.Open(ctx, first.Query.engine(), events.Options{
 		Open: func(ctx context.Context, q backend.Query, changed func()) backend.List {
 			return b.OpenList(ctx, cluster.ContextID(id), events.GVR, q, changed)
@@ -150,6 +151,9 @@ func (f eventsFilter) stream() events.Filter {
 
 func (p *eventsPanel) heard(msg panelEventsMessage) {
 	p.dirty = true
+	if msg.Zone != nil {
+		p.zone = time.FixedZone("", *msg.Zone*60)
+	}
 	if q := msg.Query; q != nil {
 		p.rev, p.columns, p.rows = q.Rev, q.Columns, nil
 		p.stream.SetQuery(q.engine())
