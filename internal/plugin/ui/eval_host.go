@@ -249,14 +249,16 @@ func (ev *ev) chart(b *Block, spec *pnode, s *bind, e *el) {
 	b.Min = orText(spec.litString("min"), "zero")
 	b.Height = orText(spec.litString("height"), "m")
 	b.Series = []*Series{}
-	for _, sn := range spec.list("series") {
+	series := spec.list("series")
+	measures := ev.measures(series, key, Ranges[b.Range], s)
+	for i, sn := range series {
 		ser := &Series{Unit: sn.litString("unit")}
 		if r := ev.text(sn.get("label"), s); e.take(r) {
 			ser.Label = ev.out(r.str())
 		}
 		switch {
-		case sn.has("query") || sn.has("usage"):
-			if b.Series = append(b.Series, ev.measured(sn, *ser, Ranges[b.Range], s)...); slices.Contains(ev.in.Host.Capabilities, "prometheus") {
+		case measures[i] != nil:
+			if b.Series = append(b.Series, ev.measured(sn, *ser, measures[i])...); slices.Contains(ev.in.Host.Capabilities, "prometheus") {
 				b.RangeKey = key
 			}
 			continue

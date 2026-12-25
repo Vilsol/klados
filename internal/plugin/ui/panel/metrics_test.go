@@ -3,6 +3,7 @@ package panel
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -299,6 +300,66 @@ func TestChartQueries(t *testing.T) {
 		win.Update(realtime.PanelHost{Locale: "en", Tabs: map[string]string{"range:1h": "1y"}})
 		time.Sleep(time.Second)
 		testza.AssertEqual(t, all, win.lines())
+		win.Close()
+	})
+}
+
+// Until all samples of the range that the user chose are there, or failed, the chart
+// keeps those of the last one that it showed, and says that they are not the ones.
+func TestChartOfAnotherRange(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t)
+		w.install("test-plugin", map[string]string{"c": chartTab})
+		prom := w.withMetrics()
+		defer w.m.Close()
+		held := map[string]chan error{}
+		for _, q := range []string{"360", "360cpu", "1440", "1440cpu", "10080", "10080cpu"} {
+			held[q] = make(chan error, 1)
+		}
+		prom.script(func(_ context.Context, _ int, q ui.MetricQuery) ([]metrics.TimeSeries, error) {
+			if answer := held[fmt.Sprint(q.Minutes, q.Usage)]; answer != nil {
+				if err := <-answer; err != nil {
+					return nil, err
+				}
+			}
+			return line(float64(q.Minutes)), nil
+		})
+		w.put(pod("a"), "u1", phase("Running"))
+		win := w.open(tab("c", "a"))
+		choose := func(r string) {
+			win.Update(realtime.PanelHost{Locale: "en", Tabs: map[string]string{"range:1h": r}})
+			time.Sleep(time.Second)
+		}
+		choose("1h")
+		testza.AssertEqual(t, "1h range:1h | Requests: 60 | CPU: 60 | Own: 7", win.lines())
+		const before = " range:1h | Requests: 60 (pending) | CPU: 60 (pending) | Own: 7"
+		choose("6h")
+		testza.AssertEqual(t, "6h"+before, win.lines())
+		held["360"] <- nil
+		time.Sleep(time.Second)
+		testza.AssertEqual(t, "6h"+before, win.lines(), "one range at a time")
+		choose("24h")
+		testza.AssertEqual(t, "24h"+before, win.lines())
+		prom.take()
+		time.Sleep(5 * time.Second)
+		for _, q := range prom.take() {
+			testza.AssertFalse(t, strings.Contains(q, " 60m "), "nobody asks for what is only kept")
+		}
+		held["360cpu"] <- nil
+		held["1440"] <- nil
+		held["1440cpu"] <- nil
+		time.Sleep(time.Second)
+		testza.AssertEqual(t, "24h range:1h | Requests: 1440 | CPU: 1440 | Own: 7", win.lines())
+
+		choose("7d")
+		testza.AssertEqual(t, "7d range:1h | Requests: 1440 (pending) | CPU: 1440 (pending) | Own: 7", win.lines())
+		held["10080"] <- errors.New("no route")
+		time.Sleep(time.Second)
+		testza.AssertEqual(t, "7d range:1h | Requests: (error) no route | CPU: 1440 (pending) | Own: 7", win.lines())
+		close(held["10080cpu"])
+		time.Sleep(time.Second)
+		testza.AssertEqual(t, "7d range:1h | Requests: (error) no route | CPU: 10080 | Own: 7", win.lines())
+		close(held["10080"])
 		win.Close()
 	})
 }

@@ -565,6 +565,9 @@ func (in *inputs) trim() {
 		for key := range e.queries {
 			asked[key] = true
 		}
+		for _, key := range e.drew {
+			asked[key] = true
+		}
 		for key := range e.reads {
 			read[key] = true
 		}

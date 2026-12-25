@@ -1684,7 +1684,8 @@ async function windowChecks(browser) {
  */
 async function metricChecks(browser) {
   const asked = [];
-  const prometheus = http.createServer((req, res) => {
+  let slow; // what the answers over a range wait for
+  const prometheus = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://prometheus");
     if (url.pathname === "/api/v1/query_range") {
       const [start, end, step] = ["start", "end", "step"].map((k) => Number(url.searchParams.get(k)));
@@ -1693,6 +1694,7 @@ async function metricChecks(browser) {
       for (let t = start; t <= end; t += step) {
         values.push([t, String(1 + (t - start) / (end - start))]);
       }
+      await slow;
       res.end(JSON.stringify({status: "success", data: {resultType: "matrix", result: [{metric: {}, values}]}}));
       return;
     }
@@ -1725,10 +1727,20 @@ async function metricChecks(browser) {
     });
 
     await check("its charts share the range, the cursor and the zoom, from the keyboard too", async () => {
-      await tab.getByRole("button", {name: "Show the last 6h"}).click();
-      await until("the longer range", async () => requested().at(-1).minutes === 360);
-      await until("its samples", async () => (await tab.locator("[aria-pressed=true]").textContent()) === "6h");
       const memory = tab.getByRole("img", {name: "Memory"});
+      await memory.waitFor();
+      const place = await chart.boundingBox();
+      let answer;
+      slow = new Promise((resolve) => {
+        answer = resolve;
+      });
+      await tab.getByRole("button", {name: "Show the last 6h"}).click();
+      const reads = tab.getByRole("status").filter({hasText: "As before; reading the last 6h"});
+      await until("both charts to say so", async () => (await reads.count()) === 2);
+      assert(isDeepStrictEqual(await chart.boundingBox(), place), "the chart moved while its next samples were read");
+      answer();
+      await until("its samples", async () => (await reads.count()) === 0);
+      assert(requested().at(-1).minutes === 360, JSON.stringify(requested()));
       await chart.focus();
       await page.keyboard.press("ArrowLeft");
       await memory.locator("[data-cursor]").waitFor({state: "attached"});

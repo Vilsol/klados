@@ -185,6 +185,10 @@ func (ev *ev) answer(q MetricQuery, m *pnode, s *bind) (*MetricAnswer, res) {
 	if !r.ok() {
 		return nil, r
 	}
+	return ev.answered(q, r, m)
+}
+
+func (ev *ev) answered(q MetricQuery, r res, m *pnode) (*MetricAnswer, res) {
 	switch a := ev.ask(q); {
 	case a == nil:
 		return nil, res{st: stPending}
@@ -203,19 +207,68 @@ func (ev *ev) answer(q MetricQuery, m *pnode, s *bind) (*MetricAnswer, res) {
 	return nil, res{st: stPending}
 }
 
-// measured are the lines of a chart's series that has a query, or the usage of the
-// object, over the last minutes.
-func (ev *ev) measured(sn *pnode, one Series, minutes int, s *bind) []*Series {
+// measure is what is known of what a series of a chart asks for. of tells it from the
+// others whatever the range is, and id is the query whose answer a is.
+type measure struct {
+	of, id string
+	a      *MetricAnswer
+	r      res
+}
+
+// measures are those of the series that have a query, or the usage of the object, over
+// the last minutes; nil for others. When the user has chosen another range all of a
+// chart keep the samples from before, as pending ones, until each has an answer or
+// failed: a chart shows one range at a time, and its place does not go meanwhile.
+func (ev *ev) measures(series []*pnode, choice string, minutes int, s *bind) []*measure {
 	refresh := 30 * time.Second
 	if minutes > 60 {
 		refresh = time.Minute
 	}
-	a, r := ev.answer(MetricQuery{Minutes: minutes, Refresh: refresh}, sn, s)
+	out := make([]*measure, len(series))
+	waits, before := false, false
+	for i, sn := range series {
+		if !sn.has("query") && !sn.has("usage") {
+			continue
+		}
+		q, r := ev.metricQuery(MetricQuery{Minutes: minutes, Refresh: refresh}, sn, s)
+		m := &measure{r: r}
+		if out[i] = m; r.ok() {
+			m.id = q.Identity()
+			m.a, m.r = ev.answered(q, r, sn)
+			q.Minutes = 0
+			m.of = choice + "|" + q.Identity()
+		}
+		was := ev.in.Drew[m.of]
+		waits = waits || m.r.st == stPending
+		before = before || was != m.id && ev.in.Metrics[was].known()
+	}
+	for _, m := range out {
+		if m == nil || m.of == "" {
+			continue
+		}
+		if waits && before && (m.a != nil || m.r.st == stPending) {
+			m.a, m.id, m.r = nil, ev.in.Drew[m.of], res{st: stPending}
+			if was := ev.in.Metrics[m.id]; was.known() {
+				m.a = was
+			}
+		}
+		if m.a != nil {
+			ev.drew[m.of] = m.id
+		}
+	}
+	return out
+}
+
+func (a *MetricAnswer) known() bool { return a != nil && a.Known }
+
+// measured are the lines of a chart's series for what is known.
+func (ev *ev) measured(sn *pnode, one Series, m *measure) []*Series {
+	a, r := m.a, m.r
 	one.Unit = orText(one.Unit, map[string]string{"cpu": "cpu", "memory": "bytes"}[sn.litString("usage")])
 	if one.State, one.Error = r.st.state(), r.msg; r.stale {
 		one.State = stateStale
 	}
-	if !r.ok() || len(a.Series) == 0 {
+	if a == nil || len(a.Series) == 0 {
 		return []*Series{&one}
 	}
 	if a.Incomplete != "" {

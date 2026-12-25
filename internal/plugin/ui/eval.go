@@ -47,6 +47,8 @@ type Bindings struct {
 	// Metrics holds what is known of the answers to the queries of charts, by
 	// MetricQuery.Identity. One with no entry is pending.
 	Metrics map[string]*MetricAnswer
+	// Drew is the last Result.Drew of the window.
+	Drew map[string]string
 	// Reads holds what is known of the objects that trees and graphs walk
 	// through, by SourceRequest.Key. One with no entry is pending.
 	Reads map[string]DataResult
@@ -219,6 +221,10 @@ type Result struct {
 	Tables map[string]ViewTable
 	// Metrics are the queries of its charts, by their identity.
 	Metrics map[string]MetricQuery
+	// Drew has the identities of the queries whose samples the charts show. Those of
+	// another range than the user chose last are in no Metrics, and stay until there are
+	// others.
+	Drew map[string]string
 	// Reads are the objects and lists that its trees and graphs walk through, by
 	// their key. Their answers (Resolve) belong in Bindings.Reads, and may lead to
 	// more.
@@ -303,6 +309,7 @@ type ev struct {
 	dataStale map[string]bool
 	// queries are what its charts ask for.
 	queries map[string]MetricQuery
+	drew    map[string]string // Result.Drew
 	// reads are what its trees and graphs walk through.
 	reads map[string]SourceRequest
 	// outputBlocked is the state of expressions that read plugin output
@@ -384,6 +391,7 @@ func evaluate(ctx context.Context, t *Template, in *Bindings, dialog string, noM
 	res := ev.template(dialog)
 	res.Diagnostics, res.Cost, res.Tables = ev.diags, ev.cost, ev.tables
 	res.Texts, res.Secrets, res.Metrics, res.Reads, res.Windows = ev.texts, ev.secrets, ev.queries, ev.reads, ev.windows
+	res.Drew = ev.drew
 	if ev.stopMsg != "" {
 		late := ev.stopMsg == overTime
 		if ev.asked && !late {
@@ -412,7 +420,7 @@ func withoutPlugins(obj map[string]any) map[string]any {
 }
 
 func newEv(ctx context.Context, t *Template, in *Bindings) *ev {
-	ev := &ev{ctx: ctx, t: t, p: t.getPlan(), in: in, self: withoutPlugins(in.Object)}
+	ev := &ev{ctx: ctx, t: t, p: t.getPlan(), in: in, self: withoutPlugins(in.Object), drew: map[string]string{}}
 	h := in.Host
 	ns := make([]any, len(h.Namespaces))
 	for i, n := range h.Namespaces {

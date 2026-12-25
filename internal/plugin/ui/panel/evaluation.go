@@ -77,6 +77,7 @@ type evaluation struct {
 	tables  map[string]string // the views of its tables that it counts
 	// The queries of its charts, by their identity.
 	queries map[string]ui.MetricQuery
+	drew    map[string]string // ui.Result.Drew
 	// What its trees and graphs walk through, by request key.
 	reads map[string]ui.SourceRequest
 	uid   string
@@ -121,7 +122,7 @@ func (e *evaluation) showLocked() {
 func (e *evaluation) adopt() {
 	if from := e.from; from != nil {
 		e.uid, e.model, e.modelUID, e.result, e.drawn = from.uid, from.model, from.modelUID, from.result, from.drawn
-		e.strikes, e.late, e.retry, e.tables, e.queries, e.reads = from.strikes, from.late, from.retry, from.tables, from.queries, from.reads
+		e.strikes, e.late, e.retry, e.tables, e.queries, e.drew, e.reads = from.strikes, from.late, from.retry, from.tables, from.queries, from.drew, from.reads
 		if o := e.own.Load(); from.sawOwn != nil && o != nil && from.saw == e.in.rev && from.sawOwn.typed == o.typed {
 			e.kept, e.saw, e.sawOwn = from.kept, from.saw, from.sawOwn
 		}
@@ -135,7 +136,7 @@ func (e *evaluation) adopt() {
 func (e *evaluation) retire() {
 	e.in.m.shown.replace(e.remembered)
 	e.bindings, e.drawn, e.result, e.model, e.remembered, e.from, e.tables, e.queries, e.reads = nil, nil, nil, nil, nil, nil, nil, nil, nil
-	e.sawOwn, e.windows, e.kept = nil, nil, nil
+	e.sawOwn, e.windows, e.kept, e.drew = nil, nil, nil, nil
 	e.own.Store(nil)
 	e.tablesOf.Store(nil)
 	last := *e.state.Load()
@@ -300,7 +301,7 @@ func (e *evaluation) draw(ctx context.Context, b *ui.Bindings, tables map[string
 		})
 	}
 	totals := in.counts.totals(e.tables)
-	b.Tables, b.Metrics = with(totals, tables), in.answers()
+	b.Tables, b.Metrics, b.Drew = with(totals, tables), in.answers(), e.drew
 	res := evaluate()
 	if res.Late {
 		return res
@@ -328,6 +329,9 @@ func (e *evaluation) draw(ctx context.Context, b *ui.Bindings, tables map[string
 		b.Tables, b.Metrics = with(t, tables), in.answers()
 		res = evaluate()
 		e.reads = res.Reads
+	}
+	if !res.Late {
+		e.drew = res.Drew
 	}
 	return res
 }
