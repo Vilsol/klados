@@ -996,4 +996,20 @@ describe("ViewList rendering cost", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("counts one item as one", async () => {
+    const env = await mount(1);
+    expect(env.container.querySelector("[data-total]")?.textContent).toBe("1 item");
+  });
+
+  it("leaves room for the other columns beside the name in a narrow window", async () => {
+    const wide = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(460);
+    try {
+      const env = await mount(3);
+      const pinned = env.container.querySelector('[data-row-index] [style*="grid-template-columns"]') as HTMLElement;
+      expect(pinned.style.gridTemplateColumns).toMatch(/200px$/);
+    } finally {
+      wide.mockRestore();
+    }
+  });
 });

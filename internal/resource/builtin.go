@@ -17,7 +17,7 @@ var builtinDescriptors = []*Descriptor{
 			// status.containerSquares exists only in the realtime projection
 			// (PodEnricher.EnrichProjection); the list sorts by the count.
 			{Name: "Containers", Expr: "has(status.containerSquares) ? status.containerSquares : status.containerCount", SortExpr: "status.containerCount", RenderType: RenderContainers, Width: 140},
-			{Name: "Status", Expr: "status.statusDisplay", RenderType: RenderBadge, Width: 100},
+			{Name: "Status", Expr: "status.statusDisplay", RenderType: RenderBadge, Width: 140},
 			{Name: "Restarts", Expr: "status.restartCount", RenderType: RenderText, Width: 80},
 			{Name: "Age", Expr: "metadata.creationTimestamp", RenderType: RenderAge, Width: 80},
 			{Name: "Node", Expr: "spec.nodeName", RenderType: RenderText, Hidden: true},

@@ -2,6 +2,8 @@
   export type DataTableColumn = {
     name: string;
     width?: number;
+    /** Its share of the space left over, 1 without. */
+    grow?: number;
     align?: "left" | "right" | "center";
     hidden?: boolean;
   };
@@ -159,7 +161,7 @@
       // column would absorb all leftover space; with `minmax(width, 1fr)` every column
       // gets a fair share above its saved minimum, and both grids (header + body) compute
       // identical tracks because they have identical templates and parent widths.
-      parts.push(`minmax(${c.width ?? 20}px, 1fr)`);
+      parts.push(`minmax(${c.width ?? 20}px, ${c.grow ?? 1}fr)`);
     }
     parts.push(...suffixGridCols);
     return parts.join(" ");
