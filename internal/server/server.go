@@ -6,7 +6,9 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"log/slog"
 	"mime"
 	"net"
 	"net/http"
@@ -153,18 +155,12 @@ func (s *Server) Start(ctx context.Context) error {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("ok"))
 	})
-	// Frontend console forwarding (main.ts monkey-patches console.*).
+	// The page's console (main.ts), and what it did not catch.
 	mux.HandleFunc("POST /log", func(w http.ResponseWriter, r *http.Request) {
-		body := make([]byte, 0, 512)
-		buf := make([]byte, 512)
-		for len(body) < 64*1024 {
-			n, readErr := r.Body.Read(buf)
-			body = append(body, buf[:n]...)
-			if readErr != nil {
-				break
-			}
-		}
-		slox.Info(s.ctx, "frontend", "msg", string(body))
+		body, _ := io.ReadAll(io.LimitReader(r.Body, 64<<10))
+		var level slog.Level // info, whatever else it says
+		_ = level.UnmarshalText([]byte(r.URL.Query().Get("level")))
+		slox.From(s.ctx).Log(s.ctx, level, "frontend", "msg", string(body))
 		w.WriteHeader(http.StatusNoContent)
 	})
 
@@ -277,6 +273,10 @@ func (s *Server) contextIDs() contextIDs {
 	return s.deps.App.ContextID
 }
 
+// streamRequestSize bounds a message of the browser: what somebody pastes into a
+// shell comes in one.
+const streamRequestSize = 16 << 20
+
 func (s *Server) registerStreams(mux *http.ServeMux) {
 	upgrader := websocket.Upgrader{
 		ReadBufferSize:    4096,
@@ -291,6 +291,7 @@ func (s *Server) registerStreams(mux *http.ServeMux) {
 			return
 		}
 		defer conn.Close()
+		conn.SetReadLimit(streamRequestSize)
 		if streamer := s.deps.App.LogStreamer(); streamer != nil {
 			streamer.HandleConn(r.PathValue("streamID"), conn)
 		}
@@ -350,6 +351,7 @@ func (s *Server) registerStreams(mux *http.ServeMux) {
 			return
 		}
 		defer conn.Close()
+		conn.SetReadLimit(streamRequestSize)
 		if mgr := s.deps.App.ExecManager(); mgr != nil {
 			mgr.HandleConn(r.PathValue("sessionID"), conn)
 		}
@@ -419,6 +421,9 @@ func (s *Server) registerStatic(mux *http.ServeMux) {
 		p := strings.TrimPrefix(r.URL.Path, "/")
 		if p != "" {
 			if _, err := fs.Stat(s.opts.Assets, p); err == nil {
+				if strings.HasPrefix(p, "assets/") { // Vite names them by their content
+					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				}
 				fileServer.ServeHTTP(w, r)
 				return
 			}
