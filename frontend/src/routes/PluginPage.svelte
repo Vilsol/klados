@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Broken from "$lib/components/Broken.svelte";
   import {push, router} from "svelte-spa-router";
   import {isPagePath, pageParams, paths} from "$lib/paths";
   import {renderer} from "$lib/plugins/panels/renderer.svelte";
@@ -43,9 +44,7 @@
   {#if r}
     {#key entry.key}<r.PagePanel {entry} at={windowAt(ctx)} params={given} />{/key}
   {:else if renderer.failed}
-    <p role="alert" class="p-6 text-sm text-destructive">
-      The page could not be loaded. <button type="button" class="underline" onclick={() => renderer.retry()}>Try again</button>
-    </p>
+    <Broken name="this page" error={renderer.failed} again={() => renderer.retry()} />
   {/if}
 {:else if !slotRegistry.statuses}
   <div role="status" class="p-6 text-sm text-muted">Loading plugins…</div>

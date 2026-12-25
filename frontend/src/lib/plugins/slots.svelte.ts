@@ -1,3 +1,4 @@
+import Alone from "$lib/components/Alone.svelte";
 import {Events} from "@wailsio/runtime";
 import {type Component, mount, unmount} from "svelte";
 import {
@@ -315,7 +316,11 @@ async function invokeComponentCommand(pluginName: string, component: string, per
   }
   const ctx = buildPluginContext(pluginName, perms, context, clusterStore.getSelectedNamespaces(context)[0] ?? "");
   closeCommands(pluginName, component);
-  opened.push({pluginName, component, mounted: mount(cmp as Component<Record<string, unknown>>, {target: document.body, props: {ctx}})});
+  const mounted = mount(Alone, {
+    target: document.body,
+    props: {name: `what the plugin ${pluginName} opened`, component: cmp as Component<Record<string, unknown>>, given: {ctx}, onclose: () => closeCommands(pluginName, component)},
+  });
+  opened.push({pluginName, component, mounted});
 }
 
 // The components that commands opened. No component can say that it is done, so

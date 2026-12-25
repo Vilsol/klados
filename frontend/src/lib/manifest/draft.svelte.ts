@@ -1,3 +1,4 @@
+import {log} from "$lib/caught";
 import {Events} from "@wailsio/runtime";
 import {wsUrl} from "$lib/transport/base";
 
@@ -114,10 +115,18 @@ export class ManifestDraft {
     this.#socket = new WebSocket(wsUrl("/ws/manifest"));
     this.#socket.onopen = () => this.#say(request);
     this.#socket.onmessage = (e) => {
-      if (!this.#closed) {
-        this.#take(JSON.parse(e.data));
-        this.#say({type: "taken"});
+      if (this.#closed) {
+        return;
       }
+      try {
+        this.#take(JSON.parse(e.data));
+      } catch (err) {
+        // The page would not show any more what is sent.
+        void log("reading what becomes of a manifest", err);
+        this.#broke();
+        return;
+      }
+      this.#say({type: "taken"});
     };
     // Also of a connection that failed: a close follows every error.
     this.#socket.onclose = (e) => this.#broke(e?.code);

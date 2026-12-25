@@ -104,6 +104,8 @@ beforeEach(() => {
   menuItems.length = 0;
 });
 
+vi.stubGlobal("failsOnPurpose", true); // the components of plugins here
+
 describe("cellValue", () => {
   it("decodes every kind", () => {
     expect(cellValue(undefined)).toBeUndefined();

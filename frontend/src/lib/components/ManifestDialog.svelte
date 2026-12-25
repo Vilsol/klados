@@ -1,5 +1,5 @@
 <script lang="ts">
-  import {hasUnsavedEdits} from "@klados/ui";
+  import {hasUnsavedEdits, takeTyped} from "@klados/ui";
   import {Dialog} from "bits-ui";
   import {onDestroy, type Snippet, tick, untrack} from "svelte";
   import {push} from "svelte-spa-router";
@@ -83,6 +83,12 @@
   }
 
   const written = () => !draft?.page.complete && (text.written || !!typed?.());
+  // What was typed into the one before, if that broke.
+  const kind = untrack(() => `${create ? "create" : "apply"} ${ctxName}`);
+  const before = takeTyped(kind);
+  if (before) {
+    untrack(() => text.replace(before.text));
+  }
 
   // The dialog is pinned to the context it was opened for; once that
   // context leaves the list it refuses instead of acting elsewhere.
@@ -253,7 +259,7 @@
         {@render beside?.()}
         <div class="flex-1 min-w-0 min-h-0 flex flex-col">
           {#if note}<p role="status" class="px-4 py-2 text-xs text-muted break-words">{note}</p>{/if}
-          <div {@attach text.editor} use:keepEscape use:holdsPage={written} class="flex-1 min-h-0 overflow-hidden"></div>
+          <div {@attach text.editor} use:keepEscape use:holdsPage={{written, typed: () => ({of: kind, name: "manifest", text: text.value, again: !!before})}} class="flex-1 min-h-0 overflow-hidden"></div>
         </div>
       </div>
 

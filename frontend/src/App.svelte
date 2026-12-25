@@ -11,17 +11,19 @@
   import {descriptorRegistry} from "$lib/registry/index";
   import "$lib/navTiming";
   import {shortcutStore} from "$lib/stores/shortcuts.svelte";
-  import {LogFrontend, GetSession, SaveUIState} from "$api/github.com/Vilsol/klados/internal/services/appservice.js";
+  import {GetSession, SaveUIState} from "$api/github.com/Vilsol/klados/internal/services/appservice.js";
   import PanelWindow from "$lib/components/PanelWindow.svelte";
+  import {Events} from "@wailsio/runtime";
+  import {failedAt, uncaught} from "$lib/caught";
   import ContextGate from "$lib/components/ContextGate.svelte";
-  import StackTrace from "stacktrace-js";
+  import Part from "$lib/components/Part.svelte";
   import {createResourceStore} from "$lib/stores/createResource.svelte";
   import GlobalDialogs from "$lib/components/GlobalDialogs.svelte";
   import {applyManifestStore} from "$lib/stores/applyManifest.svelte";
   import {preferencesStore} from "$lib/stores/preferences.svelte";
   import ShortcutHelpDialog from "$lib/components/ShortcutHelpDialog.svelte";
   import {fireShortcutAction} from "$lib/stores/shortcutActions";
-  import {push} from "svelte-spa-router";
+  import {push, router} from "svelte-spa-router";
   import {paths, parseDetailPath} from "$lib/paths";
   import VolumeBrowserDialog from "$lib/components/VolumeBrowserDialog.svelte";
   import VolumeBrowserCollisionDialog from "$lib/components/VolumeBrowserCollisionDialog.svelte";
@@ -39,35 +41,10 @@
   // Nothing is saved over a session that could not be read.
   let sessionRead = $state(false);
 
-  // What nobody caught, with the places in the sources that the source maps say.
-  async function logError(msg: string, err: Error | undefined) {
-    let stack = "";
-    if (err) {
-      try {
-        const frames = await StackTrace.fromError(err);
-        stack = frames
-          .map((f) => `  at ${f.getFunctionName() ?? "<anonymous>"} (${f.getFileName()}:${f.getLineNumber()}:${f.getColumnNumber()})`)
-          .join("\n");
-      } catch {
-        stack = err.stack ?? "";
-      }
-    }
-    LogFrontend("error", msg, stack ? JSON.stringify({stack}) : "").catch(() => {
-      /* empty */
-    });
-  }
-
   onMount(() => {
-    window.onerror = (_msg, _src, _line, _col, err) => {
-      logError(String(_msg), err);
-    };
-    window.onunhandledrejection = (e) => {
-      const err = e.reason instanceof Error ? e.reason : undefined;
-      const msg = err ? err.message : String(e.reason);
-      logError(`Unhandled rejection: ${msg}`, err);
-    };
-
     const removeReloadGuard = installReloadGuard(() => capabilitiesStore.mode === "desktop");
+    // Of klados itself, where no request or page can say it.
+    const unsubFailed = panelId ? undefined : Events.On("app:failed", ({data}: {data?: string}) => data && failedAt(data));
 
     // The keys work before anything is loaded. A list has its search only then: whoever
     // asked for it meanwhile gets it.
@@ -234,7 +211,8 @@
         // Session restore not available
       }
 
-      await clusterStore.loadContexts();
+      // The list of the clusters has its own Retry, for which the rest must be there.
+      await clusterStore.loadContexts().catch(uncaught);
       preferencesStore.subscribe();
       await preferencesStore.load(clusterStore.activeContext ?? "");
       await descriptorRegistry.load();
@@ -248,6 +226,7 @@
     return () => {
       window.removeEventListener("keydown", handler);
       removeReloadGuard();
+      unsubFailed?.();
       preferencesStore.destroy();
     };
   });
@@ -321,38 +300,42 @@
   <PanelWindow {panelId} />
 {:else}
   <Layout>
-    <ContextGate><Router {routes} /></ContextGate>
+    <Part name="this page" of={router.location}><ContextGate><Router {routes} /></ContextGate></Part>
   </Layout>
-  <CommandPalette bind:open={paletteOpen} />
+  <Part name="the command palette" of={paletteOpen} onclose={() => (paletteOpen = false)}><CommandPalette bind:open={paletteOpen} /></Part>
   <GlobalDialogs />
-  <ShortcutHelpDialog bind:open={shortcutsHelpOpen} />
+  <Part name="the shortcuts" of={shortcutsHelpOpen} onclose={() => (shortcutsHelpOpen = false)}><ShortcutHelpDialog bind:open={shortcutsHelpOpen} /></Part>
   {#if volumeBrowserStore.dialog}
     {@const d = volumeBrowserStore.dialog}
-    <VolumeBrowserDialog
-      open={true}
-      context={d.context}
-      namespace={d.namespace}
-      pvcName={d.pvcName}
-      initial={d.initial}
-      onsubmit={(overrides) => d.resolve(overrides)}
-      oncancel={() => d.resolve(null)}
-    />
+    <Part name="this dialog" onclose={() => d.resolve(null)}>
+      <VolumeBrowserDialog
+        open={true}
+        context={d.context}
+        namespace={d.namespace}
+        pvcName={d.pvcName}
+        initial={d.initial}
+        onsubmit={(overrides) => d.resolve(overrides)}
+        oncancel={() => d.resolve(null)}
+      />
+    </Part>
   {/if}
   {#if volumeBrowserStore.collision}
     {@const c = volumeBrowserStore.collision}
-    <VolumeBrowserCollisionDialog
-      open={true}
-      existingPodName={c.existingPodName}
-      pvcName={c.pvcName}
-      onattach={() => c.resolve('attach')}
-      onreplace={() => c.resolve('replace')}
-      oncancel={() => c.resolve('cancel')}
-    />
+    <Part name="this dialog" onclose={() => c.resolve('cancel')}>
+      <VolumeBrowserCollisionDialog
+        open={true}
+        existingPodName={c.existingPodName}
+        pvcName={c.pvcName}
+        onattach={() => c.resolve('attach')}
+        onreplace={() => c.resolve('replace')}
+        oncancel={() => c.resolve('cancel')}
+      />
+    </Part>
   {/if}
-  <OrphanCleanupToast />
+  <Part name="the volumes that were left" line class="fixed bottom-4 left-4 z-50 border"><OrphanCleanupToast /></Part>
 {/if}
 <Notification>
   {#if !panelId}
-    <PluginOperations />
+    <Part name="what plugins do" line class="pointer-events-auto border"><PluginOperations /></Part>
   {/if}
 </Notification>

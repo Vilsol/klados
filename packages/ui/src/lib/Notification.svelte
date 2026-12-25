@@ -63,7 +63,7 @@
           </button>
         </div>
         {#if toast.details && expanded[toast.id]}
-          <pre class="text-xs opacity-75 whitespace-pre-wrap break-all max-h-32 overflow-y-auto font-mono mt-1">{toast.details}</pre>
+          <pre class="text-xs opacity-75 whitespace-pre-wrap break-words max-h-32 overflow-y-auto font-mono mt-1">{toast.details}</pre>
         {/if}
         {#if toast.actions?.length}
           <div class="flex gap-2 mt-1">

@@ -12,6 +12,7 @@
   import {detailCellIds} from "../../live-detail";
   import {fidelityName, type K8sObject, ObjectStore} from "../../object-store.svelte";
   import {previewKey, takePreview} from "../../row-preview";
+  import Part from "$lib/components/Part.svelte";
   import LiveDetailPreview from "./LiveDetailPreview.svelte";
   import LiveResourceDetail from "./LiveResourceDetail.svelte";
 
@@ -128,34 +129,36 @@
     <span class="text-fg font-medium whitespace-nowrap">{name}</span>
   </div>
 
-  {#if !store.object}
-    {#if status.phase === "missing"}
-      <div class="p-4 text-sm text-destructive" data-detail-missing>{resourceLabel} "{name}" not found</div>
-    {:else if status.phase === "connecting" || status.phase === "syncing" || status.phase === "reconnecting"}
-      {#if preview}
-        <div class="flex-1 overflow-hidden">
-          <LiveDetailPreview kind={descriptor?.kind ?? ""} {preview} elsewhere={(tab ?? "overview") !== "overview"} />
-        </div>
+  <Part name="the object" of={`${gvr}/${ns}/${name}`}>
+    {#if !store.object}
+      {#if status.phase === "missing"}
+        <div class="p-4 text-sm text-destructive" data-detail-missing>{resourceLabel} "{name}" not found</div>
+      {:else if status.phase === "connecting" || status.phase === "syncing" || status.phase === "reconnecting"}
+        {#if preview}
+          <div class="flex-1 overflow-hidden">
+            <LiveDetailPreview kind={descriptor?.kind ?? ""} {preview} elsewhere={(tab ?? "overview") !== "overview"} />
+          </div>
+        {:else}
+          <div class="p-4 text-sm text-muted">Loading...</div>
+        {/if}
       {:else}
-        <div class="p-4 text-sm text-muted">Loading...</div>
+        <div class="p-4 text-sm text-destructive" data-detail-error>{status.message}</div>
       {/if}
+    {:else if descriptor}
+      <div class="flex-1 overflow-hidden">
+        <LiveResourceDetail
+          {store}
+          obj={store.object}
+          {descriptor}
+          {ctxName}
+          {gvr}
+          onopenresource={(g, n2, nm) => push(paths.detail(ctxName, g, n2, nm, g === gvr ? tab : undefined))}
+          bind:tab={() => tab, choose}
+          {preview}
+        />
+      </div>
     {:else}
-      <div class="p-4 text-sm text-destructive" data-detail-error>{status.message}</div>
+      <pre class="flex-1 overflow-auto text-xs font-mono bg-surface rounded border border-border m-4 p-3 whitespace-pre-wrap">{JSON.stringify(store.object, null, 2)}</pre>
     {/if}
-  {:else if descriptor}
-    <div class="flex-1 overflow-hidden">
-      <LiveResourceDetail
-        {store}
-        obj={store.object}
-        {descriptor}
-        {ctxName}
-        {gvr}
-        onopenresource={(g, n2, nm) => push(paths.detail(ctxName, g, n2, nm, g === gvr ? tab : undefined))}
-        bind:tab={() => tab, choose}
-        {preview}
-      />
-    </div>
-  {:else}
-    <pre class="flex-1 overflow-auto text-xs font-mono bg-surface rounded border border-border m-4 p-3 whitespace-pre-wrap">{JSON.stringify(store.object, null, 2)}</pre>
-  {/if}
+  </Part>
 </div>

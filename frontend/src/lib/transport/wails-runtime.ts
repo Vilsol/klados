@@ -74,13 +74,17 @@ class EventMux {
 	private say(name: string, data: () => unknown) {
 		const callbacks = this.topics.get(name);
 		if (!callbacks) return;
-		const payload = { name, data: data() };
-		for (const cb of [...callbacks]) {
-			try {
-				cb(payload);
-			} catch (e) {
-				reportError(e); // of one listener: the others hear this and what follows
+		try {
+			const payload = { name, data: data() };
+			for (const cb of [...callbacks]) {
+				try {
+					cb(payload);
+				} catch (e) {
+					reportError(e); // of one listener: the others hear this and what follows
+				}
 			}
+		} catch (e) {
+			reportError(e); // of this event
 		}
 	}
 

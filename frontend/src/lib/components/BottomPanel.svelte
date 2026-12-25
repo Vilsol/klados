@@ -2,8 +2,9 @@
   import {onMount} from "svelte";
   import {X, ChevronDown, ChevronUp, PanelTopOpen, ScrollText, TerminalSquare, Layers, FileCode} from "lucide-svelte";
   import {Events} from "@wailsio/runtime";
-  import {bottomPanelStore, type PanelKind, type PanelTab} from "$lib/stores/bottom-panel.svelte";
+  import {bottomPanelStore, type PanelKind, PART_NAME, type PanelTab} from "$lib/stores/bottom-panel.svelte";
   import AggregateLogsPanel from "./panels/AggregateLogsPanel.svelte";
+  import Part from "./Part.svelte";
   import LivePodPanel from "$lib/realtime/components/detail/LivePodPanel.svelte";
   import LiveYamlEditor from "$lib/realtime/components/detail/LiveYamlEditor.svelte";
   import {confirmDiscardEdits} from "@klados/ui";
@@ -219,24 +220,26 @@
       {#each visibleTabs as tab (tab.id)}
         {@const clusterGone = panelClusterGone(tab.ctxName)}
         <div class="absolute inset-0 overflow-hidden" data-panel-tab={tab.id} style:display={tab.id === bottomPanelStore.activeTabId ? 'block' : 'none'}>
-          {#if tab.kind === 'logs' || tab.kind === 'terminal' || tab.kind === 'terminal-pending'}
-            <LivePodPanel
-              panel={tab.kind === 'logs' ? 'logs' : 'terminal'}
-              tabId={tab.id}
-              tabKind={tab.kind}
-              managedId={tab.managedId}
-              obj={tab.obj}
-              ctxName={tab.ctxName}
-              namespace={tab.namespace}
-              name={tab.name}
-              initialContainer={tab.container ?? ''}
-              {clusterGone}
-            />
-          {:else if tab.kind === 'aggregate-logs'}
-            <AggregateLogsPanel ctxName={tab.ctxName} gvr={tab.gvr} namespace={tab.namespace} name={tab.name} {clusterGone} />
-          {:else if tab.kind === 'yaml'}
-            <LiveYamlEditor obj={tab.obj} ctxName={tab.ctxName} gvr={tab.gvr} namespace={tab.namespace} name={tab.name} kind={tab.resourceKind} {clusterGone} />
-          {/if}
+          <Part name={PART_NAME[tab.kind]}>
+            {#if tab.kind === 'logs' || tab.kind === 'terminal' || tab.kind === 'terminal-pending'}
+              <LivePodPanel
+                panel={tab.kind === 'logs' ? 'logs' : 'terminal'}
+                tabId={tab.id}
+                tabKind={tab.kind}
+                managedId={tab.managedId}
+                obj={tab.obj}
+                ctxName={tab.ctxName}
+                namespace={tab.namespace}
+                name={tab.name}
+                initialContainer={tab.container ?? ''}
+                {clusterGone}
+              />
+            {:else if tab.kind === 'aggregate-logs'}
+              <AggregateLogsPanel ctxName={tab.ctxName} gvr={tab.gvr} namespace={tab.namespace} name={tab.name} {clusterGone} />
+            {:else if tab.kind === 'yaml'}
+              <LiveYamlEditor obj={tab.obj} ctxName={tab.ctxName} gvr={tab.gvr} namespace={tab.namespace} name={tab.name} kind={tab.resourceKind} {clusterGone} />
+            {/if}
+          </Part>
         </div>
       {/each}
     </div>

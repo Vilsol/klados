@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Broken from "$lib/components/Broken.svelte";
   import type {Template} from "$api/github.com/Vilsol/klados/internal/resource/index.js";
   import {Combobox} from "@klados/ui";
   import {tick, untrack} from "svelte";
@@ -269,7 +270,7 @@
             />
           {/key}
         {:else if renderer.failed}
-          <p role="alert" class="text-sm text-destructive">The form could not be loaded. <button type="button" class="underline" onclick={() => renderer.retry()}>Try again</button></p>
+          <Broken name="the form" line error={renderer.failed} again={() => renderer.retry()} />
         {/if}
       </div>
     {/if}

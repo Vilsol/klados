@@ -1,6 +1,7 @@
 <script lang="ts">
   import {Dialog as Modal} from "bits-ui";
   import {untrack} from "svelte";
+  import Part from "$lib/components/Part.svelte";
   import {provideClient} from "$lib/realtime";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {APP} from "../template-entry";
@@ -174,12 +175,10 @@
       <!-- What follows is the plugin's, whatever it says it is. -->
       <p class="px-5 pt-4 pb-0.5 text-xs text-muted">{#if entry.plugin !== APP}Plugin {entry.plugin}{/if}</p>
       {#if drawn && !withdrawn}
-        <svelte:boundary>
+        <!-- What was typed is in view, which goes on. -->
+        <Part name="this dialog" line onclose={() => leave()}>
           <Panel model={drawn} plugin={entry.plugin} place={panel.place} {...handlers} />
-          {#snippet failed()}
-            <p role="alert" class="px-5 pb-5 text-sm text-destructive">This dialog of the plugin {entry.plugin} could not be drawn.</p>
-          {/snippet}
-        </svelte:boundary>
+        </Part>
       {:else}
         <div class="flex flex-col gap-3 px-5 pb-5">
           <Modal.Title level={2} dir="auto" class="text-base font-semibold break-words">{label}</Modal.Title>
