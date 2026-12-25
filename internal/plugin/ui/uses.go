@@ -49,9 +49,10 @@ const patchAction = "a patch action"
 const maxPatchFields = 20
 
 // patches notes what the patch action n changes on objects of gvr.
-func (w *tw) patches(n *node, gvr string) {
+func (w *tw) patches(n *node, path []string, gvr string) {
 	patch := n.get("patch")
 	typ, _ := patch.get("type").str()
+	sub, _ := patch.get("subresource").str()
 	u := Use{GVR: gvr, Verb: "patch", What: patchAction}
 	bodies := []*node{patch.get("body")}
 	if undo := patch.get("undo"); undo != nil {
@@ -60,32 +61,71 @@ func (w *tw) patches(n *node, gvr string) {
 	ok := true
 	for _, body := range bodies {
 		src, _ := body.str()
-		fields, known := patchFields(src, typ == "json")
-		u.Fields, ok = append(u.Fields, fields...), ok && known
+		paths, known := patchPaths(src, typ == "json")
+		if ok = ok && known; !known {
+			continue
+		}
+		for _, at := range paths {
+			u.Fields = append(u.Fields, fieldPath(at))
+			if !Patchable(sub, at) && !slices.Contains(at[:min(len(at), 3)], "*") {
+				w.problem(body, -1, append(slices.Clone(path), "patch"), 4, SeverityWarning, "klados will refuse this: a plugin's action may not change "+fieldPath(at), patchFix(sub, at))
+			}
+		}
 	}
 	slices.Sort(u.Fields)
 	if u.Fields = slices.Compact(u.Fields); !ok || len(u.Fields) > maxPatchFields {
 		u.Fields, u.AnyField = nil, true
 	}
-	if sub, _ := patch.get("subresource").str(); sub != "" && u.AnyField {
+	if sub != "" && u.AnyField {
 		u.Fields, u.AnyField = []string{sub}, false
 	}
 	w.tmpl.use(u)
 }
 
-// patchFields reads which fields a patch changes from the constant part of its
+// Patchable: a plugin's action writes labels, annotations and what the kind is
+// about. The rest of the metadata decides who owns an object and whether it can be
+// deleted, and a status is only changed by an action that says so.
+func Patchable(subresource string, path []string) bool {
+	top := ""
+	if len(path) > 0 {
+		top = path[0]
+	}
+	switch subresource {
+	case "status":
+		return top == "status"
+	case "scale":
+		return slices.Equal(path, []string{"spec", "replicas"})
+	}
+	switch top {
+	case "", "status", "apiVersion", "kind":
+		return false
+	case "metadata":
+		return len(path) > 1 && (path[1] == "labels" || path[1] == "annotations" && (len(path) == 2 || path[2] != "kubectl.kubernetes.io/last-applied-configuration"))
+	}
+	return true
+}
+
+func patchFix(subresource string, path []string) string {
+	switch {
+	case subresource != "":
+		return "through the subresource " + subresource + " an action changes nothing else: use two, or none"
+	case path[0] == "status":
+		return "write subresource: status beside the body, which then holds the status alone"
+	case path[0] == "metadata":
+		return "of the metadata it may change labels and annotations"
+	}
+	return "leave it out"
+}
+
+// patchPaths reads which fields a patch changes from the constant part of its
 // body. False: they depend on something.
-func patchFields(src string, jsonPatch bool) ([]string, bool) {
+func patchPaths(src string, jsonPatch bool) ([][]string, bool) {
 	p, err := templateEnv().Parse(src)
 	if err != nil {
 		return nil, false
 	}
-	var fields []string
-	add := func(path []string) {
-		if f := fieldPath(path); !slices.Contains(fields, f) {
-			fields = append(fields, f)
-		}
-	}
+	var paths [][]string
+	add := func(path []string) { paths = append(paths, slices.Clone(path)) }
 	e := p.Ast.NativeRep().Expr()
 	ok := false
 	if jsonPatch {
@@ -93,11 +133,7 @@ func patchFields(src string, jsonPatch bool) ([]string, bool) {
 	} else {
 		ok = mergeFields(e, nil, add)
 	}
-	if !ok {
-		return nil, false
-	}
-	slices.Sort(fields)
-	return fields, true
+	return paths, ok
 }
 
 // mergeFields walks a merge patch: what is no map literal is a value, whole.

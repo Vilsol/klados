@@ -1,11 +1,22 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
 )
+
+// patchFields writes the paths of a patch as the summary of permissions has them.
+func patchFields(src string, jsonPatch bool) (fields []string, ok bool) {
+	paths, ok := patchPaths(src, jsonPatch)
+	for _, p := range paths {
+		fields = append(fields, fieldPath(p))
+	}
+	slices.Sort(fields)
+	return slices.Compact(fields), ok
+}
 
 func TestPatchFields(t *testing.T) {
 	for src, want := range map[string]string{
