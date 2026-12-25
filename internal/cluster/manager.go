@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Vilsol/klados/internal/config"
@@ -145,6 +146,9 @@ type Connection struct {
 	// Connection themselves.
 	link    *link
 	monitor *monitor
+	// SPDYFirst: a shell or a port-forward tries a WebSocket after SPDY and not
+	// before it, since one failed for unknown reasons (podstream).
+	SPDYFirst atomic.Bool
 }
 
 // Context returns the connection-scoped context, cancelled on Disconnect.

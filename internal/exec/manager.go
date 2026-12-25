@@ -207,19 +207,25 @@ type Manager struct {
 }
 
 // SetGuard sets the check a session's cluster must pass while the session
-// lives: before its shell starts, before each input it is sent, and every
-// pollInterval while it runs. A non-empty answer ends the session, with
-// that reason in the EndedError, and in the websocket's close frame. Call
-// before sessions open.
+// lives: before its shell starts, right before each request for one goes out,
+// before each input it is sent, and every pollInterval while it runs. A
+// non-empty answer ends the session, with that reason in the EndedError, and in
+// the websocket's close frame. Call before sessions open.
 func (m *Manager) SetGuard(guard func(ctxName string) string) {
 	m.guard = guard
 }
 
-func (m *Manager) refused(ctxName string) string {
+// refused ends a session if the guard says so, and says it.
+func (m *Manager) refused(session *execSession) error {
 	if m.guard == nil {
-		return ""
+		return nil
 	}
-	return m.guard(ctxName)
+	reason := m.guard(session.ctxName)
+	if reason == "" {
+		return nil
+	}
+	session.end(reason)
+	return &EndedError{Reason: reason}
 }
 
 func NewManager(connMgr ConnectionProvider, ctx context.Context) *Manager {
@@ -228,7 +234,7 @@ func NewManager(connMgr ConnectionProvider, ctx context.Context) *Manager {
 		connMgr:      connMgr,
 		ctx:          ctx,
 		writeTimeout: defaultWriteTimeout,
-		newExecutor:  spdyExecutor,
+		newExecutor:  podExecutor,
 		pollInterval: defaultPollInterval,
 	}
 }

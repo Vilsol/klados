@@ -6,7 +6,7 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 )
 
-// UseLiveTestTunnel replaces the SPDY tunnel with one that is ready at once
+// UseLiveTestTunnel replaces the tunnel with one that is ready at once
 // and stays up until stopped, for tests outside this package.
 func UseLiveTestTunnel(m *Manager) {
 	m.checkPort = func(endpoint) error { return nil }

@@ -202,7 +202,7 @@ func TestStartup_RunsTheForwardsOfEveryCluster(t *testing.T) {
 	other.mu.Lock()
 	asked := slices.DeleteFunc(slices.Clone(other.asked), func(a string) bool { return a == "GET /version" })
 	other.mu.Unlock()
-	testza.AssertEqual(t, []string{"GET " + path, "POST " + path + "/portforward"}, asked)
+	testza.AssertEqual(t, []string{"GET " + path, "GET " + path + "/portforward"}, asked)
 
 	// Until somebody opens it.
 	testza.AssertNoError(t, app.clusters.Activate(ids["other"]))
