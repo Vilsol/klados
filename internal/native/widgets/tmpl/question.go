@@ -2,6 +2,7 @@ package tmpl
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/go-gui-org/go-gui/gui"
@@ -209,17 +210,27 @@ func (at Place) changes(p *Panel, q *panelview.Question) []gui.View {
 		return at.fit(0, Press{ID: p.questionID("preview"), Role: gui.AccessRoleButton, Says: label, Border: c.Border, Hot: c.Hover, Radius: 4, Padding: gui.NewPadding(4, 8, 4, 8), Do: func(*gui.Window) { p.actions.Preview(q) }}.
 			View(at, at.Silent(label, Ink{}, false)))
 	}
-	v := q.Changes
+	first := q.Changes
 	switch {
 	case q.ActionConfirmation.Preview == "":
 		return nil
 	case q.Asking:
 		return []gui.View{at.live(id, "Asking the cluster what would change…", c.Muted)}
-	case v == nil && q.NoPreview != "":
+	case first == nil && q.NoPreview != "":
 		return []gui.View{at.live(id, "No preview: "+q.NoPreview, c.Muted), again("Ask again")}
-	case v == nil:
+	case first == nil:
 		return []gui.View{again("Show what would change")}
 	}
+	out := at.change(id, first)
+	for i, v := range first.Then {
+		out = append(out, at.change(id+":"+strconv.Itoa(i+1), v)...)
+	}
+	return out
+}
+
+// change is the preview of one action.
+func (at Place) change(id string, v *services.ActionPreview) []gui.View {
+	c := at.Colors
 	says, ink := "The cluster checked this. What changes:", c.Muted
 	switch none := len(v.Changes) == 0 && v.Object == ""; {
 	case v.Outcome == services.PreviewRefused:
@@ -233,7 +244,11 @@ func (at Place) changes(p *Panel, q *panelview.Question) []gui.View {
 	case v.Object != "":
 		says = "The cluster checked this. The new object:"
 	}
-	out := []gui.View{at.live(id, says, ink)}
+	var out []gui.View
+	if v.Of != "" { // one of several
+		out = append(out, at.Text(panelview.Plain(v.Of), Ink{Bold: true}))
+	}
+	out = append(out, at.live(id, says, ink))
 	if v.Object != "" {
 		in := at.In(at.Width - 18)
 		text := v.Object

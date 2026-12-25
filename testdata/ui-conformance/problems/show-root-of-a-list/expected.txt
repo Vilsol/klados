@@ -1,0 +1,1 @@
+ui/tab.yaml:7:11: /blocks/0/tree: showRoot needs source next to it; add source, or remove showRoot

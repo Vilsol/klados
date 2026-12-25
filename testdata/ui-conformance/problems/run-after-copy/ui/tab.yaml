@@ -1,0 +1,8 @@
+schema: ui/1.1
+slot: detailTab
+id: a
+label: A
+gvr: apps.v1.deployments
+blocks:
+  - actions:
+      - {label: A, copy: metadata.name, onSuccess: {run: {label: B, patch: {body: "{'metadata': {'labels': {'a': 'b'}}}"}}}}

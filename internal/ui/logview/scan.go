@@ -1,10 +1,13 @@
 package logview
 
 import (
+	"context"
 	"math"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/Vilsol/klados/internal/caught"
 )
 
 // Query is what a filter or a search looks for.
@@ -118,14 +121,17 @@ func (sc *scan) ask(s *Store, q Query, hidden map[int]bool, post func(func()), d
 	gen, match, snap := sc.gen, sc.match, s.snapshot()
 	sc.older = s.older
 	go func() {
-		var lines []int64
-		for i := range snap.lines {
-			if !hidden[int(snap.lines[i].from)] && len(match(snap.text(i), true)) > 0 {
-				lines = append(lines, snap.base+int64(i))
+		lines, err := caught.Do(context.Background(), "searching in a log", func() (lines []int64, _ error) {
+			for i := range snap.lines {
+				if !hidden[int(snap.lines[i].from)] && len(match(snap.text(i), true)) > 0 {
+					lines = append(lines, snap.base+int64(i))
+				}
 			}
-		}
+			return lines, nil
+		})
 		post(func() {
 			if sc.gen == gen {
+				sc.err = err
 				sc.lines, sc.upTo, sc.known, sc.busy = lines, snap.base+int64(len(snap.lines)), true, false
 				sc.move(sc.moved)
 				done()

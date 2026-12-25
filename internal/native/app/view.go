@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -47,7 +48,7 @@ func (a *App) view(w *gui.Window) gui.View {
 	a.keepFocus(w)
 	a.settleQuestion(w)
 	a.settleDialog(w)
-	content := []gui.View{a.header(w, c), look.Rule(c)}
+	content := []gui.View{a.net.part(&part{of: "header", name: "the header", line: true}, func() gui.View { return a.header(w, c) }), look.Rule(c)}
 	// A page in place of the list says it, and has the button.
 	_, instead := a.sh.Page()
 	if b := a.sh.Banner(); b.Text != "" && (!instead || a.page != nil) {
@@ -61,7 +62,12 @@ func (a *App) view(w *gui.Window) gui.View {
 	}
 	return gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
-		Content: append(append(content, a.body(w, c), look.Rule(c), a.status(w, c)), append(append(a.operations(w, c), a.overlays(w, c)...), a.toasts.Views(w)...)...),
+		Content: slices.Concat(
+			append(content, a.body(w, c), look.Rule(c), a.net.part(&part{of: "status", name: "the status bar", line: true}, func() gui.View { return a.status(w, c) })),
+			a.net.parts(&part{of: "operations", name: "what plugins do", line: true}, func() []gui.View { return a.operations(w, c) }),
+			a.net.parts(&part{of: a.overlay.kind, name: "what was opened over the window", line: true, again: a.closeOverlay}, func() []gui.View { return a.overlays(w, c) }),
+			a.net.parts(&part{of: "toasts", name: "a message", line: true}, func() []gui.View { return a.toasts.Views(w) }),
+		),
 	})
 }
 
@@ -156,35 +162,50 @@ func (a *App) body(w *gui.Window, c *look.Colors) gui.View {
 	if a.onSettings() || a.sh.Place().Context == "" {
 		width, _ := w.WindowSize()
 		if a.sh.Place().Plugin != (shell.PluginPage{}) {
-			return a.overBottom(w, c, float32(width), func(w *gui.Window, c *look.Colors) gui.View { return a.pluginPlace(w, c, float32(width)) })
+			return a.overBottom(w, c, float32(width), a.placePart(func(w *gui.Window, c *look.Colors) gui.View { return a.pluginPlace(w, c, float32(width)) }))
 		}
 		page := a.clusterPage
 		if a.onSettings() {
 			page = a.settingsView
 		}
-		return a.overBottom(w, c, float32(width), page)
+		return a.overBottom(w, c, float32(width), a.placePart(page))
 	}
 	var parts []gui.View
 	if a.sideShown(w) {
-		parts = append(parts, a.sidebar(w, c, a.sideWidth), a.gripView(w, sideGrip, c, "Width of the sidebar", a.sideWidth, 1, a.sizeSide, sideWidth))
+		side := a.net.part(&part{of: "sidebar", name: "the sidebar", width: a.sideWidth}, func() gui.View { return a.sidebar(w, c, a.sideWidth) })
+		parts = append(parts, side, a.gripView(w, sideGrip, c, "Width of the sidebar", a.sideWidth, 1, a.sizeSide, sideWidth))
 	}
 	return row(append(parts, a.overBottom(w, c, a.room, a.content))...)
+}
+
+// placePart is a page that has the place of the list.
+func (a *App) placePart(page func(*gui.Window, *look.Colors) gui.View) func(*gui.Window, *look.Colors) gui.View {
+	return func(w *gui.Window, c *look.Colors) gui.View {
+		return a.net.part(&part{of: a.sh.Place(), name: "this page"}, func() gui.View { return page(w, c) })
+	}
 }
 
 // content is the list, the open object, or both.
 func (a *App) content(w *gui.Window, c *look.Colors) gui.View {
 	if a.sh.Place().Plugin != (shell.PluginPage{}) {
-		return a.pluginPlace(w, c, a.room)
+		return a.placePart(func(w *gui.Window, c *look.Colors) gui.View { return a.pluginPlace(w, c, a.room) })(w, c)
 	}
-	main := a.main(w, c)
+	list := part{of: a.listOf, name: "the list", again: a.listAnew}
+	if a.listOf == nil {
+		list.of = "list"
+	}
+	main := a.net.part(&list, func() gui.View { return a.main(w, c) })
 	if a.page == nil {
 		return main
 	}
+	object := func(width float32) gui.View {
+		return a.net.part(&part{of: a.page, name: "the object", width: width}, func() gui.View { return a.object(w, c, width) })
+	}
 	if !a.beside() {
-		return a.object(w, c, a.room)
+		return object(a.room)
 	}
 	size := a.besideWidth()
-	return row(main, a.gripView(w, objectGrip, c, "Width of the object", size, -1, func(width float32) { a.objectWidth = width }, a.room/2), a.object(w, c, size))
+	return row(main, a.gripView(w, objectGrip, c, "Width of the object", size, -1, func(width float32) { a.objectWidth = width }, a.room/2), object(size))
 }
 
 // besideWidth is that of an object beside its list.

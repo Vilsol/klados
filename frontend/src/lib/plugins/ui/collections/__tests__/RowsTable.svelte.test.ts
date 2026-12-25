@@ -125,7 +125,7 @@ describe("a rows table", () => {
     await fireEvent.keyDown(cell("b", 1), {key: " "});
     expect(screen.getByRole("status").textContent).toBe("2 selected");
     await fireEvent.click(screen.getByRole("button", {name: "Cordon"}));
-    await waitFor(() => expect(run).toHaveBeenCalledWith(expect.objectContaining({action: "Cordon", rows: [{k: "a"}, {k: "c"}]})));
+    await waitFor(() => expect(run).toHaveBeenCalledWith(expect.objectContaining({action: "Cordon", rows: [{key: "a"}, {key: "c"}]})));
   });
 
   it("asks for the blocks of an opened row, and draws them when they come", async () => {

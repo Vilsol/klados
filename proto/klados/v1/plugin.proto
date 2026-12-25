@@ -186,9 +186,9 @@ message PluginRunActionRequest {
   string action = 3;
   // For an action of a view table's rows.
   PluginActionRow row = 4;
-  // reserved for bulk actions
-  reserved 5;
-  reserved "rows";
+  // For a bulk action, at most 100: the selected rows. Those of a table of rows by
+  // their key, those of a view table by their object; a version is not needed.
+  repeated PluginActionRow rows = 5;
   // The form's values, a JSON object; empty leaves those the panel has.
   bytes input_json = 6;
   // The id of the confirmation the user agreed to, and what they typed to do
@@ -199,6 +199,9 @@ message PluginRunActionRequest {
   // Reverts the invocation of that id, for as long as its answer's undo_seconds
   // say. Then only invocation_id, a new one, and confirms are read besides.
   string undoes = 9;
+  // The invocation whose success_json had this action as next: the click goes on
+  // with it, once. The rest of the request is that of the first.
+  string after = 10;
 }
 
 // PluginPanelState is one state of a panel: what OpenPanel asked for, and the
@@ -244,6 +247,8 @@ message PluginActionRow {
   string uid = 3;
   // The row's version in the view's window as the user saw it (Row.version).
   uint64 version = 4;
+  // The row's k in the model, for a table of rows; then nothing else.
+  string key = 5;
 }
 
 message PluginRunActionResponse {
@@ -305,6 +310,7 @@ message PluginRunActionResponse {
   string message = 3;
   // {id, plugin, cluster, target?, targetUid?, danger?, preview?,
   //  effect: {kind, text, count?, creates?, mode?, subresource?, propagation?, command?},
+  //  then?: [{target?, targetUid?, effect}], objects?: [text], leftOut?: [{row, why}],
   //  pluginTexts: {label, title, body?, confirmLabel?, typeToConfirm?}}
   // (services.ActionConfirmation). All but pluginTexts is the host's word, and
   // must be drawn; effect.text says all of the effect in one sentence.
@@ -315,7 +321,9 @@ message PluginRunActionResponse {
   // {kind, ref?, in?, navigate?, text?, url?, dialog?, params?}: what the
   // frontend does now, with the fields the model's Action has for it.
   bytes perform_json = 5;
-  // {toast?, refresh?, then?, close?, stay?}: what follows. The server has
+  // {toast?, refresh?, then?, close?, stay?, next?}: what follows. With next the
+  // frontend sends the request again at once, with a new invocation_id, next as its
+  // action and after. The server has
   // refreshed the data sources; then is a perform. The toast of what changed the
   // cluster begins with the host's words, and is drawn as it comes.
   bytes success_json = 6;

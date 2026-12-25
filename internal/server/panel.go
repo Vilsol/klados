@@ -9,6 +9,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
@@ -69,6 +70,7 @@ func asked(conn *websocket.Conn, req any) error {
 
 // hear has on run for each message of the browser, until the connection ends.
 func (l *panelLoop) hear(conn *websocket.Conn, on func(panelMessage)) {
+	defer caught.Panic(context.Background(), "reading what a panel says", nil)
 	for {
 		var msg panelMessage
 		if conn.ReadJSON(&msg) != nil {
@@ -108,13 +110,24 @@ func (l *panelLoop) run(ctx context.Context, send func(any) error, full func() b
 				if ctx.Err() != nil {
 					return
 				}
-				fn()
+				func() {
+					defer caught.Panic(ctx, "doing what a panel asks for", nil)
+					fn()
+				}()
 			}
 		}
 		if waits {
 			continue
 		}
-		if f, ok := frame(); ok {
+		var f any
+		ok, err := caught.Do(ctx, "making what a panel shows", func() (ok bool, _ error) {
+			f, ok = frame()
+			return ok, nil
+		})
+		if err != nil {
+			return // the browser connects again, and begins anew
+		}
+		if ok {
 			if send(f) != nil {
 				return
 			}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/MarvinJWendt/testza"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/config"
 )
 
@@ -225,10 +226,10 @@ func TestLog_WhateverHappened(t *testing.T) {
 			req.Confirms = d.run(req).Confirmation.ID
 			change(d)
 			h := &recordingHandler{}
-			func() {
-				defer func() { _ = recover() }()
-				d.svc.RunAction(logTo(h), req)
-			}()
+			if strings.Contains(want, "panics") {
+				caught.Expect(t)
+			}
+			d.svc.RunAction(logTo(h), req)
 			status, _, _ := strings.Cut(want, ",")
 			line := h.action(t)
 			testza.AssertEqual(t, status, line.attrs["result"]+" "+line.attrs["refusal"])

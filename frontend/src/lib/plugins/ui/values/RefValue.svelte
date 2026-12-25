@@ -1,5 +1,6 @@
 <script lang="ts">
   import type {Ref, ValueRef} from "../model";
+  import HealthDot from "./HealthDot.svelte";
 
   // A link to an object. The parent opens it (the drawer, or the page by the
   // app's convention, which is why it gets the event). A kind the cluster
@@ -11,7 +12,7 @@
   const kind = $derived(value.showKind && ref?.kind && !text.startsWith(`${ref.kind}/`) ? ref.kind : undefined);
 </script>
 
-{#if ref && ref.served !== false && onopen}
+<HealthDot health={ref?.health} />{#if ref && ref.served !== false && onopen}
   <button
     type="button"
     role="link"

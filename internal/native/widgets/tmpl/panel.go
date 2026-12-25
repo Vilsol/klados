@@ -37,14 +37,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/Vilsol/slox"
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
 	"github.com/Vilsol/klados/internal/realtime"
@@ -508,9 +507,8 @@ func (p *Panel) forget() {
 }
 
 func (p *Panel) log(kind, key string, r any) error {
-	err := fmt.Errorf("%v", r)
-	slox.Error(p.ctx, "a part of a panel failed to draw", "plugin", p.opt.Plugin, "block", key, "type", kind, "error", err, "stack", string(debug.Stack()))
-	return err
+	caught.Log(p.ctx, "drawing "+kind+" "+key+" of "+p.opt.Plugin, r)
+	return caught.Err
 }
 
 func (p *Panel) setTimer(w *gui.Window) {

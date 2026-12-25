@@ -419,7 +419,20 @@ func (o *outline) action(a node) {
 	if c := obj(a, "confirm"); c != nil {
 		confirm = "asks " + str(c, "title")
 	}
-	o.line("button", str(a, "label"), str(a, "kind"), why, confirm, state(a))
+	then := ""
+	for next := obj(a, "then"); next != nil; next = obj(next, "then") {
+		then = join(", ", then, "then "+str(next, "kind")+" "+str(next, "label"))
+	}
+	o.line("button", str(a, "label"), str(a, "kind"), then, why, confirm, state(a))
+}
+
+// health is the dot before a reference.
+func health(ref node) string {
+	h := obj(ref, "health")
+	if h == nil {
+		return ""
+	}
+	return "{" + join(": ", str(h, "level"), str(h, "reason")) + "}"
 }
 
 // values are the parts of a value that a user can act on.
@@ -466,6 +479,7 @@ func (o *outline) value(v node) string {
 		} else if kind := str(r, "kind"); v["showKind"] == true && !strings.HasPrefix(text, kind+"/") {
 			text = join(" ", kind, text)
 		}
+		text = join(" ", health(obj(v, "ref")), text)
 	case "link":
 		if v["safe"] != false {
 			text = join(" ", text, "<"+str(v, "url")+">")
@@ -473,7 +487,7 @@ func (o *outline) value(v node) string {
 	case "chips":
 		text = ""
 		for _, c := range nodes(v, "items") {
-			text = join(" ", text, "["+str(c, "text")+"]")
+			text = join(" ", text, "["+join(" ", health(obj(c, "ref")), str(c, "text"))+"]")
 		}
 	case "labels":
 		text = ""

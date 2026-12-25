@@ -717,7 +717,7 @@ func TestRunAction_ViewRows(t *testing.T) {
 	}
 	assertRefused(t, RefusedObject, again(func(r *ActionRequest) { r.Row.UID = "u-old" }))
 	assertRefused(t, RefusedObject, again(func(r *ActionRequest) { r.Row.Name = "nope" }), "no row of the table")
-	assertRefused(t, RefusedUnsupported, again(func(r *ActionRequest) { r.Action = "0:bulk:kill" }))
+	assertRefused(t, RefusedInvalid, again(func(r *ActionRequest) { r.Action = "0:bulk:kill" }), "that is for Rows")
 	res = again(func(r *ActionRequest) { r.Action = "0:onRowClick:go" })
 	testza.AssertEqual(t, "db", res.Perform.Text, res.Message)
 	res = again(func(r *ActionRequest) { r.Action = "0:row:editor" })

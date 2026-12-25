@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/metrics"
 	"github.com/Vilsol/klados/internal/visible"
@@ -558,7 +559,10 @@ func (m *Manager) OnRecovery(fn func(id string)) {
 
 func (m *Manager) runHooks(hooks []contextHook, id ContextID) {
 	for _, fn := range hooks {
-		fn(id)
+		func() {
+			defer caught.Panic(m.ctx, "going on after an outage", nil)
+			fn(id)
+		}()
 	}
 }
 
@@ -1141,9 +1145,9 @@ func (m *Manager) Activate(ctx context.Context, contextRef string) error {
 		conn.link.retry(false)
 	}
 	m.refresh(conn, time.Time{})
-	go m.startHealthPoller(monitorCtx, conn)
-	go m.watchKinds(monitorCtx, conn, crdGVR)
-	go m.watchKinds(monitorCtx, conn, apiServiceGVR)
+	go caught.Loop(monitorCtx, "checking the health of a cluster", func() { m.startHealthPoller(monitorCtx, conn) })
+	go caught.Loop(monitorCtx, "following what a cluster serves", func() { m.watchKinds(monitorCtx, conn, crdGVR) })
+	go caught.Loop(monitorCtx, "following what a cluster serves", func() { m.watchKinds(monitorCtx, conn, apiServiceGVR) })
 
 	slox.Info(m.ctx, "cluster monitoring activated", "context", conn.Name, "id", conn.ID)
 	return nil
@@ -1170,6 +1174,7 @@ func (m *Manager) refresh(conn *Connection, since time.Time) {
 // saved meanwhile is newer than what it found, which it then drops: saving a
 // URL detects by itself.
 func (m *Manager) detectMetrics(ctx context.Context, conn *Connection) {
+	defer caught.Panic(m.ctx, "looking for the metrics of a cluster", nil)
 	if conn.link.awaitReady(ctx) != nil {
 		return
 	}
@@ -1319,7 +1324,10 @@ func (m *Manager) emitDiscovery(ctx context.Context, conn *Connection, since tim
 	m.mu.Unlock()
 
 	for run.ctx != nil {
-		m.discover(run.ctx, conn, run)
+		func() {
+			defer caught.Panic(run.ctx, "finding out what a cluster serves", nil)
+			m.discover(run.ctx, conn, run)
+		}()
 		m.mu.Lock()
 		run.ctx, run.next = run.next, nil
 		select {
@@ -2008,6 +2016,7 @@ func (m *Manager) startHealthPoller(ctx context.Context, conn *Connection) {
 }
 
 func (m *Manager) fetchAndStorePermissions(ctx context.Context, conn *Connection) {
+	defer caught.Panic(m.ctx, "reading what the user may do", nil)
 	if conn.link.awaitReady(ctx) != nil {
 		return
 	}

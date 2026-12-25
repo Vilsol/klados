@@ -12,6 +12,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
+	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/panelview"
 )
@@ -36,7 +37,8 @@ const (
 	maxColumns = 32
 	// nothingHere is the name of a cell that has nothing in it.
 	nothingHere = "Nothing here"
-	bulkOff     = "This version of klados cannot run an action for several rows"
+	// maxBulk is how many rows an action takes at a time.
+	maxBulk = 100
 )
 
 // The columns that are not the template's.
@@ -372,6 +374,9 @@ func (at Place) natural(v *panelview.Value) float32 {
 		width = 160
 	case *model.ValueChips:
 		for _, item := range d.Items[:min(len(d.Items), 20)] {
+			if item.Ref != nil && item.Ref.Health != nil {
+				width += healthDot + healthGap
+			}
 			if width += measure(item.Text, false) + 18; panelview.Or(d.Variant, "") == model.ValueChipsVariantSquare {
 				width = float32(len(d.Items)) * 14
 			}
@@ -382,6 +387,10 @@ func (at Place) natural(v *panelview.Value) float32 {
 		}
 	case *model.ValueSecret:
 		width = 160
+	case *model.ValueRef:
+		if width = measure(at.words(v), false) + 4; d.Ref != nil && d.Ref.Health != nil {
+			width += healthDot + healthGap
+		}
 	case *model.ValueTime:
 		text := at.words(v)
 		if at.Short && d.At != nil && panelview.Or(d.Format, model.ValueTimeFormatRelative) == model.ValueTimeFormatRelative {
@@ -607,16 +616,26 @@ func (g *grid) bulk() gui.View {
 	if !g.selects() {
 		return nil
 	}
-	return g.at.bulk(g.id, g.r.Table.BulkActions, len(g.s.SelectedOf(g.r, g.order)), g.s.Unselect)
+	picked := g.s.SelectedOf(g.r, g.order)
+	return g.at.bulk(g.id, g.r.Table.BulkActions, len(picked), func() []services.ActionRow {
+		out := make([]services.ActionRow, len(picked))
+		for i, row := range picked {
+			out[i].Key = string(g.r.Table.Rows[row].K)
+		}
+		return out
+	}, g.s.Unselect)
 }
 
-// bulk is what can be done with n selected rows.
-func (at Place) bulk(id string, actions []model.Action, n int, clear func()) gui.View {
+// bulk is what can be done with n selected rows, which rows gives.
+func (at Place) bulk(id string, actions []model.Action, n int, rows func() []services.ActionRow, clear func()) gui.View {
 	c := at.Colors
 	if n == 0 || len(actions) == 0 {
 		return nil
 	}
-	count := list.Count(n) + " selected"
+	count, blocked := list.Count(n)+" selected", ""
+	if n > maxBulk {
+		blocked = fmt.Sprintf("At most %d rows at a time", maxBulk)
+	}
 	in := at.In(at.Width - 18 - at.width(count, at.style(Ink{})) - 70)
 	return gui.Wrap(bare(gui.ContainerCfg{
 		ID: id + ":picked", Color: c.Hover, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), Padding: gui.NewPadding(4, 8, 4, 8), Spacing: gui.SpacingPx(8), VAlign: gui.VAlignMiddle,
@@ -626,7 +645,7 @@ func (at Place) bulk(id string, actions []model.Action, n int, clear func()) gui
 				clear()
 				w.InvalidateLayout()
 			}}.View(at, at.Icon("x", "", 12, c.Fg), at.Silent("Clear", Ink{}, false)),
-			in.actions(actionBar{id: id + ":bulk", actions: actions, inline: 3, small: in.Width > 300, more: "More actions", blocked: bulkOff}),
+			in.actions(actionBar{id: id + ":bulk", actions: actions, inline: 3, small: in.Width > 300, more: "More actions", blocked: blocked, rows: rows}),
 		},
 	}))
 }

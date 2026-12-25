@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/session"
@@ -103,7 +104,10 @@ func (c *ClusterService) connected(contextName string) {
 	}
 
 	if c.helmSvc != nil {
-		go c.helmSvc.OnClusterConnected(c.ctx, contextName)
+		go func() {
+			defer caught.Panic(c.ctx, "looking for Helm releases", nil)
+			c.helmSvc.OnClusterConnected(c.ctx, contextName)
+		}()
 	}
 }
 

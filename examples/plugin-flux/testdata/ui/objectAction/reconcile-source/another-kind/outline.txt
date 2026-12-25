@@ -1,2 +1,2 @@
 objectAction
-  button "Reconcile its source": patch, disabled ExternalArtifact is not one of the kinds that this is for
+  button "Reconcile with source": patch, then patch Reconcile now, disabled ExternalArtifact is not one of the kinds that this is for

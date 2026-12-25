@@ -7,10 +7,9 @@ detailTab "Flux"
   tab "Inventory": 0
   tab "Dependencies": 2, open
     section "Depends on"
-      node "tenants": Suspended (warn)
-        node "apps": Ready (ok) {Applied revision: main@sha1:4f3c9d2a7be1f0c65a9b8d7e6f5a4b3c2d1e0f9a}
-          node "infrastructure": Failed (error) {kustomize build failed: accumulating resources: accumulation err='accumulating resources from 'cert-manager.yaml': open /tmp/kustomization-1/infrastructure/cert-manager.yaml: no such file or directory'}
-        node "Kustomization policies": Does not exist, warn
+      node "apps": Ready (ok) {Applied revision: main@sha1:4f3c9d2a7be1f0c65a9b8d7e6f5a4b3c2d1e0f9a}
+        node "infrastructure": Failed (error) {kustomize build failed: accumulating resources: accumulation err='accumulating resources from 'cert-manager.yaml': open /tmp/kustomization-1/infrastructure/cert-manager.yaml: no such file or directory'}
+      node "Kustomization policies": Does not exist, warn
     section "Needed by"
       table: Name | Namespace | Status
       empty: Nothing waits for it

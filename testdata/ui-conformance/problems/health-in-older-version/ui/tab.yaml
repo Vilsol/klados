@@ -1,0 +1,7 @@
+schema: ui/1.0
+slot: detailTab
+id: a
+label: A
+gvr: apps.v1.deployments
+blocks:
+  - fields: {items: [{label: Node, value: {ref: "ref('core.v1.nodes', '', spec.nodeName)", health: true}}]}

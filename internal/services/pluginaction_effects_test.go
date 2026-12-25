@@ -18,6 +18,7 @@ import (
 
 	"github.com/Vilsol/slox"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/plugin"
@@ -81,6 +82,7 @@ func TestRunAction_LostAnswer(t *testing.T) {
 // A panic in an effect does not leave the click to run again, nor the log
 // without a word of what may have happened.
 func TestRunAction_PanicIsUncertain(t *testing.T) {
+	caught.Expect(t)
 	d := newDoor(t, tabWith(suspend+"\n  confirm: \"Sure?\""))
 	d.effect("patch", func(context.Context, *PluginService, *actionCall) (ActionOutcome, error) { panic("boom") })
 	req := d.open("detailTab", "tab", "0:suspend", pod("web", "u1", map[string]any{"suspend": false}))
@@ -88,7 +90,7 @@ func TestRunAction_PanicIsUncertain(t *testing.T) {
 	h := &recordingHandler{}
 	ctx, yes := slox.Into(context.Background(), slog.New(h)), req
 	yes.Confirms = d.asked[req.Invocation]
-	testza.AssertPanics(t, func() { d.svc.RunAction(ctx, yes) })
+	testza.AssertEqual(t, ActionUncertain, d.svc.RunAction(ctx, yes).Status)
 	line := h.action(t)
 	for k, want := range map[string]string{"kind": "patch", "name": "web", "uid": "u1", "result": "uncertain"} {
 		testza.AssertEqual(t, want, line.attrs[k], k)

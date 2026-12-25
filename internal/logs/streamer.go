@@ -18,6 +18,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/cluster"
 )
 
@@ -206,6 +207,7 @@ func (s *Streamer) Open(ctx context.Context, pod Pod, opts LogOptions) (*Stream,
 	go func() {
 		defer st.cancel()
 		defer close(st.buf)
+		defer caught.Panic(s.ctx, "reading a log", func(err error) { st.give(Piece{Err: err}) })
 		if opts.Container == "" {
 			s.readAllContainers(st)
 		} else {
@@ -240,9 +242,9 @@ func (s *Streamer) readAllContainers(st *Stream) {
 		return
 	}
 
-	var wg sync.WaitGroup
+	var wg caught.Group
 	for _, name := range containers(pod) {
-		wg.Go(func() { s.readContainer(st, name) })
+		wg.Go(s.ctx, "reading a log", func() { s.readContainer(st, name) })
 	}
 	wg.Wait()
 }
@@ -473,6 +475,7 @@ func (s *Streamer) HandleConn(streamID string, rawConn Conn) {
 		// A client gone while the log is quiet ends the stream too.
 		defer close(gone)
 		defer stream.cancel()
+		defer caught.Panic(s.ctx, "reading an older part of a log", nil)
 		for {
 			_, msg, err := conn.ReadMessage()
 			if err != nil {

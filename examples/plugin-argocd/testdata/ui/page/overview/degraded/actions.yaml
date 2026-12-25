@@ -59,6 +59,44 @@
             syncStrategy:
               hook: {}
       type: merge
+  key: 1.1/applications.1:bulk:sync
+  kind: patch
+  label: Sync
+  mutates: true
+  row: Application argocd/shop
+  target:
+    gvr: argoproj.io.v1alpha1.applications
+    kind: Application
+    name: shop
+    namespace: argocd
+- effect:
+    patch:
+      body:
+        metadata:
+          annotations:
+            argocd.argoproj.io/refresh: normal
+      type: merge
+  key: 1.1/applications.1:bulk:refresh
+  kind: patch
+  label: Refresh
+  mutates: true
+  row: Application argocd/shop
+  target:
+    gvr: argoproj.io.v1alpha1.applications
+    kind: Application
+    name: shop
+    namespace: argocd
+- effect:
+    patch:
+      body:
+        operation:
+          initiatedBy:
+            username: klados
+          sync:
+            syncOptions: []
+            syncStrategy:
+              hook: {}
+      type: merge
   key: 1.1/applications.1:row:sync
   kind: patch
   label: Sync

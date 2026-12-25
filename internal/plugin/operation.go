@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/Vilsol/klados/internal/caught"
 )
 
 const (
@@ -114,7 +116,7 @@ func (o *Operations) Start(ctx context.Context, run OperationRun) {
 	op.stepped(op.First)
 	go func() {
 		defer limit.Stop()
-		ans, err := op.run()
+		ans, err := caught.Do(op.ctx, "running an action of a plugin", op.run)
 		if err != nil {
 			ans = op.cleanUp(err)
 		}

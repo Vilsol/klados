@@ -60,6 +60,7 @@ blocks:
       rows: data.wrong
       paged: true
       rowKey: row.metadata.uid
+      select: multi
       columns:
         - {label: Kind, value: row.kind}
         - {label: Name, value: {ref: row}}
@@ -69,6 +70,10 @@ blocks:
         - {label: Since, value: {time: "condition(row, 'Ready').?lastTransitionTime.orValue('')"}}
       empty: {emptyState: {icon: check, title: Nothing failed or is suspended}}
       rowActions:
+        - {include: reconcile, params: {of: row}}
+        - {include: suspend, params: {of: row}}
+        - {include: resume, params: {of: row}}
+      bulkActions:
         - {include: reconcile, params: {of: row}}
         - {include: suspend, params: {of: row}}
         - {include: resume, params: {of: row}}

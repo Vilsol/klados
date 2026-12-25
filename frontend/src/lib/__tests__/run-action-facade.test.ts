@@ -21,7 +21,13 @@ describe("RunAction", () => {
     runAction.mockResolvedValue(answer({performJson: toJsonBytes({kind: "copy", text: "web"}), successJson: toJsonBytes({toast: "Copied"})}));
     const res = await RunAction({invocation: "i", panel, action: "0:name", input: {n: 1}});
     expect(res).toEqual({status: "ok", refusal: "", message: "", confirmation: null, perform: {kind: "copy", text: "web"}, success: {toast: "Copied"}, undoSeconds: 0, fieldErrors: {}, operation: ""});
-    expect(runAction).toHaveBeenCalledWith({invocationId: "i", panel, action: "0:name", row: undefined, inputJson: toJsonBytes({n: 1}), confirms: "", typed: ""});
+    expect(runAction).toHaveBeenCalledWith({invocationId: "i", panel, action: "0:name", row: undefined, rows: [], after: "", inputJson: toJsonBytes({n: 1}), confirms: "", typed: ""});
+  });
+
+  it("sends the selected rows, and what an action follows", async () => {
+    runAction.mockResolvedValue(answer({}));
+    await RunAction({invocation: "i", panel, action: "a", rows: [{key: "web"}], after: "before"});
+    expect(runAction).toHaveBeenLastCalledWith(expect.objectContaining({rows: [{key: "web"}], after: "before"}));
   });
 
   it("says what is wrong with a form, field by field", async () => {

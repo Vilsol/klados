@@ -27,6 +27,7 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/kubectl/pkg/drain"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/cluster"
 )
 
@@ -251,7 +252,10 @@ func (s *DrainService) start(contextName, nodeName string, opts DrainOptions) er
 	s.updated(contextName)
 
 	go func() {
-		result := s.drain(ctx, sess)
+		result, err := caught.Do(ctx, "draining a node", func() (DrainResult, error) { return s.drain(ctx, sess), nil })
+		if err != nil {
+			result = DrainResult{Outcome: DrainFailed, Message: err.Error()}
+		}
 		cancel(nil)
 		s.end(sess, result)
 	}()

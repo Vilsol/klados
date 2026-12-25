@@ -18,6 +18,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/logs"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/export"
@@ -356,7 +357,9 @@ func (e *ViewExport) Save(w http.ResponseWriter, r *http.Request) {
 		done = make(chan struct{})
 		go func() {
 			defer close(done)
-			n, err := export.Write(pw, view, req.format, req.query.GetGvr())
+			n, err := caught.Do(e.ctx, "exporting a list", func() (export.Counts, error) {
+				return export.Write(pw, view, req.format, req.query.GetGvr())
+			})
 			counts = n
 			_ = pw.CloseWithError(err)
 		}()

@@ -7,6 +7,7 @@ import (
 
 	"github.com/Vilsol/slox"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
@@ -155,7 +156,7 @@ func (st *Store) requestBackfill(outside bool, keys []realtime.ObjectKey) {
 	}
 	st.bfRunning = true
 	st.bfMu.Unlock()
-	go st.backfillLoop()
+	go caught.Loop(st.parent.ctx, "bringing the rows of a list up to date", st.backfillLoop)
 }
 
 // FocusBackfill implements realtime.BackfillFocus. Focus that arrives

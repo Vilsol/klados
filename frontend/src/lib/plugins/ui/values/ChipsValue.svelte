@@ -1,5 +1,6 @@
 <script lang="ts">
   import type {Action, Ref, ValueChips} from "../model";
+  import HealthDot from "./HealthDot.svelte";
   import Icon from "./Icon.svelte";
   import MoreEntries from "./MoreEntries.svelte";
   import {TONE_BADGE, TONE_FILL} from "./tones";
@@ -24,8 +25,8 @@
         aria-label={chip.tooltip ?? chip.text}
       ></li>
     {:else}
-      <li class="inline-flex min-w-0 max-w-full">
-        {#if chip.ref && chip.ref.served !== false && onopen}
+      <li class="inline-flex items-center min-w-0 max-w-full">
+        <HealthDot health={chip.ref?.health} />{#if chip.ref && chip.ref.served !== false && onopen}
           {@const ref = chip.ref}
           <button
             type="button"

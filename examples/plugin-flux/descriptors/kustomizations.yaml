@@ -1,6 +1,0 @@
-group: kustomize.toolkit.fluxcd.io
-version: v1
-resource: kustomizations
-kind: Kustomization
-columns: [{name: Age, expr: metadata.creationTimestamp, renderType: age}]
-without: [conditions]

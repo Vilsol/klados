@@ -287,7 +287,14 @@ func (w *tw) childScope(owner, key string, parent *node, sc scope, path []string
 			return sc.with(func(s *scope) { s.invocation = true }), false
 		}
 	}
+	if owner == "OnSuccess" && key == "run" {
+		// It is evaluated before the first is done, for the question.
+		return sc.with(func(s *scope) { s.result = false }), false
+	}
 	if isActionDef(owner) {
+		if sc.bulk && (key == "label" || key == "intent") {
+			return *sc.header, false // one for all the rows
+		}
 		switch key {
 		case "when", "disabledWhen", "label", "disabledReason", "confirm", "id", "icon", "intent", "mutates":
 			return sc, false
@@ -366,9 +373,11 @@ func (w *tw) tableScope(key string, table *node, sc scope) (scope, bool) {
 		return sc.with(func(s *scope) { s.total = true }), false
 	case "onRowClick", "rowActions", "bulkActions":
 		s := sc.with(func(s *scope) {
-			s.row = true
-			// A bulk action's total is the number of rows it runs on (4.6.1).
-			s.total = key == "bulkActions"
+			s.row, s.rowAction = true, true
+			if key == "bulkActions" {
+				// Its total is the number of rows it runs on (4.6.1).
+				s.total, s.bulk, s.header = true, true, &header
+			}
 			if isView {
 				s.rowObject = true
 				s.rowGVR = gvr

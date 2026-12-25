@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"context"
 	"errors"
 	"regexp"
 	"slices"
@@ -8,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/ui/editor/text"
 )
 
@@ -183,7 +185,11 @@ func (s *Search) Start(d *Doc, notify func()) {
 	r, version, flat := d.text, d.textVer, &d.flat
 	go func() {
 		res := &searchResult{gen: gen, version: version, query: q}
-		res.matches, res.capped, res.err = findAll(flat, r, q, MaxMatches)
+		_, err := caught.Do(context.Background(), "searching in a text", func() (_ struct{}, err error) {
+			res.matches, res.capped, err = findAll(flat, r, q, MaxMatches)
+			return struct{}{}, err
+		})
+		res.err = err
 		s.mu.Lock()
 		if gen == s.gen.Load() {
 			s.result = res

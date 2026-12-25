@@ -107,6 +107,10 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 		if sc.cell && !src.has("usage") {
 			w.problem(src, -1, append(slices.Clone(path), "sparkline"), 4, SeverityError, "a sparkline in a list column or view table column takes only usage", "write sparkline: {usage: cpu} or {usage: memory}")
 		}
+	case "ValueRef":
+		if n.get("health").boolean() && sc.column != "" {
+			w.keyProblem(n, "health", path, 4, SeverityError, fmt.Sprintf("the cells of %s hold only what the object itself says, and no health of another", sc.column), "leave health out, or use a table of rows")
+		}
 	case "ValueImage":
 		w.checkImage(n, path)
 	case "ValueSecret":
@@ -804,6 +808,11 @@ func (w *tw) checkAction(elem string, n *node, path []string, sc scope, parentOw
 		}
 	case key == "navigate" && parentOwner == "OnSuccess":
 		place, allowed = "onSuccess.navigate", navigateKinds
+	case key == "run" && parentOwner == "OnSuccess":
+		place, allowed = "onSuccess.run", mutatingKinds
+		w.checkStep(n, path)
+	case key == "bulkActions":
+		place, allowed = "a bulk action", mutatingKinds
 	case key == "submit" && (parentOwner == "FormSpec" || parentOwner == "Dialog"):
 		place, allowed = "a form's submit", submitKinds
 	case key == "submit" && parentOwner == "" && w.slot == "createForm":
@@ -879,10 +888,54 @@ func (w *tw) checkAction(elem string, n *node, path []string, sc scope, parentOw
 		}
 	}
 	if os := n.get("onSuccess"); os != nil {
-		w.dataRefs(os.get("refresh"), append(slices.Clone(path), "onSuccess", "refresh"))
+		at := append(slices.Clone(path), "onSuccess")
+		w.dataRefs(os.get("refresh"), append(slices.Clone(at), "refresh"))
+		if os.has("run") {
+			w.checkRun(os, at, kind, sc)
+		}
 	}
 	if w.gvr == "*" && mutates && kind != "command" && w.p.in.App == nil {
 		w.problem(n, -1, path, 5, SeverityError, fmt.Sprintf("a %s action is not allowed in a template for every kind (gvr: \"*\"): its verbs cannot be checked", kind), "give the template one kind")
+	}
+}
+
+// MaxChain bounds the actions that one click does.
+const MaxChain = 4
+
+// checkRun checks an onSuccess with run, of an action of kind.
+func (w *tw) checkRun(os *node, at []string, kind string, sc scope) {
+	run := append(slices.Clone(at), "run")
+	if !slices.Contains(mutatingKinds, kind) {
+		fix := "klados chains what it does on the cluster itself: patch, apply and delete"
+		if kind == "command" {
+			fix = "a command has code: do all of it there"
+		}
+		w.problem(os.keyNode("run"), -1, run, 4, SeverityError, fmt.Sprintf("nothing runs after a %s action", kind), fix)
+	}
+	if sc.bulk {
+		w.problem(os.keyNode("run"), -1, run, 4, SeverityError, "a bulk action does one thing to each row", "leave run out, or make it a row action")
+	}
+	for _, key := range []string{"navigate", "close", "stay"} {
+		if os.has(key) {
+			w.problem(os.keyNode(key), -1, append(slices.Clone(at), key), 4, SeverityError, fmt.Sprintf("%s stands beside run, which is not done yet then", key), "put it into the onSuccess of the last action")
+		}
+	}
+	steps := 1
+	for p := at; len(p) >= 2 && p[len(p)-1] == "onSuccess" && p[len(p)-2] == "run"; p = p[:len(p)-2] {
+		steps++
+	}
+	if steps == MaxChain {
+		w.problem(os.keyNode("run"), -1, run, 4, SeverityError, fmt.Sprintf("one click does at most %d actions", MaxChain), "leave some to clicks of their own")
+	}
+}
+
+// checkStep checks what is not for an action that another one runs.
+func (w *tw) checkStep(n *node, path []string) {
+	if n.has("confirm") {
+		w.keyProblem(n, "confirm", path, 4, SeverityError, "the question is asked once, before the first action", "put confirm on the action that is clicked; klados says there all that follows")
+	}
+	if n.get("patch").has("ifUnchanged") {
+		w.keyProblem(n.get("patch"), "ifUnchanged", append(slices.Clone(path), "patch"), 4, SeverityError, "the action before may have changed the object", "leave ifUnchanged out here; klados does this only when it is still what the user was asked")
 	}
 }
 
@@ -926,7 +979,7 @@ func (w *tw) targetVerbs(n *node, path []string, sc scope, kind, parentOwner, ke
 		return
 	}
 	switch {
-	case sc.row && (key == "rowActions" || key == "bulkActions" || key == "onRowClick"):
+	case sc.rowAction:
 		if !sc.rowObject {
 			w.problem(n, -1, path, 5, SeverityError, fmt.Sprintf("%s in a rows table has no object to act on", what), "give it target: ref('<gvr>', namespace, name)")
 			return

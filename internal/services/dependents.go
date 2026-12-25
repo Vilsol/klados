@@ -11,6 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/metadata"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/resource"
 )
 
@@ -155,7 +156,9 @@ func (r dependentsReader) counted(ctx context.Context, asks []listing) ([]Depend
 		wg.Go(func() {
 			for l := range next {
 				n := 0
-				left, err := r.list(ctx, l, func(metav1.PartialObjectMetadata) { n++ })
+				left, err := caught.Do(ctx, "counting the dependents of objects", func() (int, error) {
+					return r.list(ctx, l, func(metav1.PartialObjectMetadata) { n++ })
+				})
 				mu.Lock()
 				if d := &counts[slices.IndexFunc(counts, func(d Dependents) bool { return d.GVR == l.gvr })]; notListed(err) {
 					refused = forbidden(refused, err)

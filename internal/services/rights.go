@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/helm"
 	"github.com/Vilsol/klados/internal/resource"
@@ -103,11 +104,11 @@ func (a *AppService) Refusals(ctx context.Context, ref, gvr string, objects []Ob
 	if some {
 		refusal = a.RefusalOfSome
 	}
-	var wg sync.WaitGroup
+	var wg caught.Group
 	var mu sync.Mutex
 	out := map[string]string{}
 	for _, action := range actions {
-		wg.Go(func() {
+		wg.Go(ctx, "asking what the user may do", func() {
 			if why := refusal(ctx, ref, action, gvr, objects...); why != "" {
 				mu.Lock()
 				defer mu.Unlock()
@@ -160,9 +161,9 @@ func (a *AppService) refusal(id, action, gvr string, objects []ObjectName, may f
 func (a *AppService) refusalOfSome(id, action, gvr string, objects []ObjectName, may func(cluster.Access) cluster.Verdict) string {
 	asked := Judged(objects, itself)
 	lacks := make([]*need, len(asked))
-	var wg sync.WaitGroup
+	var wg caught.Group
 	for i, o := range asked {
-		wg.Go(func() { lacks[i] = a.lacks(id, action, gvr, o, may) }) // at once, as the question is on screen
+		wg.Go(a.ctx, "asking what the user may do", func() { lacks[i] = a.lacks(id, action, gvr, o, may) }) // at once, as the question is on screen
 	}
 	wg.Wait()
 	what, judged := "", map[ObjectName]bool{}

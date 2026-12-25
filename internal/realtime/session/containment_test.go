@@ -16,6 +16,7 @@ import (
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 	"github.com/Vilsol/klados/internal/realtime/session"
@@ -90,6 +91,7 @@ func withLog() (context.Context, *logText) {
 func TestAPanicInAPanelEndsThatPanel(t *testing.T) {
 	for _, in := range []string{"open", "current", "close"} {
 		t.Run(in, func(t *testing.T) {
+			caught.Expect(t)
 			ctx, log := withLog()
 			panels := realtimetest.NewPanels()
 			c := dialURL(t, serveWS(t, ctx, realtime.Backend{Panels: panicking{panels, in}}, testConfig()))
@@ -109,7 +111,7 @@ func TestAPanicInAPanelEndsThatPanel(t *testing.T) {
 			panels.Echo(panelKey("good", "t"))
 			testza.AssertEqual(t, uint32(1), c.next().GetPanelState().GetPanelId())
 			realtimetest.Eventually(t, "the bad panel closed", func() bool { return panels.Holders(panelKey("bad", "t")) == 0 })
-			realtimetest.Eventually(t, "logged", func() bool { return strings.Contains(log.String(), "panic in a realtime session") })
+			realtimetest.Eventually(t, "logged", func() bool { return strings.Contains(log.String(), "a realtime session") })
 			testza.AssertContains(t, log.String(), "containment_test.go")
 			testza.AssertNotContains(t, log.String(), objectData)
 			if in == "close" {
@@ -128,6 +130,7 @@ func (panickingViews) Acquire(context.Context, realtime.Query) (realtime.View, f
 // A panic elsewhere ends the Session it happened in, which closes everything
 // it holds; other Sessions go on, and the client may come back.
 func TestAPanicEndsOnlyItsSession(t *testing.T) {
+	caught.Expect(t)
 	ctx, log := withLog()
 	panels := realtimetest.NewPanels()
 	cfg := testConfig()
@@ -153,7 +156,7 @@ func TestAPanicEndsOnlyItsSession(t *testing.T) {
 	}
 	panels.Echo(panelKey("p", "t"))
 	testza.AssertNotNil(t, other.next().GetPanelState())
-	testza.AssertContains(t, log.String(), "where=session")
+	testza.AssertContains(t, log.String(), `in="a realtime session, session"`)
 	testza.AssertNotContains(t, log.String(), objectData)
 }
 

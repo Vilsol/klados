@@ -59,6 +59,38 @@
             syncStrategy:
               hook: {}
       type: merge
+  key: 1.1/applications.1:bulk:sync
+  kind: patch
+  label: Sync
+  mutates: true
+  row: Application argocd/billing
+  target:
+    gvr: argoproj.io.v1alpha1.applications
+    kind: Application
+    name: billing
+    namespace: argocd
+- disabled: Argo CD was asked to refresh it already
+  key: 1.1/applications.1:bulk:refresh
+  kind: patch
+  label: Refresh
+  mutates: true
+  row: Application argocd/billing
+  target:
+    gvr: argoproj.io.v1alpha1.applications
+    kind: Application
+    name: billing
+    namespace: argocd
+- effect:
+    patch:
+      body:
+        operation:
+          initiatedBy:
+            username: klados
+          sync:
+            syncOptions: []
+            syncStrategy:
+              hook: {}
+      type: merge
   key: 1.1/applications.1:row:sync
   kind: patch
   label: Sync

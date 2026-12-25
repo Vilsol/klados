@@ -33,6 +33,12 @@ func health(v ref.Val) ref.Val {
 	return types.DefaultTypeAdapter.NativeToValue(map[string]any{"level": level, "reason": reason})
 }
 
+// Health is the dot of an object with that status in a list, and why; "" for none.
+func Health(status any) (level, reason string) {
+	m, _ := status.(map[string]any)
+	return computeHealth(m)
+}
+
 func computeHealth(status map[string]any) (level, reason string) {
 	if phase, ok := status["phase"].(string); ok {
 		switch phase {

@@ -1,7 +1,23 @@
 - disabled: ExternalArtifact is not one of the kinds that this is for
   key: action:reconcile-source
   kind: patch
-  label: Reconcile its source
+  label: Reconcile with source
   mutates: true
-  onSuccess:
-    toast: Asked Flux to reconcile ExternalArtifact built
+  then:
+    effect:
+      patch:
+        body:
+          metadata:
+            annotations:
+              reconcile.fluxcd.io/requestedAt: "2026-12-20T12:00:00Z"
+        type: merge
+    key: action:reconcile-source:then:reconcile
+    kind: patch
+    label: Reconcile now
+    mutates: true
+    onSuccess:
+      toast: Asked Flux to reconcile apps
+    target:
+      gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations
+      name: apps
+      namespace: flux-system

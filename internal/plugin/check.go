@@ -249,7 +249,7 @@ func (c *checker) descriptor(rel, at string, kinds *resource.Registry) {
 	if err != nil {
 		return
 	}
-	var d resource.Descriptor
+	var d descriptorFile
 	if err := k8syaml.UnmarshalStrict(src, &d); err != nil {
 		what := err.Error()
 		if i := strings.LastIndex(what, "json: "); i >= 0 {
@@ -283,9 +283,19 @@ func (c *checker) descriptor(rel, at string, kinds *resource.Registry) {
 			c.add(ui.SeverityWarning, at, rel+": klados has no tab "+plainMessage(name), "a tab of the plugin's own is a detailTab template; klados has "+strings.Join(resource.UniversalPanels, ", ")+", and those of single kinds")
 		}
 	}
-	if _, known := kinds.Get(d.GVR()); known && len(d.Without) > 0 {
-		c.add(ui.SeverityWarning, at, rel+": without is passed over, for the tabs and actions of a kind that klados knows itself stay", "remove it")
-		return
+	of, err := d.of()
+	if err != nil {
+		return // the loader said so
+	}
+	for _, one := range of {
+		if _, known := kinds.Get(one.GVR()); known && len(d.Without) > 0 {
+			what := ""
+			if len(of) > 1 {
+				what = " for " + one.GVR()
+			}
+			c.add(ui.SeverityWarning, at, rel+": without is passed over"+what+", for the tabs and actions of a kind that klados knows itself stay", "remove it")
+			return
+		}
 	}
 	own := append(leavableTabs(), leavableActions...)
 	for _, name := range d.Without {

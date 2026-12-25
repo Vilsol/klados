@@ -25,9 +25,11 @@ type actionCtx struct {
 	// row the model does not have (a view table's row and bulk actions and
 	// its onRowClick): RunAction resolves them.
 	deferWhen bool
-	// noConfirm: the confirmation reads total, known only at invocation
-	// (bulk actions).
-	noConfirm bool
+	// bulk: it is for the selected rows, so its confirmation reads total, known only
+	// at invocation.
+	bulk bool
+	// step: another action runs it when it was done.
+	step bool
 	// table is the key of the view table, rowGVR the kind of its rows.
 	table, rowGVR string
 	// viewRow: the action is resolved for one row of a view table (ev.rowRef).
@@ -69,7 +71,18 @@ func (ev *ev) actions(list []*pnode, s *bind, k string, ac actionCtx) []*Action 
 // parent's key: the action's key is k:<id>.
 func (ev *ev) action(n *pnode, s *bind, k string, ac actionCtx) *Action {
 	a := ev.drawAction(n, s, k, ac)
-	if a != nil && ev.want != nil && a.K == ev.want.key {
+	if a == nil {
+		return nil
+	}
+	if run := n.child("onSuccess").child("run"); run != nil && !ac.bulk && a.State == "" {
+		next := ac
+		next.step = true
+		// It comes with the click, so what is in its way is in the way of that.
+		if a.Then = ev.action(run, s, a.K+":then", next); a.Then != nil && !a.Disabled && (a.Then.Disabled || a.Then.State != "") {
+			a.Disabled, a.DisabledReason = true, ev.out(orText(a.Then.Label, a.Then.Kind)+": "+orText(a.Then.DisabledReason, "not ready yet"))
+		}
+	}
+	if ev.want != nil && a.K == ev.want.key {
 		ev.want.found = append(ev.want.found, foundAction{a: a, n: n, s: s, k: k, ac: ac})
 	}
 	return a
@@ -161,7 +174,10 @@ func (ev *ev) drawAction(n *pnode, s *bind, k string, ac actionCtx) *Action {
 			}
 		}
 	}
-	if !ac.noConfirm {
+	if ac.bulk {
+		// klados asks before every one.
+		a.Confirm = &Confirm{Title: a.Label}
+	} else {
 		if f := n.get("confirm"); !ac.deferWhen || !confirmReads(f, nRow) {
 			a.Confirm = ev.confirm(f, s, &e)
 		}

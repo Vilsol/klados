@@ -9,6 +9,7 @@ import (
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/celenv"
 )
 
@@ -312,6 +313,8 @@ type ev struct {
 	drew    map[string]string // Result.Drew
 	// reads are what its trees and graphs walk through.
 	reads map[string]SourceRequest
+	// dots are the references whose objects' health is shown.
+	dots []*Ref
 	// outputBlocked is the state of expressions that read plugin output
 	// that is not there; outputStale marks those that read outdated output.
 	outputBlocked res
@@ -385,10 +388,12 @@ func evaluate(ctx context.Context, t *Template, in *Bindings, dialog string, noM
 	ev.noMore = noMore
 	defer func() {
 		if r := recover(); r != nil {
-			out = &Result{Status: StatusError, Message: fmt.Sprintf("%s: the evaluator failed: %v", t.File, r)}
+			caught.Log(ctx, "evaluating a template", r)
+			out = &Result{Status: StatusError, Message: fmt.Sprintf("%s: the evaluator failed: %v", t.File, caught.Err)}
 		}
 	}()
 	res := ev.template(dialog)
+	ev.health()
 	res.Diagnostics, res.Cost, res.Tables = ev.diags, ev.cost, ev.tables
 	res.Texts, res.Secrets, res.Metrics, res.Reads, res.Windows = ev.texts, ev.secrets, ev.queries, ev.reads, ev.windows
 	res.Drew = ev.drew

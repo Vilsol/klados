@@ -19,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/tools/cache"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
@@ -145,7 +146,11 @@ func (r *Reflector) Run(ctx context.Context, sink realtime.Sink) {
 		}
 		h.cycle()
 		lw.reset()
-		err := refl.ListAndWatchWithContext(cycle)
+		// What one panics at, the next cycle may get over; until then the
+		// status says it, as for any other error.
+		_, err := caught.Do(ctx, "following a kind of a cluster", func() (struct{}, error) {
+			return struct{}{}, refl.ListAndWatchWithContext(cycle)
+		})
 		failure, pollOnly := lw.failure(err)
 		if pollOnly && ctx.Err() == nil && !closed(changed) {
 			r.poll(cycle, lw, h)

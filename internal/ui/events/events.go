@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/ui/backend"
@@ -188,18 +189,26 @@ func (s *Stream) look() {
 	in := question{status: s.src.Status(), sort: s.query.Sort, filter: s.filter, asked: s.asked, now: now, before: s.out.Timeline, scratch: s.scratch}
 	in.win = s.src.Window(realtime.WindowRequest{Limit: everything})
 	go func() {
-		out, scratch := in.answer()
+		out, scratch := s.shown(in)
 		took := time.Since(began)
 		s.opt.Post(func() {
 			s.looking, s.scratch, s.took = false, scratch, took
 			if s.src == nil || s.ctx.Err() != nil {
 				return
 			}
+			if out == nil {
+				return // until there is something new
+			}
 			s.out = out
 			s.opt.Changed()
 			s.look()
 		})
 	}()
+}
+
+func (s *Stream) shown(in question) (out *Answer, scratch []int64) {
+	defer caught.Panic(s.ctx, "sorting the events", nil)
+	return in.answer()
 }
 
 const everything = 1 << 30

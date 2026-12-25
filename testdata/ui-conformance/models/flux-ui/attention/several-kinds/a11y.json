@@ -2,6 +2,9 @@
   "Failing or suspended (3)",
   {"role":"grid","name":"Failing or suspended (3)","children":[
     {"role":"row","children":[
+      {"role":"columnheader","children":[
+        {"role":"checkbox","name":"Select all rows","checked":false}
+      ]},
       {"role":"columnheader","sort":"none","children":[
         {"role":"button","name":"Kind"}
       ]},
@@ -18,7 +21,10 @@
         "Actions"
       ]}
     ]},
-    {"role":"row","children":[
+    {"role":"row","selected":false,"children":[
+      {"role":"gridcell","children":[
+        {"role":"checkbox","name":"Select Kustomization","checked":false}
+      ]},
       {"role":"gridcell","children":[
         "Kustomization"
       ]},
@@ -35,7 +41,10 @@
         {"role":"button","name":"Resume","description":"It is not suspended","disabled":true}
       ]}
     ]},
-    {"role":"row","children":[
+    {"role":"row","selected":false,"children":[
+      {"role":"gridcell","children":[
+        {"role":"checkbox","name":"Select HelmRelease","checked":false}
+      ]},
       {"role":"gridcell","children":[
         "HelmRelease"
       ]},
@@ -52,7 +61,10 @@
         {"role":"button","name":"Resume","description":"Changes helmreleases podinfo at once"}
       ]}
     ]},
-    {"role":"row","children":[
+    {"role":"row","selected":false,"children":[
+      {"role":"gridcell","children":[
+        {"role":"checkbox","name":"Select Bucket","checked":false}
+      ]},
       {"role":"gridcell","children":[
         "Bucket"
       ]},

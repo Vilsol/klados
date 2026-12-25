@@ -1,0 +1,60 @@
+package store_test
+
+import (
+	"sync/atomic"
+	"testing"
+
+	"github.com/MarvinJWendt/testza"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/Vilsol/klados/internal/caught"
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/realtimetest"
+	"github.com/Vilsol/klados/internal/realtime/store"
+)
+
+// falls panics at the objects of one name.
+type falls struct {
+	realtime.Projector
+	at atomic.Pointer[string]
+}
+
+func (f *falls) Project(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured, partial *realtime.Partial) []realtime.Cell {
+	if at := f.at.Load(); at != nil && obj.GetName() == *at {
+		panic("on purpose")
+	}
+	return f.Projector.Project(contextName, gvr, cols, obj, partial)
+}
+
+// An object that klados panics at is missing, and the Store says so; the others, and
+// what comes after it, are there.
+func TestAPanicAtAnObjectCostsThatObject(t *testing.T) {
+	caught.Expect(t)
+	proj := &falls{}
+	name := "b"
+	proj.at.Store(&name)
+	f := realtimetest.NewStoresFixture(t, func(t *testing.T, deps realtimetest.StoresDeps) realtime.Stores {
+		proj.Projector = deps.Projector
+		s := store.New(t.Context(), store.Config{Info: deps.Info, Projector: proj, Sources: deps.Sources})
+		t.Cleanup(s.Close)
+		return s
+	})
+	key := realtimetest.Key("ns")
+	st, release := f.Acquire(key)
+	defer release()
+	f.Push(key, func(s realtime.Sink) {
+		s.BeginReplace()
+		for _, name := range []string{"a", "b", "c"} {
+			s.Upsert(realtimetest.Obj(name, "ns", name, "1", 0))
+		}
+		s.EndReplace("1")
+		s.SetStatus(realtime.Status{State: realtime.StateLive})
+	})
+	realtimetest.Eventually(t, "the others, and the status", func() bool {
+		s := st.Status()
+		return s.State == realtime.StateLive && s.Message != "" && st.Get("a") != nil && st.Get("c") != nil
+	})
+	testza.AssertNil(t, st.Get("b"))
+	f.Push(key, func(s realtime.Sink) { s.Upsert(realtimetest.Obj("d", "ns", "d", "2", 0)) })
+	realtimetest.Eventually(t, "what comes later", func() bool { return st.Get("d") != nil })
+}

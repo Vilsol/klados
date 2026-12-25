@@ -28,6 +28,7 @@ import (
 	"golang.org/x/net/http2/h2c"
 
 	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/plugin/ui/panel"
 	"github.com/Vilsol/klados/internal/realtime"
@@ -164,7 +165,7 @@ func (s *Server) Start(ctx context.Context) error {
 		w.WriteHeader(http.StatusNoContent)
 	})
 
-	handler := s.cors(mux)
+	handler := s.contained(s.cors(mux))
 	if s.opts.AuthToken != "" {
 		handler = s.requireToken(handler)
 	}
@@ -555,6 +556,22 @@ func (s *Server) cors(next http.Handler) http.Handler {
 			http.Error(w, "origin not allowed", http.StatusForbidden)
 			return
 		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// contained logs a panic of a request as klados does, since net/http would log its
+// value, which may quote an object. The connection ends.
+func (s *Server) contained(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if p := recover(); p != nil {
+				if p != any(http.ErrAbortHandler) {
+					caught.Log(s.ctx, "answering a request", p)
+				}
+				panic(http.ErrAbortHandler)
+			}
+		}()
 		next.ServeHTTP(w, r)
 	})
 }

@@ -14,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	metricsClientset "k8s.io/metrics/pkg/client/clientset/versioned"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/metrics"
@@ -70,7 +71,7 @@ func (s *MetricsService) Startup(ctx context.Context) error {
 	watchCtx, cancel := context.WithCancel(ctx)
 	s.stopWatch = func() { unsubscribe(); cancel() }
 	urls := s.configuredURLs()
-	go func() {
+	go caught.Loop(watchCtx, "taking in the addresses of Prometheus", func() {
 		for {
 			select {
 			case <-watchCtx.Done():
@@ -79,7 +80,7 @@ func (s *MetricsService) Startup(ctx context.Context) error {
 				urls = s.applyURLs(urls)
 			}
 		}
-	}()
+	})
 	return nil
 }
 
@@ -133,6 +134,7 @@ func (s *MetricsService) applyURLs(before map[string]string) map[string]string {
 			continue // read when it connects
 		}
 		go func() {
+			defer caught.Panic(s.ctx, "looking for the metrics of a cluster", nil)
 			if _, err := s.RedetectSources(id); err != nil {
 				slox.Warn(s.ctx, "applying the Prometheus URL failed", "context", id, "error", err)
 			}

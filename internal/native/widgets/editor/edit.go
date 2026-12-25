@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"context"
 	"strings"
 	"time"
 	"unicode"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/caught"
 	core "github.com/Vilsol/klados/internal/ui/editor"
 	"github.com/Vilsol/klados/internal/ui/yamledit"
 )
@@ -154,7 +156,7 @@ func (e *Editor) change(w *gui.Window, fn func() bool) bool {
 func (e *Editor) Format(w *gui.Window) {
 	version, all := e.S.Doc.TextVersion(), e.S.Doc.Text()
 	go func() {
-		now, err := yamledit.Format(all.String())
+		now, err := caught.Do(context.Background(), "formatting a text", func() (string, error) { return yamledit.Format(all.String()) })
 		w.QueueCommand(func(w *gui.Window) {
 			switch {
 			case !e.editable || e.S.Doc.TextVersion() != version:

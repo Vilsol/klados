@@ -394,6 +394,7 @@
         "thresholds": { "type": "array", "items": { "$ref": "#/$defs/Threshold" }, "description": "meter: tone changes." },
         "markers": { "type": "array", "items": { "$ref": "#/$defs/MeterMarker" }, "description": "meter: marks on the bar." },
         "showKind": { "type": "boolean", "description": "ref: prefix with the kind." },
+        "health": { "x-since": "1.1", "type": "boolean", "description": "ref: the dot of the object." },
         "item": { "$ref": "#/$defs/ChipItem", "description": "chips: how each item draws." },
         "filterLink": { "type": "boolean", "description": "labels: a click filters the list." },
         "alt": { "$ref": "#/$defs/Text", "description": "image: the text alternative." },
@@ -607,9 +608,10 @@
       "$ref": "#/$defs/ValueShared", "required": ["ref"], "unevaluatedProperties": false,
       "properties": {
         "ref": { "$ref": "#/$defs/CelRef", "description": "The object." },
-        "showKind": { "type": "boolean", "default": false, "description": "Prefix with the kind." }
+        "showKind": { "type": "boolean", "default": false, "description": "Prefix with the kind." },
+        "health": { "x-since": "1.1", "type": "boolean", "default": false, "description": "The dot that the list of the kind has: how the object is. klados reads it with the rights of the user and tells the plugin nothing of it, so the manifest needs no permission. Of a kind without a status there is none. At most 100 objects of a panel. Not in a view table or a listColumn." }
       },
-      "examples": [{ "ref": "refOf(spec.sourceRef, metadata.namespace, 'source.toolkit.fluxcd.io')", "showKind": true }]
+      "examples": [{ "ref": "refOf(spec.sourceRef, metadata.namespace, 'source.toolkit.fluxcd.io')", "showKind": true, "health": true }]
     },
     "ValueLink": {
       "x-element": "link", "x-since": "1.0",
@@ -635,11 +637,13 @@
     },
     "ChipItem": {
       "type": "object", "description": "One chip, with item bound.", "required": ["text"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "dependentRequired": { "health": ["ref"] },
       "properties": {
         "text": { "$ref": "#/$defs/Cel", "description": "The chip's text." },
         "tone": { "$ref": "#/$defs/Tone", "description": "Its tone." },
         "tooltip": { "$ref": "#/$defs/CelString", "description": "Its tooltip; the accessible name of a square chip." },
         "ref": { "$ref": "#/$defs/CelRef", "description": "An object the chip links to." },
+        "health": { "x-since": "1.1", "type": "boolean", "default": false, "description": "With ref: the dot of the object, as of a ref value." },
         "onClick": { "$ref": "#/$defs/Action", "description": "What a click on a chip without a ref does; takes what a value's onClick takes." }
       }
     },
@@ -1101,7 +1105,7 @@
       "description": "A table with exactly one source: view (a live, virtualised realtime View whose columns are cells), rows (a list, at most 200, sorted by the renderer) or rows with paged (up to 10,000, windowed, sorted and searched on the host). Object form. Accessibility: role grid.",
       "$ref": "#/$defs/BlockShared", "required": ["table"], "unevaluatedProperties": false,
       "properties": { "table": { "$ref": "#/$defs/TableSpec", "description": "The table." } },
-      "examples": [{ "table": { "title": "Conditions", "rows": "status.?conditions.orValue([])", "columns": [{ "label": "Type", "value": { "text": "row.type" } }] } }]
+      "examples": [{ "table": { "title": "Conditions", "rows": "status.?conditions.orValue([])", "columns": [{ "label": "Type", "value": { "text": "row.type" } }] } }, { "table": { "view": { "gvr": "example.com.v1.widgets" }, "select": "multi", "columns": [{ "label": "Name", "value": { "text": "metadata.name" } }], "bulkActions": [{ "label": "Suspend", "patch": { "body": "{'spec': {'suspend': true}}" }, "confirm": "Suspend ${total} widgets?" }] } }]
     },
     "TableSpec": {
       "type": "object", "description": "A table.", "required": ["columns"], "additionalProperties": false, "patternProperties": { "^x-": {} },
@@ -1128,7 +1132,7 @@
         "max": { "type": "integer", "minimum": 1, "maximum": 200, "default": 200, "description": "rows without paged: how many are shown first; \"Show N more\" has the rest." },
         "onRowClick": { "$ref": "#/$defs/Action", "description": "A non-mutating action, row bound. Default for views: open the row object." },
         "rowActions": { "type": "array", "maxItems": 6, "items": { "$ref": "#/$defs/Action" }, "description": "Per-row actions, row bound; two inline, the rest in a menu." },
-        "bulkActions": { "$ref": "#/$defs/Actions", "description": "Run once per selected row (at most 100 a run); needs select: multi." },
+        "bulkActions": { "$ref": "#/$defs/Actions", "description": "patch, apply or delete, once for each selected row, at most 100; needs select: multi. row is bound, also of a table of rows, where target says which object of which kind (or kinds) a row is. klados always asks, one question for all, and names each object in it. confirm and the toast of onSuccess may read total; one that reads row is for a single row, and left out here, so that a fragment serves a row and several. A row whose when is false or whose action is off is left out, and named with the reason." },
         "expand": { "type": "object", "description": "Blocks shown when a row opens, row bound (rows and paged sources).", "required": ["blocks"], "additionalProperties": false, "patternProperties": { "^x-": {} }, "properties": { "blocks": { "$ref": "#/$defs/Blocks", "description": "The blocks." } } }
       }
     },
@@ -1184,12 +1188,14 @@
     "TreeSpec": {
       "type": "object", "description": "A tree, exactly one of roots, with node, or source.", "additionalProperties": false, "patternProperties": { "^x-": {} },
       "oneOf": [{ "required": ["roots", "node"], "not": { "required": ["source"] } }, { "required": ["source"], "not": { "anyOf": [{ "required": ["roots"] }, { "required": ["children"] }] } }],
-      "if": { "properties": { "source": { "required": ["schema"] } }, "required": ["source"] }, "then": { "properties": { "node": false } },
+      "if": { "properties": { "source": { "required": ["schema"] } }, "required": ["source"] }, "then": { "properties": { "node": false, "showRoot": false } },
+      "dependentRequired": { "showRoot": ["source"] },
       "properties": {
         "source": { "$ref": "#/$defs/TreeSource", "description": "What klados makes the nodes of." },
         "roots": { "$ref": "#/$defs/CelList", "description": "The top-level nodes." },
         "children": { "$ref": "#/$defs/CelList", "description": "A node's children, item bound." },
         "node": { "$ref": "#/$defs/TreeNode", "description": "How each node draws, item bound. Of ownership and references, item is the object; without a node its kind and name are drawn, and it opens the object." },
+        "showRoot": { "x-since": "1.1", "type": "boolean", "default": true, "description": "Of ownership and references: whether the root is a node. false for the page of the root itself: the tree begins with what is below it." },
         "expandDepth": { "type": "integer", "minimum": 0, "default": 1, "description": "Levels open at first." },
         "maxNodes": { "type": "integer", "minimum": 1, "maximum": 2000, "default": 500, "description": "Nodes drawn at most." },
         "empty": { "$ref": "#/$defs/Empty", "default": "Nothing to show", "description": "Shown with no rows." }
@@ -1637,6 +1643,7 @@
         "toast": { "$ref": "#/$defs/Text", "description": "Default: \"<label>: done\"." },
         "refresh": { "type": "array", "items": { "$ref": "#/$defs/Ident" }, "description": "Data sources to run again." },
         "navigate": { "$ref": "#/$defs/Action", "description": "A navigation afterwards." },
+        "run": { "x-since": "1.1", "$ref": "#/$defs/Action", "description": "After a patch, an apply or a delete, another of them, with one click: at most 4 in all. Each keeps its target, permission, message and undo; the question comes once, before the first, and says all of them. klados begins only when it could do each, and a step that fails ends it." },
         "close": { "type": "boolean", "description": "Close the dialog or panel." },
         "stay": { "type": "boolean", "description": "Keep the dialog open and show the result." }
       }
@@ -1807,7 +1814,7 @@
         "kinds": { "x-since": "1.1", "type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": { "$ref": "#/$defs/Gvr" }, "description": "The kinds that target may be of, each with the verb, where its kind is not a constant: a reference from the object, a row of a list with several kinds. The button is off for a target of another kind." },
         "mutates": { "type": "boolean", "const": true, "description": "Always mutates." }
       },
-      "examples": [{ "label": "Suspend", "patch": { "body": "{'spec': {'suspend': true}}", "undo": { "body": "{'spec': {'suspend': false}}" } }, "confirm": { "title": "Suspend ${metadata.name}?", "preview": true } }, { "label": "Reconcile the source", "target": "refOf(spec.sourceRef, metadata.namespace)", "kinds": ["source.toolkit.fluxcd.io.v1.gitrepositories", "source.toolkit.fluxcd.io.v1.ocirepositories"], "patch": { "body": "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now)}}}" } }]
+      "examples": [{ "label": "Suspend", "patch": { "body": "{'spec': {'suspend': true}}", "undo": { "body": "{'spec': {'suspend': false}}" } }, "confirm": { "title": "Suspend ${metadata.name}?", "preview": true } }, { "label": "Reconcile with source", "target": "refOf(spec.sourceRef, metadata.namespace)", "kinds": ["source.toolkit.fluxcd.io.v1.gitrepositories", "source.toolkit.fluxcd.io.v1.ocirepositories"], "patch": { "body": "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now)}}}" }, "onSuccess": { "run": { "label": "Reconcile", "patch": { "body": "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now)}}}" } } } }]
     },
     "ActionApply": {
       "x-element": "apply", "x-since": "1.0",

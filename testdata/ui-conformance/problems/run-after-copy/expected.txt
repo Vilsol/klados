@@ -1,0 +1,1 @@
+ui/tab.yaml:8:53: /blocks/0/actions/0/onSuccess/run: nothing runs after a copy action; klados chains what it does on the cluster itself: patch, apply and delete

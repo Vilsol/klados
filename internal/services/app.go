@@ -16,6 +16,7 @@ import (
 	"github.com/Vilsol/slox"
 	"github.com/adrg/xdg"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/exec"
@@ -158,7 +159,7 @@ func (a *AppService) Startup(ctx context.Context) error {
 	if a.config.Owner() != nil {
 		following, cancel := context.WithCancel(a.ctx)
 		var done sync.WaitGroup
-		done.Go(func() { a.followState(following) })
+		done.Go(func() { caught.Loop(following, "following the settings", func() { a.followState(following) }) })
 		a.unfollow = func() { cancel(); done.Wait() }
 	}
 
@@ -184,14 +185,17 @@ func (a *AppService) connectClusters(opens string) {
 	if len(forwards) > 0 {
 		a.Emit("app:forwards", forwards)
 	}
-	go a.connectAtStart(opens, forwards, func(d time.Duration) bool {
-		select {
-		case <-a.ctx.Done():
-			return false
-		case <-time.After(d):
-			return true
-		}
-	})
+	go func() {
+		defer caught.Panic(a.ctx, "connecting the clusters", nil)
+		a.connectAtStart(opens, forwards, func(d time.Duration) bool {
+			select {
+			case <-a.ctx.Done():
+				return false
+			case <-time.After(d):
+				return true
+			}
+		})
+	}()
 }
 
 // forwardContexts lists the contexts that are not connected, but for the one klados

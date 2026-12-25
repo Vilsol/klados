@@ -62,6 +62,10 @@ type ActionPreview struct {
 	// there is more of it.
 	Object string `json:"object,omitzero"`
 	Cut    bool   `json:"cut,omitzero"`
+	// Of is what it is a preview of, when several actions follow each other, and Then
+	// are those of the next. Each is about the cluster as it is now.
+	Of   string           `json:"of,omitzero"`
+	Then []*ActionPreview `json:"then,omitzero"`
 }
 
 // PreviewChange is one field. Before and After are JSON, and cut.
@@ -111,7 +115,7 @@ func (s *PluginService) PreviewAction(ctx context.Context, req ActionRequest) (r
 	if err != nil {
 		return checkFailure(err)
 	}
-	if c.token() != offer.token {
+	if !offer.holds(c) {
 		return *refused(RefusedChanged, "what the action does changed since you were asked")
 	}
 	if c.previews() == "" {
@@ -120,25 +124,47 @@ func (s *PluginService) PreviewAction(ctx context.Context, req ActionRequest) (r
 
 	dry, cancel := context.WithTimeout(ctx, previewTime)
 	defer cancel()
-	after, err := Ask(dry, s.appService, cluster.Request{Context: req.Context, Write: c.effect.what}, func(ctx context.Context, id string) (map[string]any, error) {
-		if err := s.appService.keepsDryRuns(ctx, id, c.kind()); err != nil {
-			return nil, err
+	var all *ActionPreview
+	for step, asked := c, offer; step != nil; step, asked = step.next, asked.next {
+		if !step.hasPreview() {
+			continue
 		}
-		return c.write(ctx, s, id, metav1.DryRunAll)
-	})
-	if _, ok := errors.AsType[*ReadOnlyError](err); ok {
-		return failure(err)
+		after, err := Ask(dry, s.appService, cluster.Request{Context: req.Context, Write: step.effect.what}, func(ctx context.Context, id string) (map[string]any, error) {
+			if err := s.appService.keepsDryRuns(ctx, id, step.kind()); err != nil {
+				return nil, err
+			}
+			return step.write(ctx, s, id, metav1.DryRunAll)
+		})
+		if _, ok := errors.AsType[*ReadOnlyError](err); ok {
+			return failure(err)
+		}
+		p, held := step.preview(after, err)
+		s.actions.previewed(&req, offer, asked, held)
+		if c.next != nil {
+			p.Of = step.objectName()
+		}
+		if all == nil {
+			all = p
+		} else {
+			all.Then = append(all.Then, p)
+		}
 	}
-	p, held := c.preview(after, err)
-	s.actions.previewed(&req, offer, held)
-	return ActionResult{Status: ActionDone, Preview: p}
+	return ActionResult{Status: ActionDone, Preview: all}
+}
+
+func (c *checkedAction) hasPreview() bool {
+	return c.act.Effect.Patch != nil || c.act.Effect.Apply != nil
 }
 
 // previews says whether there is a preview: "" for none, "offer", or "show"
 // when the template asks for it.
 func (c *checkedAction) previews() string {
-	switch e := c.act.Effect; {
-	case e.Patch == nil && e.Apply == nil:
+	has := false
+	for step := c; step != nil; step = step.next {
+		has = has || step.hasPreview()
+	}
+	switch {
+	case !has:
 		return ""
 	case c.act.Confirm != nil && c.act.Confirm.Preview:
 		return "show"

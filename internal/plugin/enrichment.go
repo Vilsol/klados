@@ -14,6 +14,7 @@ import (
 	"github.com/Vilsol/slox"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
@@ -110,7 +111,10 @@ func NewEnrichment(ctx context.Context) *Enrichment {
 		stop:     make(chan struct{}),
 		done:     make(chan struct{}),
 	}
-	go e.flushLoop()
+	go func() {
+		defer close(e.done)
+		caught.Loop(context.Background(), "drawing anew what a plugin says", e.flushLoop)
+	}()
 	return e
 }
 
@@ -290,7 +294,6 @@ func (e *Enrichment) announceAll(p *enrichedPlugin) {
 // It is the only publisher of output announcements, so they reach
 // subscribers one at a time and in order.
 func (e *Enrichment) flushLoop() {
-	defer close(e.done)
 	var last time.Time
 	for {
 		select {

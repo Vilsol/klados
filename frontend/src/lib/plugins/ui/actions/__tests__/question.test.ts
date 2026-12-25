@@ -1,6 +1,6 @@
 import {describe, expect, it} from "vitest";
 import type {QuestionFacts} from "../host";
-import {questionTitle, questionVerb, targetText} from "../question";
+import {questionFacts, questionTitle, questionVerb, targetText} from "../question";
 
 const facts = (over: Partial<QuestionFacts>): QuestionFacts => ({plugin: "p", cluster: "c", effect: "e", ...over});
 
@@ -21,5 +21,27 @@ describe("the host's side of a question", () => {
     expect(asked({kind: "apply", creates: true})).toEqual(["Create Kustomization flux-system/apps?", "Create"]);
     expect(asked({kind: "command"})).toEqual(["Let the plugin p do this?", "Run"]);
     expect(asked({kind: "copy", target: undefined})).toEqual(["Let the plugin p do this?", "Continue"]);
+  });
+
+  it("says all that follows, and every object of many", () => {
+    const target = {kind: "GitRepository", namespace: "flux-system", name: "infra"};
+    const then = [{target: {kind: "Pod", name: "web"}, kind: "delete", effect: "Deletes it."}];
+    expect(questionTitle(facts({target, kind: "patch", then}))).toBe("Change GitRepository flux-system/infra, then delete Pod web?");
+    expect(questionFacts(facts({target, then}), false)).toEqual([
+      ["Change", "e"],
+      ["Object", "GitRepository flux-system/infra"],
+      ["Then", "Deletes it."],
+      ["Object", "Pod web"],
+      ["Cluster", "c"],
+      ["Plugin", "p"],
+    ]);
+    const many = facts({count: 2, kind: "patch", objects: ["Pod a", "Pod b"], leftOut: [{row: "Pod c", why: "It is off"}]});
+    expect(questionTitle(many)).toBe("Change 2 objects?");
+    expect(questionFacts(many, true)).toEqual([
+      ["Change", "e"],
+      ["Objects", "Pod a, Pod b"],
+      ["Left out", "Pod c (It is off)"],
+      ["Cluster", "c"],
+    ]);
   });
 });

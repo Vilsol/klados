@@ -1,0 +1,12 @@
+object: kustomization.yaml
+patch: {spec: {suspend: true, dependsOn: null, sourceRef: {apiVersion: null}}, status: null}
+objects: [flux-objects.yaml]
+kinds:
+  kustomize.toolkit.fluxcd.io.v1.kustomizations: {kind: Kustomization, namespaced: true}
+  helm.toolkit.fluxcd.io.v2.helmreleases: {kind: HelmRelease, namespaced: true}
+  source.toolkit.fluxcd.io.v1.gitrepositories: {kind: GitRepository, namespaced: true}
+  source.toolkit.fluxcd.io.v1.buckets: {kind: Bucket, namespaced: true}
+  apps.v1.deployments: {kind: Deployment, namespaced: true}
+  core.v1.services: {kind: Service, namespaced: true}
+  core.v1.namespaces: {kind: Namespace, namespaced: false}
+  networking.k8s.io.v1.ingresses: {kind: Ingress, namespaced: true}

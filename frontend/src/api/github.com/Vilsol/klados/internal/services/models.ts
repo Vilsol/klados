@@ -16,6 +16,9 @@ export interface ActionConfirmation {
   effect: ConfirmEffect;
   danger?: boolean;
   preview?: string;
+  then?: ConfirmStep[];
+  objects?: string[];
+  leftOut?: ConfirmLeave[];
   pluginTexts: PluginTexts;
 }
 
@@ -26,6 +29,8 @@ export interface ActionPreview {
   more?: number;
   object?: string;
   cut?: boolean;
+  of?: string;
+  then?: ActionPreview[];
 }
 
 export const ActionStatus = {
@@ -70,6 +75,17 @@ export interface ConfirmEffect {
   subresource?: string;
   propagation?: string;
   command?: string;
+}
+
+export interface ConfirmLeave {
+  row: string;
+  why: string;
+}
+
+export interface ConfirmStep {
+  target?: ui.Ref;
+  targetUid?: string;
+  effect: ConfirmEffect;
 }
 
 export interface InstalledPlugin {

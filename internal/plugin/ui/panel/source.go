@@ -12,6 +12,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/util/json"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/view"
@@ -108,7 +109,7 @@ func (s *sources) list(req realtime.PanelRequest, r ui.SourceRequest, changed fu
 		if q.Filter != nil {
 			ctx, cancel := context.WithCancel(s.ctx)
 			sift := &sift{m: s.m, req: req, view: v, q: q}
-			s.m.wg.Go(func() { sift.run(ctx) })
+			s.m.wg.Go(func() { caught.Loop(ctx, "filtering what a panel shows", func() { sift.run(ctx) }) })
 			return &source{list: true, subscribe: sift.subscribe, release: func() { cancel(); release() }, current: sift.current}, nil
 		}
 		return &source{list: true, subscribe: v.Subscribe, release: release, current: func() ([]*realtime.Record, realtime.Status, string) {

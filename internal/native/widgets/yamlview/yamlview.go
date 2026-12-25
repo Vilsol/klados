@@ -105,6 +105,13 @@ func (v *View) changed(w *gui.Window) {
 // HasText says whether there is something to give the keyboard to.
 func (v *View) HasText() bool { return v.text != nil }
 
+// Anew makes the widget from the start. What was typed stays.
+func (v *View) Anew(w *gui.Window) {
+	v.Model.Anew()
+	v.text, v.changes, v.copy = nil, changes{}, copied{ctx: v.copy.ctx}
+	v.changed(w)
+}
+
 // Focus gives the text the keyboard, now or as soon as it is there.
 func (v *View) Focus(w *gui.Window) {
 	if v.focus = true; v.text != nil {

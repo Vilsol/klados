@@ -1,0 +1,11 @@
+# The columns of the templates in the place of those of the CRDs, and no Conditions
+# tab: the tab Flux has them.
+kinds:
+  - kustomize.toolkit.fluxcd.io.v1.kustomizations
+  - helm.toolkit.fluxcd.io.v2.helmreleases
+  - source.toolkit.fluxcd.io.v1.gitrepositories
+  - source.toolkit.fluxcd.io.v1.ocirepositories
+  - source.toolkit.fluxcd.io.v1.helmrepositories
+  - source.toolkit.fluxcd.io.v1.helmcharts
+columns: [{name: Age, expr: metadata.creationTimestamp, renderType: age}]
+without: [conditions]

@@ -25,6 +25,7 @@ import (
 
 	"github.com/Vilsol/slox"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
@@ -364,6 +365,10 @@ type family struct {
 	// The bound Stores that take backfill focus (realtime.BackfillFocus),
 	// for any goroutine.
 	focusTo atomic.Pointer[[]realtime.BackfillFocus]
+	// The last step panicked, and the one before it too (contained).
+	renews, failed bool
+	// lacks is what a live Store says of objects that it could not read.
+	lacks string
 	// The column set changed, also when it is lastCols again: what a window
 	// shows of the same Records may have (realtime.Record.Cell).
 	colsChanged atomic.Bool
@@ -479,7 +484,49 @@ func (f *family) run() {
 			continue
 		default:
 		}
-		f.step()
+		f.contained(f.step)
+	}
+}
+
+// contained runs a step. After one that panicked, which may have left half of the
+// family changed, the next one builds it anew from its Stores; if that panics too,
+// the family has failed: its Views say so, and who asks for them later gets others.
+func (f *family) contained(step func()) {
+	if f.failed {
+		return
+	}
+	defer caught.Panic(f.views.ctx, "sorting and filtering a list", func(err error) {
+		if f.failed = f.renews; f.failed {
+			f.fail(err)
+			return
+		}
+		f.renews = true
+		f.pendMu.Lock()
+		f.rebind = true
+		f.pendMu.Unlock()
+		f.poke()
+	})
+	step()
+	f.renews = false
+}
+
+func (f *family) fail(err error) {
+	v := f.views
+	v.mu.Lock()
+	if v.families[f.key] == f {
+		delete(v.families, f.key)
+		f.key = fmt.Sprintf("%s|failed %p", f.key, f)
+		v.families[f.key] = f
+	}
+	v.mu.Unlock()
+	members := *f.list.Load()
+	f.mu.Lock()
+	for _, m := range members {
+		m.status = realtime.Status{State: realtime.StateError, Message: err.Error(), Since: time.Now()}
+	}
+	f.mu.Unlock()
+	for _, m := range members {
+		m.subs.notify()
 	}
 }
 
@@ -695,13 +742,15 @@ func (f *family) step() {
 		if f.lastCols != nil {
 			f.focusWindows(members)
 		}
-		f.mu.Lock()
-		f.lastCols = cols
-		f.tallies.recolumn(cols)
-		for _, m := range members {
-			m.tallies.recolumn(cols)
-		}
-		f.mu.Unlock()
+		func() {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.lastCols = cols
+			f.tallies.recolumn(cols)
+			for _, m := range members {
+				m.tallies.recolumn(cols)
+			}
+		}()
 	}
 	sortDef := defOf(cols, f.sortID)
 	recount := sortDef != f.sortDef
@@ -1300,7 +1349,11 @@ func implies(a, b realtime.Filter) bool {
 // notified.
 func (f *family) publish(members []*member, cells bool) int {
 	worst := realtime.Status{State: realtime.StateLive}
+	f.lacks = ""
 	for _, ss := range f.stStatus {
+		if ss.State == realtime.StateLive && ss.Message != "" {
+			f.lacks = ss.Message
+		}
 		if realtime.Worst(worst.State, ss.State) != worst.State {
 			worst = ss
 		}
@@ -1354,8 +1407,8 @@ func (f *family) statusOf(m *member, worst realtime.Status) realtime.Status {
 		}
 	}
 	st := worst
-	if st.State == realtime.StateLive && f.covState.Partial != "" {
-		st = realtime.Status{State: realtime.StatePartial, Message: f.covState.Partial, Details: worst.Details}
+	if why := cmp.Or(f.covState.Partial, f.lacks); st.State == realtime.StateLive && why != "" {
+		st = realtime.Status{State: realtime.StatePartial, Message: why, Details: worst.Details}
 	}
 	settledState := st.State == realtime.StateLive || st.State == realtime.StatePartial
 	if pending := f.sortPending + m.pend.cel; pending > 0 && settledState {

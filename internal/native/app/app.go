@@ -17,6 +17,7 @@ import (
 	"github.com/go-gui-org/go-gui/gui"
 	"github.com/go-gui-org/go-gui/gui/backend"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/native/fonts"
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/list"
@@ -71,6 +72,7 @@ type App struct {
 	}
 
 	svc   *boot.Services
+	net   *safety
 	title string
 	// locale is what the templates of plugins are asked for.
 	locale string
@@ -180,7 +182,9 @@ func Run(ctx context.Context, svc *boot.Services, title string) {
 
 // New is the client over running services. Close ends it.
 func New(svc *boot.Services, title string) *App {
-	return &App{svc: svc, title: title, locale: "en", home: true, chosen: map[string]string{}, tabsOf: detail.Tabs, panels: panelview.NewSession(), now: time.Now}
+	a := &App{svc: svc, title: title, locale: "en", home: true, chosen: map[string]string{}, tabsOf: detail.Tabs, panels: panelview.NewSession(), now: time.Now}
+	a.net = a.newNet()
+	return a
 }
 
 // WindowCfg is the main window.
@@ -190,7 +194,7 @@ func (a *App) WindowCfg() gui.WindowCfg {
 	if size.Width < minWidth || size.Height < minHeight || max(size.Width, size.Height) > mostSize {
 		size.Width, size.Height = firstWidth, firstHeight
 	}
-	return gui.WindowCfg{
+	return a.net.contain(gui.WindowCfg{
 		Title:     a.title,
 		WMClass:   ID,
 		Width:     size.Width,
@@ -200,12 +204,13 @@ func (a *App) WindowCfg() gui.WindowCfg {
 		OnInit:    a.init,
 		OnEvent:   a.onEvent,
 
-		OnCloseRequest: a.quit,
-	}
+		OnCloseRequest: a.net.quitOf(a.quit),
+	})
 }
 
 func (a *App) init(w *gui.Window) {
-	a.w = w
+	a.w, a.net.w = w, w
+	caught.OnPanic(a.tellOf)
 	slox.Debug(a.svc.App.Ctx(), "startup", "at", "window")
 	gui.SetTheme(look.ThemeDark)
 	post := func(fn func()) { w.QueueCommand(func(*gui.Window) { fn() }) }
@@ -242,7 +247,7 @@ func (a *App) init(w *gui.Window) {
 	a.newRestore()
 	a.commands(w)
 	a.b.OnTopics(ctx, []string{"config:followed"}, func(realtime.TopicEvent) { a.settingsFollowed(w) })
-	w.SetView(a.view)
+	w.SetView(a.net.view(a.view))
 }
 
 // missesFont says once that text on screen has characters that no font can draw.
@@ -312,6 +317,7 @@ func (a *App) markOpened() {
 // Close ends the client after its window w: first what is on screen, then the
 // backend. The window's size is kept in session-native.json.
 func (a *App) Close(w *gui.Window) {
+	caught.OnPanic(nil)
 	if a.sh != nil {
 		a.sh.Keep()
 		a.keepBelow()

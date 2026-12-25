@@ -1,2 +1,2 @@
 objectAction
-  button "Reconcile its source": patch
+  button "Reconcile with source": patch, then patch Reconcile now

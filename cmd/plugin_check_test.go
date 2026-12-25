@@ -88,11 +88,12 @@ func podPlugin(permissions string) map[string]string {
 func TestPluginCheck_Descriptors(t *testing.T) {
 	files := podPlugin(`"get"`)
 	files["manifest.json"] = `{
-  "schemaVersion": 1, "name": "widgets", "version": "0.1.0", "displayName": "Widgets", "minHostVersion": "2.0.0",
-  "extensions": {"ui": ["ui/"], "descriptors": ["descriptors/widget.yaml", "descriptors/pod.yaml", "descriptors/node.yaml"]}
+  "schemaVersion": 1, "name": "widgets", "version": "0.1.0", "displayName": "Widgets", "minHostVersion": "2.4.0",
+  "extensions": {"ui": ["ui/"], "descriptors": ["descriptors/widget.yaml", "descriptors/pod.yaml", "descriptors/node.yaml", "descriptors/two.yaml"]}
 }`
 	files["descriptors/widget.yaml"] = "group: example.com\nversion: v1\nresource: widgets\nkind: Widget\ncolumns: [{name: Size, expr: spec.size, renderType: text}]\ndetailPanels: [events, sizes]\nwithout: [yaml, conditions, sizes, events, delete]\n"
 	files["descriptors/pod.yaml"] = "group: \"\"\nversion: v1\nresource: pods\ncolums: []\n"
+	files["descriptors/two.yaml"] = "kinds: [example.com.v1.gadgets, core.v1.services]\nwithout: [conditions]\n"
 	files["descriptors/node.yaml"] = "group: \"\"\nversion: v1\nresource: nodes\nwithout: [labels]\ncolumns: [{name: Zone, expr: \"spec.?zone.orValue('') + nozone(spec)\", renderType: text}]\n"
 	dir := folder(t, files)
 	out, status := run(t, newPluginCheckCmd(), dir)
@@ -106,8 +107,9 @@ func TestPluginCheck_Descriptors(t *testing.T) {
 	testza.AssertContains(t, out, widget+" has events and leaves it out, so it is there; ")
 	testza.AssertFalse(t, strings.Contains(out, "conditions leaves"))
 	testza.AssertContains(t, out, "warning: /extensions/descriptors/2: descriptors/node.yaml: without is passed over")
+	testza.AssertContains(t, out, "warning: /extensions/descriptors/3: descriptors/two.yaml: without is passed over for core.v1.services, for ")
 	testza.AssertContains(t, out, `warning: /extensions/descriptors/1: descriptors/pod.yaml: unknown field "colums"; docs/PLUGIN_ARCHITECTURE.md`)
-	testza.AssertContains(t, out, "widgets 0.1.0: 1 problem, 7 warnings")
+	testza.AssertContains(t, out, "widgets 0.1.0: 1 problem, 8 warnings")
 }
 
 func TestPluginCheck(t *testing.T) {

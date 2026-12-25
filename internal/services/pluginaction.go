@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -74,10 +75,13 @@ type LivePanel interface {
 }
 
 // ActionRow names a row of a view table, and by the version the view's window
-// had for it (Row.version), what the user saw of it.
+// had for it (Row.version), what the user saw of it. A row selected for a bulk
+// action may have none. One of a table of rows is named by its Key alone, and only
+// for a bulk action.
 type ActionRow struct {
 	Namespace, Name, UID string
 	Version              uint64
+	Key                  string
 }
 
 // ActionRequest is a click.
@@ -93,6 +97,11 @@ type ActionRequest struct {
 	// Action is the action's key (k) in the model.
 	Action string
 	Row    *ActionRow
+	// Rows are those that a bulk action is for, at most maxBulkRows.
+	Rows []ActionRow
+	// After is the invocation of which Success.Next named Action: the user agreed
+	// to both at once.
+	After string
 	// Input is a JSON object with the form's values; nil leaves those the
 	// panel has.
 	Input []byte
@@ -217,9 +226,28 @@ type ActionConfirmation struct {
 	// Preview: PreviewAction tells what would change. "show" when the template
 	// wants the user to see it, else "offer"; "" when there is none.
 	Preview string `json:"preview,omitzero"`
+	// Then is what follows, in this order, each once the one before was done.
+	Then []ConfirmStep `json:"then,omitzero"`
+	// Objects are those that a bulk action changes, all of them, when Target is not
+	// the only one; LeftOut are the selected rows that it does nothing to.
+	Objects []string       `json:"objects,omitzero"`
+	LeftOut []ConfirmLeave `json:"leftOut,omitzero"`
 	// PluginTexts are the template's: they may say anything, and are to be
 	// drawn as the plugin's.
 	PluginTexts PluginTexts `json:"pluginTexts"`
+}
+
+// ConfirmStep is an action that follows another.
+type ConfirmStep struct {
+	Target    *ui.Ref       `json:"target,omitzero"`
+	TargetUID string        `json:"targetUid,omitzero"`
+	Effect    ConfirmEffect `json:"effect"`
+}
+
+// ConfirmLeave is a row that a bulk action leaves out. Why may quote the plugin.
+type ConfirmLeave struct {
+	Row string `json:"row"`
+	Why string `json:"why"`
 }
 
 // ConfirmEffect is what happens when the user agrees. Text says all of it, for
@@ -262,6 +290,15 @@ type actionOffer struct {
 	// held is what a preview showed, once there was one.
 	held      []heldValue
 	previewed bool
+	// next is the action that follows, which the user agreed to with this one, or
+	// would have been asked about with it. did says then what came before, and key
+	// which action it is.
+	next     *actionOffer
+	key, did string
+	// unasked: nobody was asked; it says only when and over what to evaluate.
+	unasked bool
+	// rows are the tokens of a bulk action's rows, "" for one that is left out.
+	rows []string
 }
 
 // checkedAction is an action that passed the checks.
@@ -304,6 +341,13 @@ type checkedAction struct {
 	drain *DrainPlan
 	// helmTests are the hooks of a release that its tests run.
 	helmTests []string
+	// next follows once this was done.
+	next *checkedAction
+	// bulk is what a bulk action does, and left what it leaves out.
+	bulk []*checkedAction
+	left []ConfirmLeave
+	// tokens are those of its rows.
+	tokens []string
 }
 
 const (
@@ -336,7 +380,7 @@ func (r *ActionRequest) digest() string {
 }
 
 func (r *ActionRequest) subject() string {
-	b, _ := json.Marshal([]any{r.Plugin, r.Slot, r.Template, r.Context, r.TargetUID, r.Action, r.Row, r.Undoes})
+	b, _ := json.Marshal([]any{r.Plugin, r.Slot, r.Template, r.Context, r.TargetUID, r.Action, r.Row, r.Rows, r.Undoes})
 	return string(b)
 }
 
@@ -344,9 +388,21 @@ func (r *ActionRequest) check() error {
 	if n := len(r.Invocation); n < 16 || n > 64 || strings.Trim(r.Invocation, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") != "" {
 		return refusal(RefusedInvalid, "the invocation id must be 16 to 64 letters, digits, - and _")
 	}
-	fields := []string{r.Plugin, r.Slot, r.Template, r.Context, r.TargetUID, r.Action, r.Confirms, r.Typed, r.Undoes}
+	fields := []string{r.Plugin, r.Slot, r.Template, r.Context, r.TargetUID, r.Action, r.Confirms, r.Typed, r.Undoes, r.After}
+	rows := r.Rows
 	if r.Row != nil {
-		fields = append(fields, r.Row.Namespace, r.Row.Name, r.Row.UID)
+		rows = append([]ActionRow{*r.Row}, rows...)
+	}
+	if len(rows) > maxBulkRows {
+		return refusal(RefusedInvalid, "at most %d rows at a time", maxBulkRows)
+	}
+	seen := map[ActionRow]bool{}
+	for _, row := range rows {
+		fields = append(fields, row.Namespace, row.Name, row.UID, row.Key)
+		if row.Version = 0; seen[row] {
+			return refusal(RefusedInvalid, "the request names a row twice")
+		}
+		seen[row] = true
 	}
 	for _, f := range fields {
 		if len(f) > maxActionID {
@@ -358,12 +414,23 @@ func (r *ActionRequest) check() error {
 		return nil
 	case r.Plugin == "" || r.Slot == "" || r.Template == "" || r.Context == "" && r.Slot != settingsSlot || r.Revision == 0 || r.Action == "":
 		return refusal(RefusedInvalid, "the request must name the plugin, slot, template, context, revision and action")
-	case r.Row != nil && (r.Row.Name == "" || r.Row.UID == "" || r.Row.Version == 0 || len(path.IsValidPathSegmentName(r.Row.Name)) > 0 || len(path.IsValidPathSegmentName(r.Row.Namespace)) > 0):
+	case r.Row != nil && (len(r.Rows) > 0 || r.Row.Key != "" || r.Row.Version == 0 || !r.Row.names()):
 		return refusal(RefusedInvalid, "the row must have its object's name and uid, and its version")
+	case slices.ContainsFunc(r.Rows, func(row ActionRow) bool {
+		return row != ActionRow{Key: row.Key} && (row.Key != "" || !row.names()) || row == ActionRow{}
+	}):
+		return refusal(RefusedInvalid, "each row must have its key, or its object's name and uid")
+	case r.After != "" && (len(r.Rows) > 0 || r.Confirms != ""):
+		return refusal(RefusedInvalid, "what follows an action is about the same, and was asked for with it")
 	case len(r.Input) > maxActionInput:
 		return refusal(RefusedInvalid, "the form's values are larger than %d MiB", maxActionInput>>20)
 	}
 	return nil
+}
+
+// names tells whether it names an object that can exist.
+func (r *ActionRow) names() bool {
+	return r.Name != "" && r.UID != "" && len(path.IsValidPathSegmentName(r.Name)) == 0 && len(path.IsValidPathSegmentName(r.Namespace)) == 0
 }
 
 // input is the form's values as an evaluation reads them: numbers that are
@@ -429,20 +496,38 @@ func (s *PluginService) RunAction(ctx context.Context, req ActionRequest) Action
 		s.logAction(ctx, false, &req, c, res, began)
 	}()
 
+	before := "" // what was done by the action that this one follows
+	if req.After != "" {
+		if inv.offer = s.actions.follows(&req); inv.offer == nil {
+			res = *refused(RefusedRevision, "klados does not know any more what this was to follow; nothing was done")
+			return res
+		}
+		before = inv.offer.did
+	}
 	c, err := s.check(ctx, &req, inv.offer)
 	if err != nil {
 		res = checkFailure(err)
-		return res
+	} else {
+		res, offer = s.runAction(ctx, &req, inv, c)
 	}
-	res, offer = s.runAction(ctx, &req, inv, c)
+	if before != "" {
+		res = afterwards(before, res)
+	}
 	return res
 }
 
 func (s *PluginService) check(ctx context.Context, req *ActionRequest, asked *actionOffer) (*checkedAction, error) {
-	if req.Undoes != "" {
+	switch {
+	case req.Undoes != "":
 		return s.checkUndo(ctx, req, asked)
+	case len(req.Rows) > 0:
+		return s.checkBulk(ctx, req, asked)
 	}
-	return s.checkAction(ctx, req, asked)
+	c, err := s.checkAction(ctx, req, asked, nil)
+	if err == nil {
+		err = s.checkNext(ctx, req, c, asked == nil)
+	}
+	return c, err
 }
 
 // checkFailure is the result of a check's error: there were nothing but reads
@@ -462,21 +547,29 @@ func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *
 	// The plugin's code may change more than its template says. klados' own does not,
 	// and its templates ask (package builtin's tests).
 	runsCode := c.mutates && c.act.Kind == "command" && c.plugin != ui.App
-	needs := c.act.Confirm != nil || c.asked || c.foreign || runsCode || req.Confirms != ""
-	token := c.token()
+	needs := runsCode || req.Confirms != ""
+	for step := c; step != nil; step = step.next {
+		needs = needs || step.act.Confirm != nil || step.asked || step.foreign
+	}
 	switch {
 	case needs && inv.offer == nil:
 		conf := s.confirmation(req, c)
-		return ActionResult{Status: ActionConfirm, Confirmation: conf}, &actionOffer{id: conf.ID, at: c.at, shown: c.shown, token: token, typed: conf.PluginTexts.TypeToConfirm, undo: c.undoOf}
-	case inv.offer != nil && inv.offer.token != token:
+		offer := c.offer()
+		offer.id, offer.typed = conf.ID, conf.PluginTexts.TypeToConfirm
+		return ActionResult{Status: ActionConfirm, Confirmation: conf}, offer
+	case inv.offer != nil && !inv.offer.holds(c):
 		return *refused(RefusedChanged, "what the action does changed since you were asked; nothing was done"), nil
 	case inv.offer != nil && inv.offer.typed != req.Typed:
 		// The question stands.
 		res := inv.result
 		res.Status, res.Refusal, res.Message = ActionRefused, RefusedTyped, "what you typed does not match"
 		return res, inv.offer
-	case inv.offer != nil && !stillHolds(inv.offer.held, c.current):
-		return *refused(RefusedChanged, called(c.act.Target.Name)+" is not as the preview showed it any more; nothing was done"), nil
+	case inv.offer != nil:
+		for step, was := c, inv.offer; step != nil && was != nil; step, was = step.next, was.next {
+			if !stillHolds(was.held, step.current) {
+				return *refused(RefusedChanged, called(step.act.Target.Name)+" is not as the preview showed it any more; nothing was done"), nil
+			}
+		}
 	}
 
 	c.exact = inv.offer != nil && inv.offer.previewed
@@ -520,6 +613,10 @@ func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *
 		res := s.succeeded(ctx, c, out)
 		if inv.undo = c.undo(req, out.Data, s.actions.now()); inv.undo != nil {
 			res.Undo = &ActionUndo{Seconds: int(undoTime / time.Second)}
+		}
+		if c.next != nil && res.Status == ActionDone {
+			inv.next = c.goesOn(inv.offer)
+			res.Success.Next = inv.next.key
 		}
 		return res, nil
 	case !begun.Swap(true):
@@ -640,12 +737,19 @@ func (c *checkedAction) result(data map[string]any) map[string]any {
 func (s *PluginService) confirmation(req *ActionRequest, c *checkedAction) *ActionConfirmation {
 	a := c.act
 	out := &ActionConfirmation{
-		ID: rand.Text(), Plugin: req.Plugin, Cluster: s.clusterName(req.Context), Target: a.Target, TargetUID: c.targetUID,
+		ID: rand.Text(), Plugin: req.Plugin, Cluster: s.clusterName(req.Context), Target: c.target(), TargetUID: c.targetUID,
 		Effect: c.effect.asked(c), Danger: a.Intent == "danger" || a.Kind == "delete",
 		Preview: c.previews(),
 	}
 	if lp := s.registry.GetLoadedPlugin(req.Plugin); lp != nil {
 		out.Plugin = pluginLabel(lp.Manifest)
+	}
+	for step := c.next; step != nil; step = step.next {
+		out.Then = append(out.Then, ConfirmStep{Target: step.target(), TargetUID: step.targetUID, Effect: step.effect.asked(step)})
+		out.Danger = out.Danger || step.act.Kind == "delete" || step.act.Intent == "danger"
+	}
+	if c.bulk != nil {
+		c.askedOfMany(out)
 	}
 	label := orWords(plainLine(a.Label, 100), a.ID)
 	t := PluginTexts{Label: label, Title: label + "?"}
@@ -655,6 +759,19 @@ func (s *PluginService) confirmation(req *ActionRequest, c *checkedAction) *Acti
 	}
 	out.PluginTexts = t
 	return out
+}
+
+// target is what it acts on, with the kind that the cluster says it is of.
+func (c *checkedAction) target() *ui.Ref {
+	t := c.act.Target
+	if t == nil || t.Kind != "" {
+		return t
+	}
+	of := *t
+	if of.Kind, _ = c.current["kind"].(string); of.Kind == "" && c.shown.Then != nil && c.shown.Then.Kinds != nil {
+		of.Kind = c.shown.Then.Kinds.Kind(t.GVR)
+	}
+	return &of
 }
 
 // pluginLabel names a plugin: first the name that no two have, for it may call
@@ -728,7 +845,9 @@ func (s *PluginService) clusterName(id string) string {
 //     order, and the action is still offered and the same
 //
 // Confirmation comes after them (runAction).
-func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, asked *actionOffer) (*checkedAction, error) {
+//
+// With shared it is one row of a bulk action, all of which are evaluated together.
+func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, asked *actionOffer, shared *sharedChecks) (*checkedAction, error) {
 	// Before the template: a reload replaces both, so a template that is still
 	// current then has this module, or a closed one.
 	rt, _ := s.runtime(req.Plugin)
@@ -746,10 +865,22 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 	if err != nil {
 		return nil, err
 	}
-	resolve := func(b *ui.Bindings, row *ui.Row) (*ui.ResolvedAction, error) {
+	key := ""
+	if req.Row != nil {
+		key = req.Row.Key
+	}
+	ofView := req.Row != nil && key == ""
+	resolve := func(which string, b *ui.Bindings, row *ui.Row) (*ui.ResolvedAction, error) {
 		ctx, cancel := context.WithTimeout(ctx, resolveTime)
 		defer cancel()
-		a, err := ui.ResolveAction(ctx, tmpl, dialog, b, req.Action, row)
+		var a *ui.ResolvedAction
+		var err error
+		if shared != nil {
+			own := *b // this row's go on changing while the others read it
+			a, err = shared.resolve(ctx, which, key, row, func() (*ui.FoundAction, error) { return ui.FindAction(ctx, tmpl, dialog, &own, req.Action) })
+		} else {
+			a, err = ui.ResolveAction(ctx, tmpl, dialog, b, req.Action, row)
+		}
 		if err != nil {
 			return nil, resolveRefusal(err)
 		}
@@ -775,7 +906,7 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 		}
 		return &c
 	}
-	drawn, err := resolve(bindings(shown.Then, time.Time{}), nil)
+	drawn, err := resolve("drawn", bindings(shown.Then, time.Time{}), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -785,18 +916,21 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 	}
 	cur := bindings(newest, at)
 	submitted := submittedText(cur.Input)
-	act, err := resolve(cur, nil)
+	act, err := resolve("newest", cur, nil)
 	if err != nil {
 		return nil, err
 	}
-	if act.ForRow != (req.Row != nil) {
+	if act.ForRow != ofView {
 		return nil, refusal(RefusedInvalid, "the action and the request do not agree on whether it is for a row")
+	}
+	if act.Step && asked == nil {
+		return nil, refusal(RefusedInvalid, "the action runs after another one, and not by itself")
 	}
 
 	// again resolves it once more, for inputs that changed. Its key may stand
 	// for another action of the template by now, whose effect is not c's.
-	again := func(c *checkedAction, row *ui.Row) error {
-		a, err := resolve(cur, row)
+	again := func(which string, c *checkedAction, row *ui.Row) error {
+		a, err := resolve(which, cur, row)
 		if err != nil {
 			return err
 		}
@@ -840,7 +974,7 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 
 		// seen is the row as the view has it, row as the cluster does.
 		var seen, row *ui.Row
-		if req.Row != nil {
+		if ofView {
 			r, ok, err := shown.Live.Row(ctx, c.act.Table, *req.Row)
 			if err != nil {
 				return &c, objectError(err, req.Row.Name)
@@ -851,13 +985,13 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 			seen, row = &r, &r
 		}
 		if row != nil || cur.Host.ReadOnly != newest.Host.ReadOnly {
-			if err := again(&c, row); err != nil {
+			if err := again("current", &c, row); err != nil {
 				return &c, err
 			}
 		}
 		// What the window showed is not known any more, only that it was
 		// something else. A question that was asked says what it is about.
-		if seen != nil && asked == nil && c.effect.acts && seen.Version != req.Row.Version && c.act.ReadsRow() {
+		if seen != nil && (asked == nil || asked.unasked) && req.Row.Version != 0 && c.effect.acts && seen.Version != req.Row.Version && c.act.ReadsRow() {
 			return &c, refusal(RefusedChanged, "%s changed just before you clicked; nothing was done", called(req.Row.Name))
 		}
 
@@ -870,7 +1004,13 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 		switch {
 		case subject == nil:
 		case c.mutates:
-			obj, err := s.resourceSvc.engine.GetRaw(ctx, cid, subject.GVR, subject.Namespace, subject.Name)
+			read := func() (map[string]any, error) {
+				return s.resourceSvc.engine.GetRaw(ctx, cid, subject.GVR, subject.Namespace, subject.Name)
+			}
+			if shared != nil && row == nil {
+				read = shared.once(read)
+			}
+			obj, err := read()
 			if err != nil {
 				return &c, objectError(err, subject.Name)
 			}
@@ -883,7 +1023,7 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 			if c.targetUID != subject.uid {
 				return &c, sameNameRefusal(subject.Name)
 			}
-			if err := again(&c, row); err != nil {
+			if err := again("read", &c, row); err != nil {
 				return &c, err
 			}
 		default:
@@ -910,7 +1050,7 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 		if !c.act.Form.OK() {
 			return &c, formRefusal(c.act.Form)
 		}
-		then, err := resolve(bindings(shown.Then, at), seen)
+		then, err := resolve("then", bindings(shown.Then, at), seen)
 		if err != nil {
 			return &c, err
 		}
@@ -944,7 +1084,7 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 			if seen != nil {
 				was = meta(seen.Object, "resourceVersion")
 			}
-			if was != c.targetVersion || seen != nil && seen.Version != req.Row.Version {
+			if was != c.targetVersion || seen != nil && req.Row.Version != 0 && seen.Version != req.Row.Version {
 				return &c, refusal(RefusedChanged, "%s changed since you saw it; nothing was done", called(c.act.Target.Name))
 			}
 		}
@@ -1091,7 +1231,7 @@ type actionSubject struct {
 }
 
 func subjectOf(shown *ShownPanel, req *ActionRequest, rowGVR string) *actionSubject {
-	if r := req.Row; r != nil {
+	if r := req.Row; r != nil && r.Key == "" {
 		return &actionSubject{PanelTarget: realtime.PanelTarget{GVR: rowGVR, Namespace: r.Namespace, Name: r.Name}, uid: r.UID}
 	}
 	if t := shown.Request.Target; t != nil && t.Name != "" {
@@ -1155,10 +1295,10 @@ func resolveRefusal(err error) error {
 		return refusal(RefusedNoAction, "the action is not offered any more")
 	case errors.Is(err, ui.ErrAmbiguousAction):
 		return refusal(RefusedAmbiguous, "%s", err)
-	case errors.Is(err, ui.ErrTakesNoRow), errors.Is(err, ui.ErrNeedsRow):
+	case errors.Is(err, ui.ErrRowGone):
+		return refusal(RefusedObject, "%s", err)
+	case errors.Is(err, ui.ErrTakesNoRow), errors.Is(err, ui.ErrNeedsRow), errors.Is(err, ui.ErrBulkAction):
 		return refusal(RefusedInvalid, "%s", err)
-	case errors.Is(err, ui.ErrBulkAction):
-		return refusal(RefusedUnsupported, "actions on several rows are not supported yet")
 	}
 	if errors.Is(err, ui.ErrLoading) {
 		return refusal(RefusedDisabled, "%s", err)

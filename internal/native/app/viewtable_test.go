@@ -254,10 +254,14 @@ func TestTheRowsOfATableDoWhatTheirObjectCan(t *testing.T) {
 		u.sees("group", "Changed "+neighbour(2)+" (pods)")
 		u.isAt("grid", "Near")
 	})
-	u.check("not yet for several", func(u *user) {
+	u.check("for several, which are named first", func(u *user) {
 		u.press("Ctrl+A")
 		u.sees("text", "39 selected")
-		u.reads("button", "Mark all", "cannot run an action for several rows")
+		u.click("button", "Mark all")
+		u.sees("dialog", "Change 39 objects?")
+		u.sees("text", "Pod ns-000/"+neighbour(0)+", Pod ns-000/"+neighbour(2)+", …")
+		u.press("Escape")
+		u.misses("dialog", "Change 39 objects?")
 		u.click("button", "Clear")
 	})
 	u.check("with the button of the row", func(u *user) {

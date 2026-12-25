@@ -10,6 +10,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/watch"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
@@ -160,7 +161,13 @@ func cutWatch(ctx context.Context, w watch.Interface, c *metadataCut, apiVersion
 					return
 				}
 				if u, isObj := e.Object.(*unstructured.Unstructured); isObj && e.Type != watch.Error {
-					c.apply(ctx, u.Object, apiVersion, kind, nil)
+					_, err := caught.Do(ctx, "reading a watch of a cluster", func() (struct{}, error) {
+						c.apply(ctx, u.Object, apiVersion, kind, nil)
+						return struct{}{}, nil
+					})
+					if err != nil {
+						e = errorEvent(err)
+					}
 				}
 				select {
 				case out.out <- e:

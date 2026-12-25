@@ -98,6 +98,10 @@ type Action struct {
 	// copy: the text.
 	Text *string `json:"text,omitempty"`
 
+	// What onSuccess runs after it. The answer to the first names it, by its k; it is
+	// no control of its own.
+	Then *Action `json:"then,omitempty"`
+
 	// The host offers Undo after success.
 	Undo *bool `json:"undo,omitempty"`
 
@@ -2676,7 +2680,8 @@ func (j *BlockSteps) UnmarshalJSON(value []byte) error {
 // the renderer opens view.query with OpenView and draws each column as its cell
 // says.
 type BlockTable struct {
-	// BulkActions corresponds to the JSON schema field "bulkActions".
+	// Actions for the selected rows. The host always asks before one: confirm says
+	// so, and its texts come with the question.
 	BulkActions []Action `json:"bulkActions,omitempty"`
 
 	// Columns corresponds to the JSON schema field "columns".
@@ -5793,6 +5798,69 @@ func (j *Graph) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// How the object is: the dot before its name in the list of its kind, and why.
+// missing: it does not exist, drawn as a ring. Read by klados for the user; the
+// template sees nothing of it.
+type Health struct {
+	// Level corresponds to the JSON schema field "level".
+	Level HealthLevel `json:"level"`
+
+	// Reason corresponds to the JSON schema field "reason".
+	Reason *string `json:"reason,omitempty"`
+}
+
+type HealthLevel string
+
+const HealthLevelHealthy HealthLevel = "healthy"
+const HealthLevelMissing HealthLevel = "missing"
+const HealthLevelProgressing HealthLevel = "progressing"
+const HealthLevelUnhealthy HealthLevel = "unhealthy"
+
+var enumValues_HealthLevel = []interface{}{
+	"healthy",
+	"progressing",
+	"unhealthy",
+	"missing",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *HealthLevel) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_HealthLevel {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_HealthLevel, v)
+	}
+	*j = HealthLevel(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Health) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["level"]; raw != nil && !ok {
+		return fmt.Errorf("field level in Health: required")
+	}
+	type Plain Health
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = Health(plain)
+	return nil
+}
+
 // A resolved input: its current value, constraints the renderer checks before
 // submit, and the host's field error.
 type Input struct {
@@ -6260,6 +6328,9 @@ type Ref struct {
 
 	// group.version.resource.
 	Gvr *string `json:"gvr,omitempty"`
+
+	// Health corresponds to the JSON schema field "health".
+	Health *Health `json:"health,omitempty"`
 
 	// Kind.
 	Kind *string `json:"kind,omitempty"`
