@@ -390,9 +390,16 @@ func (st *Store) worker(in chan job, ws *workerStats) {
 			}
 			j.obj = nil
 		case jobReproject:
+			epoch, cols, failed := st.epoch.Load(), proj.Columns(gvr), true
 			j.rec = st.contained(func() *realtime.Record {
-				return st.reprojected(j.base, j.full, j.step.partial, intern, plans)
+				rec := st.reprojected(j.base, j.full, j.step.partial, intern, plans)
+				failed = false
+				return rec
 			})
+			if failed {
+				j.rec = failedCells(j.base, j.full, cols, plans)
+				j.rec.Epoch = epoch
+			}
 		}
 		select {
 		case st.commitCh <- j:
@@ -410,10 +417,22 @@ func (st *Store) contained(fn func() *realtime.Record) (rec *realtime.Record) {
 	return fn()
 }
 
+// failedCells is base on cols with an error in each cell that klados panicked at. Left
+// behind, the entry would be tried again at once, and that for ever.
+func failedCells(base *realtime.Record, full bool, cols *realtime.ColumnSet, plans carryPlans) *realtime.Record {
+	cells := make([]realtime.Cell, len(cols.IDs))
+	for i, j := range plans.get(base.Columns, cols).take {
+		if cells[i] = realtime.StateCell(realtime.CellError); !full && j >= 0 && j < len(base.Cells) {
+			cells[i] = base.Cells[j]
+		}
+	}
+	return withCells(base, cols, cells)
+}
+
 // honest is s with a word about that, which a View shows as StatePartial.
 func (st *Store) honest(s realtime.Status) realtime.Status {
 	if st.lacks.Load() && s.State == realtime.StateLive {
-		s.Message = "Not every object is here: " + caught.Err.Error()
+		s.Message = "Not every object is here as it is now: " + caught.Err.Error()
 	}
 	return s
 }
