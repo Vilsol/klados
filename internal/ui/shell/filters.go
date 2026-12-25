@@ -119,6 +119,9 @@ type FilterPicker struct {
 	Naming bool
 	// Renamed is the filter that the text is the new name of, nil for none.
 	Renamed *Filter
+	// shown are the rows as they were shown last, for the text shownFor.
+	shown    []FilterRow
+	shownFor string
 }
 
 // OpenFilters is a picker of the filters of the list on screen.
@@ -160,6 +163,19 @@ type FilterRow struct {
 	Save bool
 	// Replaces: there is a filter of that name.
 	Replaces bool
+}
+
+// Show is for the rows that are shown now: the cursor stays at its filter, which has
+// another place if another klados saved or deleted one.
+func (p *FilterPicker) Show(rows []FilterRow) {
+	if p.At < len(p.shown) && p.text == p.shownFor {
+		was := p.shown[p.At]
+		if at := slices.IndexFunc(rows, func(r FilterRow) bool { return r.same(was.Filter) && r.Save == was.Save }); at >= 0 {
+			p.At = at
+		}
+	}
+	p.shown, p.shownFor = rows, p.text
+	p.Move(0, len(rows))
 }
 
 // Rows are the filters whose name or query has the text in it, those named

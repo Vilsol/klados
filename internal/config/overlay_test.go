@@ -116,3 +116,56 @@ func TestLayered_ParkedStateIsConfigJSONs(t *testing.T) {
 	testza.AssertNoError(t, l.Reset("k1", "compactRows"))
 	cfg.Read(func(c *Config) { testza.AssertFalse(t, *c.Clusters["k1"].CompactRows) })
 }
+
+// What the desktop app saves holds at once, with what this client has over it.
+func TestLayered_Follow(t *testing.T) {
+	l, cfg, path := layered(t, `{"schemaVersion":1,"theme":"dark","fontSize":13,"kubeconfigPaths":["/a"],"clusters":{"prod":{"readOnly":true}},"portForwards":{"prod":[{"id":"theirs","localPort":1}]}}`, Overlay{
+		"":     {"theme": json.RawMessage(`"light"`)},
+		"dev":  {"readOnly": json.RawMessage("false"), "compactRows": json.RawMessage("true")},
+		"prod": {"columnPrefs/core.v1.pods": json.RawMessage("null")},
+	})
+	testza.AssertNoError(t, cfg.Update(func(c *Config) {
+		c.PortForwards = map[string][]SavedPortForward{"prod": {{ID: "own"}}}
+		c.KubeconfigPaths = append(c.KubeconfigPaths, "/own")
+	}))
+	saved := func(text string) bool {
+		t.Helper()
+		testza.AssertNoError(t, os.WriteFile(path, []byte(text), 0o600))
+		changed, err := l.Follow()
+		testza.AssertNoError(t, err)
+		return changed
+	}
+	changed, err := l.Follow()
+	testza.AssertNoError(t, err)
+	testza.AssertFalse(t, changed)
+
+	const next = `{"schemaVersion":1,"theme":"system","fontSize":15,"kubeconfigPaths":["/a","/b"],"savedFilters":{"core.v1.pods":[{"name":"broken","search":"Error"}]},"clusters":{"new":{"readOnly":true}},` +
+		`"portForwards":{"prod":[{"id":"theirs","localPort":2},{"id":"another"}]}}`
+	testza.AssertTrue(t, saved(next))
+	testza.AssertEqual(t, "light", cfg.Theme, "it is set here")
+	testza.AssertEqual(t, json.RawMessage(`"system"`), l.Get("", "theme").File)
+	testza.AssertEqual(t, 15, cfg.FontSize)
+	testza.AssertEqual(t, []string{"/a", "/b", "/own"}, cfg.KubeconfigPaths)
+	testza.AssertEqual(t, "broken", cfg.ResolveForCluster("dev").SavedFilters["core.v1.pods"][0].Name)
+	testza.AssertFalse(t, cfg.ResolveForCluster("prod").ReadOnly)
+	testza.AssertTrue(t, cfg.ResolveForCluster("new").ReadOnly)
+	testza.AssertTrue(t, cfg.ResolveForCluster("dev").CompactRows)
+	testza.AssertLen(t, cfg.PortForwards["prod"], 1, "its own alone")
+	testza.AssertContains(t, string(l.Get("", "portForwards/prod").File), "another")
+	testza.AssertFalse(t, saved(next))
+
+	// What protects from now on is nothing that this client can have off.
+	testza.AssertTrue(t, saved(`{"schemaVersion":1,"readOnly":true,"theme":"light","columnPrefs":{"core.v1.pods":{"order":["Name"]}}}`))
+	testza.AssertTrue(t, cfg.ResolveForCluster("dev").ReadOnly)
+	testza.AssertFalse(t, l.Get("dev", "readOnly").Own)
+	testza.AssertNil(t, cfg.ResolveForCluster("prod").ColumnPrefs["core.v1.pods"], "reset here")
+	testza.AssertEqual(t, []string{"/own"}, cfg.KubeconfigPaths)
+
+	// A file that cannot be read, or that a newer klados wrote, changes nothing.
+	testza.AssertFalse(t, saved(`{"schemaVersion":1,"fontSize`))
+	testza.AssertFalse(t, saved(`{"schemaVersion":99,"fontSize":20}`))
+	testza.AssertNotEqual(t, 20, cfg.FontSize)
+	testza.AssertTrue(t, saved(`{"schemaVersion":1,"theme":"dark"}`))
+	testza.AssertEqual(t, "light", cfg.Theme, "also after both had the same")
+	testza.AssertFalse(t, cfg.ResolveForCluster("dev").ReadOnly)
+}

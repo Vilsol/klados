@@ -32,7 +32,6 @@ func LoadSecond() (*Config, error) {
 		return nil, err
 	}
 	c.forwardsOff()
-	c.seen = c.raw
 	c.theirs, err = c.currentLocked()
 	return c, err
 }

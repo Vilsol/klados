@@ -604,6 +604,20 @@ func TestFilters(t *testing.T) {
 	w.SaveFilter("mine", p.Query, false)
 	w.SaveFilter("mine", "pod", true)
 	testza.AssertEqual(t, "mine|ns:ns-001|this cluster|true|true", rows(p)[0])
+	// The cursor stays at its filter when the desktop app saves another one.
+	at := w.OpenFilters()
+	at.Show(at.Rows(w.Filters()))
+	at.Move(2, 4)
+	on := at.Rows(w.Filters())[at.At]
+	testza.AssertNoError(t, w.svc.Settings.Update(func(c *config.Config) {
+		c.SavedFilters[synthetic.GVRPods] = append(c.SavedFilters[synthetic.GVRPods], config.SavedFilter{Name: "Another"})
+	}))
+	at.Show(at.Rows(w.Filters()))
+	testza.AssertEqual(t, on, at.Rows(w.Filters())[at.At])
+	at.Move(1, 5)
+	at.Show(at.Rows(w.Filters()))
+	testza.AssertEqual(t, 4, at.At, "a key moves it")
+	testza.AssertNoError(t, w.svc.Settings.Update(func(c *config.Config) { c.SavedFilters[synthetic.GVRPods] = c.SavedFilters[synthetic.GVRPods][:1] }))
 	w.SaveFilter("Mine too", "l:app=web", false)
 	testza.AssertTrue(t, p.Return())
 	testza.AssertFalse(t, p.Return())

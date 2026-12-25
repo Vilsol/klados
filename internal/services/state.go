@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/Vilsol/slox"
@@ -20,8 +21,8 @@ import (
 // works as any, but what it changes stays in memory, and it says so (Second). It
 // follows config.json, and once it gets the lock, it takes over: both files are read
 // again, and of its own only what the user changed there goes into them. The native
-// client has nothing to do with this: it never writes these files
-// (config.LoadDetached, session.LoadNative).
+// client never writes these files (config.LoadDetached, session.LoadNative), and
+// follows config.json for as long as it runs (FollowConfig).
 
 // statePoll is how often a second klados looks after the first; a variable for tests.
 var statePoll = 2 * time.Second
@@ -106,29 +107,63 @@ func (a *AppService) lostState() {
 
 // rereadState takes in what the other klados saved, for good if that one has ended.
 func (a *AppService) rereadState(own bool) error {
+	changed, err := a.takeIn(own, func() (bool, error) {
+		if own {
+			// First, as it is the config that says whether this is still a second one.
+			if err := a.session.TakeOver(); err != nil {
+				return false, err
+			}
+		}
+		return a.config.Reread(own)
+	})
+	if changed && own {
+		a.connectClusters("")
+	}
+	return err
+}
+
+// takeIn has klados work by what reread took into the config, if that was anything.
+func (a *AppService) takeIn(reload bool, reread func() (bool, error)) (bool, error) {
 	paths := func() (p []string) {
 		a.config.Read(func(c *config.Config) { p = slices.Clone(c.KubeconfigPaths) })
 		return p
 	}
 	before := paths()
 	a.parkMu.Lock()
-	if own {
-		// First, as it is the config that says whether this is still a second one.
-		if err := a.session.TakeOver(); err != nil {
-			a.parkMu.Unlock()
-			return err
-		}
-	}
-	changed, err := a.config.Reread(own)
+	changed, err := reread()
 	a.parkMu.Unlock()
 	if err != nil || !changed {
-		return err
+		return false, err
 	}
-	a.useState(own || !slices.Equal(before, paths()))
-	if own {
-		a.connectClusters("")
-	}
-	return nil
+	a.useState(reload || !slices.Equal(before, paths()))
+	return true, nil
+}
+
+// FollowConfig has a klados that never writes config.json work by what another one
+// saves there, which reread takes in (config.Layered.Follow), until Shutdown. Each time
+// "config:followed" says so. Call it after Startup.
+func (a *AppService) FollowConfig(reread func() (bool, error)) {
+	ctx, cancel := context.WithCancel(a.ctx)
+	var done sync.WaitGroup
+	done.Go(func() {
+		var told string
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(statePoll):
+			}
+			changed, err := a.takeIn(false, reread)
+			if err != nil && err.Error() != told {
+				told = err.Error()
+				slox.Warn(a.ctx, "reading what another klados saved failed", "error", err)
+			}
+			if changed {
+				a.Emit("config:followed", nil)
+			}
+		}
+	})
+	a.unfollow = func() { cancel(); done.Wait() }
 }
 
 // useState has klados work by a config that another one changed, with reload by its
