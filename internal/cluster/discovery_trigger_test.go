@@ -34,10 +34,10 @@ type steppedDiscovery struct {
 	passes chan chan error
 }
 
-func (d steppedDiscovery) ServerPreferredResources() ([]*metav1.APIResourceList, error) {
+func (d steppedDiscovery) ServerGroupsAndResources() ([]*metav1.APIGroup, []*metav1.APIResourceList, error) {
 	end := make(chan error)
 	d.passes <- end
-	return nil, <-end
+	return nil, nil, <-end
 }
 
 func steppedManager() (*Manager, *Connection, steppedDiscovery, *eventLog) {

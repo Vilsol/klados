@@ -59,7 +59,9 @@ func TestManifest(t *testing.T) {
 			must(t, runtime.DefaultUnstructuredConverter.FromUnstructured(obj.Object, &deployment))
 		}
 	}
-	t.Cleanup(func() { _ = a.kube.CoreV1().Namespaces().Delete(context.Background(), "klados", metav1.DeleteOptions{}) })
+	t.Cleanup(func() {
+		_ = a.kube.CoreV1().Namespaces().Delete(context.Background(), "klados", metav1.DeleteOptions{})
+	})
 
 	// No controller runs here that would make the pod of the Deployment.
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "klados", Labels: deployment.Spec.Template.Labels}, Spec: deployment.Spec.Template.Spec}

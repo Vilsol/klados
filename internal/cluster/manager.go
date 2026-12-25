@@ -1635,7 +1635,7 @@ func (m *Manager) Resources(contextRef string) ([]APIResource, error) {
 
 // discoverResources asks for the CRDs' metadata only while *crds is nil.
 func (m *Manager) discoverResources(conn *Connection, crds *map[string]CRDMetadata) ([]APIResource, error) {
-	lists, err := conn.Discovery.ServerPreferredResources()
+	groups, lists, err := conn.Discovery.ServerGroupsAndResources()
 	if err != nil && len(lists) == 0 {
 		return nil, err
 	}
@@ -1644,10 +1644,7 @@ func (m *Manager) discoverResources(conn *Connection, crds *map[string]CRDMetada
 	// use it and know to retry.
 
 	var primary []APIResource
-	for _, list := range lists {
-		if list == nil {
-			continue
-		}
+	for _, list := range preferredResources(groups, lists) {
 		subs := DetectSubresources(list)
 		gv, gvErr := parseGroupVersion(list.GroupVersion)
 		if gvErr != nil {

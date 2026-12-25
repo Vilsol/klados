@@ -7,6 +7,44 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
+// preferredResources are the resources of each group in the version that the cluster
+// prefers, or in the first one that has them, as discovery.ServerPreferredResources
+// has it. That leaves out the subresources, which these bring.
+func preferredResources(groups []*metav1.APIGroup, lists []*metav1.APIResourceList) (out []*metav1.APIResourceList) {
+	served := map[string]*metav1.APIResourceList{}
+	for _, l := range lists {
+		if l != nil {
+			served[l.GroupVersion] = l
+		}
+	}
+	for _, g := range groups {
+		chosen := map[string]string{} // the group version of each resource
+		for _, v := range g.Versions {
+			if served[v.GroupVersion] == nil {
+				continue
+			}
+			for _, r := range served[v.GroupVersion].APIResources {
+				if chosen[r.Name] == "" || v.GroupVersion == g.PreferredVersion.GroupVersion {
+					chosen[r.Name] = v.GroupVersion
+				}
+			}
+		}
+		for _, v := range g.Versions {
+			if served[v.GroupVersion] == nil {
+				continue
+			}
+			list := &metav1.APIResourceList{GroupVersion: v.GroupVersion}
+			for _, r := range served[v.GroupVersion].APIResources {
+				if of, _, _ := strings.Cut(r.Name, "/"); chosen[of] == v.GroupVersion {
+					list.APIResources = append(list.APIResources, r)
+				}
+			}
+			out = append(out, list)
+		}
+	}
+	return out
+}
+
 // DetectSubresources inspects an APIResourceList and returns a map keyed by
 // parent resource name. Each entry records whether well-known subresources
 // (scale, status) are served. Kubernetes exposes subresources as separate

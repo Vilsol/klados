@@ -199,7 +199,7 @@ func TestResourceService_ScaleResource_UsesSubresource_WhenAvailable(t *testing.
 	}, makeDeployment("my-deploy", "default", 2))
 
 	subresourceCalled := false
-	dyn.PrependReactor("update", "deployments", func(action k8stesting.Action) (bool, runtime.Object, error) {
+	dyn.PrependReactor("patch", "deployments", func(action k8stesting.Action) (bool, runtime.Object, error) {
 		if action.GetSubresource() == "scale" {
 			subresourceCalled = true
 		}

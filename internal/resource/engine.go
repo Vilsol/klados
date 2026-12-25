@@ -6,10 +6,8 @@ import (
 	"sync"
 	"time"
 
-	autoscalingv1 "k8s.io/api/autoscaling/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
@@ -356,8 +354,9 @@ func (e *ResourceEngine) Patch(ctx context.Context, contextName, gvr, namespace,
 	return updated.Object, nil
 }
 
-// Scale updates a resource's replica count via the scale subresource. Works
-// for any resource that declares a scale subresource, including CRDs.
+// Scale changes the replicas of whatever declares a scale subresource, custom kinds
+// too. It is a patch, as kubectl's is: a write of what was read is refused while a
+// rollout changes the object.
 func (e *ResourceEngine) Scale(ctx context.Context, contextName, gvr, namespace, name string, replicas int32) error {
 	conn, err := e.clusterMgr.GetConnection(contextName)
 	if err != nil {
@@ -367,32 +366,8 @@ func (e *ResourceEngine) Scale(ctx context.Context, contextName, gvr, namespace,
 	if err != nil {
 		return err
 	}
-
-	current, err := conn.Dynamic.Resource(parsed).Namespace(namespace).Get(
-		ctx, name, metav1.GetOptions{}, "scale",
-	)
-	if err != nil {
-		return err
-	}
-
-	var scale autoscalingv1.Scale
-	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(current.Object, &scale); err != nil {
-		return err
-	}
-	scale.Spec.Replicas = replicas
-	// Preserve resourceVersion for optimistic concurrency — FromUnstructured
-	// into a typed Scale can drop metadata fields the converter doesn't know.
-	scale.ResourceVersion = current.GetResourceVersion()
-
-	u, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&scale)
-	if err != nil {
-		return err
-	}
-	current.Object = u
-
-	_, err = conn.Dynamic.Resource(parsed).Namespace(namespace).Update(
-		ctx, current, metav1.UpdateOptions{}, "scale",
-	)
+	patch := fmt.Appendf(nil, `{"spec":{"replicas":%d}}`, replicas)
+	_, err = conn.Dynamic.Resource(parsed).Namespace(namespace).Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{}, "scale")
 	return err
 }
 

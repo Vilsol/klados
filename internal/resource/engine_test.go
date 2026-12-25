@@ -13,6 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/resource"
@@ -180,6 +181,17 @@ func TestResourceEngine_Get_Error(t *testing.T) {
 
 	_, err := engine.Get(context.Background(), "ctx", "core.v1.pods", "default", "my-pod")
 	testza.AssertNotNil(t, err)
+}
+
+// One request, which no change in between can make fail.
+func TestResourceEngine_Scale(t *testing.T) {
+	engine, dyn := newFakeEngine(makePod("web", "default"))
+	testza.AssertNoError(t, engine.Scale(context.Background(), "ctx", "core.v1.pods", "default", "web", 3))
+	testza.AssertLen(t, dyn.Actions(), 1)
+	sent, is := dyn.Actions()[0].(k8stesting.PatchAction)
+	testza.AssertTrue(t, is)
+	testza.AssertEqual(t, "scale", sent.GetSubresource())
+	testza.AssertEqual(t, `{"spec":{"replicas":3}}`, string(sent.GetPatch()))
 }
 
 func TestResourceEngine_Scale_UnknownContext(t *testing.T) {

@@ -16,6 +16,7 @@ import (
 	"github.com/MarvinJWendt/testza"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 
@@ -59,6 +60,25 @@ func withWidgets(a *app) {
 	a.t.Helper()
 	makeWidgets.Do(func() { a.put("apiextensions.k8s.io.v1.customresourcedefinitions", "", widgets) })
 	a.awaitKind("shop.example.com.v1.widgets")
+}
+
+// What can be scaled is known from discovery, and is scaled by its own request.
+func TestScaleOfACustomKind(t *testing.T) {
+	const gvr = "shop.example.com.v1.widgets"
+	a := connected(t, realapi.Admin)
+	withWidgets(a)
+	testza.AssertTrue(t, a.App.ClusterManager().HasScaleSubresource(a.id, gvr))
+	testza.AssertTrue(t, a.App.ClusterManager().HasScaleSubresource(a.id, deployments))
+	testza.AssertFalse(t, a.App.ClusterManager().HasScaleSubresource(a.id, "core.v1.pods"))
+
+	ns := a.namespace()
+	a.put(gvr, ns, "apiVersion: shop.example.com/v1\nkind: Widget\nmetadata: {name: one}\nspec: {colour: red, replicas: 1}")
+	must(t, a.Resource.ScaleResource(a.id, gvr, ns, "one", 3))
+	one := a.get(gvr, ns, "one")
+	replicas, _, err := unstructured.NestedInt64(one.Object, "spec", "replicas")
+	must(t, err)
+	testza.AssertEqual(t, int64(3), replicas)
+	testza.AssertTrue(t, slices.ContainsFunc(one.GetManagedFields(), func(f metav1.ManagedFieldsEntry) bool { return f.Subresource == "scale" }))
 }
 
 func TestNamespaces(t *testing.T) {
