@@ -126,16 +126,16 @@ func TestDiscovery_ATriggerDoesNotWaitForTheRetry(t *testing.T) {
 		}
 		return n
 	}
-	again := make(chan struct{}, 1)
+	run := newDiscoveryRun(conn.Context())
 	rounds := conn.Discovery.(roundsDiscovery).round
 	ended := make(chan struct{})
 	go func() {
 		defer close(ended)
-		m.discover(conn.Context(), conn, again)
+		m.discover(run.ctx, conn, run)
 	}()
 	eventually(t, "a second try", func() bool { return rounds.Load() == 2 })
 	testza.AssertEqual(t, 1, lists())
-	again <- struct{}{}
+	run.again <- struct{}{}
 	select {
 	case <-ended:
 	case <-time.After(3 * time.Second): // the next try is 4 seconds away
@@ -180,7 +180,7 @@ func TestWatchCRDs_GoesOnWithoutAList(t *testing.T) {
 		open <- opened{w, a.(k8stesting.WatchActionImpl).ListOptions.ResourceVersion}
 		return true, w, nil
 	})
-	crdWatchPause = 0
+	m.kinds.pause = 0
 	ctx, cancel := context.WithCancel(conn.Context())
 	done := make(chan struct{})
 	go func() {
@@ -218,6 +218,5 @@ func TestWatchCRDs_GoesOnWithoutAList(t *testing.T) {
 	case <-done:
 	}
 	<-done
-	crdWatchPause = 5 * time.Second
 	conn.CloseForTest()
 }
