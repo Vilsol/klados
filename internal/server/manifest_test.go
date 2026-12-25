@@ -394,7 +394,7 @@ func TestManifest_AnotherClusterInItsPlace(t *testing.T) {
 func TestPanels_WaitForTheFirstMessageOnlySoLong(t *testing.T) {
 	server.PanelAsks(t, 50*time.Millisecond)
 	a := newApplier(t)
-	for _, path := range []string{"/ws/podlogs", "/ws/manifest"} {
+	for _, path := range []string{"/ws/podlogs", "/ws/manifest", "/ws/events"} {
 		conn, _, err := websocket.DefaultDialer.Dial(fmt.Sprintf("ws://127.0.0.1:%d%s", a.port, path), nil)
 		testza.AssertNoError(t, err)
 		defer conn.Close()

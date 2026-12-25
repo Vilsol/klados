@@ -95,7 +95,7 @@ type eventsWindow struct {
 func (s *Server) serveEvents(conn *websocket.Conn) {
 	var first panelMessage
 	conn.SetReadLimit(eventsRequestSize)
-	if s.deps.Realtime == nil || conn.ReadJSON(&first) != nil || first.Query == nil {
+	if s.deps.Realtime == nil || asked(conn, &first) != nil || first.Query == nil {
 		return
 	}
 	ctx, end := context.WithCancel(s.closing)

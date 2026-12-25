@@ -5094,6 +5094,21 @@ async function outageChecks(browser) {
       await waitTotal(page, 199);
       await until("live", async () => (await phase(page)) === "live", 60_000);
     });
+
+    await check("the events page keeps what it has while the cluster is gone, says so, and goes on after it", async () => {
+      await go(`/c/${id.flaky}/events`);
+      const count = () => page.getByTestId("events-count").textContent({timeout: 1000});
+      await until("events", async () => /^[1-9]/.test(await count()));
+      const before = await count();
+      const gone = page.getByText("Cluster unreachable");
+      flaky.silence();
+      await until("the outage", async () => (await gone.count()) > 0, 40_000);
+      assert((await count()) === before, `${await count()} during the outage, ${before} before`);
+      assert((await page.locator("[role=grid] [data-row-index]").count()) > 0, "no rows during the outage");
+      flaky.restore();
+      await until("the end of the outage", async () => (await gone.count()) === 0, 60_000);
+      await until("the events", async () => (await count()) === before, 20_000);
+    });
   } finally {
     await page.context().close();
     await server.stop();
