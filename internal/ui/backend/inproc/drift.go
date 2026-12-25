@@ -24,11 +24,21 @@ func (b *Backend) ReadDrift(ctx context.Context, ref realtime.ObjectRef, fn func
 			return out, nil
 		}
 		_, all, _ := yamledit.Drift(obj, true)
-		var errs [3]error
-		out.Applied, errs[0] = yamledit.Encode(applied)
-		out.Now, errs[1] = yamledit.Encode(now)
-		out.All, errs[2] = yamledit.Encode(all)
 		out.Unset = unset
-		return out, errors.Join(errs[:]...)
+		_, bareNow, _ := yamledit.Hide(applied, now)
+		bare, bareAll, hid := yamledit.Hide(applied, all)
+		if hid {
+			out.Values = &backend.Drift{}
+			err = encode(out.Values, applied, now, all)
+		}
+		return out, errors.Join(err, encode(&out, bare, bareNow, bareAll))
 	}, fn)
+}
+
+func encode(d *backend.Drift, applied, now, all map[string]any) error {
+	var errs [3]error
+	d.Applied, errs[0] = yamledit.Encode(applied)
+	d.Now, errs[1] = yamledit.Encode(now)
+	d.All, errs[2] = yamledit.Encode(all)
+	return errors.Join(errs[:]...)
 }
