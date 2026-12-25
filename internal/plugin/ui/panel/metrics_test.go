@@ -364,6 +364,121 @@ func TestChartOfAnotherRange(t *testing.T) {
 	})
 }
 
+// heldBack has the queries over these minutes, and of this usage, wait for a value.
+func (p *prometheus) heldBack(queries ...string) map[string]chan struct{} {
+	held := map[string]chan struct{}{}
+	for _, q := range queries {
+		held[q] = make(chan struct{})
+	}
+	p.script(func(_ context.Context, _ int, q ui.MetricQuery) ([]metrics.TimeSeries, error) {
+		if answer := held[fmt.Sprint(q.Minutes, q.Usage)]; answer != nil {
+			<-answer
+		}
+		return line(float64(q.Minutes)), nil
+	})
+	return held
+}
+
+func (win *window) chooseRange(r string) {
+	win.Update(realtime.PanelHost{Locale: "en", Tabs: map[string]string{"range:1h": r}})
+	time.Sleep(time.Second)
+}
+
+// Who goes back to the range that was only kept has it read again.
+func TestChartOfTheRangeBeforeAfterAll(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t)
+		w.install("test-plugin", map[string]string{"c": chartTab})
+		prom := w.withMetrics()
+		defer w.m.Close()
+		held := prom.heldBack("360", "360cpu")
+		w.put(pod("a"), "u1", phase("Running"))
+		win := w.open(tab("c", "a"))
+		win.chooseRange("1h")
+		win.chooseRange("6h")
+		win.chooseRange("1h")
+		testza.AssertEqual(t, "1h range:1h | Requests: 60 | CPU: 60 | Own: 7", win.lines())
+		close(held["360"])
+		close(held["360cpu"])
+		time.Sleep(time.Second)
+		prom.take()
+		time.Sleep(5 * time.Minute)
+		testza.AssertTrue(t, len(prom.take()) > 10, "it is read again and again")
+		win.Close()
+	})
+}
+
+const twoCharts = `label: C
+blocks:
+  - chart: {range: 1h, series: [{label: Requests, query: requests}, {label: CPU, usage: cpu}]}
+  - chart: {range: 1h, series: [{label: Requests, query: requests}]}
+  - text: "${status.phase}"
+`
+
+// A chart shows one range at a time, also when another one with the same query goes on.
+func TestChartsOfOneQueryAndAnotherRange(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t)
+		w.install("test-plugin", map[string]string{"c": twoCharts})
+		prom := w.withMetrics()
+		defer w.m.Close()
+		held := prom.heldBack("360", "360cpu")
+		w.put(pod("a"), "u1", phase("Running"))
+		win := w.open(tab("c", "a"))
+		win.chooseRange("1h")
+		win.chooseRange("6h")
+		close(held["360"])
+		for _, p := range []string{"Failed", "Running"} {
+			time.Sleep(time.Second)
+			testza.AssertEqual(t, "6h range:1h | Requests: 60 (pending) | CPU: 60 (pending)", win.lines())
+			w.put(pod("a"), "u1", phase(p))
+		}
+		close(held["360cpu"])
+		time.Sleep(time.Second)
+		testza.AssertEqual(t, "6h range:1h | Requests: 360 | CPU: 360", win.lines())
+		win.Close()
+	})
+}
+
+// meanwhile has something happen once while a panel is evaluated.
+type meanwhile struct {
+	*world
+	do func()
+}
+
+func (m *meanwhile) Kinds(id string) ui.Kinds {
+	if do := m.do; do != nil {
+		m.do = nil
+		do()
+	}
+	return m.world.Kinds(id)
+}
+
+// Another range is chosen while the panel of another window is evaluated.
+func TestChartOfAnotherRangeMeanwhile(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t)
+		during := &meanwhile{world: w}
+		w.m.cfg.Clusters = during
+		w.install("test-plugin", map[string]string{"c": twoCharts})
+		prom := w.withMetrics()
+		defer w.m.Close()
+		held := prom.heldBack("360", "360cpu")
+		w.put(pod("a"), "u1", phase("Running"))
+		win, other := w.open(tab("c", "a")), w.open(tab("c", "a"))
+		other.chooseRange("24h")
+		testza.AssertEqual(t, "1h range:1h | Requests: 60 | CPU: 60", win.lines())
+		during.do = func() { win.Update(realtime.PanelHost{Locale: "en", Tabs: map[string]string{"range:1h": "6h"}}) }
+		w.put(pod("a"), "u1", phase("Failed"))
+		time.Sleep(time.Second)
+		testza.AssertEqual(t, "6h range:1h | Requests: 60 (pending) | CPU: 60 (pending)", win.lines())
+		close(held["360"])
+		close(held["360cpu"])
+		win.Close()
+		other.Close()
+	})
+}
+
 func TestUsageIsCollectedWithoutPrometheus(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld(t)
