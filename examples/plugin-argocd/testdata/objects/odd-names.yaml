@@ -1,0 +1,26 @@
+# Whatever an object, a branch or a message may be called.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: 0.team-a.shop-frontend.production.eu-central-1.with-a-name-that-goes-on-for-longer-than-any-column-is-wide
+  namespace: team-a
+  uid: 5b0b1c1e-1111-4c2b-9d5e-000000000007
+  creationTimestamp: "2026-12-20T11:00:00Z"
+spec:
+  project: Team_A.1
+  source: {repoURL: "https://git.example.com/~ada/a%20b/repo.git?x=1&y='2'", path: "apps/shop front/été/${env}", targetRevision: "feature/#12-ünïcode"}
+  destination: {server: https://kubernetes.default.svc, namespace: team-a}
+status:
+  controllerNamespace: argocd
+  sync: {status: OutOfSync, revision: refs/heads/feature/#12-ünïcode}
+  health: {status: Healthy}
+  conditions:
+    - {type: ComparisonError, message: "rpc error: <b>no</b> `such` ${path}\nline two \"quoted\" 'and' \\n back\\slash \u05e9\u05dc\u05d5\u05dd", lastTransitionTime: "2026-12-20T11:32:00Z"}
+  resources:
+    - {group: rbac.authorization.k8s.io, version: v1, kind: ClusterRole, name: "system:aggregate-to-view:0.odd", status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: ClusterRoleBinding, name: "team-a:ops@example.com", status: OutOfSync}
+    - {group: networking.k8s.io, version: v1, kind: Ingress, namespace: team-a, name: www.example.com, status: Synced, health: {status: Healthy}}
+    - {group: extensions, version: v1beta1, kind: Ingress, namespace: team-a, name: www.example.com, status: OutOfSync, requiresPruning: true}
+    - {version: v1, kind: ConfigMap, namespace: team-b, name: 1.2.3, status: Synced}
+  history:
+    - {id: 3, revision: "feature/#12-ünïcode", deployedAt: "2026-12-20T11:30:00Z", initiatedBy: {username: "ada <ada@example.com>"}}

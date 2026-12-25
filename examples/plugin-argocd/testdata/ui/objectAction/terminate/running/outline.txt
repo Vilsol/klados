@@ -1,0 +1,2 @@
+objectAction
+  button "Terminate": patch, asks Terminate the sync of search?

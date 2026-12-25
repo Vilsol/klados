@@ -81,8 +81,8 @@ func (c *checkedAction) write(ctx context.Context, s *PluginService, id string, 
 			return nil, err
 		}
 		var sub []string
-		if e.Patch.Subresource != "" {
-			sub = []string{e.Patch.Subresource}
+		if name := e.Patch.Subresource; name != "" && !(name == "status" && c.current["status"] != nil && statusInObject(ctx, conn, c.kind())) {
+			sub = []string{name}
 		}
 		out, err = objects.Patch(ctx, t.Name, kind, b, metav1.PatchOptions{DryRun: dryRun, FieldManager: manager}, sub...)
 	default:
@@ -113,6 +113,25 @@ func (c *checkedAction) write(ctx context.Context, s *PluginService, id string, 
 		return nil, err
 	}
 	return out.Object, nil
+}
+
+// statusInObject tells whether the cluster has a kind without a status subresource,
+// as Argo CD's Applications are: then its status is a field as any other, and only
+// written with the object.
+func statusInObject(ctx context.Context, conn *cluster.Connection, gvr schema.GroupVersionResource) bool {
+	path := "/apis/" + gvr.Group + "/" + gvr.Version
+	if gvr.Group == "" {
+		path = "/api/" + gvr.Version
+	}
+	var served metav1.APIResourceList
+	body, err := conn.Clientset.Discovery().RESTClient().Get().AbsPath(path).DoRaw(ctx)
+	if err != nil || json.Unmarshal(body, &served) != nil {
+		return false
+	}
+	has := func(name string) bool {
+		return slices.ContainsFunc(served.APIResources, func(r metav1.APIResource) bool { return r.Name == name })
+	}
+	return has(gvr.Resource) && !has(gvr.Resource+"/status")
 }
 
 // heldPatch is the patch with what it must find: the UID that the user saw, and
@@ -218,7 +237,7 @@ func patchLimits(c *checkedAction) error {
 			return err
 		}
 		for _, path := range paths {
-			if !patchable(p.Subresource, path) {
+			if !ui.Patchable(p.Subresource, path) {
 				return refusal(RefusedPermission, "a plugin's action may not change %s%s", pathName(path), map[string]string{"": "", "status": " through the status", "scale": " through the scale"}[p.Subresource])
 			}
 		}
@@ -323,29 +342,6 @@ func writesBlank(gvr, kind string, body any) bool {
 		top := append(pointer(path), "")[0]
 		return slices.Contains(fields, top) && empty(m["value"])
 	})
-}
-
-// patchable: a plugin writes labels, annotations and what the kind is about.
-// The rest of the metadata decides who owns an object and whether it can be
-// deleted, and a status is only changed by an action that says so.
-func patchable(subresource string, path []string) bool {
-	top := ""
-	if len(path) > 0 {
-		top = path[0]
-	}
-	switch subresource {
-	case "status":
-		return top == "status"
-	case "scale":
-		return slices.Equal(path, []string{"spec", "replicas"})
-	}
-	switch top {
-	case "", "status", "apiVersion", "kind":
-		return false
-	case "metadata":
-		return len(path) > 1 && (path[1] == "labels" || path[1] == "annotations" && (len(path) == 2 || path[2] != lastApplied))
-	}
-	return true
 }
 
 // patchPaths lists what a patch's body changes, and what it reads: what an

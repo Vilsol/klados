@@ -8,6 +8,8 @@ import (
 	"io/fs"
 	"maps"
 	"path"
+	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -66,6 +68,8 @@ type Inputs struct {
 	Tables map[string]Table `json:"tables"`
 	// Tabs are the chosen tabs, by the key of their block.
 	Tabs map[string]string `json:"tabs"`
+	// Tab is a tab to open by its id alone, in the first tabs block that has it.
+	Tab string `json:"tab"`
 	// Forms are what the user has put into the forms, by id; "" is a dialog's.
 	Forms map[string]struct {
 		Rev    uint32         `json:"rev"`
@@ -163,7 +167,7 @@ func (p *Plugin) inputs(dir string) (in Inputs, err error) {
 	} else if err != nil {
 		return in, err
 	}
-	if err := k8syaml.UnmarshalStrict(src, &in); err != nil {
+	if err := strictly(src, &in); err != nil {
 		return in, fmt.Errorf("%s: %w", path.Join(dir, inputsFile), err)
 	}
 	if in.Object == "" {
@@ -172,6 +176,28 @@ func (p *Plugin) inputs(dir string) (in Inputs, err error) {
 		}
 	}
 	return in, nil
+}
+
+var unknownField = regexp.MustCompile(`unknown field "[^"]+"`)
+
+// strictly reads the YAML of a case into v, a pointer to a struct, and says of a
+// field that is not there which there are.
+func strictly(src []byte, v any) error {
+	err := k8syaml.UnmarshalStrict(src, v)
+	if err == nil {
+		return nil
+	}
+	m := unknownField.FindString(err.Error())
+	if m == "" {
+		return err
+	}
+	var takes []string
+	for f := range reflect.TypeOf(v).Elem().Fields() {
+		if name, _, _ := strings.Cut(f.Tag.Get("json"), ","); name != "" {
+			takes = append(takes, name)
+		}
+	}
+	return fmt.Errorf("%s; the fields are %s, and docs/plugin-ui/test-cases.md has what is in them", m, strings.Join(takes, ", "))
 }
 
 // Panel is a template evaluated for the inputs of a case, or for an object.
@@ -252,8 +278,64 @@ func (p *Plugin) panel(ctx context.Context, t *ui.Template, objects []map[string
 	if in.state != "" {
 		panel.force(ctx, in.state)
 	}
-	panel.Result = w.evaluate(ctx, t, in.Dialog, b, ui.ManifestPermissions(p.Manifest), in.state == "loading")
+	evaluate := func() {
+		panel.Result = w.evaluate(ctx, t, in.Dialog, b, ui.ManifestPermissions(p.Manifest), in.state == "loading")
+	}
+	evaluate()
+	if in.Tab != "" {
+		block, ids := tabsWith(panel.JSON, in.Tab)
+		if block == "" {
+			panel.Close()
+			return nil, &LacksError{Template: templateName(t), What: "tab", ID: in.Tab, Has: ids}
+		}
+		b.Tabs = maps.Clone(b.Tabs)
+		if b.Tabs == nil {
+			b.Tabs = map[string]string{}
+		}
+		b.Tabs[block] = in.Tab
+		evaluate()
+	}
 	return panel, nil
+}
+
+// LacksError: a template has no tab or dialog of that id where it was looked for.
+type LacksError struct {
+	Template, What, ID string
+	Has                []string
+}
+
+func (e *LacksError) Error() string {
+	return fmt.Sprintf("%s has no %s %s; it has %s", e.Template, e.What, e.ID, orElse(strings.Join(e.Has, ", "), "none"))
+}
+
+// tabsWith is the key of the first tabs block of a model with the tab id, or "" and
+// the ids of all tabs that it shows.
+func tabsWith(model []byte, id string) (block string, ids []string) {
+	var walk func(v any)
+	walk = func(v any) {
+		switch v := v.(type) {
+		case node:
+			if str(v, "t") == "tabs" {
+				for _, tab := range nodes(v, "tabs") {
+					if ids = append(ids, str(tab, "id")); str(tab, "id") == id && block == "" {
+						block = str(v, "k")
+					}
+				}
+			}
+			for _, key := range slices.Sorted(maps.Keys(v)) {
+				walk(v[key])
+			}
+		case []any:
+			for _, i := range v {
+				walk(i)
+			}
+		}
+	}
+	var m node
+	if json.Unmarshal(model, &m) == nil {
+		walk(m)
+	}
+	return block, ids
 }
 
 func (p *Plugin) objects(dir, file string) ([]map[string]any, error) {
@@ -271,7 +353,7 @@ func (p *Plugin) objects(dir, file string) ([]map[string]any, error) {
 // bindings are what in says, without what the world has to answer.
 func (p *Plugin) bindings(t *ui.Template, in Inputs, about map[string]any) (*ui.Bindings, error) {
 	if in.Dialog != "" && obj(t.Raw, "dialogs")[in.Dialog] == nil {
-		return nil, fmt.Errorf("%s has no dialog %s", templateName(t), in.Dialog)
+		return nil, &LacksError{Template: templateName(t), What: "dialog", ID: in.Dialog, Has: slices.Sorted(maps.Keys(obj(t.Raw, "dialogs")))}
 	}
 	b := &ui.Bindings{Tabs: in.Tabs, Missing: in.Missing}
 	b.Params, _ = whole(in.Params).(map[string]any)

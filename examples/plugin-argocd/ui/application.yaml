@@ -1,0 +1,236 @@
+# All of this is in the Application itself: Argo CD writes down there what it manages
+# and how that is. The difference to the source is not, and the health of the single
+# objects only if Argo CD is told to keep it (controller.resource.health.persist).
+schema: ui/1.1
+slot: detailTab
+id: application
+label: Argo CD
+icon: git-branch
+gvr: argoproj.io.v1alpha1.applications
+order: 150
+let:
+  sync: "status.?sync.status.orValue('') == '' ? 'Unknown' : status.sync.status"
+  health: "status.?health.status.orValue('') == '' ? 'Unknown' : status.health.status"
+  tones: "{'Healthy': 'ok', 'Progressing': 'info', 'Degraded': 'error', 'Missing': 'warn'}"
+  phase: "status.?operationState.phase.orValue('')"
+  running: "has(self.operation) || let.phase in ['Running', 'Terminating']"
+  cluster: "spec.?destination.server.orValue('') == 'https://kubernetes.default.svc' ? 'in-cluster' : spec.?destination.name.orValue(spec.?destination.server.orValue(''))"
+  # An object of another cluster cannot be opened from here, and one of the same name
+  # may well be on this one.
+  here: "let.cluster == 'in-cluster'"
+  sources: >-
+    has(spec.sources) ? spec.sources
+    : has(spec.source) ? [spec.source]
+    : has(spec.sourceHydrator) ? [{'repoURL': spec.sourceHydrator.drySource.repoURL, 'path': spec.sourceHydrator.syncSource.path, 'targetRevision': spec.sourceHydrator.syncSource.targetBranch}]
+    : []
+  revisions: "status.?sync.revisions.orValue([status.?sync.revision.orValue('')])"
+  resources: "status.?resources.orValue([])"
+  shown: >-
+    input.?trouble.orValue(false)
+    ? let.resources.filter(r, !(r.?status.orValue('') in ['', 'Synced']) || !(r.?health.status.orValue('') in ['', 'Healthy', 'Suspended']))
+    : let.resources
+  kinds: "let.shown.groupBy(r, r.?kind.orValue('') + '.' + r.?group.orValue(''))"
+  outOfSync: "let.shown.filter(r, r.?status.orValue('') == 'OutOfSync').countBy(r, r.kind + '.' + r.?group.orValue(''))"
+  degraded: "let.shown.filter(r, r.?health.status.orValue('') == 'Degraded').countBy(r, r.kind + '.' + r.?group.orValue(''))"
+  errors: "status.?conditions.orValue([]).filter(c, c.type.endsWith('Error') && !(c.type == 'SyncError' && let.phase in ['Failed', 'Error']))"
+dialogs:
+  sync:
+    title: "Sync ${metadata.name}"
+    form:
+      id: sync
+      inputs:
+        - id: revision
+          label: Revision
+          type: text
+          placeholder: "${spec.?source.targetRevision.orValue('HEAD')}"
+          help: A branch, a tag or a commit. Without one it is that of the application.
+          when: "!has(spec.sources)"
+        - {id: prune, label: Prune, type: toggle, help: Deletes what is not in the source any more}
+        - {id: dryRun, label: Dry run, type: toggle, help: Only says what would happen}
+        - {id: force, label: Force, type: toggle, help: "Deletes and creates again what cannot be changed in place"}
+    submit:
+      label: Sync
+      patch:
+        body: >-
+          {'operation': {'initiatedBy': {'username': 'klados'},
+           'sync': {'revision': input.?revision.orValue(''), 'prune': input.prune, 'dryRun': input.dryRun,
+                    'syncStrategy': {'hook': {'force': input.force}},
+                    'syncOptions': spec.?syncPolicy.syncOptions.orValue([])}}}
+      disabledWhen: let.running
+      disabledReason: An operation is running
+      onSuccess: {toast: "Asked Argo CD to sync ${metadata.name}"}
+blocks:
+  - when: "has(metadata.deletionTimestamp)"
+    callout:
+      tone: warn
+      title: Being deleted
+      body: "${'resources-finalizer.argocd.argoproj.io' in metadata.?finalizers.orValue([]) ? 'Argo CD deletes ' + plural(size(let.resources), 'object') + ' first.' : 'What it manages stays.'}"
+  - when: "let.phase in ['Failed', 'Error']"
+    callout:
+      tone: error
+      title: The last sync failed
+      body: "${status.operationState.?message.orValue('')}"
+  - repeat: let.errors
+    as: problem
+    max: 3
+    blocks:
+      - callout: {tone: error, title: "${problem.type}", body: "${problem.?message.orValue('')}"}
+  - fields:
+      layout: inline
+      items:
+        - {label: Sync, value: {badge: let.sync}}
+        - label: Health
+          value:
+            badge: let.health
+            tone: "let.tones[?let.health].orValue('neutral')"
+            tooltip: "status.?health.message.orValue('')"
+        - label: Project
+          value: {ref: "{'gvr': 'argoproj.io.v1alpha1.appprojects', 'namespace': status.?controllerNamespace.orValue(metadata.namespace), 'name': spec.?project.orValue('') == '' ? 'default' : spec.project}"}
+        - {label: Cluster, value: {text: let.cluster}}
+        - {label: Namespace, value: {text: "spec.?destination.namespace.orValue('')"}}
+        - label: Syncs by itself
+          value:
+            text: >-
+              !has(spec.syncPolicy) || !has(spec.syncPolicy.automated) || !spec.syncPolicy.automated.?enabled.orValue(true) ? 'No'
+              : 'Yes' + (spec.syncPolicy.automated.?prune.orValue(false) ? ', prunes' : '') + (spec.syncPolicy.automated.?selfHeal.orValue(false) ? ', undoes changes made here' : '')
+        - {label: Compared, value: {time: "status.?reconciledAt.orValue('')", empty: never}}
+  - actions:
+      - {label: Sync with options, icon: refresh-cw, dialog: sync, disabledWhen: let.running, disabledReason: An operation is running}
+      - label: Refresh past the cache
+        icon: rotate-ccw
+        patch: {body: "{'metadata': {'annotations': {'argocd.argoproj.io/refresh': 'hard'}}}"}
+        onSuccess: {toast: "Asked Argo CD to render ${metadata.name} anew"}
+  - when: "has(status.operationState)"
+    section:
+      title: Last sync
+      collapsible: true
+      collapsed: "let.phase == 'Succeeded'"
+      blocks:
+        - fields:
+            layout: inline
+            items:
+              - {label: State, value: {badge: let.phase, tone: "let.phase == 'Running' ? 'info' : toneOf(let.phase)"}}
+              - {label: Started, value: {time: "status.operationState.?startedAt.orValue('')"}}
+              - label: Took
+                when: "has(status.operationState.finishedAt)"
+                value: {duration: "t(status.operationState.finishedAt) - t(status.operationState.startedAt)"}
+              - label: Running for
+                when: "let.phase in ['Running', 'Terminating']"
+                value: {since: "status.operationState.?startedAt.orValue('')"}
+              - label: By
+                value: {text: "status.operationState.?operation.initiatedBy.automated.orValue(false) ? 'Argo CD itself' : status.operationState.?operation.initiatedBy.username.orValue('')"}
+              - {label: Retries, when: "status.operationState.?retryCount.orValue(0) > 0", value: {number: status.operationState.retryCount}}
+        - when: "status.operationState.?message.orValue('') != '' && !(let.phase in ['Failed', 'Error'])"
+          text: "${status.operationState.message}"
+        - table:
+            title: "What it did (${total})"
+            rows: "status.operationState.?syncResult.resources.orValue([]).sortBy(r, r.?status.orValue('') == 'SyncFailed' || r.?hookPhase.orValue('') in ['Failed', 'Error'] ? 0 : 1)"
+            max: 20
+            empty: Nothing was applied
+            columns:
+              - {label: Kind, value: {text: row.kind}}
+              - {label: Name, value: {ref: "let.here ? {'group': row.?group.orValue(''), 'kind': row.kind, 'namespace': row.?namespace.orValue(''), 'name': row.name} : {}", empty: "${row.name}"}}
+              - label: Result
+                value:
+                  badge: "row.?status.orValue(row.?hookPhase.orValue(''))"
+                  tone: "row.?status.orValue('') == 'SyncFailed' || row.?hookPhase.orValue('') in ['Failed', 'Error'] ? 'error' : row.?status.orValue('') == 'PruneSkipped' ? 'warn' : row.?status.orValue('') == '' && row.?hookPhase.orValue('') == 'Running' ? 'info' : 'ok'"
+              - {label: Phase, value: {text: "row.?hookType.orValue(row.?syncPhase.orValue(''))"}}
+              - {label: Message, value: {text: "row.?message.orValue('')", maxLines: 0}}
+  - tabs:
+      - id: resources
+        label: Resources
+        badge: {number: size(let.resources)}
+        blocks:
+          - form:
+              id: filter
+              live: true
+              inputs:
+                - {id: trouble, label: Only what is out of sync or not healthy, type: toggle}
+          - when: "!let.here && let.cluster != '' && size(let.resources) > 0"
+            text: "These are on the cluster ${let.cluster}: open them there."
+          - when: "status.?resourceHealthSource.orValue('') == 'appTree'"
+            text: This Argo CD keeps the health of the single objects to itself.
+          - tree:
+              roots: >-
+                let.kinds.map(k, {
+                  'title': let.kinds[k][0].?kind.orValue('?') + ' (' + string(size(let.kinds[k])) + ')', 'items': let.kinds[k],
+                  'status': k in let.outOfSync ? 'OutOfSync' : '', 'health': {'status': k in let.degraded ? 'Degraded' : ''}}).sortBy(g, (g.status + g.health.status == '' ? '1' : '0') + g.title)
+              # OutOfSync comes before Synced, and Degraded before Healthy.
+              children: "item.?items.orValue([]).sortBy(r, r.?status.orValue('') + r.?health.status.orValue(''))"
+              node:
+                label: "${item.?title.orValue((item.?namespace.orValue('') in ['', spec.?destination.namespace.orValue('')] ? '' : item.namespace + '/') + item.?name.orValue('?'))}"
+                value: {badge: "item.?status.orValue('')", when: "item.?status.orValue('') != ''"}
+                accessories:
+                  - {badge: "item.?health.status.orValue('')", tone: "let.tones[?item.?health.status.orValue('')].orValue('neutral')", tooltip: "item.?health.message.orValue('')"}
+                  - {badge: "'to be pruned'", tone: warn, when: "item.?requiresPruning.orValue(false)"}
+                ref: "let.here && has(item.name) && has(item.kind) ? {'group': item.?group.orValue(''), 'kind': item.kind, 'namespace': item.?namespace.orValue(''), 'name': item.name} : {}"
+              expandDepth: 2
+              maxNodes: 2000
+              empty: "${input.trouble ? 'All is in sync and healthy' : 'Argo CD has not said yet what it manages'}"
+      - id: list
+        label: As a list
+        when: size(let.resources) > 20
+        blocks:
+          - table:
+              rows: let.resources
+              paged: true
+              rowKey: "row.?group.orValue('') + '/' + row.?kind.orValue('') + '/' + row.?namespace.orValue('') + '/' + row.?name.orValue('')"
+              columns:
+                - {label: Kind, value: {text: "row.?kind.orValue('')"}}
+                - {label: Namespace, value: {text: "row.?namespace.orValue('')"}}
+                - {label: Name, value: {ref: "let.here && has(row.name) && has(row.kind) ? {'group': row.?group.orValue(''), 'kind': row.kind, 'namespace': row.?namespace.orValue(''), 'name': row.name} : {}", empty: "${row.?name.orValue('')}"}}
+                - {label: Sync, value: {badge: "row.?status.orValue('')"}}
+                - label: Health
+                  value:
+                    badge: "row.?health.status.orValue('')"
+                    tone: "let.tones[?row.?health.status.orValue('')].orValue('neutral')"
+                    tooltip: "row.?health.message.orValue('')"
+      - id: history
+        label: History
+        badge: {number: "size(status.?history.orValue([]))"}
+        blocks:
+          - timeline:
+              items: "status.?history.orValue([])"
+              item:
+                time: "item.?deployedAt.orValue('')"
+                title: "${(item.?revisions.orValue([]).size() > 0 ? item.revisions : [item.?revision.orValue('')]).map(r, r.matches('^[0-9a-f]{40}$') ? r.substring(0, 7) : r).join(', ')}"
+                body: "#${item.id}, by ${item.?initiatedBy.automated.orValue(false) ? 'Argo CD itself' : item.?initiatedBy.username.orValue('nobody known')}"
+      - id: sources
+        label: Sources
+        badge: {number: size(let.sources)}
+        blocks:
+          - repeat: let.sources
+            as: source
+            empty: It has no source
+            blocks:
+              - card:
+                  title: "${source.?chart.orValue(source.?path.orValue(source.?ref.orValue('Source')))}"
+                  blocks:
+                    - fields:
+                        items:
+                          - {label: Repository, when: "source.repoURL.startsWith('http')", value: {link: source.repoURL}}
+                          - {label: Repository, when: "!source.repoURL.startsWith('http')", value: {text: source.repoURL}}
+                          - {label: Path, when: has(source.path), value: {text: source.path, mono: true}}
+                          - {label: Chart, when: has(source.chart), value: {text: source.chart}}
+                          - {label: Named, when: has(source.ref), value: {text: "'$' + source.ref", mono: true}}
+                          - {label: Wanted, value: {text: "source.?targetRevision.orValue('HEAD')", mono: true}}
+                          - {label: Found, value: {text: "let.revisions[?index].orValue('')", mono: true}}
+                    - when: "has(source.helm) || has(source.kustomize) || has(source.directory) || has(source.plugin)"
+                      code: "source.transformMapEntry(k, v, k in ['helm', 'kustomize', 'directory', 'plugin'], {k: v})"
+                      title: Parameters
+      - id: conditions
+        label: Conditions
+        when: "size(status.?conditions.orValue([])) > 0"
+        badge: {number: "size(status.conditions)", tone: warn}
+        blocks:
+          # Those of Argo CD have no status: what is there is a problem.
+          - table:
+              rows: status.conditions
+              columns:
+                - {label: Type, value: {badge: row.type, tone: "row.type.endsWith('Error') ? 'error' : 'warn'"}}
+                - {label: Message, value: {text: "row.?message.orValue('')", maxLines: 0}}
+                - {label: Since, value: {time: "row.?lastTransitionTime.orValue('')"}}
+      - id: events
+        label: Events
+        blocks:
+          - events: {}

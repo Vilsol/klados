@@ -1,0 +1,5 @@
+schema: ui/1.0
+slot: sidebarEntry
+id: applications
+order: 20
+entry: {category: Argo CD, label: Applications, icon: layers, to: {gvr: argoproj.io.v1alpha1.applications}}

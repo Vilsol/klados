@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -29,6 +30,7 @@ type previewFlags struct {
 	templates, objects    []string
 	data                  map[string]string
 	settings, state, view string
+	tab, dialog           string
 	readOnly, noWasm      bool
 	logs, asJSON          bool
 	serve                 string
@@ -44,7 +46,8 @@ settings: over its own test cases (klados plugin test), over the objects of file
 (--object), or over those of a synthetic cluster (--fake-cluster pods=50).
 
 Without --serve it prints what a user would be told, what each action would do and
-every expression that failed; with --json also the models. With --serve it draws
+every expression that failed; with --json also the models. Of tabs that is the first
+one: --tab opens another, --dialog a dialog. With --serve it draws
 them in the browser with the renderer of the app, in every state, narrow and wide,
 dark and light, and again whenever a file changes. No action does anything.
 
@@ -73,6 +76,8 @@ built.`,
 	cmd.Flags().Lookup("serve").NoOptDefVal = "127.0.0.1:5181"
 	cmd.Flags().StringSliceVar(&f.templates, "template", nil, "only this template, as detailTab/pod (several with commas)")
 	cmd.Flags().StringVar(&f.view, "for", "", `only this case or object, as "case running" or "Pod default/web"`)
+	cmd.Flags().StringVar(&f.tab, "tab", "", "with this tab open, by its id")
+	cmd.Flags().StringVar(&f.dialog, "dialog", "", "this dialog of the templates that have it, by its id")
 	cmd.Flags().StringSliceVar(&f.objects, "object", nil, "files with the objects of the cluster, YAML or JSON")
 	cmd.Flags().StringToStringVar(&f.data, "data", nil, "the result of a data source: name=file")
 	cmd.Flags().StringVar(&f.settings, "settings", "", "a file with the plugin's settings")
@@ -164,6 +169,7 @@ func printPreview(ctx context.Context, out io.Writer, v *author.Preview, f previ
 		return unreadable{err}
 	}
 	prints := []*author.Print{}
+	var lacks *author.LacksError
 	for _, t := range templates {
 		if len(f.templates) > 0 && !slices.Contains(f.templates, t.Template) {
 			continue
@@ -172,16 +178,23 @@ func printPreview(ctx context.Context, out io.Writer, v *author.Preview, f previ
 			if f.view != "" && f.view != subject {
 				continue
 			}
-			look := author.Look{Template: t.Template, Subject: subject, State: f.state}
+			look := author.Look{Template: t.Template, Subject: subject, State: f.state, Tab: f.tab, Dialog: f.dialog}
 			err := v.With(ctx, look, func(p *author.Panel) error {
 				print, err := p.Print(ctx, look)
 				prints = append(prints, print)
 				return err
 			})
+			// Some other template may have the tab or the dialog.
+			if errors.As(err, &lacks) {
+				continue
+			}
 			if err != nil {
 				return fmt.Errorf("%s for %s: %w", t.Template, subject, err)
 			}
 		}
+	}
+	if len(prints) == 0 && lacks != nil {
+		return unreadable{lacks}
 	}
 	if len(prints) == 0 {
 		return unreadable{errors.New("there is nothing to show: name a template that loaded (klados plugin check), and give objects of its kind with --object or --fake-cluster, or write a case (klados plugin test --help)")}
@@ -198,16 +211,19 @@ func printPreview(ctx context.Context, out io.Writer, v *author.Preview, f previ
 		for _, a := range p.Actions {
 			printAction(w, a)
 		}
-		for _, d := range p.Failed {
+		for _, d := range author.Causes(p.Failed) {
 			fmt.Fprintf(w, "failed: %s:%d:%d: %s: %s\n", d.File, d.Line, d.Column, d.Expr, d.Message)
 		}
 	}
 	return nil
 }
 
+// doing are the kinds of actions that are no verbs.
+var doing = map[string]string{"dialog": "open a dialog", "external": "open an address", "openPanel": "open a panel for", "command": "run a command for", "saveSettings": "save the settings"}
+
 // printAction says in a line what an action would do.
 func printAction(w io.Writer, a author.Action) {
-	fmt.Fprintf(w, "%q would %s", a.Label, a.Kind)
+	fmt.Fprintf(w, "%q would %s", a.Label, cmp.Or(doing[a.Kind], a.Kind))
 	if a.Target != nil {
 		fmt.Fprintf(w, " %s %s", a.Target.Kind, strings.TrimPrefix(a.Target.Namespace+"/"+a.Target.Name, "/"))
 	}

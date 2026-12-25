@@ -1,0 +1,18 @@
+- effect:
+    patch:
+      body:
+        metadata:
+          annotations:
+            argocd.argoproj.io/refresh: normal
+      type: merge
+  key: action:refresh
+  kind: patch
+  label: Refresh
+  mutates: true
+  onSuccess:
+    toast: Asked Argo CD to compare search with its source again
+  target:
+    gvr: argoproj.io.v1alpha1.applications
+    kind: Application
+    name: search
+    namespace: argocd

@@ -356,6 +356,38 @@ blocks:
 	eq(t, "<a> of 5", text())
 }
 
+// The let of a template is evaluated for its dialogs as well: a live form of the
+// panel is there as it is at first, and is no part of what the dialog submits.
+func TestForm_LiveOnesOfThePanelInADialog(t *testing.T) {
+	tmpl := resolveTemplate(t, `let:
+  shown: "spec.kinds.filter(k, k.contains(input.search))"
+dialogs:
+  scale:
+    title: "Of ${size(let.shown)}"
+    form: {id: s, inputs: [{id: num, label: Number, type: number, default: size(let.shown)}]}
+    submit: {label: Go, patch: {body: "{'spec': {'n': input.num}}"}}
+  look:
+    title: Look
+    blocks:
+      - form: {id: own, live: true, inputs: [{id: more, label: More, type: text, default: "'c'"}]}
+      - text: "${let.shown.join(', ')}, ${input.more}"
+blocks:
+  - form: {id: f, live: true, inputs: [{id: search, label: Search, type: text, default: "'a'"}]}
+`)
+	in := podInputs(map[string]any{"kinds": []any{"a", "ab", "b"}})
+	in.Input = map[string]any{"num": int64(5), "search": "b"}
+	scale := EvaluateDialog(context.Background(), tmpl, "scale", in)
+	testza.AssertEqual(t, 0, len(scale.Diagnostics))
+	eq(t, "Of 2", scale.Model.Dialog.Title)
+	a, err := ResolveAction(context.Background(), tmpl, "scale", in, "dialog:scale:submit:go", nil)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, map[string]any{"num": int64(5)}, a.Effect.Input)
+	in.Input = nil
+	look := EvaluateDialog(context.Background(), tmpl, "look", in)
+	testza.AssertEqual(t, 0, len(look.Diagnostics))
+	eq(t, "a, ab, c", look.Model.Dialog.Blocks[1].Text)
+}
+
 func TestForm_TwoOfOneIDAreRefused(t *testing.T) {
 	tmpl := resolveTemplate(t, `blocks:
   - repeat: spec.kinds

@@ -1,0 +1,22 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata: {name: team-shop, namespace: argocd, uid: 5b0b1c1e-1111-4c2b-9d5e-000000000101, creationTimestamp: "2026-09-01T08:00:00Z"}
+spec:
+  description: All that the shop team runs
+  sourceRepos: ["https://git.example.com/team-shop/*", registry.example.com/charts, "!https://git.example.com/team-shop/old.git"]
+  destinations:
+    - {server: https://kubernetes.default.svc, namespace: shop}
+    - {name: edge-*, namespace: "shop-*"}
+  clusterResourceWhitelist: [{group: "", kind: Namespace}]
+  namespaceResourceBlacklist: [{group: "", kind: ResourceQuota}, {group: networking.k8s.io, kind: NetworkPolicy}]
+  roles:
+    - name: deployer
+      description: Used by the pipeline
+      groups: [shop-developers]
+      policies:
+        - p, proj:team-shop:deployer, applications, sync, team-shop/*, allow
+        - p, proj:team-shop:deployer, applications, get, team-shop/*, allow
+      jwtTokens: [{iat: 1756713600}]
+  syncWindows:
+    - {kind: allow, schedule: "0 8 * * 1-5", duration: 10h, applications: ["*"], manualSync: true, timeZone: Europe/Riga}
+    - {kind: deny, schedule: "0 0 24 12 *", duration: 72h, namespaces: [shop], clusters: [in-cluster]}

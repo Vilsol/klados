@@ -836,11 +836,11 @@ func (w *tw) dataRefs(list *node, path []string) {
 
 // targetVerbs requires the verb of a patch or delete on its target's kind.
 func (w *tw) targetVerbs(n *node, path []string, sc scope, kind, parentOwner, key string) {
-	what := "a " + kind + " action"
+	what, action := "a "+kind+" action", path
 	needs := func(at *node, path []string, gvr string) {
 		w.needVerbs(at, path, gvr, what, kind)
 		if kind == "patch" && gvr != "" && gvr != "*" {
-			w.patches(n, gvr)
+			w.patches(n, action, gvr)
 		}
 	}
 	if t := n.get("target"); t != nil {
@@ -941,6 +941,14 @@ var slotValueKinds = map[string][]string{
 	"statusBar":    {"text", "badge", "number", "icon", "time"},
 	"headerWidget": {"text", "badge", "number", "icon", "time"},
 	"sidebarEntry": {"number", "badge"},
+}
+
+// SlotTakes names the blocks or the values that a slot is limited to, if it is.
+func SlotTakes(slot string) (kinds []string, of string) {
+	if kinds := slotBlockKinds[slot]; kinds != nil {
+		return kinds, "blocks"
+	}
+	return slotValueKinds[slot], "values"
 }
 
 func (w *tw) slotValue(elem string, n *node, path []string) {

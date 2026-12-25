@@ -26,8 +26,9 @@ func newPluginTestCmd() *cobra.Command {
 		Short: "Run the test cases beside a plugin",
 		Long: `Run the test cases beside a plugin, without a cluster and without klados' settings.
 
-A case is a folder with an inputs.yaml, which says what is read, and with what is
-expected:
+A case is a folder with an inputs.yaml, which says what is read (object: a file, objects:
+the others of the cluster, tab: the one that is open, …; docs/plugin-ui/test-cases.md
+has all of it), and with what is expected:
 
   testdata/ui/<slot>/<id>/<case>/     a template: outline.txt (what the user is
                                       told), actions.yaml (what each action would
@@ -122,7 +123,7 @@ func printOutcomes(w io.Writer, dir string, outcomes []author.Outcome) {
 		if o.Problem != "" {
 			fmt.Fprintln(w, "     "+strings.ReplaceAll(o.Problem, "\n", "\n     "))
 		}
-		for _, d := range o.Failed {
+		for _, d := range author.Causes(o.Failed) {
 			fmt.Fprintf(w, "     an expression failed: %s:%d:%d: %s: %s\n", filepath.Join(dir, d.File), d.Line, d.Column, d.Expr, d.Message)
 		}
 	}

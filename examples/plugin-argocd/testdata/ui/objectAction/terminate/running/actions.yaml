@@ -1,0 +1,19 @@
+- effect:
+    patch:
+      body:
+        status:
+          operationState:
+            phase: Terminating
+      subresource: status
+      type: merge
+  key: action:terminate
+  kind: patch
+  label: Terminate
+  mutates: true
+  onSuccess:
+    toast: Asked Argo CD to stop the sync of search
+  target:
+    gvr: argoproj.io.v1alpha1.applications
+    kind: Application
+    name: search
+    namespace: argocd

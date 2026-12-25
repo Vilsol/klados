@@ -1,0 +1,2 @@
+listColumn "Destinations"
+  value: [https://kubernetes.default.svc / shop] [edge-* / shop-*]

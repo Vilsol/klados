@@ -1,0 +1,2 @@
+listColumn "Repositories"
+  value: 3 {https://git.example.com/team-shop/*, registry.example.com/charts, !https://git.example.com/team-shop/old.git}

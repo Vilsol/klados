@@ -1,0 +1,27 @@
+detailTab "Argo CD"
+  callout "Being deleted": warn, Argo CD deletes 1 object first.
+  field "Sync": OutOfSync (warn)
+  field "Health": Progressing (info)
+  field "Project": team-shop
+  field "Cluster": in-cluster
+  field "Namespace": search
+  field "Syncs by itself": No
+  field "Compared": never
+  button "Sync with options": dialog, disabled An operation is running
+  button "Refresh past the cache": patch
+  section "Last sync"
+    field "State": Running (info)
+    field "Started": 2026-12-20T11:59:00Z
+    field "Running for": 2026-12-20T11:59:00Z
+    field "By": ada
+    text: waiting for completion of hook batch/Job/search-migrate
+    table "What it did (1)": Kind | Name | Result | Phase | Message
+      row: Job | search-migrate | Running (info) | PreSync | job.batch/search-migrate created
+  tab "Resources": 1, open
+    form "filter"
+      input "Only what is out of sync or not healthy": toggle
+    node "Deployment (1)": OutOfSync (warn)
+      node "search": OutOfSync (warn), Progressing (info)
+  tab "History": 0
+  tab "Sources": 1
+  tab "Events"

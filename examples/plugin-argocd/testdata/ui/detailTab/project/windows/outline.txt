@@ -1,0 +1,12 @@
+detailTab "Argo CD"
+  text: All that the shop team runs
+  field "Applications": 3
+  field "Out of sync": 2, warn
+  field "Degraded": 1, error
+  tab "Applications": 3
+  tab "What it allows"
+  tab "Sync windows": 2, open
+    table: Kind | Schedule | Lasts | Time zone | For | By hand
+      row: allow (ok) | 0 8 * * 1-5 | 10h | Europe/Riga | * | allowed
+      row: deny (error) | 0 0 24 12 * | 3d | UTC | shop, in-cluster | not allowed
+  tab "Roles": 1

@@ -199,15 +199,8 @@ func (s *bind) ResolveName(name string) (any, bool) {
 	if s.self == nil {
 		return nil, false
 	}
-	v, ok := s.self[name]
-	if !ok && (name == "status" || name == "spec") {
-		// So that status.?phase.orValue('') of an object without a status is ''.
-		return noFields, true
-	}
-	return v, ok
+	return celenv.Field(s.self, name)
 }
-
-var noFields = map[string]any{}
 
 func (s *bind) Parent() interpreter.Activation { return nil }
 

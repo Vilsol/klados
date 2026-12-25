@@ -1,0 +1,10 @@
+schema: ui/1.0
+slot: listColumn
+id: sync
+label: Sync
+gvr: argoproj.io.v1alpha1.applications
+order: 10
+width: s
+value:
+  badge: "status.?sync.status.orValue('') == '' ? 'Unknown' : status.sync.status"
+  tooltip: "status.?sync.revision.orValue('')"

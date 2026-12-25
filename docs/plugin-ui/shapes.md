@@ -219,7 +219,7 @@ Text or object.
 |---|---|---|---|
 | `title` | text |  | The dialog's title. |
 | `body` | text |  | The dialog's text. |
-| `confirmLabel` | text |  | The confirm button's text. |
+| `confirmLabel` | text |  | What the plugin calls it. The button itself has klados' word for what is done (Change, Delete, Run); this stands above it. |
 | `typeToConfirm` | CEL → string |  | Text the user must type to confirm. |
 | `preview` | boolean | `false` | Show what will change: a patch's changed paths, an apply's YAML. |
 

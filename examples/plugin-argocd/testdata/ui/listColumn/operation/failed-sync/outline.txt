@@ -1,0 +1,2 @@
+listColumn "Last sync"
+  value: Failed (error) {one or more objects failed to apply, reason: Deployment.apps "billing" is invalid: spec.template.spec.containers[0].image: Required value (retried 5 times).}

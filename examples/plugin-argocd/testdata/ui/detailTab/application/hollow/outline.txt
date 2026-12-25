@@ -1,0 +1,29 @@
+detailTab "Argo CD"
+  callout "The last sync failed": error
+  callout "UnknownError": error
+  field "Sync": Unknown (warn)
+  field "Health": Unknown
+  field "Project": default
+  field "Cluster": —
+  field "Namespace": hollow
+  field "Syncs by itself": No
+  field "Compared": never
+  button "Sync with options": dialog
+  button "Refresh past the cache": patch
+  section "Last sync"
+    field "State": Error (error)
+    field "Started": 2026-12-20T11:30:00Z
+    field "By": —
+    table "What it did (1)": Kind | Name | Result | Phase | Message
+      row: ConfigMap | only-a-name | — | — | —
+  tab "Resources": 2, open
+    form "filter"
+      input "Only what is out of sync or not healthy": toggle
+    node "? (1)"
+      node "?"
+    node "ConfigMap (1)"
+      node "only-a-name"
+  tab "History": 1
+  tab "Sources": 1
+  tab "Conditions": 1 (warn)
+  tab "Events"

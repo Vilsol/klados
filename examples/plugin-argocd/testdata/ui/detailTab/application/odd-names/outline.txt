@@ -1,0 +1,29 @@
+detailTab "Argo CD"
+  callout "ComparisonError": error, rpc error: <b>no</b> `such` ${path}
+line two "quoted" 'and' \n back\slash שלום
+  field "Sync": OutOfSync (warn)
+  field "Health": Healthy (ok)
+  field "Project": Team_A.1
+  field "Cluster": in-cluster
+  field "Namespace": team-a
+  field "Syncs by itself": No
+  field "Compared": never
+  button "Sync with options": dialog
+  button "Refresh past the cache": patch
+  tab "Resources": 5, open
+    form "filter"
+      input "Only what is out of sync or not healthy": toggle
+    node "ClusterRoleBinding (1)": OutOfSync (warn)
+      node "team-a:ops@example.com": OutOfSync (warn)
+    node "Ingress (1)": OutOfSync (warn)
+      node "www.example.com": OutOfSync (warn), to be pruned (warn)
+    node "ClusterRole (1)"
+      node "system:aggregate-to-view:0.odd": Synced (ok)
+    node "ConfigMap (1)"
+      node "team-b/1.2.3": Synced (ok)
+    node "Ingress (1)"
+      node "www.example.com": Synced (ok), Healthy (ok)
+  tab "History": 1
+  tab "Sources": 1
+  tab "Conditions": 1 (warn)
+  tab "Events"

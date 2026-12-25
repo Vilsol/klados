@@ -649,13 +649,13 @@ Progress through known steps: canary steps, Velero phases. Sibling form. Accessi
 steps: spec.strategy.canary.steps
 current: status.?currentStepIndex.orValue(0)
 item:
-  label: "has(item.setWeight) ? 'Weight ' + string(item.setWeight) + '%' : 'Pause'"
+  label: "${has(item.setWeight) ? 'Weight ' + string(item.setWeight) + '%' : 'Pause'}"
 ```
 
 ```text
-step "has(item.setWeight) ? 'Weight ' + string(item.setWeight) + '%' : 'Pause'": done
-step "has(item.setWeight) ? 'Weight ' + string(item.setWeight) + '%' : 'Pause'": current
-step "has(item.setWeight) ? 'Weight ' + string(item.setWeight) + '%' : 'Pause'": pending
+step "Weight 20%": done
+step "Pause": current
+step "Weight 100%": pending
 ```
 
 ## events

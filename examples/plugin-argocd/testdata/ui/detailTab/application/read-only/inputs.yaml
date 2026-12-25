@@ -1,0 +1,2 @@
+object: ../../../../objects/healthy.yaml
+host: {readOnly: true}

@@ -1,0 +1,19 @@
+page "Argo CD"
+  field "Applications": 7
+    button "Show all": navigate
+  field "Out of sync": 3, warn
+    button "Show those out of sync": navigate
+  field "Degraded": 1, error
+    button "Show the degraded": navigate
+  field "Progressing": 1, info
+    button "Show the progressing": navigate
+  field "Failed syncs": 2, error
+    button "Show those in trouble": navigate
+  tab "Applications": 7
+  tab "Projects": 2, open
+    table "Projects (2)": Name | Description | Repositories | Destinations
+      rows: of argoproj.io.v1alpha1.appprojects
+      row: default | — | 1 | 1
+      row: team-shop | All that the shop team runs | 3 | 2
+      button "Open": open
+    when empty: No projects

@@ -1,0 +1,49 @@
+- disabled: An operation is running
+  key: actions:sync
+  kind: patch
+  label: Sync
+  mutates: true
+  onSuccess:
+    toast: Asked Argo CD to sync search
+  target:
+    gvr: argoproj.io.v1alpha1.applications
+    kind: Application
+    name: search
+    namespace: argocd
+- effect:
+    patch:
+      body:
+        metadata:
+          annotations:
+            argocd.argoproj.io/refresh: normal
+      type: merge
+  key: actions:refresh
+  kind: patch
+  label: Refresh
+  mutates: true
+  onSuccess:
+    toast: Asked Argo CD to compare search with its source again
+  target:
+    gvr: argoproj.io.v1alpha1.applications
+    kind: Application
+    name: search
+    namespace: argocd
+- effect:
+    patch:
+      body:
+        status:
+          operationState:
+            phase: Terminating
+      subresource: status
+      type: merge
+  key: actions:terminate
+  kind: patch
+  label: Terminate
+  mutates: true
+  onSuccess:
+    toast: Asked Argo CD to stop the sync of search
+  target:
+    gvr: argoproj.io.v1alpha1.applications
+    kind: Application
+    name: search
+    namespace: argocd

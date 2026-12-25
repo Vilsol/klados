@@ -893,7 +893,8 @@ and spec example are goldens in `testdata/ui-conformance/models/`
   source, plugin output) is reported at the expression that reads it.
   Each failure is in `Result.Diagnostics` once per place and kind.
 - **Missing fields.** "No such key" and "no such attribute" are null, so
-  empty, as in the Projector; a field of something that is not a map is an
+  empty, as in the Projector. A `status` or `spec` that is not there has no fields, here and
+  in a cell (`celenv.Field`), so that `status.?phase.orValue('Unknown')` is what it says; a field of something that is not a map is an
   error. null, `""`, `[]` and `{}` are empty; `0` and `false` are values.
 - **when** that is false removes the element (a field row too); one that
   is pending or fails puts the element in that state. Guard folding is
@@ -2827,6 +2828,9 @@ panel's object; the row comes in `params`, and a `target` made of them is confir
 - `validate` of a step or of the dialog's form is asked once the inputs beside it are in
   order, and gives `steps[].errors` or `errors`. The submit asks all of it (`input`,
   4.8.5); a rule about several steps belongs in the last.
+- The template's `let` is evaluated for the dialog, too. One that reads a live form of the
+  panel finds it as it is at first, not as the user left it: what the dialog needs of that
+  goes into its `params`.
 - A summary is a step with `inputs: []` and blocks that read `input`. A sensitive value
   reads `•••` in it.
 - Every model has all steps that are not skipped. **Which one is shown only the renderer
@@ -3277,7 +3281,8 @@ manager `klados-plugin-<name>`:
   nothing that the preview told of changes in between.
 
 **What a plugin may not write**, refused as `permission` before anybody is asked,
-an `undo` included:
+an `undo` included. Where the body says it by its constant part, `klados plugin check`
+warns of it:
 
 - of `metadata`, anything but `labels` and `annotations` (an `apply` also has
   `name` and `namespace`): so no finalizers, owners, managed fields,
@@ -3287,8 +3292,9 @@ an `undo` included:
   the fields that only it has. A patch that replaces all annotations may lose it,
   and the preview says so;
 - `status`, but through `subresource: status`, which writes nothing else;
-  through `scale`, anything but `spec.replicas`. A custom resource without a
-  status subresource cannot have its status changed;
+  through `scale`, anything but `spec.replicas`. Of a kind that the cluster has without a
+  status subresource (Argo CD's Applications) klados writes that status with the object,
+  and nothing else of it, when the object has one;
 - `apiVersion` and `kind` of an object that exists, or a list of objects;
 - a JSON pointer that does not start with `/`: API servers read it as another
   one;
@@ -3940,7 +3946,7 @@ their arguments.
 | `condition(obj, string type) -> optional<map>` | `condition(self, 'Ready').?message.orValue('')` | |
 | `conditionStatus(obj, type) -> string` | `conditionStatus(self, 'Ready')` | `True`, `False`, `Unknown` or `""` when absent |
 | `isTrue(obj, type) -> bool` | `isTrue(self, 'Issuing')` | |
-| `readiness(obj) -> map` | `readiness(self).state` | `{state, tone, reason, message}`. `state` is `Ready`, `Reconciling`, `Failed`, `Suspended` or `Unknown`, from `Ready`, `Reconciling`, `Stalled`, `spec.suspend` and the host's polarity maps. It covers Flux, Argo, Crossplane, cert-manager and most controllers that follow the conditions convention |
+| `readiness(obj) -> map` | `readiness(self).state` | `{state, tone, reason, message}`. `state` is `Ready`, `Reconciling`, `Failed`, `Suspended` or `Unknown`, from `Ready`, `Reconciling`, `Stalled`, `spec.suspend` and the host's polarity maps. It covers Flux, Crossplane, cert-manager and most controllers that follow the conditions convention. An Argo CD Application has none of these: read `status.sync` and `status.health` |
 | `conditionTone(map cond, map polarity = {}) -> string` | `conditionTone(row)` | polarity-aware tone |
 | `health(status) -> map or null` | `health(status).level` | existing (`projection/health.go`) |
 
@@ -4023,7 +4029,7 @@ roughly in proportion is [inferred].
 |---|---|---|
 | Cost of one expression that can be a cell | 1,000 (the Projector's `DefaultCostLimit`) | The value is in its error state |
 | Cost of a panel-only scalar expression | 10,000 | same |
-| Cost of an expression that builds a list (`rows`, `repeat`, `chips`, `options`, `nodes`) | 100,000 | The block is in its error state |
+| Cost of an expression that builds a list (`rows`, `repeat`, `chips`, `options`, `nodes`), and of a `let` of the template, which may be one | 100,000 | The block is in its error state |
 | Cost of a paged `rows` expression | 1,000,000 | same |
 | Work of one cell expression (the data its calls handle, 3.12) | 1,048,576 units, about 1 ms | The value is in its error state |
 | Work of one panel expression | 33,554,432 units, about 30 ms | same |
@@ -5073,7 +5079,8 @@ reads, its cases, and Go tests. The SDK has to be named until it is published.
 - **As text:** `klados plugin preview <dir>` prints, for each template and each of
   its cases, what a user would be told, what each action would do, and every
   expression that failed; `--json` adds the models. `--template detailTab/pod` and
-  `--for "case running"` pick one. `--object <file>` shows the templates for the
+  `--for "case running"` pick one. The first tab is open, or `--tab <id>`; `--dialog <id>`
+  shows a dialog. `--object <file>` shows the templates for the
   objects of files and `--fake-cluster pods=50` for synthetic ones; `--data
   health=h.json`, `--settings`, `--read-only` and `--state` set the rest.
 - **In the browser:** `--serve[=<address>]` (127.0.0.1:5181; loopback only) draws the
@@ -5124,8 +5131,9 @@ testdata/
 - `klados plugin test <dir>` compares what is there; `--update` writes it. A file that
   is deleted is not compared, so a case may keep only its outline.
 - `inputs.yaml` is that of the conformance suite (14.5), and besides: `objects` (files
-  with the other objects of the cluster, which lookups and views read) and `wasm: true`
-  (the module computes what is not given). Without `objects`, lookups and views are
+  with the other objects of the cluster, which lookups and views read), `tab` (one to open,
+  by its id) and `wasm: true` (the module computes what is not given). All fields are in
+  [test-cases.md](plugin-ui/test-cases.md). Without `objects`, lookups and views are
   loading, and so are charts without `metrics` (answers by query, or by `usage cpu`). The
   clock is 2026-12-20T12:00:00Z unless `host.now` sets it.
 - `outline.txt` has a line for each thing with a role, in reading order, with the cells
@@ -5428,7 +5436,7 @@ How sure each part is:
 |---|---|---|---|---|---|
 | 25 | cert-manager chain (`cmctl status`): CertificateRequest, Order, Challenge | tables of views by `ownerUid`; conditions; `ref`; certificate fields decoded from the Secret | x509 decoding (needs `get` on Secrets) | Fits (1.1: a source that reads another one, `accessories` of a node, events of what is owned) | `cert-manager-ui/chain` |
 | 26 | Flux HelmRelease | `readiness()`; history `timeline` (`status.history`); failure counters; reconcile, force and reset annotations and suspend as `patch`; paged inventory | no | Fits | `flux-ui/helmrelease` |
-| 27 | Argo CD Application | sync and health badges; operation state as `steps` and fields; `status.resources` as a table of refs; history `timeline`; refresh (annotation `patch`); sync (`patch` of `operation`, `confirm.preview`); managed-resource graph | no | Fits (1.1: graph with `references` and `owned`). The live tree with pod health and the desired-state diff come from the Argo CD API server, not the cluster [source]. No plugin can reach them without network access; that is not a UI gap | `argo-ui/application` |
+| 27 | Argo CD Application | sync and health badges; operation state as `steps` and fields; `status.resources` as a table of refs; history `timeline`; refresh (annotation `patch`); sync (`patch` of `operation`, `confirm.preview`); managed-resource graph | no | Fits (1.1: graph with `references` and `owned`). The live tree with pod health and the desired-state diff come from the Argo CD API server, not the cluster [source]. No plugin can reach them without network access; that is not a UI gap | `argo-ui/application`; as a plugin, `examples/plugin-argocd` |
 | 28 | Argo Rollouts Rollout | `steps` (canary steps by `currentStepIndex`); `meter` for weights; abort, retry and promote (`patch` on `status`); restart (`patch spec.restartAt`); revisions tree | no | Fits (1.1: tree `ownership`) | `argo-ui/rollout` |
 | 29 | Kyverno PolicyReport | summary `stats`; results as a paged table with severity tone; `ref` to the scope; namespace and cluster summaries over thousands of reports | no | Fits (1.1: a sum by a value, a facet of a list). Failures by policy are counted for reports of up to about 65 results; a larger one costs more than a cell may, and is counted as left out | `kyverno-ui/report`, `kyverno-ui/overview` |
 | 30 | Gateway API Gateway and HTTPRoute | listeners table with `expand` → conditions; route `parents` as `repeat` → conditions; topology graph of Gateway → routes → Services (`references`; the routes from a `lookupAll` with a `filter` by `parentRefs`) | no | Fits (1.1: graph) | `gateway-ui/gateway` |

@@ -105,6 +105,21 @@ func TestTemplateCellsJoinTheSet(t *testing.T) {
 	testza.AssertFalse(t, p.Columns(gvr).Has("cel:self.metadata.name"))
 }
 
+// An object without a status reads in a cell as it does in a panel (ui.Evaluate):
+// status.?x finds nothing in it, and is not lost with the expression around it.
+func TestTemplateCellsBeforeThereIsAStatus(t *testing.T) {
+	p, tm := newTemplated()
+	exprs := []string{"status.?phase.orValue('Unknown')", "has(status.phase)", "status.phase", "involvedObject.?name.orValue('none')"}
+	tm.set("p#1", exprs...)
+	p.Invalidate(gvr)
+	cols := p.Columns(gvr)
+	cells := p.Project("c", gvr, cols, pod("u", 1), nil)
+	testza.AssertEqual(t, "Unknown", cellOf(cols, cells, realtime.CELCellID(exprs[0])).Str())
+	testza.AssertEqual(t, realtime.BoolCell(false), cellOf(cols, cells, realtime.CELCellID(exprs[1])))
+	testza.AssertEqual(t, realtime.CellNull, cellOf(cols, cells, realtime.CELCellID(exprs[2])).Kind())
+	testza.AssertEqual(t, realtime.CellNull, cellOf(cols, cells, realtime.CELCellID(exprs[3])).Kind())
+}
+
 // self is bound in cel: cells only: a descriptor or user column that reads a
 // field called self evaluates as before.
 func TestSelfIsBoundOnlyInCELCells(t *testing.T) {

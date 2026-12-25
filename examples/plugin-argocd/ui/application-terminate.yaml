@@ -1,0 +1,16 @@
+schema: ui/1.0
+slot: objectAction
+id: terminate
+gvr: argoproj.io.v1alpha1.applications
+order: 30
+when: "has(self.operation) && status.?operationState.phase.orValue('') == 'Running'"
+action:
+  label: Terminate
+  icon: circle-stop
+  intent: danger
+  patch: {body: "{'status': {'operationState': {'phase': 'Terminating'}}}", subresource: status}
+  confirm:
+    title: "Terminate the sync of ${metadata.name}?"
+    body: What it has applied so far stays as it is.
+    confirmLabel: Terminate
+  onSuccess: {toast: "Asked Argo CD to stop the sync of ${metadata.name}"}

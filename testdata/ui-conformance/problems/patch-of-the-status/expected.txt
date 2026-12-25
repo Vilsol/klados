@@ -1,0 +1,1 @@
+ui/tab.yaml:8:23: warning: /blocks/0/actions/0/patch: klados will refuse this: a plugin's action may not change status.phase; write subresource: status beside the body, which then holds the status alone

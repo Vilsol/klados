@@ -1,0 +1,3 @@
+object: ../../../../objects/project.yaml
+objects: [../../../../objects/healthy.yaml, ../../../../objects/degraded.yaml, ../../../../objects/failed-sync.yaml, ../../../../objects/running.yaml, ../../../../objects/new.yaml, ../../../../objects/odd-names.yaml, ../../../../objects/hollow.yaml, ../../../../objects/project.yaml, ../../../../objects/default-project.yaml]
+tab: roles

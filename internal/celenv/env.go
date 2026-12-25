@@ -34,8 +34,8 @@ const (
 	CellCostLimit = 1_000
 	// PanelScalarCostLimit bounds a panel-only expression with a scalar value.
 	PanelScalarCostLimit = 10_000
-	// ListCostLimit bounds an expression that builds a list: rows, repeat,
-	// chips, options, nodes.
+	// ListCostLimit bounds an expression that may build a list: rows, repeat,
+	// chips, options, nodes, and the let of a template, which is evaluated once.
 	ListCostLimit = 100_000
 	// PagedRowsCostLimit bounds the rows expression of a paged table, and a rule
 	// of a form, which may look through a whole file.
@@ -313,3 +313,16 @@ func markNamespace(x ast.Expr, ids map[int64]bool) {
 	}
 	ids[x.ID()] = true
 }
+
+// Field is what a name of an expression of a template stands for in an object: its
+// top-level field. A status or spec that is not there yet has no fields, so that
+// status.?phase.orValue('none') finds none in it.
+func Field(obj map[string]any, name string) (any, bool) {
+	v, ok := obj[name]
+	if !ok && (name == "status" || name == "spec") {
+		return noFields, true
+	}
+	return v, ok
+}
+
+var noFields = map[string]any{}

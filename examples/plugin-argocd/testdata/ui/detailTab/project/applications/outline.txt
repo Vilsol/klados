@@ -1,0 +1,16 @@
+detailTab "Argo CD"
+  text: All that the shop team runs
+  field "Applications": 3
+  field "Out of sync": 2, warn
+  field "Degraded": 1, error
+  tab "Applications": 3, open
+    table: Name | Sync | Health | Destination | Namespace
+      rows: of argoproj.io.v1alpha1.applications
+      row: billing | OutOfSync (warn) | Missing (warn) | in-cluster | billing
+      row: search | OutOfSync (warn) | Progressing (info) | in-cluster | search
+      row: shop | Synced (ok) | Degraded (error) | in-cluster | shop
+      button "Open": open
+    when empty: No application is in this project
+  tab "What it allows"
+  tab "Sync windows": 2
+  tab "Roles": 1

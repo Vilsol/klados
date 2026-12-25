@@ -1,0 +1,2 @@
+objectAction
+  button "Refresh": patch, disabled Argo CD was asked to refresh it already
