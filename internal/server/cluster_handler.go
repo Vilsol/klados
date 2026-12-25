@@ -56,12 +56,6 @@ func (h *ClusterHandler) GetActiveNamespace(ctx context.Context, req *kladosv1.C
 	}, nil
 }
 
-func (h *ClusterHandler) GetStatus(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.GetStatusResponse, error) {
-	return &kladosv1.GetStatusResponse{
-		Status: int32(h.svc.GetStatus(req.GetContext())),
-	}, nil
-}
-
 func (h *ClusterHandler) CreateNamespace(ctx context.Context, req *kladosv1.NamespaceNameRequest) (*kladosv1.EmptyResponse, error) {
 	return emptyResponse(h.svc.For(ctx).CreateNamespace(req.GetContext(), req.GetName()))
 }

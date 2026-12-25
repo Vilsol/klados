@@ -105,7 +105,7 @@
     for (const ctx of clusterStore.contexts) {
       if (ctx.status !== ConnectionStatus.StatusConnected || ctx.forForwards) continue;
       try {
-        const orphans = (await TriggerOrphanScan(ctx.id)) as OrphanPodDTO[];
+        const orphans = await TriggerOrphanScan(ctx.id);
         if (orphans && orphans.length > 0) {
           void showOrphanToast(ctx.id, orphans);
         }

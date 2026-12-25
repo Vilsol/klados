@@ -297,8 +297,6 @@ type Request struct {
 	// Local: klados answers it by itself, with the cluster's help at most, so
 	// it is not refused beforehand.
 	Local bool
-	// NoWait: it does not wait for the first verdict on the cluster either.
-	NoWait bool
 	// Detach, when set, is asked before an early answer, and must cut fn off
 	// from the caller; false if fn has begun to answer.
 	Detach func() bool
@@ -328,8 +326,6 @@ func (m *Manager) Serve(ctx context.Context, r Request, fn func(context.Context)
 	switch {
 	case r.Local:
 		watching = l.refusing() == nil
-	case r.NoWait:
-		err = conn.Usable()
 	default:
 		err = l.admit(FailFast(ctx))
 	}

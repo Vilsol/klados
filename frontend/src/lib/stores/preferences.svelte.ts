@@ -1,7 +1,7 @@
 import {Events} from "@wailsio/runtime";
 import {GetResolvedPrefs} from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
+import type {ContainerStateColors, ResolvedPrefs, SavedFilter, UserColumn, VolumeBrowserConfig} from "$api/github.com/Vilsol/klados/internal/config/models.js";
 import {getLogger} from "$lib/logger";
-import type {AlignType, RenderType} from "$lib/registry/index";
 import {serverMessage} from "$lib/utils/errors";
 
 const log = getLogger("preferences");
@@ -9,61 +9,7 @@ const log = getLogger("preferences");
 const RETRY_FIRST_MS = 1000;
 const RETRY_MAX_MS = 30_000;
 
-export interface ResourceReqs {
-  requests?: Record<string, string>;
-  limits?: Record<string, string>;
-}
-
-export interface VolumeBrowserConfig {
-  image?: string;
-  mountPath?: string;
-  readOnly?: boolean | null;
-  activeDeadlineSeconds?: number | null;
-  resources?: ResourceReqs | null;
-  nodeSelector?: Record<string, string>;
-  tolerations?: Record<string, unknown>[];
-  promptBeforeSpawn?: boolean | null;
-  orphanCleanupOnStartup?: string;
-}
-
-export interface ContainerStateColors {
-  creating?: string;
-  starting?: string;
-  healthy?: string;
-}
-
-export interface UserColumn {
-  id?: string;
-  name: string;
-  expr: string;
-  renderType?: RenderType;
-  width?: number;
-  align?: AlignType;
-  hidden?: boolean;
-}
-
-export interface ResolvedPrefs {
-  theme: string;
-  accentColor: string;
-  fontSize: number;
-  compactRows: boolean;
-  readOnly: boolean;
-  terminalWebGL: boolean;
-  keybindings: Record<string, string> | null;
-  savedFilters: Record<string, SavedFilter[]> | null;
-  /** The columns that the user added in config.json, by kind. */
-  userColumns?: Record<string, UserColumn[]> | null;
-  favoriteNamespaces: string[] | null;
-  volumeBrowser: VolumeBrowserConfig;
-  containerStateColors?: ContainerStateColors;
-}
-
-export interface SavedFilter {
-  name: string;
-  labels?: Record<string, string>;
-  annotations?: Record<string, string>;
-  search?: string;
-}
+export type {ContainerStateColors, ResolvedPrefs, SavedFilter, UserColumn, VolumeBrowserConfig};
 
 class PreferencesStore {
   prefs = $state<ResolvedPrefs>({
@@ -73,15 +19,11 @@ class PreferencesStore {
     compactRows: false,
     readOnly: false,
     terminalWebGL: false,
-    keybindings: null,
-    savedFilters: null,
-    favoriteNamespaces: null,
     volumeBrowser: {
       image: "alpine:3.25",
       mountPath: "/mnt/volume",
       orphanCleanupOnStartup: "prompt",
     },
-    containerStateColors: undefined,
   });
 
   private activeContext = "";
@@ -110,7 +52,7 @@ class PreferencesStore {
         return;
       }
       if (resolved) {
-        this.prefs = resolved as ResolvedPrefs;
+        this.prefs = resolved;
         this.forContext = ctxName;
       }
       this.loadError = null;

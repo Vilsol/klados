@@ -30,7 +30,7 @@ func TestReadOnly_EveryProcedureIsClassified(t *testing.T) {
 		served[spec.Procedure] = true
 		testza.AssertTrue(t, clusterWrites[spec.Procedure] != readOnlySafe[spec.Procedure], "%s must be in exactly one of clusterWrites and readOnlySafe", spec.Procedure)
 	}
-	testza.AssertTrue(t, len(served) > 150, "every procedure: %d", len(served))
+	testza.AssertTrue(t, len(served) > 130, "every procedure: %d", len(served))
 	for proc := range clusterWrites {
 		testza.AssertTrue(t, served[proc], "%s is classified but not served", proc)
 	}

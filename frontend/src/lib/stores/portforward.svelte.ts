@@ -95,7 +95,7 @@ class PortForwardStore {
         return;
       }
       log.debug("reload", {ctx: ctxName, count: (result ?? []).length});
-      this.apply(ctxName, (result ?? []) as ForwardSpec[]);
+      this.apply(ctxName, result);
     } catch (e: unknown) {
       log.warn("reload failed", {ctx: ctxName, error: String(e)});
     }

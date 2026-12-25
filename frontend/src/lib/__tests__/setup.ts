@@ -82,21 +82,6 @@ vi.mock("@wailsio/runtime", () => ({
     IsWindows: vi.fn().mockReturnValue(false),
   },
   CancellablePromise: Promise,
-  Create: {
-    Array: (fn: (v: unknown) => unknown) => (arr: unknown[]) => arr?.map(fn) ?? [],
-    Any: (v: unknown) => v,
-    Nullable: (fn: (v: unknown) => unknown) => (v: unknown) => (v == null ? null : fn(v)),
-    Map: (_kfn: unknown, vfn: (v: unknown) => unknown) => (obj: Record<string, unknown>) => {
-      if (obj == null) {
-        return {};
-      }
-      const result: Record<string, unknown> = {};
-      for (const k of Object.keys(obj)) {
-        result[k] = vfn(obj[k]);
-      }
-      return result;
-    },
-  },
 }));
 
 // A test asks no server: jsdom's page is at localhost:3000, where one may listen.

@@ -217,10 +217,6 @@ func TestEmptyPrometheusFallsBackToTheMetricsAPI(t *testing.T) {
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, map[string]float64{"api-7d9f8c6b5-x2x4z": 0.25}, seriesValues(deployment, "CPU Usage", "pod"))
 
-	namespace, err := f.GetNamespaceMetrics("ctx", "shop", 15)
-	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, map[string]float64{"shop": 0.75}, seriesValues(namespace, "CPU Usage", "namespace"))
-
 	list, err := f.GetListMetrics("ctx", "core.v1.pods", "blog")
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, 0.25, list["web-0"][0].Series[0].Points[0].Value)
@@ -238,9 +234,6 @@ func TestNoSamplesAnywhereIsNoError(t *testing.T) {
 		resp, err := f.GetResourceMetrics(t.Context(), "ctx", "core.v1.pods", "shop", "gone", 15)
 		testza.AssertNoError(t, err)
 		testza.AssertFalse(t, resp.HasData())
-		resp, err = f.GetNamespaceMetrics("ctx", "shop", 15)
-		testza.AssertNoError(t, err)
-		testza.AssertNotNil(t, resp)
 	}
 }
 
@@ -444,8 +437,8 @@ func TestPrometheusURL_LatestWins(t *testing.T) {
 	testza.AssertEqual(t, prom.URL, f.GetCapabilities("ctx").PrometheusURL)
 }
 
-// The URL has an older place in the config, which SetPrometheusEndpoint
-// writes and the settings page's field wins over.
+// The URL has an older place in the config, which the settings page's field
+// wins over.
 func TestPrometheusURL_TwoPlaces(t *testing.T) {
 	work := writeFile(t, t.TempDir(), "work.yaml", multiContextKubeconfig("https://work.invalid:6443", "prod"))
 	t.Setenv("KUBECONFIG", work)
@@ -459,12 +452,12 @@ func TestPrometheusURL_TwoPlaces(t *testing.T) {
 		testza.AssertNoError(t, settings.UpdateClusterSettings(id, config.ClusterSettingsPatch{PrometheusURL: config.Optional[string]{Set: true, Value: &url}}))
 	}
 
-	_ = svc.SetPrometheusEndpoint(id, "http://older")
+	testza.AssertNoError(t, app.config.Update(func(c *config.Config) {
+		c.Metrics = map[string]*config.MetricsConfig{id: {PrometheusURL: "http://older"}}
+	}))
 	testza.AssertEqual(t, "http://older", svc.configuredURL(id))
 	save("http://page")
 	testza.AssertEqual(t, "http://page", svc.configuredURL(id))
-	_ = svc.SetPrometheusEndpoint(id, "http://rpc")
-	testza.AssertEqual(t, "http://rpc", svc.configuredURL(id))
 	save("")
 	testza.AssertEqual(t, "", svc.configuredURL(id))
 }

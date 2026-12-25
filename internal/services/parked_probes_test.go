@@ -186,7 +186,7 @@ func TestProbe_N3_ResettingOwnSettingsHandsNothingOver(t *testing.T) {
 	testza.AssertNoError(t, p.app.clusterMgr.Connect(context.Background(), p.bID))
 	cs := NewConfigService(p.app.ctx, p.app.config)
 	cs.SetAppService(p.app)
-	testza.AssertNoError(t, cs.DeleteClusterPrefs(p.bID))
+	testza.AssertNoError(t, cs.UpdateClusterSettings(p.bID, config.ClusterSettingsPatch{CompactRows: config.Optional[bool]{Set: true}}))
 	for range 2 {
 		testza.AssertTrue(t, p.app.ReadOnly(p.bID))
 		testza.AssertTrue(t, p.connected(p.bID))

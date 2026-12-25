@@ -118,17 +118,6 @@ func (e *CollisionError) Error() string {
 	return fmt.Sprintf("volume browser already attached: pod %q (id %s)", e.ExistingPodName, e.ExistingID)
 }
 
-type ManagedPodDTO struct {
-	ID            string    `json:"id"`
-	ContextName   string    `json:"contextName"`
-	Namespace     string    `json:"namespace"`
-	PodName       string    `json:"podName"`
-	PVCName       string    `json:"pvcName"`
-	CreatedAt     time.Time `json:"createdAt"`
-	SessionUUID   string    `json:"sessionUuid"`
-	TerminalTabID string    `json:"terminalTabId"`
-}
-
 type OrphanPodDTO struct {
 	ContextName string    `json:"contextName"`
 	Namespace   string    `json:"namespace"`
@@ -139,19 +128,6 @@ type OrphanPodDTO struct {
 	// Unsure: another klados may use it (volumebrowser.OrphanPod). It is deleted
 	// only if the user says so.
 	Unsure bool `json:"unsure"`
-}
-
-func managedToDTO(p *volumebrowser.ManagedPod) ManagedPodDTO {
-	return ManagedPodDTO{
-		ID:            p.ID,
-		ContextName:   p.ContextName,
-		Namespace:     p.Namespace,
-		PodName:       p.PodName,
-		PVCName:       p.PVCName,
-		CreatedAt:     p.CreatedAt,
-		SessionUUID:   p.SessionUUID,
-		TerminalTabID: p.TerminalTabID,
-	}
 }
 
 func orphanToDTO(p volumebrowser.OrphanPod) OrphanPodDTO {
@@ -256,15 +232,6 @@ func (s *VolumeBrowserService) Replace(id string, req SpawnRequestDTO) (SpawnRes
 
 func (s *VolumeBrowserService) AttachTab(id, tabID string) error {
 	return s.manager.AttachTab(id, tabID)
-}
-
-func (s *VolumeBrowserService) ListManaged(contextName string) []ManagedPodDTO {
-	pods := s.manager.ListManaged(contextName)
-	out := make([]ManagedPodDTO, 0, len(pods))
-	for _, p := range pods {
-		out = append(out, managedToDTO(p))
-	}
-	return out
 }
 
 // CleanupOrphans deletes the volume browser pods in the given context that are

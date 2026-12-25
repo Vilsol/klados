@@ -25,12 +25,6 @@ func (c *ConfigService) SetAppService(appSvc *AppService) {
 	c.appSvc = appSvc
 }
 
-func (c *ConfigService) GetTheme() string {
-	var v string
-	c.config.Read(func(cfg *config.Config) { v = cfg.Theme })
-	return v
-}
-
 func (c *ConfigService) SetTheme(theme string) error {
 	switch theme {
 	case "dark", "light", "system":
@@ -203,18 +197,6 @@ func (c *ConfigService) GetClusterPrefs(ctxName string) *config.ClusterPrefs {
 	return result
 }
 
-func (c *ConfigService) SetClusterPrefs(ctxName string, prefs *config.ClusterPrefs) error {
-	defer c.appSvc.FollowTLSVerify()
-	return c.appSvc.writeState(ctxName, func(ctxName string) error {
-		return c.config.Update(func(cfg *config.Config) {
-			if cfg.Clusters == nil {
-				cfg.Clusters = make(map[string]*config.ClusterPrefs)
-			}
-			cfg.Clusters[ctxName] = prefs
-		})
-	})
-}
-
 func (c *ConfigService) UpdateClusterSettings(ctxName string, patch config.ClusterSettingsPatch) error {
 	if patch.InsecureSkipTLSVerify.Set {
 		defer c.appSvc.FollowTLSVerify()
@@ -240,13 +222,6 @@ func (c *ConfigService) UpdateClusterSettings(ctxName string, patch config.Clust
 			return nil
 		}
 		return c.config.Update(func(cfg *config.Config) { delete(cfg.Metrics, key) })
-	})
-}
-
-func (c *ConfigService) DeleteClusterPrefs(ctxName string) error {
-	defer c.appSvc.FollowTLSVerify()
-	return c.config.Update(func(cfg *config.Config) {
-		delete(cfg.Clusters, ctxName)
 	})
 }
 

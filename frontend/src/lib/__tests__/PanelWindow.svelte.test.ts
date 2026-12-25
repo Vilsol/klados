@@ -3,7 +3,6 @@ import {render, screen} from "@testing-library/svelte";
 import {tick} from "svelte";
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
-  UpdateResource: vi.fn().mockResolvedValue(undefined),
   GetResource: vi.fn().mockResolvedValue({}),
 }));
 

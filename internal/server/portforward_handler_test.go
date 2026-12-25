@@ -28,10 +28,6 @@ func TestPortForwardHandlerRefusesWhenDisabled(t *testing.T) {
 			_, err := h.ConnectSavedForward(ctx, &kladosv1.PortForwardSavedRequest{})
 			return err
 		},
-		"SavePortForward": func() error {
-			_, err := h.SavePortForward(ctx, &kladosv1.PortForwardSaveRequest{ForwardJson: []byte("{}")})
-			return err
-		},
 		"RemoveSavedPortForward": func() error {
 			_, err := h.RemoveSavedPortForward(ctx, &kladosv1.PortForwardSavedRequest{})
 			return err

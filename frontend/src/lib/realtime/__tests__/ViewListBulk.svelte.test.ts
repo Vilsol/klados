@@ -232,7 +232,7 @@ describe("ViewList bulk actions and export", () => {
         expect.objectContaining({field: FilterTerm_Field.NAME, value: "api"}),
       ]),
     );
-    preferencesStore.prefs = {...preferencesStore.prefs, savedFilters: null};
+    preferencesStore.prefs = {...preferencesStore.prefs, savedFilters: undefined};
   });
 
   it("exports the filtered view's whole query", async () => {

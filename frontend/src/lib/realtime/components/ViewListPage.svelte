@@ -55,7 +55,7 @@
 
   const objectStore = untrack(() => new ObjectStore({
     client,
-    fallback: async (t) => ((await GetResource(t.context, t.gvr, t.namespace, t.name)) as K8sObject | null) ?? undefined,
+    fallback: (t) => GetResource(t.context, t.gvr, t.namespace, t.name),
   }));
   onDestroy(() => {
     selected?.diag?.end("destroyed");

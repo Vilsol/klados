@@ -11,7 +11,7 @@ function failingClient(err: ConnectError) {
   const transport = createRouterTransport(
     ({service}) => {
       service(ResourceService, {
-        updateResource: () => {
+        updateResourceRaw: () => {
           throw err;
         },
       });
@@ -23,7 +23,7 @@ function failingClient(err: ConnectError) {
 
 async function rejection(err: ConnectError): Promise<unknown> {
   return failingClient(err)
-    .updateResource({})
+    .updateResourceRaw({})
     .then(
       () => undefined,
       (e: unknown) => e,

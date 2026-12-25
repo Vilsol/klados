@@ -1,7 +1,7 @@
 // Drop-in replacement for @wailsio/runtime, backed by the klados server:
 // Events ride Connect server-streams from the event hub; Browser/System map
-// to web APIs. Wired in via a Vite alias so app code and the generated
-// models.js files keep their imports unchanged.
+// to web APIs. Wired in via a Vite alias so app code keeps its imports
+// unchanged.
 
 import { Code, ConnectError } from "@connectrpc/connect";
 import { httpUrl } from "./base";
@@ -169,34 +169,4 @@ export const Call = {
 			"Wails Call.ByID is not available in the web build — the bindings facade should route through the Connect clients instead",
 		);
 	},
-};
-
-// $Create helpers mirror @wailsio/runtime's marshalling combinators used by
-// the generated models.js files. Payloads are already plain JSON here, so
-// they reduce to structural passthroughs.
-type Creator<T = unknown> = (source: unknown) => T;
-
-function identity<T>(source: unknown): T {
-	return source as T;
-}
-
-export const Create = {
-	Any: identity,
-	Nullable<T>(creator: Creator<T>): Creator<T | null> {
-		return (source) => (source === null || source === undefined ? null : creator(source));
-	},
-	Array<T>(creator: Creator<T>): Creator<T[]> {
-		return (source) => (Array.isArray(source) ? source.map((it) => creator(it)) : []);
-	},
-	Map<V>(_keyCreator: Creator, valueCreator: Creator<V>): Creator<Record<string, V>> {
-		return (source) => {
-			if (source === null || typeof source !== "object") return {};
-			const out: Record<string, V> = {};
-			for (const [k, v] of Object.entries(source)) out[k] = valueCreator(v);
-			return out;
-		};
-	},
-	// Event payload hydrator used by some generated code — passthrough.
-	Events: identity,
-	Struct: identity,
 };

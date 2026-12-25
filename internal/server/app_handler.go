@@ -72,14 +72,6 @@ func (h *AppHandler) SetLastActiveContext(ctx context.Context, req *kladosv1.Con
 	return emptyResponse(h.svc.SetLastActiveContext(req.GetContext()))
 }
 
-func (h *AppHandler) GetClusterHealth(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.JsonResponse, error) {
-	health, err := h.svc.GetClusterHealth(ctx, req.GetContext())
-	if err != nil {
-		return nil, apiError(err)
-	}
-	return jsonResponse(health)
-}
-
 // refusalPatience is how long an answer is waited for: a button is on until then.
 const refusalPatience = 3 * time.Second
 

@@ -13,8 +13,8 @@
 
   type FilterScope = "global" | "cluster";
 
-  let filtersByGVR = $state<Record<string, SavedFilter[]>>({});
-  let clusterFiltersByGVR = $state<Record<string, SavedFilter[]>>({});
+  let filtersByGVR = $state<Record<string, SavedFilter[] | null>>({});
+  let clusterFiltersByGVR = $state<Record<string, SavedFilter[] | null>>({});
   let newGVR = $state<string>("");
   let newClusterGVR = $state<string>("");
 
@@ -40,7 +40,7 @@
   async function loadGlobalFilters() {
     const config = await GetConfig();
     if (config?.savedFilters) {
-      filtersByGVR = config.savedFilters as Record<string, SavedFilter[]>;
+      filtersByGVR = config.savedFilters;
     }
   }
 
@@ -56,7 +56,7 @@
       notificationStore.error("Failed to load the cluster's saved filters", serverMessage(e));
       return;
     }
-    clusterFiltersByGVR = prefs?.savedFilters ? (prefs.savedFilters as Record<string, SavedFilter[]>) : {};
+    clusterFiltersByGVR = prefs?.savedFilters ?? {};
     filtersContext = context;
   }
 

@@ -13,7 +13,7 @@ import {descriptorRegistry} from "$lib/registry/index";
 import {followPlugins, slotRegistry} from "../slots.svelte.js";
 import {placed, templateEntries} from "../template-entry";
 
-const plugin = (name: string, slots: {slot: string; id: string; gvr?: string; order?: number}[], status = "active") => ({name, status, ui: {slots}});
+const plugin = (name: string, slots: {slot: string; id: string; gvr?: string; order?: number}[], status = "active") => ({name, status, ui: {slots: slots.map((s) => ({order: 100, ...s}))}});
 
 // The window is there before its server.
 ListPlugins.mockRejectedValueOnce(new Error("no answer"));

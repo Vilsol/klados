@@ -90,7 +90,6 @@ type PluginService struct {
 	app         appTemplates
 
 	actions *invocations
-	recent  recentActions
 	// operations are the actions that go on.
 	operations operations
 	// drain is what the Drain tab shows and starts (SetDrain).

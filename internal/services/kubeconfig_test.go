@@ -435,7 +435,7 @@ func TestRemoveKubeconfigPath_FileStillListedAnotherWay(t *testing.T) {
 	_, err := svc.AddKubeconfigPath(old)
 	testza.AssertNoError(t, err)
 	id := string(contextID(t, svc, "prod"))
-	testza.AssertNoError(t, configSvc.SetClusterPrefs(id, &config.ClusterPrefs{DisplayName: new("P")}))
+	testza.AssertNoError(t, configSvc.UpdateClusterSettings(id, config.ClusterSettingsPatch{DisplayName: config.Optional[string]{Set: true, Value: new("P")}}))
 	a := filepath.Join(dir, "a.yaml")
 	testza.AssertNoError(t, os.Rename(old, a))
 	_, err = svc.AddKubeconfigPath(a)

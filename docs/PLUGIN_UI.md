@@ -3415,12 +3415,6 @@ the plugin calls undo". The user is also asked when the target is not the view's
 object or row. It has no undo of its own. A custom resource whose scale is not its
 `spec.replicas` cannot have a scale undone: klados does not find the value.
 
-**Recent actions.** `ListRecentActions` gives the newest 100 of a plugin that change
-a cluster, refused, failed and uncertain ones too, with what the log has: no value
-and no text. A key in a path that holds something the form submitted is `*`. They
-are kept in memory, until klados ends. Not in them: questions, requests refused
-before their action was known, and commands from the palette.
-
 **What a renderer draws:** beside the question, its preview, with a state for
 "still asking", its outcome and `why`, the count of `more`, "hidden" for hidden
 values, and for no change "this changes nothing" when the outcome is `checked`, and

@@ -77,7 +77,7 @@
       compactRows: prefs.compactRows ?? null,
       favoriteNamespaces: prefs.favoriteNamespaces ?? [],
       prometheusUrl: prefs.metrics?.prometheusUrl ?? "",
-      volumeBrowser: (prefs.volumeBrowser as VBConfig | null | undefined) ?? null,
+      volumeBrowser: prefs.volumeBrowser ?? null,
       metadataFirst: loading?.metadataFirst ?? null,
       fullSweep: isFullSweep(loading?.fullSweep) ? loading.fullSweep : null,
     };
@@ -167,7 +167,7 @@
   }
 
   const contextIssues = $derived({
-    errors: clusterStore.kubeconfigIssues.errors.filter((e) => e.context === info?.context.name && e.path === info?.context.sourcePath),
+    errors: (clusterStore.kubeconfigIssues.errors ?? []).filter((e) => e.context === info?.context.name && e.path === info?.context.sourcePath),
   });
   const canForget = $derived(Boolean(info && info.context.sourcePath && !info.context.isDefault));
   const context = $derived(clusterStore.byId(ctxName));

@@ -18,7 +18,7 @@
     SetColumnPrefs,
     DeleteColumnPrefs,
   } from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
-  import {GVRColumnPrefs, ColumnSettings, SortPrefs} from "$api/github.com/Vilsol/klados/internal/config/models.js";
+  import type {GVRColumnPrefs} from "$api/github.com/Vilsol/klados/internal/config/models.js";
 
   const PREFS_KEY = "_clusterList";
 
@@ -64,13 +64,13 @@
   }
 
   function buildPrefs(): GVRColumnPrefs {
-    return new GVRColumnPrefs({
+    return {
       order: visibleColumns.map((c) => c.name),
       columns: Object.fromEntries(
-        allColumns.filter(({col}) => col.width !== undefined).map(({col}) => [col.name, new ColumnSettings({width: col.width})]),
+        allColumns.filter(({col}) => col.width !== undefined).map(({col}) => [col.name, {width: col.width}]),
       ),
-      sort: sortState ? new SortPrefs({column: sortState.column, direction: sortState.direction}) : null,
-    });
+      sort: sortState ? {column: sortState.column, direction: sortState.direction} : undefined,
+    };
   }
 
   function savePrefs() {

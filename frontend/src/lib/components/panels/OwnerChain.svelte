@@ -56,7 +56,7 @@
       let current = from;
       while (current?.gvr && current.served !== false && result.length < 4) {
         try {
-          const owner = (await GetResource(ctx, current.gvr, current.namespace, current.name)) as Record<string, unknown>;
+          const owner = await GetResource(ctx, current.gvr, current.namespace, current.name);
           current = ownerOf(owner);
         } catch {
           if (mine === seq) readFor = "";

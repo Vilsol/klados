@@ -127,11 +127,6 @@ var BuiltinQueries = map[string][]MetricQuery{
 	"apps.v1.statefulsets": workloadQueries(),
 	"apps.v1.daemonsets":   workloadQueries(),
 
-	"namespace": {
-		{Name: "CPU Usage", Query: `sum(` + podCPU(`namespace="{{namespace}}"`) + `)`, Unit: "cores", Source: "builtin"},
-		{Name: "Memory Usage", Query: `sum(` + podMemory(`namespace="{{namespace}}"`) + `)`, Unit: "bytes", Source: "builtin"},
-	},
-
 	"sparkline:core.v1.pods": {
 		{Name: "CPU", Query: podCPU(listedPods), Unit: "cores", Source: "builtin"},
 		{Name: "Memory", Query: podMemory(listedPods), Unit: "bytes", Source: "builtin"},

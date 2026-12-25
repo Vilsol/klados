@@ -9,7 +9,7 @@ type Column = (number | null)[];
  * so that the line breaks there instead of bridging the gap.
  */
 export function toColumnar(series: TimeSeries[]): [number[], ...Column[]] {
-  const times = [...new Set(series.flatMap((s) => s.points.map((p) => p.t)))].sort((a, b) => a - b);
+  const times = [...new Set(series.flatMap((s) => (s.points ?? []).map((p) => p.t)))].sort((a, b) => a - b);
   const steps = times.slice(1).map((t, i) => t - times[i]);
   const step = steps.reduce((a, b) => Math.min(a, b), Number.POSITIVE_INFINITY);
   if (steps.every((d) => d % step === 0)) {
@@ -23,7 +23,7 @@ export function toColumnar(series: TimeSeries[]): [number[], ...Column[]] {
   return [
     times,
     ...series.map((s) => {
-      const values = new Map(s.points.map((p) => [p.t, p.v]));
+      const values = new Map((s.points ?? []).map((p) => [p.t, p.v]));
       return times.map((t) => values.get(t) ?? null);
     }),
   ];

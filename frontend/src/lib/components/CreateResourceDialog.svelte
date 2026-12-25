@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type {Template} from "$api/github.com/Vilsol/klados/internal/resource/index.js";
   import {Combobox} from "@klados/ui";
   import {tick, untrack} from "svelte";
   import {GetAllTemplateGVRs, GetTemplates} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
@@ -19,21 +20,13 @@
   const CHOICE =
     "inline-flex items-center gap-1 px-2.5 py-1 rounded border border-border hover:bg-surface-hover transition-colors aria-pressed:border-accent aria-pressed:bg-accent/10 disabled:opacity-50";
 
-  interface TemplateItem {
-    gvr: string;
-    name: string;
-    description: string;
-    content: string;
-    source: string;
-  }
-
   let {open = $bindable(), ctxName, gvr = ""}: {open: boolean; ctxName: string; gvr?: string} = $props();
 
   const text = new ManifestText();
   const namespace = $derived(clusterStore.homeNamespace(ctxName));
   let selectedGvr = $derived(gvr);
   let allGvrs = $state<string[]>([]);
-  let templates = $state<TemplateItem[]>([]);
+  let templates = $state<Template[]>([]);
   let selectedTemplateName = $state("");
   let prevSelectedTemplateName = "";
   const template = $derived(templates.find((t) => t.name === selectedTemplateName));
@@ -109,7 +102,7 @@
         kind,
         untrack(() => namespace),
       )
-        .then((got: TemplateItem[]) => {
+        .then((got) => {
           if (!current) {
             return;
           }
@@ -131,7 +124,7 @@
     };
   });
 
-  function use(of: TemplateItem) {
+  function use(of: Template) {
     selectedTemplateName = of.name;
     prevSelectedTemplateName = of.name;
     text.give(of.content);

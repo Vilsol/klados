@@ -1,13 +1,13 @@
 import {beforeEach, describe, expect, it, vi} from "vitest";
 
-const {runAction, previewAction, listRecentActions} = vi.hoisted(() => ({runAction: vi.fn(), previewAction: vi.fn(), listRecentActions: vi.fn()}));
+const {runAction, previewAction} = vi.hoisted(() => ({runAction: vi.fn(), previewAction: vi.fn()}));
 vi.mock("$lib/transport/clients", async (original) => ({
   ...(await original<typeof import("$lib/transport/clients")>()),
-  plugin: {runAction, previewAction, listRecentActions},
+  plugin: {runAction, previewAction},
 }));
 
 import {PluginRunActionResponse_Refusal, PluginRunActionResponse_Status} from "../../gen/klados/v1/plugin_pb";
-import {ListRecentActions, PreviewAction, RunAction, UndoAction, newInvocation} from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
+import {PreviewAction, RunAction, UndoAction, newInvocation} from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
 import {toJsonBytes} from "$lib/transport/clients";
 
 const none = new Uint8Array();
@@ -82,13 +82,6 @@ describe("RunAction", () => {
     previewAction.mockResolvedValue(answer({status: 4, refusal: 14, message: "changed"}));
     expect(await PreviewAction(request)).toMatchObject({status: "refused", refusal: "changed", preview: null});
     expect(runAction).not.toHaveBeenCalled();
-  });
-
-  it("lists the recent actions of a plugin", async () => {
-    listRecentActions.mockResolvedValue({resultJson: toJsonBytes([{action: "suspend", status: "ok"}])});
-    expect(await ListRecentActions("p")).toEqual([{action: "suspend", status: "ok"}]);
-    listRecentActions.mockResolvedValue({resultJson: toJsonBytes(null)});
-    expect(await ListRecentActions("p")).toEqual([]);
   });
 
   it("makes an id for every click", () => {

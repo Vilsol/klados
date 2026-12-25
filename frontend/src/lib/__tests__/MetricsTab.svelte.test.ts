@@ -134,6 +134,22 @@ describe("MetricsTab", () => {
     }
   });
 
+  // What a plugin's query gives as a number has no labels, and an empty list is null.
+  it("shows series without labels and metrics without series", async () => {
+    mockGetCapabilities.mockResolvedValue(makeCapability({prometheus: true}));
+    mockGetResourceMetrics.mockResolvedValue({
+      ...makeResponse(),
+      thresholds: [{label: "Limit", series: null}],
+      metrics: [
+        {name: "CPU Usage", unit: "cores", series: [{labels: null, points: [{t: 1000, v: 0.1}]}, {labels: {container: "nginx"}, points: null}]},
+        {name: "Memory Usage", unit: "bytes", series: null},
+      ],
+    });
+    const MetricsTab = (await import("$lib/components/charts/MetricsTab.svelte")).default;
+    const {findAllByText} = render(MetricsTab, {props: defaultProps});
+    expect((await findAllByText(/Memory Usage/)).length).toBeGreaterThan(0);
+  });
+
   it("starts to show metrics when a source is found after it opened", async () => {
     mockGetCapabilities.mockResolvedValue(makeCapability({metricsServer: false}));
     const MetricsTab = (await import("$lib/components/charts/MetricsTab.svelte")).default;

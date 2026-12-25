@@ -1,3 +1,5 @@
+import type {PluginInfo} from "$api/github.com/Vilsol/klados/internal/plugin/models.js";
+import type {Set as UISet} from "$api/github.com/Vilsol/klados/internal/plugin/ui/models.js";
 import type {TableColumn} from "./ui/model";
 
 /** The plugin of klados' own templates, a name that no plugin can have (ui.App in internal/plugin/ui/load.go). */
@@ -65,30 +67,21 @@ export function ownPage(id: string, label: string): TemplateEntry {
   return {key: id, plugin: APP, slot: "page", id, gvr: "", label, order: 0, depends: false};
 }
 
-type WireSlot = Omit<Partial<TemplateEntry>, "key" | "plugin">;
-
-export interface WirePlugin {
-  name: string;
-  status: string;
-  ui?: {slots?: WireSlot[] | null} | null;
-}
-
 /** The templates of the plugins that run, in the order they stand in: by order, then plugin and id. */
-export function templateEntries(plugins: WirePlugin[]): TemplateEntry[] {
+export function templateEntries(plugins: (Pick<PluginInfo, "name" | "status"> & {ui?: Pick<UISet, "slots">})[]): TemplateEntry[] {
   return plugins
     .filter((p) => p.status === "active")
     .flatMap((p) =>
       (p.ui?.slots ?? []).map(
-        ({slot = "", id = "", gvr = "", label = "", order = 100, depends = false, ...rest}): TemplateEntry => ({
+        ({gvr = "", label = "", order = 100, depends = false, column, ...rest}): TemplateEntry => ({
           ...rest,
-          key: `template:${p.name}/${slot}/${id}`,
+          key: `template:${p.name}/${rest.slot}/${rest.id}`,
           plugin: p.name,
-          slot,
-          id,
           gvr,
           label,
           order,
           depends,
+          column: column as TableColumn | undefined,
         }),
       ),
     )

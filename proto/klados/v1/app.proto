@@ -14,7 +14,6 @@ service AppService {
   rpc LogFrontend(LogFrontendRequest) returns (EmptyResponse);
   rpc SetReadOnly(SetReadOnlyRequest) returns (EmptyResponse);
   rpc SetLastActiveContext(ContextRequest) returns (EmptyResponse);
-  rpc GetClusterHealth(ContextRequest) returns (JsonResponse);
   // Why the cluster does not let the user do each of some actions to any of the
   // objects. What they may do is not in the answer, nor what is not known (yet:
   // the topic cluster:<id>:permissions says when to ask again).

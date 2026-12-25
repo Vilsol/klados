@@ -12,6 +12,7 @@
   import {statusTone} from "$lib/utils/portforward";
   import {GetPluginSidebarEntries} from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
   import type {APIResource} from "$api/github.com/Vilsol/klados/internal/cluster/index.js";
+  import type {SidebarEntry} from "$api/github.com/Vilsol/klados/internal/plugin/models.js";
   import {notificationStore} from "$lib/stores/notification.svelte.js";
   import {unwrapError} from "$lib/utils/async.js";
   import {Order} from "$lib/utils/order";
@@ -142,15 +143,7 @@
     expandedNodes = next;
   }
 
-  interface PluginSidebarEntry {
-    category: string;
-    label: string;
-    gvr: string;
-    icon: string;
-    plugin: string;
-  }
-
-  let pluginEntries = $state<PluginSidebarEntry[]>([]);
+  let pluginEntries = $state<SidebarEntry[]>([]);
   const pluginGroups = $derived.by(() => {
     const declared = pluginEntries.map((e, i): SidebarLink => ({key: `${e.plugin}:${i}`, plugin: e.plugin, group: e.category, label: e.label, order: 100, to: {gvr: e.gvr}}));
     const templates = slotRegistry.getTemplates("sidebarEntry").map((t): SidebarLink => ({...t, group: t.group ?? "", to: t.to ?? {}, template: t}));
@@ -172,7 +165,7 @@
       if (!newest()) {
         return;
       }
-      pluginEntries = (result ?? []) as PluginSidebarEntry[];
+      pluginEntries = result;
     } catch {
       // ignore
     }
@@ -254,8 +247,8 @@
             if (!newest() || clusterStore.activeContext !== asked) {
               return;
             }
-            if (r?.length > 0) {
-              handleDiscovery(r as APIResource[]);
+            if (r.length > 0) {
+              handleDiscovery(r);
             }
           })
           .catch((e) => log.warn("ListAPIResources failed", {error: String(e)}));
@@ -263,7 +256,7 @@
       const unsubs = [
         Events.On(`discovery:${ctx}:resources`, (wailsEvent: {data?: APIResource[]}) => {
           discoveryOrder.ask()();
-          handleDiscovery((wailsEvent.data ?? []) as APIResource[]);
+          handleDiscovery(wailsEvent.data ?? []);
         }),
         Events.On("events:missed", ask),
       ];

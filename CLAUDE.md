@@ -53,6 +53,10 @@ mise run native:packages
 # no output is hand-edited, function signatures are `tsType` in the schema):
 mise run generate:plugin-types
 
+# The web app's types of the JSON in klados' RPCs, from the Go types (required
+# after changing one, or a handler of internal/server; see "Bindings facade"):
+mise run generate:web-types
+
 # Rewrite docs/plugin-ui (reference and gallery of templates) after editing
 # schemas/ui.v1.json, the function tables of docs/PLUGIN_UI.md 5.3 or the
 # conformance suite; internal/plugin/author/reference's test compares them.
@@ -243,7 +247,7 @@ To test an outage use `clustertest.Serve` with `Manager.QuickMonitorForTest`; te
 
 ### Bindings facade
 
-`frontend/src/api/.../services/*.js` (imported as `$api/...`) keep their original module paths and export names but are hand-written facades over the generated connect-web clients (`frontend/src/gen/`, from `buf generate`). Structured results ride as `bytes *_json` proto fields decoded with `fromJsonBytes` — byte-identical to the old Wails JSON shapes. After changing a proto, run `buf generate`; after changing a service signature, update the proto + handler + facade.
+`frontend/src/api/.../services/*.ts` (imported as `$api/....js`, which resolves to them) keep the module paths and export names of the old Wails bindings but are hand-written facades over the generated connect-web clients (`frontend/src/gen/`, from `buf generate`). Structured results ride as `bytes *_json` proto fields. What is in each is known from the Go code: `mise run generate:web-types` reads the handlers of `internal/server` and writes `frontend/src/api/rpc.ts` (the type in every such field, by RPC) and the types themselves, `api/.../<package>/models.ts`, so that `fromJsonBytes(r.resultJson)` has the type that the handler wrote, and a wrong field or argument fails `pnpm check:types`. Run it after changing a Go type that an RPC carries or a handler (`TestWebTypes` fails until then); a handler names the type by `jsonResponse(v)`, `json.Unmarshal(req.GetXJson(), &v)` or `res.XJson, err = json.Marshal(v)`, and a field that it cannot follow is `unknown`. Write no second copy of these types in the web app, and cast no answer: a list, map or pointer that Go may leave nil is `| null`, and has to be handled. After changing a proto, run `buf generate`; after changing a service signature, update the proto + handler + facade. An RPC that the page does not call fails `rpcs.test.ts`.
 
 ### Connect handlers
 
@@ -315,4 +319,4 @@ This repo uses plain git. At the end of every unit of work (bugfix, feature, sma
 - **Waiting in Go tests**: `testenv.Eventually`, whose 30 s do not count a machine that stands still.
 - **Logging**: `slox.Info/Warn/Error(ctx, msg, key, val...)` — context carries the logger. Structs store `ctx context.Context` (not `*slog.Logger`).
 - **Tests**: `testza` for Go assertions, `vitest` + `@testing-library/svelte` for frontend. Frontend tests mock `@wailsio/runtime` (in `setup.ts`) and must also mock any binding they import transitively.
-- **Bindings facades**: JS files at `frontend/src/api/...` — import with `.js` extension (ESM pattern). Update the facade with the proto and handler after any service change.
+- **Bindings facades**: TypeScript at `frontend/src/api/...` — import with `.js` extension (ESM pattern). Update the facade with the proto and handler after any service change.

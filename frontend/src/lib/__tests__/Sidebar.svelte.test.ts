@@ -1,3 +1,4 @@
+import type {APIResource} from "$api/github.com/Vilsol/klados/internal/cluster/index.js";
 import {describe, it, expect, beforeEach, vi} from "vitest";
 import {fireEvent, render, screen, waitFor} from "@testing-library/svelte";
 import Sidebar from "$lib/components/Sidebar.svelte";
@@ -17,6 +18,8 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/portforwardservice.js",
 vi.mock("$api/github.com/Vilsol/klados/internal/services/pluginservice.js", () => ({
   GetPluginSidebarEntries: vi.fn().mockResolvedValue([]),
 }));
+
+const widget = (gvr: string): APIResource => ({gvr, kind: "Widget", namespaced: true, subresources: {scale: false, status: false}});
 
 describe("Sidebar", () => {
   beforeEach(() => {
@@ -59,7 +62,7 @@ describe("Sidebar", () => {
   it("drops a late discovery answer for the cluster viewed before", async () => {
     const {clusterStore} = await import("$lib/stores/cluster.svelte");
     const {ListAPIResources} = await import("$api/github.com/Vilsol/klados/internal/services/resourceservice.js");
-    let answerA: (r: unknown) => void = () => {};
+    let answerA: (r: APIResource[]) => void = () => {};
     vi.mocked(ListAPIResources).mockImplementation((ctx: string) =>
       ctx === "ka" ? new Promise((resolve) => (answerA = resolve)) : Promise.resolve([]),
     );
@@ -69,7 +72,7 @@ describe("Sidebar", () => {
     await waitFor(() => expect(ListAPIResources).toHaveBeenCalledWith("ka"));
     clusterStore.activeContext = "kb";
     await waitFor(() => expect(ListAPIResources).toHaveBeenCalledWith("kb"));
-    answerA([{gvr: "a.example.com.v1.widgets", kind: "Widget"}]);
+    answerA([widget("a.example.com.v1.widgets")]);
     await new Promise((r) => setTimeout(r, 0));
     expect(applied).not.toHaveBeenCalledWith(expect.arrayContaining([expect.anything()]));
     unmount();
@@ -82,7 +85,7 @@ describe("Sidebar", () => {
     const {clusterStore} = await import("$lib/stores/cluster.svelte");
     const {ListAPIResources} = await import("$api/github.com/Vilsol/klados/internal/services/resourceservice.js");
     vi.mocked(ListAPIResources).mockImplementation((ctx: string) =>
-      ctx === "ka" ? Promise.resolve([{gvr: "example.com.v1.widgets", kind: "Widget"}]) : Promise.reject(new Error("unreachable")),
+      ctx === "ka" ? Promise.resolve([widget("example.com.v1.widgets")]) : Promise.reject(new Error("unreachable")),
     );
     clusterStore.activeContext = "ka";
     const {unmount} = render(Sidebar);

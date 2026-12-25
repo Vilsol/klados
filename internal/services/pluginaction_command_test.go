@@ -179,6 +179,7 @@ func TestCommand_WhatItDidIsKladosWord(t *testing.T) {
 	res := d.command("one")
 	testza.AssertEqual(t, ActionDone, res.Status, res.Message)
 	testza.AssertEqual(t, "Changed web (pods). The plugin says: all went well", res.Success.Toast)
+	testza.AssertEqual(t, "[patch pods default/web]", d.log.action(t).attrs["changes"])
 	sent := d.api.allSent()
 	testza.AssertEqual(t, 1, len(sent))
 	testza.AssertEqual(t, "klados-plugin-pp", sent[0].manager)
@@ -198,9 +199,6 @@ func TestCommand_WhatItDidIsKladosWord(t *testing.T) {
 	testza.AssertEqual(t, map[string]string{"who": "nobody of that name"}, res.FieldErrors)
 	testza.AssertEqual(t, "Changed web (pods). The plugin says: it did not work", d.command("did").Message)
 	testza.AssertEqual(t, ActionDone, d.command("json").Status)
-
-	recent := d.svc.RecentActions("pp")
-	testza.AssertEqual(t, []string{"patch pods default/web"}, recent[len(recent)-1].Changes)
 }
 
 // Every way to change something behind mutates: false, and on a read-only
@@ -416,12 +414,14 @@ func TestCommand_SendsNothingAfterItsAnswer(t *testing.T) {
 		}
 	})
 	got := make(chan ActionResult, 1)
-	go func() { got <- d.svc.RunAction(context.Background(), req) }()
+	h := &recordingHandler{}
+	go func() { got <- d.svc.RunAction(logTo(h), req) }()
 	<-arrived
 	d.outage.Refuse()
 	res := <-got
 	testza.AssertEqual(t, ActionUncertain, res.Status, res.Message)
 	testza.AssertContains(t, res.Message, "No answer came to this, which may still take effect: changing web (pods). It ended early: ")
+	testza.AssertEqual(t, "[patch pods default/web]", h.action(t).attrs["changes"])
 	over.Store(true)
 	close(release)
 	d.outage.Restore()
@@ -430,7 +430,6 @@ func TestCommand_SendsNothingAfterItsAnswer(t *testing.T) {
 	_, err := rt.Action(t.Context(), plugin.ActionCall{ID: "act-echo", Context: d.id})
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, []string{"PATCH " + podPath("web")}, d.api.writes)
-	testza.AssertEqual(t, []string{"patch pods default/web"}, d.svc.RecentActions("pp")[0].Changes)
 }
 
 // What klados says of a change is what it sent.
@@ -442,7 +441,7 @@ func TestCommand_NamesTheObjectItChanged(t *testing.T) {
 	res := d.command("a")
 	testza.AssertEqual(t, []string{"DELETE " + podPath("db")}, d.api.writes)
 	testza.AssertEqual(t, "Deleted db (pods)", res.Success.Toast)
-	testza.AssertEqual(t, []string{"delete pods default/db"}, d.svc.RecentActions("pp")[0].Changes)
+	testza.AssertEqual(t, "[delete pods default/db]", d.log.action(t).attrs["changes"])
 }
 
 // A command that changed nothing cannot say, in klados' voice, that it did.

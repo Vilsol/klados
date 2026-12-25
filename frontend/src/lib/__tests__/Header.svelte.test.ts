@@ -15,7 +15,6 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/clusterservice", () => 
   Disconnect: vi.fn().mockResolvedValue(undefined),
   ListNamespaces: vi.fn().mockResolvedValue([]),
   SwitchNamespace: vi.fn().mockResolvedValue(undefined),
-  GetStatus: vi.fn().mockResolvedValue(0),
 }));
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/drainservice.js", () => ({
@@ -89,7 +88,7 @@ describe("Header", () => {
     });
     afterEach(() => {
       preferencesStore.forContext = null;
-      preferencesStore.prefs.favoriteNamespaces = null;
+      preferencesStore.prefs.favoriteNamespaces = undefined;
     });
 
     const offered = async () => {

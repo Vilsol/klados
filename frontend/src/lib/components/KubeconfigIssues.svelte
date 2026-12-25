@@ -11,7 +11,7 @@
   let root = $state<HTMLElement>();
   const parked = $derived(issues.parked ?? []);
   const merged = $derived(issues.merged ?? []);
-  const count = $derived(issues.errors.length + parked.length);
+  const count = $derived((issues.errors?.length ?? 0) + parked.length);
   // Per parked name: the context "Apply to" puts it on. An action first
   // shows what it will do (PreviewParkedState) and runs on confirmation.
   let target = $state<Record<string, string>>({});
@@ -83,7 +83,7 @@
   // chosen is the context "Apply to" picks: the user's choice, else the
   // one the settings were kept for while it is loaded, else the first.
   function chosen(p: ParkedContext): string {
-    return target[p.name] ?? (p.targetLoaded ? p.target?.id : undefined) ?? p.contexts[0].id;
+    return target[p.name] ?? (p.targetLoaded ? p.target?.id : undefined) ?? p.contexts?.[0].id ?? "";
   }
 
   // ask shows what Apply (into set) or Discard would do.
@@ -160,7 +160,7 @@
                   </div>
                 {:else}
                   <div class="flex flex-wrap items-center gap-2 pt-1">
-                    {#if p.contexts.length > 0}
+                    {#if p.contexts?.length}
                       <label class="flex items-center gap-1 text-muted">
                         Apply to
                         <select

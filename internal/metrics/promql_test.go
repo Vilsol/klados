@@ -297,19 +297,6 @@ func TestPromQL(t *testing.T) {
 			"CPU Usage": {}, "Memory Usage": {}, "CPU Throttling": {},
 		}},
 
-		{"containerd", "namespace", metrics.PodVars("shop", ""), map[string]map[string]float64{
-			"CPU Usage": {"": 0.3}, "Memory Usage": {"": 300},
-		}},
-		{"docker", "namespace", metrics.PodVars("shop", ""), map[string]map[string]float64{
-			"CPU Usage": {"": 0.3}, "Memory Usage": {"": 300},
-		}},
-		{"mixed", "namespace", metrics.PodVars("shop", ""), map[string]map[string]float64{
-			"CPU Usage": {"": 0.4}, "Memory Usage": {"": 350},
-		}},
-		{"scraped twice", "namespace", metrics.PodVars("shop", ""), map[string]map[string]float64{
-			"CPU Usage": {"": 0.3}, "Memory Usage": {"": 300},
-		}},
-
 		{"mixed", "sparkline:core.v1.pods", metrics.PodVars("shop", ""), map[string]map[string]float64{
 			"CPU":    {"namespace=shop,pod=web-0": 0.3, "namespace=shop,pod=web-1": 0.1},
 			"Memory": {"namespace=shop,pod=web-0": 300, "namespace=shop,pod=web-1": 50},

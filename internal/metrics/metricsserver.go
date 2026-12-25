@@ -51,45 +51,6 @@ func (p *MetricsServerProvider) QueryInstant(ctx context.Context, resourceType s
 	}
 }
 
-func (p *MetricsServerProvider) QueryNamespaceMetrics(ctx context.Context, namespace string) (*MetricsResponse, error) {
-	list, err := p.client.PodMetricses(namespace).List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return nil, fmt.Errorf("listing pod metrics: %w", err)
-	}
-
-	var totalCPU, totalMem float64
-	now := time.Now().Unix()
-
-	for _, pm := range list.Items {
-		for _, c := range pm.Containers {
-			totalCPU += quantityToCores(c.Usage, corev1.ResourceCPU)
-			totalMem += quantityToBytes(c.Usage, corev1.ResourceMemory)
-		}
-	}
-
-	return &MetricsResponse{
-		Source: SourceMetricsServer,
-		Metrics: []MetricResult{
-			{
-				Name: "CPU Usage",
-				Unit: "cores",
-				Series: []TimeSeries{{
-					Labels: map[string]string{"namespace": namespace},
-					Points: []TimeSeriesPoint{{Timestamp: now, Value: totalCPU}},
-				}},
-			},
-			{
-				Name: "Memory Usage",
-				Unit: "bytes",
-				Series: []TimeSeries{{
-					Labels: map[string]string{"namespace": namespace},
-					Points: []TimeSeriesPoint{{Timestamp: now, Value: totalMem}},
-				}},
-			},
-		},
-	}, nil
-}
-
 // QueryWorkloadMetrics is the usage of each pod of a workload; vars are its
 // WorkloadVars.
 func (p *MetricsServerProvider) QueryWorkloadMetrics(ctx context.Context, vars map[string]string) (*MetricsResponse, error) {

@@ -263,31 +263,6 @@ func replicaSetsOf(ctx context.Context, conn *cluster.Connection, namespace, nam
 	return names, nil
 }
 
-func (s *MetricsService) GetNamespaceMetrics(clusterCtx, namespace string, rangeMinutes int) (*metrics.MetricsResponse, error) {
-	cap := s.GetCapabilities(clusterCtx)
-	if rangeMinutes <= 0 || !cap.HasPrometheus {
-		return s.namespaceFromMetricsServer(clusterCtx, namespace)
-	}
-	conn, err := s.appService.ClusterManager().GetConnection(clusterCtx)
-	if err != nil {
-		return nil, fmt.Errorf("getting connection: %w", err)
-	}
-	resp, err := s.queryPrometheusRange(conn.Context(), clusterCtx, "namespace", metrics.PodVars(namespace, ""), rangeMinutes)
-	if !cap.HasMetricsServer || resp.HasData() {
-		return resp, err
-	}
-	slox.Debug(s.ctx, "no namespace samples from prometheus, falling back to metrics-server", "namespace", namespace, "error", err)
-	return s.namespaceFromMetricsServer(clusterCtx, namespace)
-}
-
-func (s *MetricsService) namespaceFromMetricsServer(clusterCtx, namespace string) (*metrics.MetricsResponse, error) {
-	provider, err := s.getMetricsServerProvider(clusterCtx)
-	if err != nil {
-		return nil, err
-	}
-	return provider.QueryNamespaceMetrics(s.ctx, namespace)
-}
-
 // maxListed is how many resources a list's metrics cover.
 const maxListed = 200
 
@@ -533,32 +508,6 @@ func (s *MetricsService) GetPluginMetrics(ctx context.Context, clusterCtx, gvr, 
 	}
 
 	return results, nil
-}
-
-func (s *MetricsService) SetPrometheusEndpoint(clusterCtx, url string) error {
-	cfg := s.appService.Config()
-	if err := s.appService.writeState(clusterCtx, func(key string) error {
-		return cfg.Update(func(c *config.Config) {
-			// The settings page's entry, when there is one, wins over this.
-			if cp := c.Clusters[key]; cp != nil && cp.Metrics != nil {
-				cp = cp.Clone()
-				cp.Metrics.PrometheusURL = url
-				c.Clusters[key] = cp
-			}
-			if c.Metrics == nil {
-				c.Metrics = make(map[string]*config.MetricsConfig)
-			}
-			if c.Metrics[key] == nil {
-				c.Metrics[key] = &config.MetricsConfig{}
-			}
-			c.Metrics[key].PrometheusURL = url
-		})
-	}); err != nil {
-		return fmt.Errorf("saving prometheus endpoint: %w", err)
-	}
-
-	_, err := s.RedetectSources(clusterCtx)
-	return err
 }
 
 // RedetectSources detects the context's metric sources again, with the

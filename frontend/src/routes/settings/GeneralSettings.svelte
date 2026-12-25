@@ -43,7 +43,7 @@
         startupCluster = config.startupCluster || "";
         terminalWebGL = config.terminalWebGL ?? false;
         if (config.volumeBrowser) {
-          volumeBrowser = config.volumeBrowser as VBConfig;
+          volumeBrowser = config.volumeBrowser;
         }
         seedLoading(config);
       }

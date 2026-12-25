@@ -1,20 +1,12 @@
-import {PanelText, PreviewAction, RevealSecret, RunAction, UndoAction} from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
+import {type ActionConfirmation, PanelText, PreviewAction, RevealSecret, RunAction, UndoAction} from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
 import {operationsStore} from "$lib/stores/operations.svelte";
 import {Code, rpcCode} from "$lib/transport/errors";
 import {serverMessage} from "$lib/utils/errors";
 import type {PanelStore, PanelTarget} from "$lib/realtime/panel-store.svelte";
 import type {ValueSecret} from "../model";
-import type {ActionAnswer, ActionHost, ActionQuestion, ActionRequest, QuestionFacts} from "./host";
+import type {ActionAnswer, ActionHost, ActionPerform, ActionQuestion, ActionRequest} from "./host";
 
-/** RunAction's question (ActionConfirmation in internal/services/pluginaction.go). */
-interface Confirmation extends Omit<QuestionFacts, "effect" | "count" | "kind" | "creates"> {
-  id: string;
-  effect: {kind?: string; text: string; count?: number; creates?: boolean};
-  preview?: ActionQuestion["preview"];
-  pluginTexts: Omit<ActionQuestion, "id" | "facts" | "preview">;
-}
-
-function question({id, plugin, cluster, target, danger, effect, preview, pluginTexts}: Confirmation): ActionQuestion {
+function question({id, plugin, cluster, target, danger, effect, preview, pluginTexts}: ActionConfirmation): ActionQuestion {
   return {id, facts: {plugin, cluster, target, danger, kind: effect.kind, effect: effect.text, count: effect.count, creates: effect.creates}, ...pluginTexts, preview};
 }
 
@@ -75,9 +67,17 @@ export function panelActions(store: Pick<PanelStore, "state">, target: PanelTarg
       if (answer.operation) {
         operationsStore.began(answer.operation);
       }
-      const {status, refusal, message, fieldErrors, perform, success, undoSeconds} = answer as unknown as ActionAnswer;
-      const asked = answer.confirmation as Confirmation | null;
-      return {status, refusal, message, fieldErrors, perform, success, undoSeconds, question: asked ? question(asked) : undefined};
+      const {status, refusal, message, fieldErrors, confirmation, undoSeconds} = answer;
+      return {
+        status,
+        refusal,
+        message,
+        fieldErrors,
+        perform: answer.perform as ActionPerform | null,
+        success: answer.success as ActionAnswer["success"],
+        undoSeconds,
+        question: confirmation ? question(confirmation) : undefined,
+      };
     },
     preview: async (request) => {
       const {preview, message} = await PreviewAction(request.undoes ? undo(request) : click(request));

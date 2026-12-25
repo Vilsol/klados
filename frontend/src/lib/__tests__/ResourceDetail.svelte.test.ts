@@ -4,7 +4,6 @@ import type {DescriptorDef} from "$lib/registry/index";
 
 // Mock all service bindings used by child components
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
-  UpdateResource: vi.fn().mockResolvedValue({}),
   DeleteResource: vi.fn().mockResolvedValue(undefined),
   ForceDeleteResource: vi.fn().mockResolvedValue(undefined),
   ScaleResource: vi.fn().mockResolvedValue(undefined),
@@ -20,11 +19,9 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", ()
 }));
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/drainservice.js", () => ({
-  StartDrain: vi.fn().mockResolvedValue(undefined),
   CancelDrain: vi.fn().mockResolvedValue(undefined),
   CordonNode: vi.fn().mockResolvedValue(undefined),
   UncordonNode: vi.fn().mockResolvedValue(undefined),
-  IsActive: vi.fn().mockResolvedValue(false),
   ListActive: vi.fn().mockResolvedValue([]),
 }));
 

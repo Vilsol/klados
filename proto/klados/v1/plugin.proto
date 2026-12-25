@@ -27,9 +27,6 @@ service PluginService {
   // (docs/PLUGIN_UI.md, 4.3.16). NotFound: that state is not known any more, or
   // the value is not there.
   rpc RevealSecret(PluginRevealSecretRequest) returns (PluginRevealSecretResponse);
-  // The newest 100 actions of a plugin that changed a cluster, or were to, the
-  // newest first (services.RecentAction).
-  rpc ListRecentActions(PluginNameRequest) returns (JsonResponse);
   // The operations of plugins (docs/PLUGIN_UI.md, 6.3), of all of them: those
   // that run, and the newest 20 that ended, the newest first
   // (services.Operation). The event plugin:operations says that they changed.

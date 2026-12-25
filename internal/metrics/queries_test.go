@@ -72,7 +72,6 @@ func TestBuiltinQueries_ExpectedKeys(t *testing.T) {
 		"apps.v1.deployments",
 		"apps.v1.statefulsets",
 		"apps.v1.daemonsets",
-		"namespace",
 		"sparkline:core.v1.pods",
 		"sparkline:core.v1.nodes",
 	}

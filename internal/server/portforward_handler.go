@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 
 	"connectrpc.com/connect/v2"
 
@@ -67,17 +66,6 @@ func (h *PortForwardHandler) ListForwards(ctx context.Context, req *kladosv1.Con
 		return jsonResponse([]portforward.ForwardSpec{})
 	}
 	return jsonResponse(h.svc.ListForwards(req.GetContext()))
-}
-
-func (h *PortForwardHandler) SavePortForward(ctx context.Context, req *kladosv1.PortForwardSaveRequest) (*kladosv1.EmptyResponse, error) {
-	if !h.enabled {
-		return nil, portForwardingDisabled()
-	}
-	var fwd config.SavedPortForward
-	if err := json.Unmarshal(req.GetForwardJson(), &fwd); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
-	}
-	return emptyResponse(h.svc.SavePortForward(req.GetContext(), fwd))
 }
 
 func (h *PortForwardHandler) RemoveSavedPortForward(ctx context.Context, req *kladosv1.PortForwardSavedRequest) (*kladosv1.EmptyResponse, error) {

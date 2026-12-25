@@ -104,7 +104,7 @@ func TestAVolumeIsBrowsed(t *testing.T) {
 	r.Until(t, "the pod", v.Ready)
 	v.Close()
 	r.Until(t, "the end of the pod", func() bool { return r.deletes() == 2 })
-	testza.AssertLen(t, r.svc.VolumeBrowser.ListManaged(""), 0)
+	testza.AssertLen(t, r.svc.App.VolumeBrowserManager().ListManaged(""), 0)
 	testza.AssertLen(t, r.lost, 0)
 }
 
@@ -118,7 +118,7 @@ func TestCancelWhileThePodIsMade(t *testing.T) {
 	v.Close()
 	testza.AssertEqual(t, 0, r.deletes())
 	release()
-	r.Until(t, "the end of the pod", func() bool { return r.deletes() == 1 && len(r.svc.VolumeBrowser.ListManaged("")) == 0 })
+	r.Until(t, "the end of the pod", func() bool { return r.deletes() == 1 && len(r.svc.App.VolumeBrowserManager().ListManaged("")) == 0 })
 	testza.AssertLen(t, r.ready, 0)
 }
 

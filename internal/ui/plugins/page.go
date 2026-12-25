@@ -183,7 +183,7 @@ type Asked struct {
 
 // Asked are the words of the Question.
 func Words(q *services.PluginQuestion) Asked {
-	out := map[string]Asked{
+	out := map[services.QuestionKind]Asked{
 		services.QuestionInstall:   {Title: fmt.Sprintf("Install the plugin %s %s?", q.Name, q.Version), Yes: "Agree and install"},
 		services.QuestionUpgrade:   {Title: fmt.Sprintf("Upgrade the plugin %s from %s to %s?", q.Name, q.From, q.Version), Yes: "Agree and upgrade"},
 		services.QuestionDowngrade: {Title: fmt.Sprintf("Replace the plugin %s %s with %s?", q.Name, q.From, q.Version), Yes: "Agree and replace"},

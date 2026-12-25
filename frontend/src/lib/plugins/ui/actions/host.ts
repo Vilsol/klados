@@ -1,4 +1,7 @@
+import type {ActionPreview} from "$api/github.com/Vilsol/klados/internal/services/models.js";
 import type {Action, Ref, ValueSecret} from "../model";
+
+export type {ActionPreview};
 
 /** One state of a panel: what it was opened with, and the revision and target of the PanelState on screen. */
 export interface ShownPanel {
@@ -68,20 +71,8 @@ export interface ActionQuestion {
   body?: string;
   confirmLabel?: string;
   typeToConfirm?: string;
-  /** ActionHost.preview tells what would change: at once, as the template wants it, or when the user asks. */
-  preview?: "show" | "offer";
-}
-
-/** What an action would change (PLUGIN_UI.md 4.10.6), or why nobody can tell. */
-export interface ActionPreview {
-  outcome: "checked" | "refused" | "unchecked";
-  why?: string;
-  /** To an object that exists; none: nothing changes. */
-  changes?: {path: string; op: "add" | "remove" | "change"; before?: string; after?: string; hidden?: boolean}[];
-  more?: number;
-  /** YAML of an object that would be made. */
-  object?: string;
-  cut?: boolean;
+  /** ActionHost.preview tells what would change: at once ("show"), as the template wants it, or when the user asks ("offer"). */
+  preview?: string;
 }
 
 /** What the frontend does now: a model's action, with what it does and nothing else. */
