@@ -20,11 +20,12 @@ import (
 // the API server judges each call by itself, and what is not known counts as
 // allowed.
 //
-// The rules of a namespace (SelfSubjectRulesReview) answer nearly everything
-// with one request for a minute, whatever is opened in it. Of an API server
-// that cannot name all its rules (one that asks a webhook, as EKS, GKE and AKS
-// do) they prove no "no", and then the action itself is asked about
-// (SelfSubjectAccessReview): for every object first, then for this one.
+// The rules of a namespace (SelfSubjectRulesReview) say what is allowed with one
+// request for a minute, whatever is opened in it. They prove no "no": an API
+// server may not name all of them (one that asks a webhook, as EKS, GKE and AKS
+// do), and names none of an authorizer that has no rules (system:masters). So what
+// they do not allow is asked about by itself (SelfSubjectAccessReview): for every
+// object first, then for this one, which a rule may name.
 //
 // Nothing is asked before somebody opens an object or a menu, or picks rows.
 
@@ -34,6 +35,8 @@ type Access struct {
 	// Namespace is empty for a kind without namespaces, Name for objects that
 	// are not known by name.
 	Namespace, Name string
+	// Everywhere is of a kind with namespaces, in all of them at once.
+	Everywhere bool
 }
 
 // Verdict says whether a user may do something.
@@ -181,7 +184,7 @@ func (r *rights) refused() bool {
 // What comes later is told by the topic cluster:<id>:permissions.
 func (m *Manager) May(ctx context.Context, contextRef string, a Access) Verdict {
 	conn, err := m.GetConnection(contextRef)
-	if err != nil || conn.link.refusing() != nil {
+	if err != nil || conn.link == nil || conn.link.refusing() != nil {
 		return NotKnown
 	}
 	gv, err := realtime.ParseGVR(a.GVR)
@@ -194,6 +197,8 @@ func (m *Manager) May(ctx context.Context, contextRef string, a Access) Verdict 
 	}
 	rulesOf := a.Namespace
 	switch {
+	case a.Everywhere:
+		a.Namespace, rulesOf = "", rulesNamespace
 	case a.GVR == namespacesGVR && a.Name != "":
 		// A request for a namespace is one in it.
 		a.Namespace, rulesOf = a.Name, a.Name
@@ -223,7 +228,7 @@ func (m *Manager) May(ctx context.Context, contextRef string, a Access) Verdict 
 	if rules.at.IsZero() {
 		return NotKnown
 	}
-	if v := rules.rules.verdict(gv, a); v != No || !rules.rules.Incomplete && !rules.rules.Inferred {
+	if v := rules.rules.verdict(gv, a); v != No {
 		return v
 	}
 
@@ -246,8 +251,8 @@ func (m *Manager) May(ctx context.Context, contextRef string, a Access) Verdict 
 	all.Name = ""
 	v := access(all)
 	switch {
-	case v != No || creates:
-		return v
+	case v != No || creates || a.Everywhere, !rules.rules.Incomplete && !rules.rules.Inferred:
+		return v // no rule names an object
 	case a.Name == "":
 		return NotKnown // it may be allowed by name
 	}

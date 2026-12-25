@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
@@ -254,7 +253,7 @@ func (b *Bulk) apply(ctx context.Context, req BulkRequest, ri dynamic.ResourceIn
 	case BulkTrigger:
 		return service.triggerCronJob(req.Context, t.Namespace, t.Name, types.UID(t.UID))
 	case BulkScale:
-		if !strings.HasPrefix(req.GVR, "apps.") {
+		if b.app.scalesBy(ctx, req.Context, req.GVR, ObjectName{t.Namespace, t.Name}, "", "scale") == "scale" {
 			return scaleCustom(ctx, ri, t, *req.Replicas)
 		}
 	case BulkExpand:

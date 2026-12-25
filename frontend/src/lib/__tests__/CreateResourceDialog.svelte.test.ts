@@ -339,6 +339,53 @@ describe("CreateResourceDialog", () => {
     expect([submit.mock.calls.length, Socket.all.length]).toEqual([1, 0]);
   });
 
+  it("asks before it drops what was typed into a form, for another form or kind", async () => {
+    slotRegistry.templates = [note, {...note, key: "p/other", id: "other", label: "Other"}];
+    await opened();
+    await fireEvent.click(button(/^Note/));
+    made.props?.onform({state: {unsaved: true, attempt: () => [], answer: async () => true, errors: [], fields: []}});
+    made.props?.ondraft(drafted("mine"));
+    await tick();
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+    try {
+      await fireEvent.click(button(/^Other/));
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(button(/^Note/).getAttribute("aria-pressed")).toBe("true");
+      const pick = async () => {
+        await fireEvent.click(screen.getByRole("combobox", {name: /resource type/}));
+        await fireEvent.pointerUp(await screen.findByRole("option", {name: "apps.v1.deployments"}));
+        await settle();
+      };
+      await pick();
+      expect(ask).toHaveBeenCalledTimes(2);
+      expect(text()).toContain("image: mine");
+      expect(button(/^Note/).getAttribute("aria-pressed")).toBe("true");
+      ask.mockReturnValue(true);
+      await pick();
+      expect(ask).toHaveBeenCalledTimes(3);
+      expect(button(/^Note/)).toBeNull();
+    } finally {
+      ask.mockRestore();
+    }
+  });
+
+  it("never sends the marks that stand for what was typed as secret", async () => {
+    slotRegistry.templates = [note];
+    await opened();
+    await fireEvent.click(button(/^Note/));
+    const submit = vi.fn().mockResolvedValue(true);
+    const answer = async () => {
+      made.props?.ondraft(drafted("•••", {masked: true}));
+      return true;
+    };
+    made.props?.onform({state: {attempt: () => [], answer, errors: [], fields: []}, complain: vi.fn(), submit});
+    await tick();
+    await fireEvent.click(button("Check"));
+    await settle();
+    expect([Socket.all.length, submit.mock.calls.length]).toEqual([0, 0]);
+    expect(button("Create")).toBeTruthy();
+  });
+
   it("names the cluster it creates in, and refuses once that cluster left the list", async () => {
     await opened();
     expect(title()).toBeTruthy();

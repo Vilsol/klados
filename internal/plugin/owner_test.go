@@ -137,3 +137,28 @@ func TestStorage_AsksWhetherItIsStillTheOwners(t *testing.T) {
 	testza.AssertErrorIs(t, st.Set("a", "6"), plugin.ErrNotOwner)
 	testza.AssertErrorIs(t, st.Delete("a"), plugin.ErrNotOwner)
 }
+
+// Another klados had the plugin for a while, and left a file that cannot be read: what
+// this one has is all there is.
+func TestStorage_AnUnreadableFileTakesNothingAway(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("nobody removes an open file there")
+	}
+	const name = "lost-file"
+	owner, err := plugin.Own(name)
+	testza.AssertNoError(t, err)
+	defer owner.Release()
+	st, err := plugin.StorageOf(name, "", owner, nil)
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, st.Set("a", "1"))
+	testza.AssertNoError(t, st.Flush())
+	testza.AssertNoError(t, os.Remove(filepath.Join(xdg.DataHome, "klados", "plugin-owners", name+".lock")))
+	testza.AssertNoError(t, os.WriteFile(storagePathForName(name), []byte(`{"a": "1`), 0o600))
+	testza.AssertNoError(t, st.Set("b", "2"))
+	testza.AssertNoError(t, st.Flush())
+	again, err := plugin.NewPluginStorage(name)
+	testza.AssertNoError(t, err)
+	a, _ := again.Get("a")
+	b, _ := again.Get("b")
+	testza.AssertEqual(t, "1 2", a+" "+b)
+}

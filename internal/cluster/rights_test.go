@@ -130,10 +130,21 @@ func TestMay(t *testing.T) {
 	testza.AssertEqual(t, NotKnown, f.may("get", pods, "", "ns-002", "p"), "a cluster that is down")
 }
 
-// One request tells all of a namespace, and only those that somebody opened
-// something in are asked for.
-func TestMay_AsksOncePerNamespace(t *testing.T) {
+// The rules leave out what an authorizer without rules allows, such as that of
+// system:masters, and what came since they were read: a "no" is the API server's.
+func TestMay_ANoIsNeverOfTheRulesAlone(t *testing.T) {
 	f := restricted(t, &synthetic.Rules{Everywhere: []authv1.ResourceRule{rule("get", "pods")}})
+	testza.AssertEqual(t, Yes, f.may("get", "core.v1.pods", "", "ns-000", "p"))
+	f.api.Restrict(&synthetic.Rules{Everywhere: []authv1.ResourceRule{rule("get delete", "pods")}})
+	testza.AssertEqual(t, Yes, f.may("delete", "core.v1.pods", "", "ns-000", "p"))
+	testza.AssertEqual(t, No, f.may("patch", "core.v1.pods", "", "ns-000", "p"))
+	testza.AssertEqual(t, 3, f.reviews(), "one for each action that the rules do not name")
+}
+
+// One request tells all that is allowed in a namespace, and only those that somebody
+// opened something in are asked for.
+func TestMay_AsksOncePerNamespace(t *testing.T) {
+	f := restricted(t, &synthetic.Rules{Everywhere: []authv1.ResourceRule{rule("get delete patch update", "pods")}})
 	testza.AssertEqual(t, 0, f.reviews(), "nothing before anybody asks")
 	var wg sync.WaitGroup
 	for _, verb := range []string{"delete", "patch", "update", "get"} {
@@ -219,9 +230,11 @@ func TestMayNow(t *testing.T) {
 	}
 	testza.AssertEqual(t, 0, f.told())
 	close(hold)
-	eventually(t, "the news", func() bool { return f.told() == 1 })
+	eventually(t, "the news of the rules", func() bool { return f.told() == 1 })
+	testza.AssertEqual(t, NotKnown, f.m.MayNow(f.id, a), "the rules prove nothing")
+	eventually(t, "the news", func() bool { return f.told() == 2 })
 	testza.AssertEqual(t, No, f.m.MayNow(f.id, a))
-	testza.AssertEqual(t, 1, f.reviews())
+	testza.AssertEqual(t, 2, f.reviews())
 
 	conn, err := f.m.GetConnection(f.id)
 	testza.AssertNoError(t, err)
@@ -232,8 +245,8 @@ func TestMayNow(t *testing.T) {
 	}
 	conn.rights.mu.Unlock()
 	testza.AssertEqual(t, No, f.m.MayNow(f.id, a), "the old answer")
-	eventually(t, "the new one", func() bool { return f.told() == 2 })
-	testza.AssertEqual(t, 2, f.reviews())
+	eventually(t, "the new ones", func() bool { return f.told() == 4 })
+	testza.AssertEqual(t, 4, f.reviews())
 }
 
 // The gate lets a review pass as a read, on a cluster that klados may not write

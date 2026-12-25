@@ -1069,7 +1069,7 @@ func newConnection(ctx context.Context, restCfg *rest.Config, t monitorTiming, k
 	}
 	link := newLink(kc.ID, name, connCtx, t)
 	if u, _, err := rest.DefaultServerUrlFor(restCfg); err == nil {
-		link.base = strings.TrimSuffix(u.EscapedPath(), "/")
+		link.server, link.base = u.String(), strings.TrimSuffix(u.EscapedPath(), "/")
 	}
 	bare := rest.CopyConfig(restCfg)
 	link.build = func() (*pool, error) { return newPool(connCtx, bare) }
@@ -1772,14 +1772,23 @@ func (m *Manager) KnownResources(contextRef string) []APIResource { return m.res
 // false when discovery hasn't run, the context is unknown, or the resource
 // lacks scale.
 func (m *Manager) HasScaleSubresource(contextRef, gvr string) bool {
+	return m.subresources(contextRef, gvr).Scale
+}
+
+// HasStatusSubresource is HasScaleSubresource for the status.
+func (m *Manager) HasStatusSubresource(contextRef, gvr string) bool {
+	return m.subresources(contextRef, gvr).Status
+}
+
+func (m *Manager) subresources(contextRef, gvr string) ResourceSubresources {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	for _, r := range m.discoveredResources[ContextID(contextRef)] {
 		if r.GVR == gvr {
-			return r.Subresources.Scale
+			return r.Subresources
 		}
 	}
-	return false
+	return ResourceSubresources{}
 }
 
 // ClusterScoped reports whether the context's cluster has gvr as a kind without

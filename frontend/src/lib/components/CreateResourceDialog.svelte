@@ -74,8 +74,18 @@
     }
   });
 
+  /** Whether what was typed into the form may go. */
+  // biome-ignore lint/suspicious/noAlert: as for a template
+  const dropsForm = () => !form?.state.unsaved || confirm("Discard what you typed in the form?");
+
+  function pickKind(to: string) {
+    if (to !== selectedGvr && dropsForm()) {
+      selectedGvr = to;
+    }
+  }
+
   function lead(key: string) {
-    if (key === formKey && leads) {
+    if (key === formKey ? leads : !dropsForm()) {
       return;
     }
     // biome-ignore lint/suspicious/noAlert: as for a template
@@ -210,7 +220,7 @@
         <span class="text-xs text-muted whitespace-nowrap">Resource Type</span>
         <div class="flex-1 min-w-0">
           <Combobox
-            bind:value={selectedGvr}
+            bind:value={() => selectedGvr, pickKind}
             options={allGvrs.map((g) => ({ value: g, label: g }))}
             placeholder="Select resource type…"
             searchPlaceholder="Search GVRs…"

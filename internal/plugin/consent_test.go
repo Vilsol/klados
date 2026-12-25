@@ -135,7 +135,7 @@ func TestConsentsAreOutOfReachOfAPlugin(t *testing.T) {
 	// By its files at /data.
 	data := filepath.Join(base, "data", "klados", "plugin-data", "cm")
 	testza.AssertNoError(t, os.MkdirAll(data, 0o750))
-	guest := newDataFS(data)
+	guest := dataMount(data, false, nil)
 	_, errno := guest.OpenFile(up, 0o1|0o100, fs.FileMode(0o600))
 	testza.AssertNotEqual(t, 0, int(errno))
 	testza.AssertNotEqual(t, 0, int(guest.Symlink(up, "link")))

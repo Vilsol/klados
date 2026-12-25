@@ -94,6 +94,7 @@ type Table struct {
 	refused    string
 
 	fitted         []Column // lay's, as they stand in this viewport
+	held           []string // Hold
 	oneNamespace   bool
 	spans          []Span
 	pinnedW, mainW float32
@@ -194,6 +195,9 @@ func (t *Table) Columns() []Column { return t.cols() }
 func (t *Table) cols() []Column {
 	if t.fitted == nil {
 		t.fitted = t.lay.fit(t.viewW-t.gutter, t.oneNamespace)
+		if t.held != nil {
+			t.fitted = t.inPlace(t.fitted)
+		}
 	}
 	return t.fitted
 }

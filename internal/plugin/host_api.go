@@ -54,6 +54,9 @@ type HostAPIDeps struct {
 	Invalidate func(fn string, args json.RawMessage) error
 	// Warn puts a text on the plugin's page. Nil: nobody reads it.
 	Warn func(text string)
+	// Mine is asked before each change of the plugin's data directory: whether this
+	// klados still has the plugin (Owner). Nil: nobody can tell.
+	Mine func() bool
 }
 
 // lifecycleEvents are the only events plugins may subscribe to (audit H8:

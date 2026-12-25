@@ -286,12 +286,15 @@ func (l *List) onHeadPress(ctx gui.EventCtx) {
 	l.pressCol, l.pressed = col, now
 	l.drag = col
 	id, from, width := l.T.Columns()[col].ID, ctx.Event.MouseX+ctx.Layout.Shape.X, l.T.Spans()[col].W
+	l.T.Hold(true)
 	l.follow(ctx.Window, func(x, _ float32) {
 		if x != from {
 			l.T.Resize(id, width+x-from)
-			l.drag = l.columnOf(id) // it may have moved, for want of room
 		}
-	}, func() { l.drag = -1 })
+	}, func() {
+		l.drag = -1
+		l.T.Hold(false)
+	})
 }
 
 func (l *List) sort(id string, ctx gui.EventCtx) {
