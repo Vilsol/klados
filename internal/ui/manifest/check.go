@@ -27,8 +27,10 @@ type known struct {
 	// the others that it was asked about.
 	kinds map[backend.KindName]backend.Kind
 	found map[backend.KindName]backend.Found
-	// namespaces is nil while they are not known.
+	// namespaces is nil while they are not known, and looked says that they are, or
+	// that it was found out why not.
 	namespaces map[string]bool
+	looked     bool
 	schemas    map[string]*schema.Schema // by GVR
 	namespace  string
 	create     bool

@@ -143,7 +143,7 @@ func do(t *testing.T, table *Table, step []any) {
 	case "move":
 		table.MoveColumn(id, int(arg.(float64)))
 	case "width":
-		table.Resize(slices.Index(ids(table.Columns()), id), float32(arg.(float64)))
+		table.Resize(id, float32(arg.(float64)))
 	case "sort":
 		table.SortBy(id, arg == "desc")
 	case "reset":
@@ -260,12 +260,12 @@ func TestSpans(t *testing.T) {
 	// One is dragged: the others stay as wide as they were, also in a wider
 	// window later.
 	table.Frame(1300, 100)
-	table.Resize(1, 210)
+	table.Resize("Namespace", 210)
 	want := []Span{{0, 680, true}, {0, 210, false}, {210, 160, false}, {370, 160, false}}
 	testza.AssertEqual(t, want, table.Spans())
 	table.Frame(2000, 100)
 	testza.AssertEqual(t, want, table.Spans())
-	table.Resize(1, 3)
+	table.Resize("Namespace", 3)
 	testza.AssertEqual(t, float32(MinColumnWidth), table.Spans()[1].W)
 }
 
@@ -333,4 +333,18 @@ func TestTable_ColumnsFollowTheRoom(t *testing.T) {
 	table.MoveColumn("Age", 0)
 	testza.AssertEqual(t, []string{"Name", "Age", "Ready", "Status", "Namespace"}, saved.Order)
 	testza.AssertEqual(t, saved.Order, ids(table.Columns()), "an order of the user's stays")
+}
+
+// What klados does to the columns for want of room is not the user's: the width of the
+// name is no setting because another column got one.
+func TestResizeWithoutRoom(t *testing.T) {
+	var saved *config.GVRColumnPrefs
+	table := New(Options{Layout: Columns(pods, nil), RowHeight: 10, Save: func(p *config.GVRColumnPrefs) { saved = p }})
+	table.Frame(540, 100)
+	testza.AssertEqual(t, float32(230), table.Spans()[0].W)
+	table.Resize("Restarts", 100)
+	testza.AssertEqual(t, 100, saved.Columns["Restarts"].Width)
+	testza.AssertEqual(t, 0, saved.Columns[NameID].Width)
+	table.Frame(1300, 100)
+	testza.AssertGreaterOrEqual(t, table.Spans()[0].W, float32(340))
 }

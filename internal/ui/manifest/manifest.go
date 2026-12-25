@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/backend"
@@ -84,6 +85,7 @@ const (
 
 // Backend is what a Draft needs of a backend.Backend.
 type Backend interface {
+	Server(id cluster.ContextID) string
 	WatchKinds(ctx context.Context, id cluster.ContextID, fn func([]backend.Kind))
 	FindKinds(ctx context.Context, id cluster.ContextID, names []backend.KindName, fn func(map[backend.KindName]backend.Found, error))
 	WatchNamespaces(ctx context.Context, id cluster.ContextID, fn func(backend.Namespaces))
@@ -193,8 +195,10 @@ type Draft struct {
 	given  string // the text as it was before the user typed
 	trial  context.Context
 	end    context.CancelFunc // of trial
-	// waits: a check begins once it is known what the cluster serves.
-	waits   bool
+	// waits: a check begins once it is known what the cluster serves, and its namespaces.
+	waits bool
+	// server is the address of the cluster that is asked.
+	server  string
 	stopped bool
 }
 
@@ -208,7 +212,14 @@ func Open(ctx context.Context, opt Options) *Draft {
 		d.learn(func(k *known) { k.kinds, k.found = byName(kinds), nil })
 	})
 	b.WatchNamespaces(ctx, opt.Context, func(ns backend.Namespaces) {
-		d.learn(func(k *known) { k.namespaces = namesIn(ns) })
+		d.learn(func(k *known) {
+			k.namespaces = namesIn(ns)
+			switch ns.Status.State {
+			case realtime.StateUnspecified, realtime.StateSyncing, realtime.StateRelisting:
+			default:
+				k.looked = true
+			}
+		})
 	})
 	if opt.Create {
 		b.Templates(ctx, opt.Context, opt.Kind, func(got []resource.Template, err error) {
@@ -331,8 +342,8 @@ func (d *Draft) Check() {
 	}
 	d.Stage, d.Items, d.Trouble, d.Session.Refused = Trying, nil, "", nil
 	d.trial, d.end = context.WithCancel(d.ctx)
-	d.waits = true
-	if d.known.Load().kinds == nil { // which may take a moment, or never come
+	d.waits, d.server = true, d.opt.Backend.Server(d.opt.Context)
+	if k := d.known.Load(); k.kinds == nil || !k.looked { // which may take a moment, or never come
 		namespace := backend.KindName{APIVersion: "v1", Kind: "Namespace"}
 		d.opt.Backend.FindKinds(d.trial, d.opt.Context, []backend.KindName{namespace}, func(found map[backend.KindName]backend.Found, err error) {
 			if err = cmp.Or(err, found[namespace].Err); err != nil {
@@ -344,10 +355,10 @@ func (d *Draft) Check() {
 	d.opt.Changed()
 }
 
-// begin goes on with a check that waits, if it is known what the cluster serves.
+// begin goes on with a check that waits, if it is known what the cluster has.
 func (d *Draft) begin() {
 	ctx, k := d.trial, d.known.Load()
-	if !d.waits || k.kinds == nil {
+	if !d.waits || k.kinds == nil || !k.looked {
 		return
 	}
 	d.waits = false
@@ -471,7 +482,12 @@ func (d *Draft) Sendable() (out []*Item) {
 }
 
 // Locked is why nothing can be sent, "" if it can.
-func (d *Draft) Locked() string { return d.opt.Locked() }
+func (d *Draft) Locked() string {
+	if why := d.opt.Locked(); why != "" || d.Stage == Writing || d.opt.Backend.Server(d.opt.Context) == d.server {
+		return why
+	}
+	return "the kubeconfig has another address for " + d.opt.Cluster + " since it was asked"
+}
 
 // Send sends them, one after another.
 func (d *Draft) Send() {
@@ -488,6 +504,11 @@ func (d *Draft) Send() {
 func (d *Draft) Stop() { d.stopped = true }
 
 func (d *Draft) send(items []*Item) {
+	if len(items) > 0 && !d.stopped {
+		if why := d.Locked(); why != "" {
+			items[0].Err, d.stopped = errors.New(why), true
+		}
+	}
 	if len(items) == 0 || d.stopped {
 		for _, item := range items {
 			item.State = Unsent

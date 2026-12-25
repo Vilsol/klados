@@ -499,14 +499,17 @@ func (t *Table) ScrollLeft(dx float32) {
 	}
 }
 
-// Resize gives column i a width of the user's. The others keep theirs as they
-// are now: none jumps while one is dragged.
-func (t *Table) Resize(i int, w float32) {
+// Resize gives a column a width of the user's. The others keep theirs as they
+// are now: none jumps while one is dragged. But one that is narrower for want of
+// room is so only for as long as that is.
+func (t *Table) Resize(id string, w float32) {
 	cols := t.cols()
-	for j, s := range t.Spans() {
-		t.lay.SetWidth(cols[j].ID, s.W)
+	for i, s := range t.Spans() {
+		if of := cols[i]; of.base() >= t.lay.Shown[t.lay.index(of.ID)].base() {
+			t.lay.SetWidth(of.ID, s.W)
+		}
 	}
-	t.lay.SetWidth(cols[i].ID, w)
+	t.lay.SetWidth(id, w)
 	t.version++
 	t.refit()
 	t.keep()

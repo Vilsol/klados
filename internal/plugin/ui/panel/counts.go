@@ -225,7 +225,7 @@ func viewQuery(m map[string]any) realtime.Query {
 		term, _ := t.(map[string]any)
 		field := map[string]realtime.FilterField{"FIELD_LABEL": realtime.FilterLabel, "FIELD_OWNER_UID": realtime.FilterOwnerUID, "FIELD_CELL": realtime.FilterCell}[str(term, "field")]
 		values, _ := term["values"].([]string)
-		q.Filter.Terms = append(q.Filter.Terms, realtime.FilterTerm{Field: field, Value: str(term, "value"), Key: str(term, "key"), Values: values})
+		q.Filter.Terms = append(q.Filter.Terms, realtime.FilterTerm{Field: field, Value: str(term, "value"), Key: str(term, "key"), Values: values, Negated: term["negated"] == true})
 	}
 	return q
 }

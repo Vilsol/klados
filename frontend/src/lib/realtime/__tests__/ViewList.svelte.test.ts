@@ -1044,4 +1044,52 @@ describe("ViewList rendering cost", () => {
       wide.mockRestore();
     }
   });
+
+  it("keeps no order and no width that only the narrow window gave the columns", async () => {
+    const {SetColumnPrefs} = await import("$api/github.com/Vilsol/klados/internal/services/configservice.js");
+    const saved = vi.mocked(SetColumnPrefs);
+    const wide = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(460);
+    const size = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({width: 120, height: 36, left: 0, top: 0, right: 120, bottom: 36} as DOMRect);
+    const gvr = "narrow.klados.io.v1.things";
+    const columns = ["Name", "Namespace", "Ready", "Containers", "Status", "Restarts"].map((name) => ({name, expr: name.toLowerCase(), renderType: "text" as const}));
+    descriptorRegistry.registerVirtual(gvr, {
+      group: "narrow.klados.io",
+      version: "v1",
+      resource: "things",
+      gvr,
+      kind: "Thing",
+      columns,
+      overviewFields: [],
+      detailPanels: [],
+      actions: [],
+    });
+    try {
+      const env = await mount(3, {gvr});
+      const heads = [...env.container.querySelectorAll<HTMLElement>("[data-header-col]")];
+      const ids = heads.map((h) => h.dataset.headerCol ?? "");
+      expect(ids.slice(0, 2)).toEqual(["Name", "Status"]);
+      saved.mockClear();
+
+      // Picked up, and put down where it was.
+      const zone = heads[1].parentElement as HTMLElement;
+      const drop = (order: string[]) =>
+        zone.dispatchEvent(new CustomEvent("finalize", {detail: {items: order.map((id) => ({id, name: id, renderType: "text", align: "left"})), info: {}}}));
+      drop(ids.slice(1));
+      expect(saved).not.toHaveBeenCalled();
+      drop(["Ready", "Status", ...ids.slice(3)]);
+      expect(saved).toHaveBeenCalledTimes(1);
+
+      const handle = env.container.querySelector('[data-header-col="Restarts"] [role="presentation"]') as HTMLElement;
+      await fireEvent.mouseDown(handle, {clientX: 100});
+      await fireEvent.mouseMove(window, {clientX: 130});
+      await fireEvent.mouseUp(window);
+      await vi.waitFor(() => expect(saved).toHaveBeenCalledTimes(2));
+      const {columns} = saved.mock.calls[1][1] as unknown as {columns: Record<string, {width: number}>};
+      expect(columns.Restarts.width).toBe(150);
+      expect(columns.Name).toBeUndefined();
+    } finally {
+      wide.mockRestore();
+      size.mockRestore();
+    }
+  });
 });

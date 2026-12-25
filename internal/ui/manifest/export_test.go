@@ -25,9 +25,9 @@ func (d *Draft) Knows() bool {
 
 // Forget has the Draft know nothing of the cluster until again is called.
 func (d *Draft) Forget() (again func()) {
-	kinds := d.known.Load().kinds
+	was := d.known.Load()
 	d.known.Store(&known{namespace: d.opt.Namespace})
-	return func() { d.learn(func(k *known) { k.kinds = kinds }) }
+	return func() { d.learn(func(k *known) { *k = *was }) }
 }
 
 // SetBackend changes who answers from now on.

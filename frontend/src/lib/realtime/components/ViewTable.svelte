@@ -413,7 +413,11 @@
 
   function handleDndFinalize(e: CustomEvent<DndEvent<ViewColumn>>) {
     liveMainColumns = e.detail.items;
-    onreorder?.(e.detail.items.map((c) => c.id));
+    const ids = e.detail.items.map((c) => c.id);
+    // One that was put down where it was leaves the order that fit made for now.
+    if (ids.some((id, i) => id !== mainColumns[i]?.id)) {
+      onreorder?.(ids);
+    }
   }
 
   // Columns in a fixed order are headers and nothing else: no list to drag in, no stops of its own.
@@ -442,7 +446,8 @@
     for (const el of scrollEl?.querySelectorAll<HTMLElement>("[data-header-col]") ?? []) {
       const id = el.dataset.headerCol ?? "";
       const col = columns.find((c) => c.id === id);
-      if (col && !col.width) {
+      // A pinned one does not stretch, and has the width that this window leaves it.
+      if (col && !col.width && !pinnedSet.has(id)) {
         onresize?.(id, el.getBoundingClientRect().width);
       }
     }

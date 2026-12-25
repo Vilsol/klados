@@ -84,6 +84,9 @@ func (l *panelLoop) run(ctx context.Context, send func(any) error, full func() b
 			l.todo = nil
 			l.mu.Unlock()
 			for _, fn := range todo {
+				if ctx.Err() != nil {
+					return
+				}
 				fn()
 			}
 		}
