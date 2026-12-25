@@ -16,6 +16,10 @@ buf = "1.73.0"
 "aqua:tinygo-org/tinygo" = "0.40.1"
 pnpm = "10.33.0"
 go = "1.26.12"
+# For ci:lint and ci:vuln. Without cgo a Go tool does not need the C library of
+# the machine that installed it (see go-jsonschema below).
+golangci-lint = "2.16.0"
+"go:golang.org/x/vuln/cmd/govulncheck" = { version = "1.11.0", install_env = { CGO_ENABLED = "0" } }
 
 # What go compiles does not depend on where the repository is, so its worktrees
 # share the build cache. Release builds have the flag already; a debugger wants
@@ -301,7 +305,9 @@ depends = [
   "ci:frontend-test",
   "ci:notices",
   "ci:go-vet",
+  "ci:lint",
   "ci:go-test",
+  "ci:vuln",
 ]
 
 # The merge gate: everything to run before merging to main. The groups run one
@@ -339,6 +345,20 @@ run = [
   "go vet ./...",
   "go vet -tags headless ./...",
 ]
+
+# What it looks for, and which findings are no mistakes: .golangci.yml.
+[tasks."ci:lint"]
+description = "Mistakes in the Go code of both modules (golangci-lint), and files that are not formatted; `mise run ci:lint main` looks only at the packages that differ from main"
+depends = ["generate:proto", "ci:embed-placeholder"]
+run = "build/lint.sh"
+
+# What may wait, and until when: build/vuln/allowed.txt. Without a network it says so
+# and passes, but for CI. `mise run ci:vuln web` asks the npm registry about the
+# packages of the web app, which is not a part of ci.
+[tasks."ci:vuln"]
+description = "Known vulnerabilities in the Go functions that klados reaches: server, desktop app, native client (`mise run ci:vuln native` for one of them)"
+depends = ["generate:proto", "ci:embed-placeholder"]
+run = "go run ./build/vuln"
 
 # Each test package isolates itself via internal/testenv. As a backstop the
 # tests also run under a throwaway HOME, and anything they leave there besides
@@ -418,7 +438,7 @@ run = "pnpm build"
 description = "Write the third-party notices of every product, and fail for a licence that does not fit"
 depends = ["generate:proto", "ci:frontend-build"]
 # They build with frontend/dist, which this writes into.
-wait_for = ["ci:go-vet", "ci:go-test"]
+wait_for = ["ci:go-vet", "ci:lint", "ci:go-test", "ci:vuln"]
 run = [
   "go run ./build/notices klados-native",
   "go run ./build/notices klados-server",

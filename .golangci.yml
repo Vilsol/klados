@@ -1,0 +1,105 @@
+# What `mise run ci:lint` looks for: mistakes, and nothing that is a matter of
+# taste. A finding that is no mistake gets a rule below, with its reason.
+version: "2"
+
+run:
+  relative-path-mode: cfg
+  # Every worktree of a machine shares one lock: wait for it.
+  allow-serial-runners: true
+
+linters:
+  default: none
+  enable:
+    - bodyclose
+    - copyloopvar
+    - errcheck
+    - errorlint
+    - gocheckcompilerdirectives
+    - gocritic
+    - govet
+    - ineffassign
+    - loggercheck
+    - nilerr
+    - nilnesserr
+    - staticcheck
+    - unused
+
+  settings:
+    errcheck:
+      exclude-functions:
+        # To a terminal, a buffer or an HTTP answer. A file is closed with a check.
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+    gocritic:
+      disable-all: true
+      enabled-checks:
+        - badCond
+        - badLock
+        - caseOrder
+        - dupArg
+        - dupBranchBody
+        - evalOrder # `return v, f(&v)`: Go does not say which of the two comes first
+        - nilValReturn
+        - offBy1
+        - returnAfterHttpError
+        - truncateCmp
+    govet:
+      enable:
+        - nilness
+        - unusedwrite
+      disable:
+        - inline # says what could be written another way
+    loggercheck:
+      rules: # a key without its value
+        - github.com/Vilsol/slox.Debug
+        - github.com/Vilsol/slox.Info
+        - github.com/Vilsol/slox.Warn
+        - github.com/Vilsol/slox.Error
+    staticcheck:
+      checks: ["SA*"] # the others are of style
+
+  exclusions:
+    rules:
+      # In a test: what fails is seen in what it asserts next, what stays open
+      # ends with it, and it expects one very error.
+      - path: _test\.go$
+        linters: [bodyclose, errcheck, errorlint, gocritic, nilerr]
+      # Some panic on purpose, or want a URL that is none, or x == x.
+      - path: _test\.go$
+        linters: [govet, staticcheck]
+        text: "^nilness:|SA1007|SA4000|SA4006|SA5000"
+      # Cleaning up, about which nobody can do anything.
+      - linters: [errcheck]
+        source: ^\s*defer
+      # A reader ends with io.EOF itself (package io says so). An error around it is
+      # a connection that broke, and what was read then is not all.
+      - linters: [errorlint]
+        source: (==|!=) io\.EOF
+      # Another error than err means that the write runs on: the very same, and not one around it.
+      - path: internal/cluster/serve\.go$
+        linters: [errorlint]
+        source: answer == err
+      # The error is an answer there: nothing to read, to show, to compare or to watch.
+      - path: internal/(plugin/(author/functions|compilecost|watcher|ui/panel/inputs)|realtime/synthetic/cluster|statefile/json|ui/podlogs/set)\.go$
+        linters: [nilerr]
+      # Kubernetes moved these. The old names are the same code.
+      - linters: [staticcheck]
+        text: "SA1019: k8s.io/apimachinery/pkg/(util/httpstream|api/validation/path)"
+      # net/http does HTTP/2 without TLS by itself now, but not the upgrade from
+      # HTTP/1.1, and with other time limits: a change of its own.
+      - path: internal/server/server\.go$
+        linters: [staticcheck]
+        text: "SA1019: .*golang.org/x/net/http2"
+      # Only where no go is on the PATH.
+      - path: _test\.go$
+        linters: [staticcheck]
+        text: "SA1019: runtime.GOROOT"
+      # The test wants the view and nothing that comes with it.
+      - path: internal/native/widgets/chart/rig_test\.go$
+        linters: [staticcheck]
+        text: "SA1019: .*UpdateView"
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
