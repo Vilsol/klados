@@ -10,12 +10,14 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/adrg/xdg"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/session"
 	"github.com/Vilsol/klados/internal/statefile"
@@ -292,4 +294,20 @@ func TestLoadState_WithoutLocks(t *testing.T) {
 		testza.AssertNoError(t, app.config.Update(func(c *config.Config) { c.Theme = next }))
 		testza.AssertEqual(t, next, theme(onFile(t)))
 	}
+}
+
+// klados goes on to follow config.json after a mistake in taking it in, with no lock left.
+func TestFollowConfig_GoesOnAfterAPanic(t *testing.T) {
+	caught.Expect(t)
+	stateFolders(t, bare, bare)
+	app := startState(t)
+	_ = app.Shutdown()
+	var times atomic.Int32
+	app.FollowConfig(func() (bool, error) {
+		if times.Add(1) == 1 {
+			panic("on purpose")
+		}
+		return false, nil
+	})
+	testenv.Eventually(t, "it to look again", func() bool { return times.Load() > 2 })
 }

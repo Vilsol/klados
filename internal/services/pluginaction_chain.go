@@ -22,7 +22,7 @@ func (s *PluginService) checkNext(ctx context.Context, req *ActionRequest, c *ch
 			if !ok {
 				return err
 			}
-			return &ActionRefusal{Code: e.Code, Message: "what follows it cannot be done, so nothing was: " + e.Message, Fields: e.Fields}
+			return &ActionRefusal{Code: e.Code, Message: "what follows it cannot be done, so nothing was: " + leftWhy(err), Fields: e.Fields}
 		}
 		c.next = next
 	}

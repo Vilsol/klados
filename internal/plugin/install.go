@@ -27,6 +27,17 @@ func CopyPluginDir(srcDir, pluginsDir string) (string, error) {
 	if !pluginNamePattern.MatchString(meta.Name) {
 		return "", fmt.Errorf("invalid plugin name %q", meta.Name)
 	}
+	from, err := filepath.Abs(srcDir)
+	if err != nil {
+		return "", err
+	}
+	into, err := filepath.Abs(pluginsDir)
+	if err != nil {
+		return "", err
+	}
+	if rel, err := filepath.Rel(from, into); err == nil && filepath.IsLocal(rel) {
+		return "", fmt.Errorf("%s is inside of the plugin's own folder, which would be copied into itself; have klados keep its state elsewhere", into)
+	}
 	destDir := filepath.Join(pluginsDir, meta.Name)
 	if err := os.MkdirAll(destDir, 0o750); err != nil {
 		return "", err

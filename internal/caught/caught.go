@@ -62,17 +62,20 @@ func Do[T any](ctx context.Context, where string, fn func() (T, error)) (v T, er
 }
 
 // Loop runs fn, which lasts until ctx ends, and again after a panic: at once, and
-// then a little later each time. fn must be able to begin anew. If that does not help,
-// OnPanic is told.
+// then a little later each time, unless fn went well for a minute. fn must be able to
+// begin anew. If that does not help, OnPanic is told.
 func Loop(ctx context.Context, where string, fn func()) {
 	for wait := time.Duration(0); ; wait = min(2*wait+100*time.Millisecond, time.Minute) {
-		panicked := false
+		panicked, began := false, time.Now()
 		func() {
 			defer Panic(ctx, where, func(error) { panicked = true })
 			fn()
 		}()
 		if !panicked {
 			return
+		}
+		if time.Since(began) > time.Minute {
+			wait = 0
 		}
 		if wait > 0 {
 			tell(where)
