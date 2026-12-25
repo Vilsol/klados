@@ -305,6 +305,15 @@ func TestStream_LooksForATenthOfTheTimeAtTheMost(t *testing.T) {
 	testza.AssertTrue(t, s.looking, "what the user asks for waits for nothing")
 }
 
+func TestStream_TheFirstEventsShowAtOnce(t *testing.T) {
+	s, e := openStream(t)
+	testza.AssertEqual(t, 0, s.Answer().All)
+	e.now = s.lookedAt
+	e.set(some...)
+	e.loop.Until(t, "the events", func() bool { return s.Answer().All == len(some) })
+	testza.AssertTrue(t, e.now.Equal(s.lookedAt), "no time went by")
+}
+
 func TestStream_NoEventHasAnOwner(t *testing.T) {
 	s, _ := openStream(t)
 	testza.AssertLen(t, s.Descriptor().Columns, 1)

@@ -173,8 +173,8 @@ func (s *Stream) look() {
 	if !s.out.reading() {
 		wait = max(wait, s.lookedAt.Add(share*s.took).Sub(now))
 	}
-	if s.out.asked != s.asked {
-		wait = 0
+	if s.out.asked != s.asked || (s.news && s.out.All == 0) {
+		wait = 0 // also the first events of all show at once
 	} else if !s.news {
 		// Only the time goes on.
 		wait = s.out.Timeline.To.Sub(now)
