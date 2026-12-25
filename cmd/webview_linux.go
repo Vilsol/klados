@@ -96,10 +96,10 @@ type page struct {
 	followed atomic.Bool
 	// closing is set while the window asks whether it may close.
 	closing atomic.Bool
-	// questions is how many of the page's wait for the user.
-	questions atomic.Int32
-	mu        sync.Mutex
-	died      time.Time
+	// questions is how many of the page's wait for the user, and asked how many there were.
+	questions, asked atomic.Int32
+	mu               sync.Mutex
+	died             time.Time
 }
 
 // pages has the *page of each open window by its ID.
@@ -176,16 +176,18 @@ func (p *page) unsaved() bool {
 // hangs is how long a page may take for an answer, unless it waits for the user.
 const hangs = 5 * time.Second
 
-// says is what js is in the page. A page that is dead or hangs has said nothing.
+// says is what js is in the page. A page that is dead or hangs has said nothing, and so
+// has one that asks the user one question after the other.
 func (p *page) says(js string) (yes, said bool) {
 	answer := make(chan int, 1)
+	asked := p.asked.Load()
 	p.evaluate(js, answer)
 	for {
 		select {
 		case what := <-answer:
 			return what == 1, what >= 0
 		case <-time.After(hangs):
-			if p.questions.Load() == 0 {
+			if p.questions.Load() == 0 || p.asked.Load() > asked+1 {
 				return false, false
 			}
 		}
@@ -216,6 +218,7 @@ func kladosPageAsks(window C.guint) {
 	}
 	p := v.(*page)
 	p.questions.Add(1)
+	p.asked.Add(1)
 	go func() {
 		answer := make(chan int, 1)
 		p.evaluate("0", answer) // which the page does when the user has answered

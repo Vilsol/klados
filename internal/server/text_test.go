@@ -6,12 +6,14 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/gorilla/websocket"
 
+	"github.com/Vilsol/klados/internal/testenv"
 	"github.com/Vilsol/klados/internal/ui/editor/schema"
 )
 
@@ -159,6 +161,36 @@ func TestText_Help(t *testing.T) {
 	w.offers("§")
 	w.marks("a: [", "1:0-4 did not find expected node content")
 	testza.AssertLen(t, a.c.Writes(), 0)
+}
+
+// An editor that was opened while the cluster did not answer has its help once that does.
+func TestText_HelpAfterAnOutage(t *testing.T) {
+	a := newApplier(t)
+	var down atomic.Bool
+	a.c.Wrap(func(api http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch path, is := strings.CutPrefix(r.URL.Path, "/openapi/v3"); {
+			case is && down.Load(): // its list too, by which klados finds what it has on disk
+				http.Error(w, "", http.StatusBadGateway)
+			case is && path != "":
+				_, _ = io.WriteString(w, configMaps)
+			default:
+				api.ServeHTTP(w, r)
+			}
+		})
+	})
+	for _, of := range []string{"object", "value"} {
+		down.Store(true)
+		w := a.writes(map[string]any{"of": of, "context": a.c.ID, "gvr": "core.v1.configmaps", "kind": "ConfigMap"})
+		w.offers("im§")
+		down.Store(false)
+		testenv.Eventually(t, "the help with "+of, func() bool {
+			offered := 0
+			w.asks("complete", "im§", func(a schema.Answer) bool { offered = len(a.Offers); return true })
+			return offered == 5
+		})
+		w.marks("immutable: 1\n", "1:11-12 immutable: expected boolean, got integer")
+	}
 }
 
 // The value of an input of a plugin can be of any type, and has the schema that the plugin

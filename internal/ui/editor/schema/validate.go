@@ -60,6 +60,10 @@ type validator struct {
 	out []editor.Diagnostic
 
 	partial bool
+
+	// toks are those of the line that was looked at last, which may be all of the text.
+	line int
+	toks []yamlsyn.Token
 }
 
 // span is the byte range of a node: a scalar's token on its line, or the
@@ -69,8 +73,11 @@ func (v *validator) span(n *yaml.Node) (int, int) {
 	lt := v.r.Line(line)
 	start := v.r.LineStart(line) + text.ByteOfRune(lt, max(0, n.Column-1))
 	col := start - v.r.LineStart(line)
-	toks, _ := yamlsyn.Lex(lt, 0, nil)
-	for _, t := range toks {
+	if line != v.line || v.toks == nil {
+		v.line = line
+		v.toks, _ = yamlsyn.Lex(lt, 0, v.toks[:0])
+	}
+	for _, t := range v.toks {
 		if t.Start <= col && col < t.End {
 			return v.r.LineStart(line) + t.Start, v.r.LineStart(line) + t.End
 		}

@@ -49,7 +49,9 @@ func newChannels(ws *websocket.Conn) (httpstream.Connection, error) {
 			case <-c.closed:
 				return
 			case <-tick.C:
-				_ = ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(pingPeriod))
+				// Without a deadline: one that passes ends the connection, which has no room
+				// while a program does not read what was typed.
+				_ = ws.WriteControl(websocket.PingMessage, nil, time.Time{})
 			}
 		}
 	}()
@@ -83,8 +85,11 @@ func (c *channels) read() {
 		if _, err := io.ReadFull(message, buf[:1]); err != nil {
 			continue
 		}
-		if s := c.streams[buf[0]]; s != nil {
-			_, _ = io.CopyBuffer(s.in, message, buf)
+		switch number := buf[0]; number {
+		case remotecommand.StreamStdOut, remotecommand.StreamStdErr, remotecommand.StreamErr: // it has nothing to say on the others
+			if s := c.streams[number]; s != nil {
+				_, _ = io.CopyBuffer(s.in, message, buf)
+			}
 		}
 	}
 }
