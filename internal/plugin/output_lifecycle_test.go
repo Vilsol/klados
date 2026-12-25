@@ -230,6 +230,7 @@ func TestReacquireInsideDetachKeepsLiveOutput(t *testing.T) {
 type handStores struct {
 	realtime.Stores
 	stores []*handStore
+	cov    *handCoverage
 }
 
 type handStore struct {
@@ -239,6 +240,13 @@ type handStore struct {
 	l    realtime.StoreListener
 	// Called by Subscribe once the snapshot is taken, before it returns.
 	opening func()
+}
+
+// handCoverage is what covers a Scope: one Store, until move.
+type handCoverage struct {
+	mu      sync.Mutex
+	store   realtime.Store
+	changed func()
 }
 
 func handPod(i int, rv string) *realtime.Record {
@@ -255,6 +263,10 @@ func (s *handStores) Acquire(_ context.Context, key realtime.SourceKey) (realtim
 	return nil, nil, fmt.Errorf("no Store of %v", key)
 }
 
+func (s *handStores) AcquireScope(context.Context, realtime.Scope) (realtime.Coverage, func(), error) {
+	return s.cov, func() {}, nil
+}
+
 func (s *handStore) Key() realtime.SourceKey { return s.key }
 
 func (s *handStore) Subscribe(l realtime.StoreListener) ([]*realtime.Record, func()) {
@@ -263,6 +275,29 @@ func (s *handStore) Subscribe(l realtime.StoreListener) ([]*realtime.Record, fun
 		s.opening()
 	}
 	return s.recs, func() {}
+}
+
+func (c *handCoverage) Current() realtime.CoverageState {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return realtime.CoverageState{Stores: []realtime.Store{c.store}}
+}
+
+func (c *handCoverage) Subscribe(fn func()) func() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.changed = fn
+	return func() {}
+}
+
+func (c *handCoverage) move(st realtime.Store) {
+	c.mu.Lock()
+	c.store = st
+	changed := c.changed
+	c.mu.Unlock()
+	if changed != nil {
+		changed()
+	}
 }
 
 // open acquires st through the enrichment.
@@ -373,6 +408,25 @@ func TestChangeWhileAStoreAttachesKeepsTheOutputStale(t *testing.T) {
 	out := r.e.Output(outRef(podsKey, 0, "guest-echo"))
 	testza.AssertEqual(t, plugin.OutputStale.String(), out.State.String())
 	testza.AssertFalse(t, out.StaleSince.After(released), "stale since "+released.Sub(out.StaleSince).String()+" before the list opened again")
+}
+
+// The Stores of a Scope change while the first of them attaches: the new ones
+// are followed, and the first is let go of.
+func TestCoverageThatMovesWhileItAttachesIsFollowed(t *testing.T) {
+	r := newRetainRig(t, time.Minute, echoColumns)
+	r.plugin(t, "echo", podGet, []string{"core.v1.pods"}, plugin.Limits{})
+	first := &handStore{key: podsKey, recs: []*realtime.Record{handPod(0, "1")}}
+	next := &handStore{key: nsKey("default"), recs: []*realtime.Record{handPod(1, "1")}}
+	cov := &handCoverage{store: first}
+	first.opening = func() { cov.move(next) }
+	_, release, err := r.e.WrapStores(&handStores{cov: cov}).AcquireScope(t.Context(), realtime.Scope{Context: podsKey.Context, GVR: podsKey.GVR})
+	testza.AssertNoError(t, err)
+	defer release()
+	r.fresh(t, 1)
+	waitFor(t, 30*time.Second, "the first Store let go of", func() bool {
+		_, total := stats(t, r.e)
+		return total.Live == 1
+	})
 }
 
 // A plugin whose module starts after its columns are in the set, as a slow one

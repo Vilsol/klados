@@ -506,13 +506,14 @@ func (s *enrichedStores) AcquireScope(ctx context.Context, sc realtime.Scope) (r
 		return cov, release, err
 	}
 	w := &coverageWatch{e: s.e, cov: cov, held: map[realtime.Store]bool{}}
-	w.sync()
+	// Before the first sync, which may take long: a change meanwhile is noticed.
 	cancel := cov.Subscribe(func() {
 		go func() {
 			defer caught.Panic(s.e.ctx, "giving plugins the objects of a list", nil)
 			w.sync()
 		}()
 	})
+	w.sync()
 	var once sync.Once
 	return cov, func() {
 		once.Do(func() {
