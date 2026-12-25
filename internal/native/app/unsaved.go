@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"slices"
 
 	"github.com/go-gui-org/go-gui/gui"
 
@@ -13,7 +12,6 @@ import (
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/detail"
-	"github.com/Vilsol/klados/internal/ui/panelview"
 )
 
 const questionID = "question:"
@@ -308,9 +306,9 @@ func (a *App) quit(w *gui.Window) {
 		})
 		return
 	}
-	if i := slices.IndexFunc(a.plugins.Now.Operations, func(op services.Operation) bool { return op.Whole && op.Status == services.ActionRunning }); i >= 0 {
+	if text := services.LeftHalfDone(a.plugins.Now.Operations); text != "" {
 		a.asks(w, &question{
-			title: "Quit now?", text: panelview.Plain(a.plugins.Now.Operations[i].Label) + " is not done. The window closes, and klados gives it 10 seconds to finish. Then it is stopped, which can leave it half done.", keep: "Stay", lose: "Quit",
+			title: "Quit now?", text: text, keep: "Stay", lose: "Quit",
 			done: func(lose bool) {
 				if lose {
 					w.Close()

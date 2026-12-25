@@ -123,6 +123,8 @@ Serves every list, the detail views and plugin watches (spec: [REALTIME_REDESIGN
 | Port-forwards | yes | no: they would listen on the server |
 | File dialogs, OS windows | native (`server.Desktop`) | file inputs, `window.open` |
 
+Closing the main window ends the desktop app. It asks first while something is at work that would be left half done: a rollback or an uninstall of Helm, which has 10 seconds to finish then (`services.LeftHalfDone`, the words of the native client too). A dialog of the system asks, as the page may hang; on Linux it is the one question for text that is not saved, too, which the page asks about otherwise. On macOS and Windows klados does not ask about text. A signal, as at the end of the session, asks nothing.
+
 ### Linux webview renderer
 
 On Linux the desktop window is a WebKitGTK 4.1 (GTK3) webview. Before the first webview is created, `cmd/webkit_renderer.go` sets WebKit's renderer through environment variables, and WebKit's own processes inherit them. Why the app chooses instead of inheriting: NixOS sessions, and Wails on NVIDIA when the variable is unset, export `WEBKIT_DISABLE_DMABUF_RENDERER=1`. Since WebKitGTK 2.44 that disables accelerated compositing, so every frame is painted on the CPU.
@@ -294,7 +296,7 @@ Plugins add columns, tabs, pages, actions, commands and more. A plugin is a mani
 |---|---|
 | `$XDG_CONFIG_HOME/klados/config.json` | Settings: theme, columns, saved filters, port-forwards, keybindings, per-cluster settings |
 | `$XDG_CONFIG_HOME/klados/plugins.json` | Consent to plugins, and which are disabled |
-| `$XDG_CONFIG_HOME/klados/kubeconfigs/` | Imported kubeconfigs; those of the native client are in `kubeconfigs-native/` |
+| `$XDG_CONFIG_HOME/klados/kubeconfigs/` | klados' copies of imported kubeconfigs, deleted when the user forgets them; those of the native client are in `kubeconfigs-native/` |
 | `$XDG_STATE_HOME/klados/session.json` | Connected clusters, the last one, namespace per cluster, sidebar, window size and place |
 | `$XDG_STATE_HOME/klados/session-native.json` | The same and the settings of the native client, which does not write `config.json` |
 | `$XDG_STATE_HOME/klados/klados.log`, `klados.old.log` | The log of the desktop app (`internal/logging/file.go`): what stderr has, without what is private, and what Go said when the run before crashed. 5 MB each. In a crash Go writes into `klados.crash.log`, as nothing can be left out then; the next start takes that into the log and empties it. The next process at the same time writes `klados-2.log`, the native client `klados-native.log`; the `.lock` beside each says that it is taken |
@@ -327,7 +329,7 @@ proto/klados/v1/         The API; `buf generate` writes gen/ and frontend/src/ge
 internal/                Go packages (see above and CLAUDE.md)
   ui/, native/           The native client: what does not draw, and what does
 frontend/src/            The web UI: routes/, lib/, api/ (facades over the generated clients), preview/
-packages/                ui (@klados/ui), plugin-sdk
+packages/                ui (@klados/ui)
 apps/docs/               Storybook of packages/ui
 sdk/                     Plugin SDKs: go, js (types, Vite helper), js-ui
 schemas/                 JSON Schemas of plugins; types are generated from them

@@ -51,8 +51,40 @@ type wailsDesktop struct {
 	// clicking the X, and emitting panel:closed for a pop-in would close the
 	// tab we just restored to the bottom panel.
 	popIns map[string]struct{}
-	// The main window is closed.
+	// The main window is closed, or klados quits without a question.
 	ended bool
+}
+
+// quitTitle is over the question whether klados leaves something half done.
+const quitTitle = "Quit now?"
+
+// mayQuit is asked before klados ends in any way, on the main thread. Only macOS has one that closes no window, Cmd+Q:
+// the user is asked beside it, with what halfDone says, and klados quits when they agreed.
+func (d *wailsDesktop) mayQuit(halfDone func() string, asks func(text string) bool, quit func()) bool {
+	d.mu.Lock()
+	ended := d.ended
+	d.mu.Unlock()
+	if ended {
+		return true
+	}
+	text := halfDone()
+	if text == "" {
+		return true
+	}
+	go func() {
+		if asks(text) {
+			d.unasked()
+			quit()
+		}
+	}()
+	return false
+}
+
+// unasked has klados end without a question from now on.
+func (d *wailsDesktop) unasked() {
+	d.mu.Lock()
+	d.ended = true
+	d.mu.Unlock()
 }
 
 // The names of the windows; that of a tab goes on with the ID of the tab.
@@ -139,7 +171,7 @@ func (d *wailsDesktop) OpenPanelWindow(panelID, title string) error {
 	})
 	fillsAny(win)
 
-	followPage(d.ctx, win, func() bool { return d.suppressed(panelID) })
+	followPage(d.ctx, win, func() bool { return d.suppressed(panelID) }, nil)
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		if d.consumeSuppressed(panelID) {
 			return
@@ -174,9 +206,7 @@ func (d *wailsDesktop) ClosePanelWindow(panelID string) error {
 // closePanelWindows closes the windows of tabs, now and any later one: they get what
 // they show from the main window, which is closed.
 func (d *wailsDesktop) closePanelWindows() {
-	d.mu.Lock()
-	d.ended = true
-	d.mu.Unlock()
+	d.unasked()
 	for _, win := range d.app.Window.GetAll() {
 		if panelID, ok := strings.CutPrefix(win.Name(), panelWindow); ok {
 			_ = d.ClosePanelWindow(panelID)
@@ -231,11 +261,17 @@ func desktopMain(assets embed.FS) (err error) {
 	confirmRenderer, exitRenderer := configureWebKitRenderer(ctx)
 	defer exitRenderer()
 
+	halfDone := func() string { return services.LeftHalfDone(deps.Plugin.Operations()) }
+	var win *application.WebviewWindow
+	desktop := &wailsDesktop{ctx: ctx, hub: hub, token: rand.Text()}
 	app := application.New(application.Options{
 		Name:        "klados",
 		Description: "Kubernetes Desktop IDE",
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
+		},
+		ShouldQuit: func() bool {
+			return desktop.mayQuit(halfDone, func(text string) bool { return asksToQuit(win, text) }, desktop.app.Quit)
 		},
 		// A production build of Wails says these to nobody. After a fatal one, which a
 		// panic in a callback is too, it exits by itself.
@@ -248,7 +284,7 @@ func desktopMain(assets embed.FS) (err error) {
 		},
 	})
 
-	desktop := &wailsDesktop{ctx: ctx, app: app, hub: hub, token: rand.Text()}
+	desktop.app = app
 
 	authToken := desktop.token
 	if os.Getenv("KLADOS_DISABLE_AUTH_TOKEN") == "1" {
@@ -293,10 +329,10 @@ func desktopMain(assets embed.FS) (err error) {
 
 	applyWebviewDiagnostics(ctx, &winOpts)
 
-	win := app.Window.NewWithOptions(winOpts)
+	win = app.Window.NewWithOptions(winOpts)
 	win.RegisterHook(events.Linux.WindowLoadFinished, func(*application.WindowEvent) { confirmRenderer() })
 
-	followPage(ctx, win, func() bool { return false })
+	followPage(ctx, win, func() bool { return false }, halfDone)
 	win.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) {
 		savePlace(win, screensOf(app), sess)
 		desktop.closePanelWindows() // Wails ends klados with its last window
@@ -313,7 +349,7 @@ func desktopMain(assets embed.FS) (err error) {
 	}
 
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-		quitOnSignal(ctx, app.Quit, func() { logFile.Close(errors.New("quitting took too long")) })
+		quitOnSignal(ctx, func() { desktop.unasked(); app.Quit() }, func() { logFile.Close(errors.New("quitting took too long")) })
 		reopen(app, win, saved)
 	})
 	return app.Run()

@@ -6,7 +6,7 @@
   import type {VolumeBrowserConfig as VBConfig} from "$lib/stores/preferences.svelte";
   import UnverifiedBadge from "$lib/components/UnverifiedBadge.svelte";
   import VolumeBrowserSettings from "./VolumeBrowserSettings.svelte";
-  import {Disconnect, GetClusterInfo, RemoveKubeconfigPath} from "$api/github.com/Vilsol/klados/internal/services/clusterservice.js";
+  import {Disconnect, GetClusterInfo, PreviewKubeconfigRemoval, RemoveKubeconfigPath} from "$api/github.com/Vilsol/klados/internal/services/clusterservice.js";
   import type {ClusterInfo} from "$api/github.com/Vilsol/klados/internal/services/models.js";
   import {ConnectionStatus} from "$api/github.com/Vilsol/klados/internal/cluster/models.js";
   import {ConfirmDialog} from "@klados/ui";
@@ -41,6 +41,7 @@
   let newNamespace = $state<string>("");
   let info = $state<ClusterInfo | null>(null);
   let forgetConfirmOpen = $state(false);
+  let forgets = $state("");
   // Read-only because settings kept for this context's name from before
   // context ids are held and read-only: the own setting has no effect
   // until they are applied or discarded (kubeconfig problems).
@@ -170,6 +171,31 @@
     errors: (clusterStore.kubeconfigIssues.errors ?? []).filter((e) => e.context === info?.context.name && e.path === info?.context.sourcePath),
   });
   const canForget = $derived(Boolean(info && info.context.sourcePath && !info.context.isDefault));
+
+  async function askToForget() {
+    if (!info) return;
+    try {
+      forgets = await PreviewKubeconfigRemoval(info.context.sourcePath);
+      forgetConfirmOpen = true;
+    } catch (e) {
+      notificationStore.error("Forget cluster", serverMessage(e));
+    }
+  }
+
+  async function forget() {
+    if (!info) return;
+    const {id, sourcePath} = info.context;
+    try {
+      await RemoveKubeconfigPath(sourcePath);
+    } catch (e) {
+      // The cluster may be forgotten all the same, and only its file be left.
+      notificationStore.error("Forget cluster", serverMessage(e));
+    }
+    await clusterStore.loadContexts();
+    if (!clusterStore.byId(id)) {
+      push("/");
+    }
+  }
   const context = $derived(clusterStore.byId(ctxName));
   const exempt = $derived(context?.unverified === "kubeconfig");
   const isConnected = $derived(info?.context.status === ConnectionStatus.StatusConnected);
@@ -586,7 +612,7 @@
       {#if canForget}
         <button
           type="button"
-          onclick={() => forgetConfirmOpen = true}
+          onclick={askToForget}
           class="self-start px-3 py-1.5 text-sm rounded border border-destructive/50 text-destructive hover:bg-destructive/10"
         >
           Forget cluster
@@ -599,17 +625,7 @@
 <ConfirmDialog
   bind:open={forgetConfirmOpen}
   title="Forget cluster"
-  message="Klados stops loading this kubeconfig file. Every context from it leaves the list, and their settings, saved port-forwards and session state are deleted. The file itself is kept."
+  message={forgets}
   confirmLabel="Forget"
-  onconfirm={async () => {
-    if (!info) return;
-    try {
-      await RemoveKubeconfigPath(info.context.sourcePath);
-      forgetConfirmOpen = false;
-      await clusterStore.loadContexts();
-      push("/");
-    } catch (e) {
-      console.warn("forget failed", e);
-    }
-  }}
+  onconfirm={forget}
 />

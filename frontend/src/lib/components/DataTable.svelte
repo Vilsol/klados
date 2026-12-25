@@ -288,7 +288,7 @@
 
 <div class="flex flex-col h-full overflow-hidden isolate">
   {#if toolbar}
-    <div class="flex items-center gap-2 px-3 py-2 border-b border-border shrink-0">
+    <div class="relative flex items-center gap-2 px-3 py-2 border-b border-border shrink-0">
       {@render toolbar()}
     </div>
   {/if}

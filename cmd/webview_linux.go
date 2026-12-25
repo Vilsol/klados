@@ -38,6 +38,22 @@ static void find_view(GtkWidget *w, gpointer found) {
 	else if (GTK_IS_CONTAINER(w)) gtk_container_foreach(GTK_CONTAINER(w), find_view, found);
 }
 
+static void dialog_said(GtkDialog *dialog, gint what, gpointer answer) {
+	gtk_widget_destroy(GTK_WIDGET(dialog));
+	kladosPageSaid((uintptr_t)answer, what == GTK_RESPONSE_ACCEPT);
+}
+
+// Without gtk_dialog_run, in which klados would not end by a signal.
+static void klados_ask_to_quit(void *window, const char *title, const char *text, uintptr_t answer) {
+	GtkWidget *dialog = gtk_message_dialog_new(window, GTK_DIALOG_MODAL, GTK_MESSAGE_WARNING, GTK_BUTTONS_NONE, "%s", title);
+	gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog), "%s", text);
+	gtk_window_set_title(GTK_WINDOW(dialog), title);
+	gtk_dialog_add_buttons(GTK_DIALOG(dialog), "_Stay", GTK_RESPONSE_CANCEL, "_Quit", GTK_RESPONSE_ACCEPT, NULL);
+	gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_CANCEL);
+	g_signal_connect(dialog, "response", G_CALLBACK(dialog_said), (gpointer)answer);
+	gtk_window_present(GTK_WINDOW(dialog));
+}
+
 static WebKitWebView *web_view(void *window) {
 	WebKitWebView *found = NULL;
 	if (window != NULL) find_view(GTK_WIDGET(window), &found);
@@ -92,6 +108,7 @@ import (
 type page struct {
 	ctx      context.Context
 	win      *application.WebviewWindow
+	halfDone func() string // nil for a window that is not the main one
 	connect  sync.Once
 	followed atomic.Bool
 	// closing is set while the window asks whether it may close.
@@ -108,12 +125,13 @@ var pages sync.Map
 // followPage does for the page of win what Wails does not do on WebKitGTK:
 //   - One whose process died is loaded again. The window would keep its last frame and answer nothing.
 //   - It may read the clipboard, when the user clicks "Paste from Clipboard". WebKit refuses it unless the app agrees.
-//   - The user is asked before the window closes if something in it is unsaved. Not if unasked says that klados closes
-//     the window by itself.
+//   - The user is asked before the window closes if something in it is unsaved, and before the main window does if klados
+//     would leave something half done. halfDone says what, and is nil for the others. Not if unasked says that klados
+//     closes the window by itself.
 //
 // Call it before the other hooks of win for WindowClosing, which then see only a window that does close.
-func followPage(ctx context.Context, win *application.WebviewWindow, unasked func() bool) {
-	p := &page{ctx: ctx, win: win}
+func followPage(ctx context.Context, win *application.WebviewWindow, unasked func() bool, halfDone func() string) {
+	p := &page{ctx: ctx, win: win, halfDone: halfDone}
 	pages.Store(win.ID(), p)
 	win.RegisterHook(events.Linux.WindowLoadFinished, func(*application.WindowEvent) {
 		p.connect.Do(func() {
@@ -124,7 +142,7 @@ func followPage(ctx context.Context, win *application.WebviewWindow, unasked fun
 	})
 	// Wails runs a hook on a goroutine of its own, which can wait for the user.
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		if p.followed.Load() && !unasked() && !p.mayClose() {
+		if !unasked() && !p.mayClose() {
 			e.Cancel()
 			return
 		}
@@ -132,8 +150,8 @@ func followPage(ctx context.Context, win *application.WebviewWindow, unasked fun
 	})
 }
 
-// mayClose reports whether the window may close, and asks the user if something unsaved would go with it: with the main
-// window all others end. It says no while it is asking.
+// mayClose reports whether the window may close, and asks the user if something unsaved would go with it, or be left
+// half done: with the main window all others end, and klados. It says no while it is asking.
 func (p *page) mayClose() bool {
 	if !p.closing.CompareAndSwap(false, true) {
 		return false
@@ -141,12 +159,12 @@ func (p *page) mayClose() bool {
 	defer p.closing.Store(false)
 
 	mine := p.unsaved()
-	question := "Close this window? What you typed in it and did not save will be lost."
+	question, loses := "Close this window? ", "What you typed in it and did not save will be lost."
 	ask := []*page{p}
-	if p.win.Name() == mainWindow {
-		question = "Close klados? What you typed and did not save will be lost."
+	if p.halfDone != nil {
+		question, loses = "Close klados? ", "What you typed and did not save will be lost."
 		if !mine {
-			question = "Close klados? What you typed in another of its windows and did not save will be lost."
+			loses = "What you typed in another of its windows and did not save will be lost."
 		}
 		pages.Range(func(_, v any) bool {
 			if other := v.(*page); other != p && other.unsaved() {
@@ -155,12 +173,22 @@ func (p *page) mayClose() bool {
 			return true
 		})
 	}
-	if !mine && len(ask) == 1 {
+	typed := mine || len(ask) > 1
+	if p.halfDone != nil {
+		// Not by the page, which may hang or be dead.
+		if text := p.halfDone(); text != "" {
+			if typed {
+				text = loses + " " + text
+			}
+			return asksToQuit(p.win, text)
+		}
+	}
+	if !typed {
 		return true
 	}
 	// In this window, if its page does not hang.
 	for _, q := range ask {
-		if yes, said := q.says("confirm(" + strconv.Quote(question) + ")"); said {
+		if yes, said := q.says("confirm(" + strconv.Quote(question+loses) + ")"); said {
 			return yes
 		}
 	}
@@ -169,8 +197,23 @@ func (p *page) mayClose() bool {
 
 // unsaved asks the page as a browser does before it leaves one (leave-guard.ts).
 func (p *page) unsaved() bool {
+	if !p.followed.Load() {
+		return false
+	}
 	leaves, said := p.says(`dispatchEvent(new Event("beforeunload", {cancelable: true}))`)
 	return said && !leaves
+}
+
+// asksToQuit has the user agree in a dialog of the system over win.
+func asksToQuit(win *application.WebviewWindow, text string) bool {
+	answer := make(chan int, 1)
+	title, says := C.CString(quitTitle), C.CString(text)
+	defer C.free(unsafe.Pointer(title))
+	defer C.free(unsafe.Pointer(says))
+	application.InvokeSync(func() {
+		C.klados_ask_to_quit(win.NativeWindow(), title, says, C.uintptr_t(cgo.NewHandle(answer)))
+	})
+	return <-answer == 1
 }
 
 // hangs is how long a page may take for an answer, unless it waits for the user.

@@ -21,6 +21,7 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () =
 vi.mock("$api/github.com/Vilsol/klados/internal/services/clusterservice.js", () => ({
   Disconnect: vi.fn(),
   GetClusterInfo: vi.fn().mockRejectedValue(new Error("not connected")),
+  PreviewKubeconfigRemoval: vi.fn(async () => "Klados forgets lab. The file is kept: /kube/lab.yaml"),
   RemoveKubeconfigPath: vi.fn(),
 }));
 vi.mock("$lib/stores/cluster.svelte.js", () => {
@@ -52,7 +53,7 @@ vi.mock("$lib/stores/cluster.svelte.js", () => {
 });
 
 import {Code, ConnectError} from "@connectrpc/connect";
-import {GetClusterInfo} from "$api/github.com/Vilsol/klados/internal/services/clusterservice.js";
+import {GetClusterInfo, PreviewKubeconfigRemoval, RemoveKubeconfigPath} from "$api/github.com/Vilsol/klados/internal/services/clusterservice.js";
 import {notificationStore} from "$lib/stores/notification.svelte";
 import ClusterSettings from "../ClusterSettings.svelte";
 
@@ -157,6 +158,50 @@ describe("ClusterSettings", () => {
     render(ClusterSettings, {ctxName: "kgone"});
     await waitFor(() => expect(error).toHaveBeenCalledWith("Failed to load cluster settings", "This cluster is no longer in your kubeconfig files"));
     expect(screen.getByRole("heading", {name: "Cluster: Unlisted cluster"})).toBeTruthy();
+  });
+
+  describe("Forget cluster", () => {
+    const open = async (id: string) => {
+      vi.mocked(GetClusterInfo).mockResolvedValueOnce({
+        context: {id, name: "lab", cluster: "c", user: "u", namespace: "default", status: 0, sourcePath: "/kube/lab.yaml", isDefault: false, ...shown},
+        serverUrl: "https://lab.invalid",
+        metricsServer: "unknown",
+        prometheusUrl: "",
+        prometheusSource: "",
+      });
+      render(ClusterSettings, {ctxName: id});
+      await fireEvent.click(await screen.findByRole("button", {name: "Forget cluster"}));
+      await screen.findByText("Klados forgets lab. The file is kept: /kube/lab.yaml");
+      expect(PreviewKubeconfigRemoval).toHaveBeenCalledWith("/kube/lab.yaml");
+      expect(RemoveKubeconfigPath).not.toHaveBeenCalled();
+      await fireEvent.click(screen.getByRole("button", {name: "Forget"}));
+      await waitFor(() => expect(RemoveKubeconfigPath).toHaveBeenCalledWith("/kube/lab.yaml"));
+    };
+
+    it("says what becomes of the file, and leaves the page of a cluster that is gone", async () => {
+      const error = vi.spyOn(notificationStore, "error");
+      await open("kgone");
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+      expect(error).not.toHaveBeenCalled();
+    });
+
+    it("tells of a copy that could not be deleted, and leaves the page all the same", async () => {
+      const error = vi.spyOn(notificationStore, "error");
+      vi.mocked(RemoveKubeconfigPath).mockRejectedValueOnce(new ConnectError("The kubeconfig is forgotten, but: remove /kube/lab.yaml: permission denied", Code.Unknown));
+      await open("kgone");
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+      expect(error).toHaveBeenCalledWith("Forget cluster", "The kubeconfig is forgotten, but: remove /kube/lab.yaml: permission denied");
+    });
+
+    it("stays on the page of a cluster that was not forgotten, and says why", async () => {
+      const error = vi.spyOn(notificationStore, "error");
+      vi.mocked(RemoveKubeconfigPath).mockRejectedValueOnce(new ConnectError("config.json cannot be written", Code.Unknown));
+      await open("klab");
+      await waitFor(() => expect(error).toHaveBeenCalledWith("Forget cluster", "config.json cannot be written"));
+      const {clusterStore} = await import("$lib/stores/cluster.svelte.js");
+      await waitFor(() => expect(clusterStore.loadContexts).toHaveBeenCalled());
+      expect(push).not.toHaveBeenCalled();
+    });
   });
 
   it("shows a user taken from another kubeconfig file", async () => {

@@ -44,6 +44,7 @@ type AppService struct {
 	noPortForwarding     bool
 	askedForwards        bool
 	imports              string // the name of importsDir, "" for the usual one
+	keepKubeconfigs      func(paths []string) error
 	forcedReadOnly       bool
 	// servedBy has, for a servedBy, whether the cluster's own API server serves
 	// it (keepsDryRuns).
@@ -88,8 +89,9 @@ func (a *AppService) ForwardOnlyWhenAsked() { a.askedForwards = true }
 // an import replaces the older copies, and a removal deletes the file.
 func (a *AppService) ImportInto(folder string) { a.imports = folder }
 
-// Imported says whether a kubeconfig is one that was imported into that folder.
-func (a *AppService) Imported(path string) bool { return filepath.Dir(path) == a.importsDir() }
+// KeepKubeconfigs has fn save which kubeconfigs are listed, for a client that does not
+// write config.json. What it fails for is not changed.
+func (a *AppService) KeepKubeconfigs(fn func(paths []string) error) { a.keepKubeconfigs = fn }
 
 func (a *AppService) importsDir() string {
 	return filepath.Join(xdg.ConfigHome, "klados", cmp.Or(a.imports, "kubeconfigs"))

@@ -89,8 +89,8 @@ func (a *App) clusterMenu(w *gui.Window, kc cluster.KubeContext) {
 		add("Make it a favourite", "", func() { a.toggleCluster(kc.ID) })
 	}
 	add("Its settings", "", func() { a.openSettings(kc.ID, "") })
-	if own, imported := a.b.OwnKubeconfig(kc.SourcePath); own {
-		add("Remove its kubeconfig…", home(kc.SourcePath), func() { a.removeKubeconfig(w, kc.SourcePath, imported) })
+	if a.b.OwnKubeconfig(kc.SourcePath) {
+		add("Remove its kubeconfig…", home(kc.SourcePath), func() { a.removeKubeconfig(w, kc.SourcePath) })
 	}
 	p := a.sh.OpenChoice(all)
 	p.Says, p.Text = "What to do with "+kc.DisplayName, "From "+home(kc.SourcePath)
@@ -106,29 +106,39 @@ func home(path string) string {
 	return path
 }
 
-func (a *App) removeKubeconfig(w *gui.Window, path string, imported bool) {
-	var names []string
-	for _, kc := range a.sh.Snapshot().Contexts {
-		if kc.SourcePath == path {
-			names = append(names, kc.DisplayName)
-		}
-	}
-	text := "Klados forgets " + strings.Join(names, ", ") + ", with what is set for them here. "
-	if imported {
-		text += "Its copy of the kubeconfig is deleted."
-	} else {
-		text += home(path) + " stays where it is."
-	}
-	a.asks(w, &question{title: "Remove the kubeconfig?", text: text, keep: "Keep it", lose: "Remove", done: func(lose bool) {
+func (a *App) removeKubeconfig(w *gui.Window, path string) {
+	a.b.PreviewKubeconfigRemoval(a.ctx, path, func(text string) {
+		a.asks(w, &question{title: "Remove the kubeconfig?", text: text, keep: "Keep it", lose: "Remove", done: func(lose bool) {
+			if !lose {
+				return
+			}
+			a.b.RemoveKubeconfig(a.ctx, path, func(err error) {
+				if _, kept := errors.AsType[*services.KeptCopyError](err); kept {
+					a.tell(w, "error", "The copy of the kubeconfig is still there", err.Error())
+					return
+				}
+				if err != nil {
+					a.tell(w, "error", "The kubeconfig was not removed", err.Error())
+					return
+				}
+				a.sh.Say("Removed the kubeconfig")
+			})
+		}})
+	})
+}
+
+// deleteCopy asks before it deletes a copy that klados left behind: it may be the only one.
+func (a *App) deleteCopy(w *gui.Window, path string) {
+	a.asks(w, &question{title: "Delete the copy?", text: home(path) + " is deleted for good, with its credentials. The file that you imported it from is not touched.", keep: "Keep it", lose: "Delete", done: func(lose bool) {
 		if !lose {
 			return
 		}
-		a.b.RemoveKubeconfig(a.ctx, path, func(err error) {
+		a.b.DeleteKubeconfigCopy(a.ctx, path, func(err error) {
 			if err != nil {
-				a.tell(w, "error", "The kubeconfig was not removed", err.Error())
+				a.tell(w, "error", "The copy was not deleted", err.Error())
 				return
 			}
-			a.sh.Say("Removed the kubeconfig")
+			a.sh.Say("Deleted the copy")
 		})
 	}})
 }
@@ -317,6 +327,14 @@ func (a *App) issues(w *gui.Window, c *look.Colors) gui.View {
 	if text := snap.Issues.TLSNotice; text != "" {
 		out = append(out, a.note("clusters:tls-notice", text, c.Tones[4], c, choices(look.Button{ID: "clusters:tls-read", Label: "Understood", Do: func(*gui.Window) { a.b.DismissTLSNotice() }}.View(c))))
 	}
+	for _, l := range snap.Issues.Left {
+		text := "Klados keeps a copy of a kubeconfig that it does not use any more. It has credentials. " + home(l.Path)
+		if len(l.Contexts) > 0 {
+			text += " (contexts: " + strings.Join(l.Contexts, ", ") + ")"
+		}
+		id := filepath.Base(l.Path)
+		out = append(out, a.note("clusters:left-"+id, text, c.Tones[4], c, choices(look.Button{ID: "clusters:delete-" + id, Label: "Delete…", Says: "Delete the copy " + id, Danger: true, Outlined: true, Do: func(w *gui.Window) { a.deleteCopy(w, l.Path) }}.View(c))))
+	}
 	for i, m := range snap.Issues.Merged {
 		out = append(out, a.note("clusters:merged-"+strconv.Itoa(i), m.Text, c.Tones[1], c))
 	}
@@ -358,7 +376,7 @@ func (a *App) decide(w *gui.Window, name string, to services.ParkedTarget) {
 
 func (a *App) issueCount() int {
 	issues := a.sh.Snapshot().Issues
-	n := len(issues.Errors) + len(issues.Parked)
+	n := len(issues.Errors) + len(issues.Parked) + len(issues.Left)
 	if issues.TLSNotice != "" {
 		n++
 	}

@@ -218,14 +218,16 @@ func TestSettings_OfAPluginWithASchema(t *testing.T) {
 	})
 	u.click("textbox", "Every")
 	u.press("Ctrl+A")
-	u.types("99")
+	u.types("9")
+	u.until("a 9 is stored", func() bool { return strings.Contains(stored(t, "asked"), `{\"every\":9,`) })
+	u.types("9")
 	u.sees("text", "It is at most 60")
 	testza.AssertNotContains(t, stored(t, "asked"), "99")
 
 	u.press("Escape", "Escape")
 	u.press("Ctrl+,")
 	u.click("item", "Asked")
-	u.sees("text", "9") // which was a value on the way to 99
+	u.sees("text", "9")
 }
 
 func TestScreensOfASchema(t *testing.T) {

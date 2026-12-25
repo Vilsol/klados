@@ -19,6 +19,10 @@ service ClusterService {
   rpc AddKubeconfigPath(KubeconfigPathRequest) returns (JsonResponse);
   rpc ImportKubeconfigContent(ImportKubeconfigContentRequest) returns (JsonResponse);
   rpc RemoveKubeconfigPath(KubeconfigPathRequest) returns (JsonResponse);
+  // What RemoveKubeconfigPath would do.
+  rpc PreviewKubeconfigRemoval(KubeconfigPathRequest) returns (PreviewKubeconfigRemovalResponse);
+  // Deletes one of the copies in "left" of ListKubeconfigIssues.
+  rpc DeleteKubeconfigCopy(KubeconfigPathRequest) returns (EmptyResponse);
   rpc GetClusterInfo(ContextRequest) returns (JsonResponse);
   rpc ListKubeconfigIssues(EmptyRequest) returns (JsonResponse);
   // Settings kept under a context name that apply to no context (parked):
@@ -54,6 +58,10 @@ message NamespaceNameRequest {
 
 message KubeconfigPathRequest {
   string path = 1;
+}
+
+message PreviewKubeconfigRemovalResponse {
+  string text = 1;
 }
 
 message ImportKubeconfigContentRequest {

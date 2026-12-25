@@ -97,6 +97,7 @@ func New(svc *boot.Services, post backend.Post) *Backend {
 	for id, namespaces := range b.session.NamespaceSelections() {
 		b.saved.Namespaces[cluster.ContextID(id)] = namespaces
 	}
+	svc.App.KeepKubeconfigs(b.keepPaths)
 	b.connections = newConnections(b, svc.Cluster)
 	b.spawn(func() { caught.Loop(b.ctx, "following the connections", b.connections.run) })
 	b.spawn(func() { caught.Loop(b.ctx, "saving what is open", func() { b.saves.run(b.ctx) }) })

@@ -3,6 +3,7 @@ import {render, screen, fireEvent, waitFor} from "@testing-library/svelte";
 
 const ApplyParkedState = vi.fn(async () => undefined);
 const DiscardParkedState = vi.fn(async () => undefined);
+const DeleteKubeconfigCopy = vi.fn(async () => undefined);
 const PreviewParkedState = vi.fn(async (name: string, into?: string) => ({
   name,
   text: into ? `Settings kept for "${name}" from before context ids. Into ${into}: read-only. No longer read-only: prod · b.yaml.` : `Settings kept for "${name}" from before context ids. Deleted: read-only. No longer read-only: prod · b.yaml, prod · c.yaml.`,
@@ -10,6 +11,7 @@ const PreviewParkedState = vi.fn(async (name: string, into?: string) => ({
 vi.mock("$api/github.com/Vilsol/klados/internal/services/clusterservice.js", () => ({
   ApplyParkedState: (...args: unknown[]) => ApplyParkedState(...(args as [])),
   DiscardParkedState: (...args: unknown[]) => DiscardParkedState(...(args as [])),
+  DeleteKubeconfigCopy: (...args: unknown[]) => DeleteKubeconfigCopy(...(args as [])),
   PreviewParkedState: (...args: unknown[]) => PreviewParkedState(...(args as [string, string])),
   ListKubeconfigIssues: vi.fn().mockResolvedValue({errors: []}),
 }));
@@ -107,6 +109,34 @@ describe("KubeconfigIssues", () => {
     render(KubeconfigIssues, {issues: {errors: [], merged: [{name: "prod", text: "Settings kept for \"prod\" from before context ids. Into prod · b.yaml: read-only."}]}});
     await fireEvent.click(screen.getByRole("button", {name: "Kept settings applied"}));
     expect(screen.getByText(/Into prod · b.yaml: read-only./)).toBeTruthy();
+  });
+
+  it("lists copies that klados left behind, and deletes one when the user says so twice", async () => {
+    const reload = vi.spyOn(clusterStore, "loadKubeconfigIssues").mockResolvedValue();
+    render(KubeconfigIssues, {issues: {errors: [], left: [{path: "/imports/0123abcd.yaml", contexts: ["old", "older"]}, {path: "/imports/ffffffff.yaml"}]}});
+    await fireEvent.click(screen.getByRole("button", {name: "Unused kubeconfig copies"}));
+    const section = screen.getByRole("region", {name: "Copy /imports/0123abcd.yaml"});
+    expect(section.textContent).toContain("Contexts: old, older");
+    await fireEvent.click(section.querySelector("button") as HTMLButtonElement);
+    await screen.findByRole("alertdialog", {name: "Confirm for /imports/0123abcd.yaml"});
+    expect(DeleteKubeconfigCopy).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", {name: "Delete for good"}));
+    await waitFor(() => expect(DeleteKubeconfigCopy).toHaveBeenCalledWith("/imports/0123abcd.yaml"));
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+    expect(DeleteKubeconfigCopy).toHaveBeenCalledTimes(1);
+    reload.mockRestore();
+  });
+
+  it("stays open when the button that was clicked is replaced, and closes with a click beside it", async () => {
+    render(KubeconfigIssues, {issues: {errors: [], left: [{path: "/imports/0123abcd.yaml"}]}});
+    await fireEvent.click(screen.getByRole("button", {name: "Unused kubeconfig copies"}));
+    const button = screen.getByRole("button", {name: "Delete…"});
+    // The browser draws what a click changed before the click is at the window.
+    button.addEventListener("click", () => button.remove());
+    await fireEvent.click(button);
+    expect(clusterStore.issuesOpen).toBe(true);
+    await fireEvent.click(document.body);
+    expect(clusterStore.issuesOpen).toBe(false);
   });
 
   it("offers only Discard when no loaded context has the name, and says when an action fails", async () => {

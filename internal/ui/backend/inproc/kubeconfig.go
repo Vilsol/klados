@@ -2,7 +2,6 @@ package inproc
 
 import (
 	"context"
-	"os"
 	"slices"
 
 	"github.com/Vilsol/klados/internal/cluster"
@@ -74,7 +73,7 @@ func (b *Backend) AddKubeconfig(ctx context.Context, from backend.NewKubeconfig,
 			_, a.err = b.clusters.AddKubeconfigPath(from.Path)
 		}
 		a.n = len(b.clusters.ListContexts()) - before
-		b.keepPaths()
+		b.connections.changed.poke()
 		return a
 	}, func(a answer) { fn(a.n, a.err) })
 }
@@ -82,31 +81,34 @@ func (b *Backend) AddKubeconfig(ctx context.Context, from backend.NewKubeconfig,
 func (b *Backend) RemoveKubeconfig(ctx context.Context, path string, fn func(error)) {
 	once(ctx, b, func(context.Context) error {
 		_, err := b.clusters.RemoveKubeconfigPath(path)
-		b.keepPaths()
-		if err != nil {
-			return err
-		}
-		if b.app.Imported(path) {
-			return os.Remove(path)
-		}
-		return nil
+		b.connections.changed.poke()
+		return err
 	}, fn)
 }
 
-// OwnKubeconfig says whether a file was added here, and whether it is a copy.
-func (b *Backend) OwnKubeconfig(path string) (own, imported bool) {
-	b.session.Read(func(s *session.Session) { own = slices.Contains(s.KubeconfigPaths, path) })
-	return own, b.app.Imported(path)
+func (b *Backend) PreviewKubeconfigRemoval(ctx context.Context, path string, fn func(string)) {
+	once(ctx, b, func(context.Context) string { return b.clusters.PreviewKubeconfigRemoval(path) }, fn)
 }
 
-// keepPaths keeps the files that config.json does not have, and has the contexts read
-// again.
-func (b *Backend) keepPaths() {
-	var all []string
-	b.settings.Read(func(c *config.Config) { all = slices.Clone(c.KubeconfigPaths) })
+func (b *Backend) DeleteKubeconfigCopy(ctx context.Context, path string, fn func(error)) {
+	once(ctx, b, func(context.Context) error {
+		err := b.clusters.DeleteKubeconfigCopy(path)
+		b.connections.changed.poke()
+		return err
+	}, fn)
+}
+
+// OwnKubeconfig says whether a file was added here.
+func (b *Backend) OwnKubeconfig(path string) (own bool) {
+	b.session.Read(func(s *session.Session) { own = slices.Contains(s.KubeconfigPaths, path) })
+	return own
+}
+
+// keepPaths saves those of all listed files that config.json does not have.
+func (b *Backend) keepPaths(all []string) error {
 	theirs := inFile[[]string](b, "kubeconfigPaths") // with those that were added here before the start
 	b.session.Update(func(s *session.Session) {
 		s.KubeconfigPaths = slices.DeleteFunc(all, func(p string) bool { return slices.Contains(theirs, p) && !slices.Contains(s.KubeconfigPaths, p) })
 	})
-	b.connections.changed.poke()
+	return b.session.Save()
 }

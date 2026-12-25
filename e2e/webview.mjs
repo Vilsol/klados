@@ -13,6 +13,7 @@
 import {execFileSync, spawn} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import net from "node:net";
+import {gzipSync} from "node:zlib";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {parseArgs} from "node:util";
@@ -118,9 +119,9 @@ const inWindow = (x, window, page) => ({
   type: (text) => x("type", "--delay", 20, text),
   /** Without a window manager this is what brings a window to the front. */
   front: () => x("windowraise", window, "windowfocus", window),
-  /** Clicks the first visible match of a selector, with this text if one is given. */
+  /** Clicks the first visible match of a selector, with this text if one is given, once it stays where it is. */
   async click(selector, text) {
-    const at = await until(`${selector} ${text ?? ""}`, () =>
+    const place = () =>
       page.eval(
         (selector, text) => {
           const e = [...document.querySelectorAll(selector)].find((e) => e.offsetWidth && (text === null || e.textContent.trim() === text));
@@ -130,11 +131,16 @@ const inWindow = (x, window, page) => ({
         },
         selector,
         text ?? null,
-      ),
-    );
-    // A tooltip is a window of its own, which would take the click: moving ends it.
-    x("mousemove", "--window", window, ...at);
-    await sleep(200);
+      );
+    await until(`${selector} ${text ?? ""}`, async () => {
+      const at = await place();
+      if (at) {
+        // A tooltip is a window of its own, which would take the click: moving ends it.
+        x("mousemove", "--window", window, ...at);
+        await sleep(200);
+      }
+      return at && String(await place()) === String(at);
+    });
     x("click", 1);
   },
 });
@@ -578,8 +584,119 @@ async function checks(display) {
     await ends(fourth, () => closeWindow(fourth)).finally(() => clearInterval(answers));
   });
 
+  await quitChecks(display, check);
+
   console.log(failed ? `${failed} failed` : "all passed");
   process.exitCode = failed ? 1 : 0;
+}
+
+/** Quitting while Helm is at work: a rollback waits for a hook that the fake cluster never runs. */
+async function quitChecks(display, check) {
+  const HOOK = "apiVersion: v1\nkind: Pod\nmetadata:\n  name: shop-check\n  annotations:\n    helm.sh/hook: pre-rollback\nspec:\n  containers:\n    - {name: check, image: busybox}\n";
+  const atWork = async () => {
+    const app = await startApp(display, {spec: "pods=2,nodes=1,configmaps=1,secrets=1,namespaces=1,churn=0,bare_kinds=1"});
+    const at = `${app.api}/api/v1/namespaces/ns-000`;
+    for (const [version, status] of [[1, "superseded"], [2, "deployed"]]) {
+      const release = {
+        name: "shop", namespace: "ns-000", version, config: {}, info: {status, first_deployed: "2026-01-02T03:04:05Z", last_deployed: "2026-01-02T03:04:05Z", description: "Install complete"},
+        manifest: `---\n# Source: shop/templates/shop.yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: shop\ndata:\n  tier: "${version}"\n`,
+        chart: {metadata: {name: "shop", version: "1.0.0", apiVersion: "v2"}, values: {}},
+        hooks: [{name: "shop-check", kind: "Pod", path: "shop/templates/check.yaml", events: ["pre-rollback"], last_run: {phase: ""}, manifest: HOOK}],
+      };
+      const res = await fetch(`${at}/secrets`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          apiVersion: "v1", kind: "Secret", type: "helm.sh/release.v1", data: {release: Buffer.from(gzipSync(JSON.stringify(release)).toString("base64")).toString("base64")},
+          metadata: {name: `sh.helm.release.v1.shop.v${version}`, namespace: "ns-000", labels: {owner: "helm", name: "shop", status, version: String(version)}},
+        }),
+      });
+      assert(res.ok, `the release: ${res.status}`);
+    }
+    await app.open(app.ctx);
+    await app.go(`/c/${app.ctx}/helm.v1.releases/ns-000/shop`);
+    await app.click("main button", "History");
+    await app.click("main button", "Roll back to 1…");
+    await app.click("[role=dialog] button:not([disabled])", "Roll back to revision 1");
+    await until("the hook", async () => (await fetch(`${at}/pods/shop-check`)).ok);
+    return app;
+  };
+  /** The question, which is a window of the system. */
+  const question = (app) => {
+    try {
+      return app.x("search", "--all", "--onlyvisible", "--pid", app.proc.pid, "--name", "^Quit now").trim();
+    } catch {
+      return ""; // there is none
+    }
+  };
+  const asked = async (app, timeout) => {
+    const window = await until("the question", () => question(app), timeout);
+    app.x("windowfocus", window);
+    await sleep(300);
+  };
+  const stays = async (app) => {
+    app.key("Escape");
+    await until("no question", () => !question(app));
+    app.x("windowfocus", app.window);
+    assert(app.processes().length > 0 && placeOf(app), "the window is gone");
+  };
+  const waits = (app) => app.log().includes("waiting for Helm to finish");
+
+  const app = await atWork();
+  await check("closing asks once while Helm is at work, also with something unsaved, and gives Helm its time then", async () => {
+    closeWindow(app);
+    await asked(app);
+    await stays(app);
+    await edit(app);
+    app.type("# mine ");
+    await until("the text", () => mine(app));
+    closeWindow(app);
+    await asked(app);
+    closeWindow(app);
+    await sleep(500);
+    assert(question(app).split("\n").length === 1, "it asks twice");
+    await stays(app);
+    assert(await mine(app), "the text is gone");
+    closeWindow(app);
+    await asked(app);
+    await ends(app, () => app.key("alt+q"));
+    assert(waits(app), app.log().slice(-500));
+  });
+
+  const popped = await atWork();
+  await check("a window of a tab closes without that question, and a signal ends klados while it is asked", async () => {
+    await openYaml(popped);
+    await popped.click("[aria-label='Open in bottom panel']");
+    await popped.click("[aria-label='Pop out to window']");
+    const panel = await popped.panel("YAML: ");
+    closeWindow({...popped, window: panel.window});
+    await until("the end of the window", () => {
+      try {
+        return !popped.x("search", "--all", "--onlyvisible", "--pid", popped.proc.pid, "--name", "^YAML: ").trim();
+      } catch {
+        return true;
+      }
+    });
+    assert(!question(popped), "it asks about Helm");
+    closeWindow(popped);
+    await asked(popped);
+    await ends(popped, () => popped.proc.kill("SIGTERM"));
+    assert(waits(popped), popped.log().slice(-500));
+  });
+
+  const hung = await atWork();
+  await check("closing asks while Helm is at work when the page hangs, too", async () => {
+    await hung.page.eval(() => void setTimeout(() => {
+      for (;;) {}
+    }, 100));
+    await sleep(500);
+    closeWindow(hung);
+    await asked(hung, 15_000);
+    await stays(hung);
+    closeWindow(hung);
+    await asked(hung, 15_000);
+    await ends(hung, () => hung.key("alt+q"));
+  });
 }
 
 // ---------------------------------------------------------------------------
