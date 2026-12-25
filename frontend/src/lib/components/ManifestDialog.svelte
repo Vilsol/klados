@@ -110,6 +110,14 @@
     }
   }
 
+  // A text that a form makes is not the user's to mend.
+  $effect(() => {
+    if (stage === "writing" && !gone && !ready) {
+      const of = {context: ctxName, namespace, create};
+      return untrack(() => text.checkedFor(of));
+    }
+  });
+
   /** Back to the text, at the line of the object that was looked at if something is wrong with it. */
   function back() {
     const item = draft?.items.find((i) => i.id === draft?.at);

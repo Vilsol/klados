@@ -236,6 +236,8 @@ func TestManifest_ReadOnly(t *testing.T) {
 	testza.AssertEqual(t, "2 new", a.page.Summary)
 	testza.AssertEqual(t, why, a.page.Off)
 	a.say(map[string]any{"type": "send", "seq": a.seq})
+	a.say(map[string]any{"type": "show", "id": a.order[1]})
+	a.until(func() bool { return a.shown.ID == a.order[1] }) // so the other was heard while it was read-only
 	readOnly(false)
 	a.until(func() bool { return a.page.Off == "" })
 	testza.AssertEqual(t, "asking", a.page.Stage)
@@ -402,4 +404,53 @@ func TestPanels_WaitForTheFirstMessageOnlySoLong(t *testing.T) {
 		_, _, err = conn.ReadMessage()
 		testza.AssertTrue(t, websocket.IsUnexpectedCloseError(err), "%s: %v", path, err)
 	}
+}
+
+// While a text is written the browser is told what is wrong with it: of the last one that
+// it sent, and again once klados knows more of the cluster.
+func TestManifest_WhileItIsWritten(t *testing.T) {
+	a := newApplier(t)
+	conn, _, err := websocket.DefaultDialer.Dial(fmt.Sprintf("ws://127.0.0.1:%d/ws/manifest", a.port), nil)
+	testza.AssertNoError(t, err)
+	a.Cleanup(func() { _ = conn.Close() })
+	a.conn = conn
+	a.say(map[string]any{"context": a.c.ID, "namespace": "ns-000", "checks": true})
+	marks := func(seq int, text string, want ...string) {
+		t.Helper()
+		a.say(map[string]any{"type": "text", "seq": seq, "text": text})
+		for {
+			var f struct {
+				Page  json.RawMessage
+				Marks struct {
+					Seq   int
+					Marks []struct {
+						Line int
+						Text string
+					}
+				}
+			}
+			_ = conn.SetReadDeadline(time.Now().Add(30 * time.Second))
+			if err := conn.ReadJSON(&f); err != nil {
+				t.Fatalf("still not %v: %v", want, err)
+			}
+			a.say(map[string]any{"type": "taken"})
+			testza.AssertNil(t, f.Page)
+			testza.AssertEqual(t, seq, f.Marks.Seq)
+			got := []string{}
+			for _, m := range f.Marks.Marks {
+				got = append(got, fmt.Sprint(m.Line, " ", m.Text))
+			}
+			if slices.Equal(want, got) {
+				return
+			}
+		}
+	}
+	cm := "{apiVersion: v1, kind: ConfigMap, metadata: {name: a%s}}\n---\n"
+	marks(1, fmt.Sprintf(cm, "")+fmt.Sprintf(cm, ", namespace: ns-000")+fmt.Sprintf(cm, ", namespace: nowhere")+"{apiVersion: v1, kind: Nothing, metadata: {name: x}}\n",
+		"3 it is the same object as that of line 1", "5 there is no namespace nowhere in the cluster", "7 the cluster has no Nothing in v1")
+	marks(2, fmt.Sprintf(cm, ""))
+	marks(3, "a: [", "1 did not find expected node content")
+	a.say(map[string]any{"type": "send", "seq": 0})
+	marks(4, "{apiVersion: v1, kind: Secret, metadata: {}, stringData: {password: hush}}", "1 metadata.name is missing")
+	testza.AssertLen(t, a.c.Writes(), 0)
 }
