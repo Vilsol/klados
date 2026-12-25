@@ -138,6 +138,7 @@ func (ev *ev) value(f *field, s *bind, vc valueCtx) *Value {
 				e.take(ev.fail(n.get("ref").expr, stError, err.Error(), "type"))
 			} else {
 				v.Ref, v.Text = ref, ev.out(ref.Text)
+				ev.wantHealth(n, ref)
 				v.Sort = ref.Text
 				if ref.Served != nil && !*ref.Served {
 					v.Tooltip = fmt.Sprintf("Kind %s is not served by this cluster", orText(ref.Kind, ref.GVR))
@@ -961,6 +962,7 @@ func (ev *ev) chipsValue(v *Value, n *pnode, s *bind, vc valueCtx, e *el) {
 						return
 					}
 					c.Ref = ref
+					ev.wantHealth(item, ref)
 				}
 			}
 			if oc := item.child("onClick"); oc != nil && c.Ref == nil {

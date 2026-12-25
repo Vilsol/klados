@@ -241,10 +241,12 @@ A link to a Kubernetes object; a click opens the drawer. A kind the cluster does
 |---|---|---|---|
 | `ref` | CEL → ref |  | The object. |
 | `showKind` | boolean | `false` | Prefix with the kind. |
+| `health` | boolean | `false` | The dot that the list of the kind has: how the object is. klados reads it with the rights of the user and tells the plugin nothing of it, so the manifest needs no permission. Of a kind without a status there is none. At most 100 objects of a panel. Not in a view table or a listColumn. Since 1.1. |
 
 ```yaml
 ref: refOf(spec.sourceRef, metadata.namespace, 'source.toolkit.fluxcd.io')
 showKind: true
+health: true
 ```
 
 ```text
@@ -281,6 +283,7 @@ A list of short items; after max, a "+N more" button. Web: Chip. go-gui: Row of 
 | `item.tone` | `neutral` \| `ok` \| `warn` \| `error` \| `info` or CEL → string |  | Its tone. |
 | `item.tooltip` | CEL → string |  | Its tooltip; the accessible name of a square chip. |
 | `item.ref` | CEL → ref |  | An object the chip links to. |
+| `item.health` | boolean | `false` | With ref: the dot of the object, as of a ref value. Since 1.1. |
 | `item.onClick` | [action](actions.md) |  | What a click on a chip without a ref does; takes what a value's onClick takes. |
 | `max` | integer | `20` | Items before "+N more". |
 | `variant` | `chip` \| `square` | `chip` | square draws small coloured squares and requires item.tooltip. |

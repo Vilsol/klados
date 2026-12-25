@@ -3,7 +3,7 @@
   import {onMount} from "svelte";
   import {APP} from "../../template-entry";
   import ActionPreview from "./ActionPreview.svelte";
-  import {questionTitle, questionVerb, targetText} from "./question";
+  import {questionFacts, questionTitle, questionVerb} from "./question";
   import type {Asking} from "./runner.svelte";
   import {BUTTON, DANGER_FILLED, NORMAL} from "./styles";
 
@@ -16,14 +16,7 @@
   const danger = $derived(q.facts.danger === true);
   // klados' own templates speak for klados.
   const own = $derived(q.facts.plugin === APP);
-  const facts = $derived(
-    [
-      ["Change", q.facts.effect],
-      ["Object", targetText(q.facts)],
-      ["Cluster", q.facts.cluster],
-      ["Plugin", own ? undefined : q.facts.plugin],
-    ].filter(([, text]) => text),
-  );
+  const facts = $derived(questionFacts(q.facts, own));
   let typed = $state("");
   // The plugin chose where the click was that brought this up. The second of a
   // double click, or a key held down, is no answer to what nobody has read.
@@ -61,7 +54,7 @@
         <div role="group" aria-labelledby="{id}-facts" class="rounded border-s-4 bg-surface px-3 py-2 text-xs {danger ? 'border-destructive' : 'border-accent'}">
           <p id="{id}-facts" class="font-semibold mb-1">What klados will do</p>
           <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5">
-            {#each facts as [name, text] (name)}<dt class="text-muted">{name}</dt><dd dir="auto" class="break-words">{text}</dd>{/each}
+            {#each facts as [name, text], i (i)}<dt class="text-muted">{name}</dt><dd dir="auto" class="break-words">{text}</dd>{/each}
           </dl>
         </div>
       </AlertDialog.Description>

@@ -433,9 +433,10 @@ func (p *Panel) Around(permissions any) Around {
 }
 
 // Does says what the action with that key would do, on the row with that uid if it
-// is one of a view table's. It does nothing.
-func (p *Panel) Does(ctx context.Context, key, uid string) Action {
-	a := Action{Key: key}
+// is one of a view table's, or for a bulk action on that row of a table of rows. It
+// does nothing.
+func (p *Panel) Does(ctx context.Context, key, uid, row string) Action {
+	a := Action{Key: key, Row: row}
 	if uid == "" {
 		return p.resolve(ctx, a, nil)
 	}

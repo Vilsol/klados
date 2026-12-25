@@ -1,0 +1,14 @@
+[
+  {"role":"button","name":"Reconcile with source","description":"Reconcile: It is suspended","disabled":true},
+  {"role":"field","name":"Source","children":[
+    {"role":"img","name":"healthy: positive conditions met"},
+    {"role":"link","name":"GitRepository/flux-system"},
+    {"role":"button","name":"Copy GitRepository/flux-system"}
+  ]},
+  {"role":"field","name":"Waits for","children":[
+    "—"
+  ]},
+  "Applied",
+  "Nothing to show",
+  "It waits for nothing"
+]

@@ -259,6 +259,9 @@ type SourceRequest struct {
 	// an empty name reads nothing; data.<name> is null.
 	Lookup ObjectRef
 	List   ListQuery
+	// Beside is, with a Lookup whose health is asked for, how many of its kind and
+	// namespace are.
+	Beside int
 	// Fn is the data function, Args its arguments: a JSON object with sorted
 	// keys.
 	Fn   string
@@ -276,8 +279,8 @@ type SourceRequest struct {
 // query of a lookupAll, the function and its arguments.
 func (r SourceRequest) Identity() string {
 	switch r.Kind {
-	case "lookup":
-		return "lookup|" + strings.Join([]string{r.Lookup.Context, r.Lookup.GVR, r.Lookup.Namespace, r.Lookup.Name}, "|")
+	case "lookup", "health":
+		return r.Kind + "|" + strings.Join([]string{r.Lookup.Context, r.Lookup.GVR, r.Lookup.Namespace, r.Lookup.Name}, "|")
 	case "lookupAll":
 		q := r.List
 		return fmt.Sprintf("lookupAll|%s|%s|%s|%s|%s|%d|%s", q.Context, q.GVR, q.Namespace, q.OwnerUID, q.LabelSelector, q.Max, q.Filter.identity())
@@ -735,8 +738,11 @@ func ResolveSources(ctx context.Context, reqs []SourceRequest, r Resolver, perms
 // Resolve is ResolveSources for one request, a lookup or a lookupAll that has
 // what it needs.
 func Resolve(ctx context.Context, req SourceRequest, r Resolver, perms Permissions) DataResult {
-	if req.Kind == "lookup" {
+	switch req.Kind {
+	case "lookup":
 		return resolveLookup(ctx, req.Lookup, r, perms)
+	case "health":
+		return resolveHealth(ctx, req, r)
 	}
 	return resolveList(ctx, req.List, r, perms)
 }

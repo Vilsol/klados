@@ -473,7 +473,7 @@ A table with exactly one source: view (a live, virtualised realtime View whose c
 | `table.max` | integer | `200` | rows without paged: how many are shown first; "Show N more" has the rest. |
 | `table.onRowClick` | [action](actions.md) |  | A non-mutating action, row bound. Default for views: open the row object. |
 | `table.rowActions` | list of [action](actions.md) |  | Per-row actions, row bound; two inline, the rest in a menu. |
-| `table.bulkActions` | list of [actions](actions.md) |  | Run once per selected row (at most 100 a run); needs select: multi. |
+| `table.bulkActions` | list of [actions](actions.md) |  | patch, apply or delete, once for each selected row, at most 100; needs select: multi. row is bound, also of a table of rows, where target says which object of which kind (or kinds) a row is. klados always asks, one question for all, and names each object in it. confirm and the toast of onSuccess may read total; one that reads row is for a single row, and left out here, so that a fragment serves a row and several. A row whose when is false or whose action is off is left out, and named with the reason. |
 | `table.expand` | object |  | Blocks shown when a row opens, row bound (rows and paged sources). |
 | `table.expand.blocks` | [blocks](blocks.md) |  | Required. The blocks. |
 
@@ -491,6 +491,31 @@ table:
 table "Conditions": Type
   row: Ready
   row: Issuing
+```
+
+```yaml
+table:
+  view:
+    gvr: example.com.v1.widgets
+  select: multi
+  columns:
+    - label: Name
+      value:
+        text: metadata.name
+  bulkActions:
+    - label: Suspend
+      patch:
+        body: "{'spec': {'suspend': true}}"
+      confirm: Suspend ${total} widgets?
+```
+
+```text
+table: Name
+  rows: of example.com.v1.widgets
+  row: web
+  button "Suspend": patch, asks Suspend
+  button "Open": open
+when empty: Nothing to show
 ```
 
 ## list
@@ -553,6 +578,7 @@ A tree from an expression: roots, and children per node; or of what klados finds
 | `tree.node.icon` | icon name |  | Its icon. |
 | `tree.node.ref` | CEL → ref |  | An object it opens. |
 | `tree.node.tone` | `neutral` \| `ok` \| `warn` \| `error` \| `info` or CEL → string |  | Its tone. |
+| `tree.showRoot` | boolean | `true` | Of ownership and references: whether the root is a node. false for the page of the root itself: the tree begins with what is below it. Since 1.1. |
 | `tree.expandDepth` | integer | `1` | Levels open at first. |
 | `tree.maxNodes` | integer | `500` | Nodes drawn at most. |
 | `tree.empty` | text or an [emptyState](blocks.md#emptystate) | `Nothing to show` | Shown with no rows. |

@@ -2,6 +2,7 @@ package panel
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -569,8 +570,11 @@ func (in *inputs) trim() {
 			for _, key := range e.drew {
 				asked[key] = true
 			}
-			for key := range e.reads {
+			for key, r := range e.reads {
 				read[key] = true
+				if r.Kind == "health" && r.Beside >= listedFrom {
+					read[healthList(r.Lookup).Key] = true
+				}
 			}
 		}
 	}
@@ -669,6 +673,58 @@ func (s steps) List(ctx context.Context, q ui.ListQuery) ([]map[string]any, stri
 	r.Key = r.Identity()
 	s.in.read(r)
 	return readings(s.in.data).List(ctx, q)
+}
+
+const healthCell = "Name:health"
+
+// listedFrom is how many objects of one kind and namespace are read as a list, and
+// not one by one: an inventory of hundred objects is a list for each of its kinds.
+const listedFrom = 4
+
+// Health is the dot that the list of its kind has for an object.
+func (s steps) Health(_ context.Context, ref ui.ObjectRef, beside int) (*ui.Health, error) {
+	in, key := s.in, ui.SourceRequest{Kind: "health", Lookup: ref}.Identity()
+	r := in.data[key]
+	if r == nil {
+		if beside >= listedFrom {
+			// Once that list is there it has the object, and nothing more is asked.
+			list := healthList(ref)
+			in.read(list)
+			if l := in.data[list.Key]; l.refused == nil && loadingFirst(l.st.State) {
+				return nil, ui.ErrPending
+			}
+		}
+		r = in.m.sources.object(ref, []string{healthCell}, in.pokes(changedData))
+		if in.data == nil {
+			in.data = map[string]*reading{}
+		}
+		in.data[key] = r
+	}
+	if err := r.failure(ref.GVR); err != nil {
+		return nil, err
+	}
+	if len(r.recs) == 0 {
+		return &ui.Health{Level: ui.Missing, Reason: "Does not exist"}, nil
+	}
+	cell, _ := r.recs[0].Cell(healthCell)
+	switch cell.Kind() {
+	case realtime.CellPending:
+		return nil, ui.ErrPending
+	case realtime.CellJSON:
+		var h ui.Health
+		if err := json.Unmarshal([]byte(cell.Str()), &h); err != nil || h.Level == "" {
+			return nil, nil
+		}
+		return &h, nil
+	}
+	return nil, nil
+}
+
+// healthList is the list that holds ref, which is read for no more than being there.
+func healthList(ref ui.ObjectRef) ui.SourceRequest {
+	r := ui.SourceRequest{Kind: "lookupAll", List: ui.ListQuery{Context: ref.Context, GVR: ref.GVR, Namespace: ref.Namespace, Max: 1}}
+	r.Key = r.Identity()
+	return r
 }
 
 // mayRead tells whether r is worth following; ui.ResolveSources says why not.

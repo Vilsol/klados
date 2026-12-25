@@ -1,0 +1,43 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "example",
+  "blocks": [
+    {
+      "t": "actions",
+      "k": "0",
+      "align": "start",
+      "actions": [
+        {
+          "t": "action",
+          "k": "0:reconcile-with-source",
+          "id": "reconcile-with-source",
+          "label": "Reconcile with source",
+          "kind": "patch",
+          "intent": "default",
+          "mutates": true,
+          "then": {
+            "t": "action",
+            "k": "0:reconcile-with-source:then:reconcile",
+            "id": "reconcile",
+            "label": "Reconcile",
+            "kind": "patch",
+            "intent": "default",
+            "mutates": true,
+            "target": {
+              "gvr": "kustomize.toolkit.fluxcd.io.v1.kustomizations",
+              "kind": "Kustomization",
+              "namespace": "flux-system",
+              "name": "apps"
+            }
+          },
+          "target": {
+            "gvr": "source.toolkit.fluxcd.io.v1.gitrepositories",
+            "namespace": "flux-system",
+            "name": "flux-system"
+          }
+        }
+      ]
+    }
+  ]
+}

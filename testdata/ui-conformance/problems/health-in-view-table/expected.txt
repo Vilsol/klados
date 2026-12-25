@@ -1,0 +1,1 @@
+ui/tab.yaml:9:87: /blocks/0/table/columns/0/value/health: the cells of a view table hold only what the object itself says, and no health of another; leave health out, or use a table of rows

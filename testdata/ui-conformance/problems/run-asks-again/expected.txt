@@ -1,0 +1,1 @@
+ui/tab.yaml:10:37: /blocks/0/actions/0/onSuccess/run/confirm: the question is asked once, before the first action; put confirm on the action that is clicked; klados says there all that follows

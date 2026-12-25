@@ -138,8 +138,9 @@ func (s *Server) Handler(addr net.Addr) http.Handler {
 			Look
 			Key string `json:"key"`
 			UID string `json:"uid"`
+			Row string `json:"row"`
 		}
-		s.with(w, r, &req, &req.Look, func(ctx context.Context, p *Panel) (any, error) { return p.Does(ctx, req.Key, req.UID), nil })
+		s.with(w, r, &req, &req.Look, func(ctx context.Context, p *Panel) (any, error) { return p.Does(ctx, req.Key, req.UID, req.Row), nil })
 	})
 	mux.HandleFunc("POST /api/rows", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

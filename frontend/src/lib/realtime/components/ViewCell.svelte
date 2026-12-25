@@ -20,7 +20,6 @@
     return undefined;
   }
 
-  const HEALTH_DOT = {healthy: "bg-emerald-500", unhealthy: "bg-destructive", progressing: "bg-amber-500"} as const;
 </script>
 
 <script lang="ts">
@@ -33,7 +32,7 @@
   import {renderer} from "$lib/plugins/panels/renderer.svelte";
   import type {ValueHandlers} from "$lib/plugins/ui/values/handlers";
   import {absoluteTime, relativeTime, relativeWords} from "$lib/plugins/ui/values/format";
-  import {TONE_BADGE} from "$lib/plugins/ui/values/tones";
+  import {HEALTH_DOT, TONE_BADGE} from "$lib/plugins/ui/values/tones";
 
   let {
     cell,

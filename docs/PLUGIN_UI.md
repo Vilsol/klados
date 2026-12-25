@@ -1451,7 +1451,21 @@ A link to a Kubernetes object.
 |---|---|---|
 | `ref` | `CEL<ref>` | required |
 | `showKind` | `bool` | `false`; prefix with the kind |
+| `health` **(1.1)** | `bool` | `false`; the dot of the object, below |
 
+- **`health`** draws the dot that the list of the kind has before a name: healthy,
+  progressing or unhealthy with the reason, and a ring for an object that does not exist.
+  klados reads the object, with the rights of the user, and the template learns nothing
+  of it: no expression can read the dot, so the manifest names no permission for it.
+  Without a dot stay an object of a kind without a status, one that the user may not
+  read, and one that is not read yet. An inventory of Flux, the resources of a Helm release
+  or what a composite resource is made of need it: they name objects of any kind.
+  - It is for the references that the host evaluates: not in a view table or a
+    `listColumn`, whose cells are computed from their own object alone.
+  - **What it costs.** At most 100 objects for a panel (`ui.MaxHealth`); the view says when there
+    are more. Of 4 or more of one kind and namespace klados reads the list, once for all windows and
+    panels, as if the user had it open; fewer are watched one by one. ConfigMaps, Secrets,
+    roles and other kinds that never have a status are not read. [code: `ui/eval_health.go`, `panel/inputs.go`]
 - **Click:** opens the drawer. Opening the detail page follows the app's
   convention.
 - **Unknown kind:** a kind that is not on the cluster draws plain text with
@@ -1469,7 +1483,7 @@ value: {ref: "{'group': 'source.toolkit.fluxcd.io', 'kind': spec.sourceRef.kind,
 ```
 
 - **Accessibility:** a link whose name is the text and whose description is
-  the kind.
+  the kind. The dot is an image before it, named "unhealthy: Failed".
 - **Web:** `ResourceLink` (new leaf). **go-gui:** `Button` styled as a link.
 
 #### 4.3.11 `link`
@@ -1496,7 +1510,7 @@ A list of short items.
 | Field | Type | Default |
 |---|---|---|
 | `chips` | `CEL<list>` | required |
-| `item` | `{text: CEL, tone?, tooltip?, ref?}` with `item` bound | `{text: item}` |
+| `item` | `{text: CEL, tone?, tooltip?, ref?, health?}` with `item` bound; `health` **(1.1)** is the dot of the object of `ref` (4.3.10) | `{text: item}` |
 | `max` | int | 20; then a "+N more" button (4.2.1) |
 | `variant` | `chip`, `square` | `chip`. `square` draws small coloured squares, the container-state marks of the pod list; it requires `item.tooltip` |
 
@@ -1973,7 +1987,7 @@ A table has exactly one source:
 | `max` | int, at most 200 | 200; how many `rows` are shown first (4.2.1) |
 | `onRowClick` | non-mutating action, `row` bound | views: `open` the row object. Others: none |
 | `rowActions` | list of action, `row` bound, at most 6 | none; two inline, the rest in a menu |
-| `bulkActions` | list of action, run once per selected row | none; requires `select: multi` |
+| `bulkActions` | list of `patch`, `apply` or `delete`, done to each selected row with `row` bound (4.10.8) | none; requires `select: multi` |
 | `expand` | `{blocks}` with `row` bound | none; `rows` and paged sources only, evaluated when a row opens |
 
 A column:
@@ -2149,7 +2163,7 @@ from a time).
   ten times as long; a user's click does not.
 - **What windows share.** The list, the orders and the texts are of the inputs, for all
   windows. Windows that chose the same share the evaluation itself.
-- **Selecting** is on the page: bulk actions for rows (4.10.5) are not there yet.
+- **Selecting** is on the page: a bulk action (4.10.8) is for rows that the user sees.
 
 - **Accessibility:** `role="grid"` with row and column headers. Arrow keys
   move between cells. Enter runs `onRowClick`; Space toggles selection.
@@ -2185,6 +2199,7 @@ drawer. The item shape follows Raycast's list item [source].
 | `children` | `CEL<list>` with `item` bound | none |
 | `source` | `{schema: CEL<map>, search?: CEL<string>}`: the fields of an OpenAPI schema (below) | instead of `roots`, `children` and `node` |
 | `source` | `{ownership: {root: CEL<ref>, kinds: [GVR], depth?}}` or `{references: {root: CEL<ref>, follow: CEL<list<ref>>, owned?: [GVR], depth?}}` **(1.1)**: objects (below) | instead of `roots` and `children` |
+| `showRoot` **(1.1)** | bool | `true`; `false` for `ownership` and `references` leaves the root out, and the tree begins with what is below it: on the page of the root itself |
 | `node` | `{label: text, value?: value, accessories?: [value], icon?, ref?, tone?}`; up to 4 accessories **(1.1)** are more values after `value`, and empty ones are left out | required, but of objects |
 | `expandDepth` | int | 1 |
 | `maxNodes` | int, at most 2,000 | 500 |
@@ -2960,16 +2975,13 @@ Where an action goes, the include of a fragment with an action goes **(1.1)** (3
 | `target` | `CEL<ref>`; a `text` in it is dropped. Of a patch or a delete its kind is a constant, or one of `kinds` | the panel's object; `row` in row actions |
 | `kinds` **(1.1)** | patch and delete: list of GVR, at most 16, that `target` may be of: a reference from the object, or a row that may be of several kinds. The manifest needs the verb on each | none. For a target of another kind the action is off, and says why |
 | `mutates` | bool | derived: `true` for `patch`, `apply`, `delete`. **Required** on `command` |
-| `onSuccess` | `{toast?: text, refresh?: [data names], navigate?: action, close?: bool, stay?: bool}`; `result` bound. `navigate` takes `open` or `navigate`: a link opens on a click only | a toast `"<label>: done"` |
+| `onSuccess` | `{toast?: text, refresh?: [data names], navigate?: action, run?: action, close?: bool, stay?: bool}`; `result` bound. `navigate` takes `open` or `navigate`: a link opens on a click only. `run` **(1.1)** is a second `patch`, `apply` or `delete` with the same click (4.10.7) | a toast `"<label>: done"` |
 
 - **`preview: true`.** The confirm dialog shows what will change. A patch
   shows a changed-paths diff, `spec.suspend: false → true`, from a dry run of
   the cluster. An apply shows the YAML of an object it would make, and the diff
   of one that exists. Without `preview` the user can ask for it (4.10.6).
-- **Bulk.** Bulk actions run once per selected row, at most 100 rows a run.
-  Progress reads "3 of 12". The run continues past failures and ends with a
-  summary of what succeeded and what failed, refusals included. Cancel
-  stops after the target in progress.
+- **Bulk.** Bulk actions run once per selected row, at most 100 rows a run (4.10.8).
 
 #### 4.10.2 Action kinds (12)
 
@@ -3075,8 +3087,8 @@ process calls `PluginService.RunAction` directly; the RPC only translates.
 **The request** says what was clicked, never what it does: an invocation id,
 the panel (plugin, slot, template, context), the `revision` and `target_uid`
 of the `PanelState` shown, the action's key `k`, the row for an action of a
-view table's rows (with the `version` that the view's window had for it), the
-form's values, and with a confirmation the id of the question and what the user
+view table's rows (with the `version` that the view's window had for it) or the rows of a
+bulk action (4.10.8), what it goes on `after` (4.10.7), the form's values, and with a confirmation the id of the question and what the user
 typed.
 
 **The answer** is `ok`, `sent`, `confirm`, `refused` with a code, `error`,
@@ -3294,9 +3306,8 @@ the binary before it asks for any plugin; no manifest can have the name; and a
 revision is good only for the panel, template and plugin it was made for. So
 nothing on disk passes for klados, nor klados' panel for a plugin's.
 
-**Where the rest goes.** T26 has download, 4.19 saveSettings. Bulk
-actions are `unsupported`: they need a list of rows in the request (field 5 is
-kept for it) and one question for all of them.
+**Where the rest goes.** T26 has download, 4.19 saveSettings, 4.10.7 what follows an
+action, and 4.10.8 the actions for many rows.
 
 #### 4.10.6 Host mutations (T16, as built)
 
@@ -3429,6 +3440,86 @@ values, and for no change "this changes nothing" when the outcome is `checked`, 
 for `unchecked` that klados only computed it; the toast as it comes, klados' words
 first; an Undo in it for
 `undo_seconds`, whose answer may be a question; and the plugin page's list.
+
+#### 4.10.7 Two things with one click **(1.1)** (as built)
+
+Code: `internal/services/pluginaction_chain.go`.
+
+"Reconcile with source" of Flux is two patches: the source, then the object. `onSuccess.run`
+is the second one, an action written where it is run:
+
+```yaml
+- label: Reconcile with source
+  target: refOf(spec.sourceRef, metadata.namespace)
+  kinds: [source.toolkit.fluxcd.io.v1.gitrepositories, source.toolkit.fluxcd.io.v1.ocirepositories]
+  patch: {body: "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now)}}}"}
+  onSuccess:
+    run:
+      label: Reconcile
+      patch: {body: "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now)}}}"}
+      onSuccess: {toast: "Asked Flux to reconcile ${metadata.name}"}
+```
+
+- **Which.** `patch`, `apply` and `delete`, for these klados knows wholly what they change. A
+  command has code, which can do several things by itself. At most 4 in all; one that
+  is written inside the other cannot come back to itself.
+- **Each is an action of its own**: a target, `kinds`, permissions, `when`, `disabledWhen`,
+  the toast and an `undo`. `when: false` leaves it out. Anything else that is in its way (read-only,
+  the user's rights, `disabledWhen`, a target of another kind, an object that is gone) is in
+  the way of the first: the button is off with the reason, and RunAction checks all of
+  them before it does any. So a second one cannot be about an object that the first makes.
+- **One question**, before the first, when any of them would ask: its title and "What
+  klados will do" name every step with its object, a delete among them makes it a dangerous one,
+  and the preview shows the changes of each. `confirm` stands on the action that is clicked and
+  nowhere else. So nobody agrees to a harmless label that has a delete behind it, and a plugin gets
+  nothing that it could not have with two clicks. Without a question the hint of the button
+  names both: "Changes gitrepositories infra and then kustomizations apps at once".
+- **What was agreed to is done.** The answer to the first has the second's key
+  (`success.next`), and the window sends it as a request of its own with `after`. It passes all checks
+  again, and is held to what the question said, or without one to what it was at the click: when
+  it would write something else by now, it is refused. It is good once, for the same client.
+- **When it is not done** the message begins with what was: "Changed infra (gitrepositories). What was
+  to follow was not done: …". The first is not taken back; its toast has its Undo.
+- `navigate`, `close` and `stay` belong to the last one. `result` is not bound in `run`: it is
+  evaluated before there is one. `ifUnchanged` is not for a step, as the one before it may
+  have changed the object.
+
+#### 4.10.8 One action for many rows (as built)
+
+Code: `internal/services/pluginaction_bulk.go`; `collections/BulkBar.svelte`; `bulk` in
+`widgets/tmpl/table.go`.
+
+A table of rows and a view table have it alike:
+
+```yaml
+- table:
+    rows: data.wrong
+    rowKey: row.metadata.uid
+    select: multi
+    columns: [{label: Name, value: {ref: row}}]
+    bulkActions:
+      - label: Resume
+        target: row
+        kinds: [kustomize.toolkit.fluxcd.io.v1.kustomizations, helm.toolkit.fluxcd.io.v2.helmreleases]
+        when: row.?spec.?suspend.orValue(false)
+        patch: {body: "{'spec': {'suspend': false}}"}
+        confirm: "Resume ${total} objects?"
+```
+
+- **`patch`, `apply` or `delete`**, evaluated for each selected row, with `target` and `kinds` as in a row
+  action. In a view table the target is the row's object without them.
+- **Every row passes the checks of an action on it alone** (4.10.5): the kind and its verb, the
+  user's rights, the object by its UID, `when` and `disabledWhen`. A row that does not is left out.
+- **klados always asks, once**: how many objects, each by its name, what happens to them, and which rows
+  are left out and why. `confirm` and the toast may read `total`; one that reads `row` speaks
+  of a single one and is passed over, so the same fragment serves `rowActions` and `bulkActions`.
+  There is no preview. A yes is good for the rows and the changes that were in the question: a row that would be
+  changed otherwise by then is left out.
+- **Then it goes on as an operation** (6.3), one row after the other: with progress in every window, and
+  a cancel that stops after the object in progress. It goes on past what fails, and stops when the cluster
+  turned read-only or cannot be reached. It ends with what was changed and what was not, with the reason for
+  the first ten, and names the rows that were agreed to and could not be done any more. It has no undo, and `onSuccess` has its `toast` and `refresh`.
+- **In the request** a row of a table of rows is its `k`, one of a view table its object. At most 100.
 
 ### 4.11 Slots
 
@@ -3699,8 +3790,7 @@ spec left a choice, or the renderer differs:
 8. **Undo** is in the toast for as long as the answer says. It is a click of its own,
    and its question stands beside every panel, because the one it came from may be
    closed by then.
-9. **Not there yet:** bulk actions are sent with their `rows`, which the
-   protocol has no field for, so there is no progress and no cancel. No message tells the host which rows are open
+9. **Not there yet:** no message tells the host which rows are open
    (`onexpandrows`) or a view table's `total`.
 
 ### 4.17 Slots in the web app (T30)
@@ -3769,7 +3859,7 @@ The browser checks of the `plugins` group run all five slots with
    A `sparkline` reads "not available": the metrics of 3.4.2 are asked for a panel and
    not for each row of a list.
 4. **`contextMenu`** opens its panels with the menu, for the row under the
-   pointer, also when others are selected: `RunAction` has no field for several.
+   pointer, also when others are selected: they are evaluated for one object.
    The entries are the last ones, below Delete, under their `group`, so that
    one that turns out not to apply moves none of the app's own. `actions` open in
    place rather than beside the menu. The question and the toast outlive the
@@ -4824,7 +4914,9 @@ On top of the expression limits in 5.6:
 | Data function calls per plugin | 10 per second (beyond that, calls are coalesced) |
 | Action invocations per plugin per window | 5 per second (not enforced yet; the same action again within 0.5 s is refused, 4.10.5) |
 | Previews of an action | 4 at a time for a client, 5 s each |
-| Bulk action targets | 100 per run |
+| Bulk action targets | 100 per run, looked at 8 at a time, for at most 30 s |
+| Actions with one click | 4 (4.10.7) |
+| Dots of references | 100 objects for a panel (4.3.10) |
 | Operations | 4 running for a plugin, 16 for all; 30 minutes, 1,000 steps (6.3) |
 | Start of klados | waits at most 5 s for plugins; one that takes over 2 s to load is listed as loading and starts when it is done |
 
@@ -5562,11 +5654,13 @@ Writing `examples/plugin-flux` from the documentation alone showed four more, al
 tells (`lookup` by `ref`, 3.4), a list of several kinds (`lookupAll` with `kinds`, 3.4), and an
 action on either (`kinds` beside `target`, 4.10.1).
 
+It also showed what the vocabulary had no word for, and now has: two things with one click
+(`onSuccess.run`, 4.10.7), one action for many rows of any table (`bulkActions`, 4.10.8), how the object of
+a reference is (`health`, 4.3.10), and a tree without its root (`showRoot`, 4.6.3).
+
 What is known to be missing: a view cannot be scoped by the result of a data source;
-the events of an object that is gone already are not found by `ownedBy`; an action does one
-thing to one object, so "ask the source, then the release" is two buttons; the rows of a
-`rows` table cannot be selected for an action on all of them; and a reference to an object of
-any kind cannot show how that object is.
+the events of an object that is gone already are not found by `ownedBy`; and an action cannot
+wait for what a controller makes of the one before it ("ask for a download, then open it").
 
 ---
 

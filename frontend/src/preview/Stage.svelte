@@ -86,8 +86,9 @@
   /** Says what the action would do, after its question. */
   const actionHost: ActionHost = {
     shown: () => ({pluginName: plugin, slot: "", templateId: at.template, context: fixture.place?.context ?? "", revision: 1n}),
-    run: async ({action, row, input, agreed}) => {
-      const w = await would({...now, input}, action, row?.uid);
+    run: async ({action, row, rows: picked, input, agreed}) => {
+      const each = await Promise.all((picked ?? [row]).map((of) => would({...now, input}, action, of && "uid" in of ? of.uid : "", of && "key" in of ? of.key : "")));
+      const w = each.find((one) => !one.error && !one.disabled) ?? each[0];
       if (w.error || w.disabled) {
         return {status: "refused", message: w.error ?? w.disabled};
       }
@@ -104,6 +105,7 @@
               kind: w.kind,
               effect: "Nothing: this is a preview.",
               danger: w.kind === "delete",
+              count: each.length,
             },
             label: w.label,
             title: confirm.title,
@@ -113,7 +115,9 @@
           },
         };
       }
-      onwould(w);
+      for (const one of each) {
+        onwould(one);
+      }
       return {status: "ok"};
     },
   };

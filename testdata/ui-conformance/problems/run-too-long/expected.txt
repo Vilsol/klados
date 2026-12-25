@@ -1,0 +1,1 @@
+ui/tab.yaml:22:33: /blocks/0/actions/0/onSuccess/run/onSuccess/run/onSuccess/run/onSuccess/run: one click does at most 4 actions; leave some to clicks of their own

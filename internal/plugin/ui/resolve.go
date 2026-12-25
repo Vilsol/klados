@@ -32,6 +32,7 @@ var (
 	ErrNeedsRow        = errors.New("the action needs the row it runs on")
 	ErrTakesNoRow      = errors.New("the action takes no row")
 	ErrBulkAction      = errors.New("the action runs on selected rows")
+	ErrRowGone         = errors.New("the row is not in the table any more")
 	// ErrLoading: something it reads is still loading.
 	ErrLoading = errors.New("the action is still loading")
 )
@@ -43,6 +44,9 @@ const maxEffectWork = 4 << 20
 type wanted struct {
 	key   string
 	found []foundAction
+	// rows are those of a table of rows whose bulk action is wanted, by their key.
+	rows  map[string]*bind
+	order []string
 }
 
 type foundAction struct {
@@ -126,6 +130,8 @@ type ResolvedAction struct {
 	// objects are of RowGVR.
 	ForRow        bool
 	Table, RowGVR string
+	// Step: it runs after another, and never by itself.
+	Step bool
 	// Form is the check of the form that the action submits, with the values it
 	// is resolved with; nil for every other action. Nothing may run unless
 	// Form.OK. The Effect is made of Form.Values; of those that are not in order
@@ -139,13 +145,75 @@ type ResolvedAction struct {
 	ev *ev
 	n  *pnode
 	s  *bind
+	// bulk: it is what all the rows have in common.
+	bulk bool
 }
 
 // ResolveAction finds the action of that key in the panel t (its dialog, when
 // given) draws with in. row is the row a view table's action runs on.
-func ResolveAction(ctx context.Context, t *Template, dialog string, in *Bindings, key string, row *Row) (out *ResolvedAction, err error) {
+func ResolveAction(ctx context.Context, t *Template, dialog string, in *Bindings, key string, row *Row) (*ResolvedAction, error) {
+	f, err := FindAction(ctx, t, dialog, in, key)
+	switch {
+	case err != nil:
+		return nil, err
+	case f.Bulk():
+		return nil, ErrBulkAction
+	}
+	return f.Resolve(ctx, "", row)
+}
+
+// FoundAction is an action in a panel as some inputs draw it. It is evaluated
+// once, however many rows it is resolved for, by one goroutine at a time.
+type FoundAction struct {
+	foundAction
+	t    *Template
+	ev   *ev
+	rows map[string]*bind
+	// Rows are the keys of those that a bulk action of a table of rows could be for.
+	Rows []string
+}
+
+// Bulk: it is for selected rows.
+func (f *FoundAction) Bulk() bool { return f.ac.bulk }
+
+// Asked is a bulk action as the question about n rows has it. It has no Effect.
+func (f *FoundAction) Asked(ctx context.Context, n int) (out *ResolvedAction, err error) {
+	defer f.recovered(&out, &err)
+	ev := f.ev
+	ev.ctx = ctx
+	ev.fresh()
+	a, s, e := *f.a, f.s.withTotal(n), el{}
+	a.Confirm = &Confirm{}
+	if of := f.n.get("confirm"); !ofOneRow(of) {
+		if q := ev.confirm(of, s, &e); q != nil {
+			a.Confirm = q
+		}
+	}
+	if e.failed() {
+		return nil, errors.New(orText(e.msg, "the question could not be evaluated"))
+	}
+	return &ResolvedAction{Action: &a, ev: ev, n: f.n, s: s, bulk: true}, nil
+}
+
+// ofOneRow: a text is written for a row, as in a fragment that is a row's action,
+// too. Of several it says nothing.
+func ofOneRow(f *field) bool {
+	return confirmReads(f, nRow) || confirmReads(f, nIndex) || confirmReads(f, nResult)
+}
+
+// DoneTo binds how many rows a bulk action was done to, for Succeeded.
+func (r *ResolvedAction) DoneTo(n int) { r.s = r.s.withTotal(n) }
+
+func (f *FoundAction) recovered(out **ResolvedAction, err *error) {
+	if r := recover(); r != nil {
+		*out, *err = nil, fmt.Errorf("%s: the evaluator failed: %v", f.t.File, r)
+	}
+}
+
+// FindAction evaluates the panel and finds the action of that key in it.
+func FindAction(ctx context.Context, t *Template, dialog string, in *Bindings, key string) (out *FoundAction, err error) {
 	ev := newEv(ctx, t, in)
-	ev.want = &wanted{key: key}
+	ev.want = &wanted{key: key, rows: map[string]*bind{}}
 	defer func() {
 		if r := recover(); r != nil {
 			out, err = nil, fmt.Errorf("%s: the evaluator failed: %v", t.File, r)
@@ -174,11 +242,36 @@ func ResolveAction(ctx context.Context, t *Template, dialog string, in *Bindings
 	if len(ev.want.found) > 1 {
 		return nil, ErrAmbiguousAction
 	}
-	f := ev.want.found[0]
+	out = &FoundAction{foundAction: ev.want.found[0], t: t, ev: ev, rows: ev.want.rows, Rows: ev.want.order}
 	ev.want = nil
-	r := &ResolvedAction{Action: f.a, ForRow: f.ac.deferWhen, Table: f.ac.table, RowGVR: f.ac.rowGVR, Form: ev.check, ev: ev, n: f.n, s: f.s}
+	return out, nil
+}
+
+// Resolve is the action with what it does. key names a row of a table of rows, for
+// its bulk actions, and row is that of a view table, for all of its actions.
+func (f *FoundAction) Resolve(ctx context.Context, key string, row *Row) (out *ResolvedAction, err error) {
+	defer f.recovered(&out, &err)
+	ev := f.ev
+	ev.ctx = ctx
+	if f.ac.bulk {
+		// Each row has the budget of a view of its own; the caller bounds the time.
+		ev.cost, ev.stopMsg = 0, ""
+	}
+	r := &ResolvedAction{Action: f.a, ForRow: f.ac.deferWhen, Table: f.ac.table, RowGVR: f.ac.rowGVR, Step: f.ac.step, Form: ev.check, ev: ev, n: f.n, s: f.s}
 	switch {
-	case f.ac.noConfirm:
+	case key != "":
+		if !f.ac.bulk || f.ac.rowGVR != "" {
+			return nil, ErrTakesNoRow
+		}
+		ev.fresh()
+		r.ForRow, r.s = false, f.rows[key]
+		if r.s == nil {
+			return nil, ErrRowGone
+		}
+		if r.Action = ev.drawAction(f.n, r.s, f.k, actionCtx{row: true, bulk: true}); r.Action == nil {
+			return nil, ErrNoAction
+		}
+	case f.ac.bulk && f.ac.rowGVR == "":
 		return nil, ErrBulkAction
 	case !r.ForRow && row != nil:
 		return nil, ErrTakesNoRow
@@ -199,7 +292,7 @@ func ResolveAction(ctx context.Context, t *Template, dialog string, in *Bindings
 		s := *f.s
 		s.row, s.has = obj, s.has|hasRow
 		r.s = &s
-		if r.Action = ev.drawAction(f.n, r.s, f.k, actionCtx{viewRow: true}); r.Action == nil {
+		if r.Action = ev.action(f.n, r.s, f.k, actionCtx{viewRow: true, bulk: f.ac.bulk, step: f.ac.step}); r.Action == nil {
 			return nil, ErrNoAction
 		}
 	}
@@ -510,6 +603,9 @@ type Success struct {
 	Then  *Perform `json:"then,omitzero"`
 	Close bool     `json:"close,omitzero"`
 	Stay  bool     `json:"stay,omitzero"`
+	// Next is the key of the action that onSuccess runs: the click goes on with it,
+	// as a request After this one.
+	Next string `json:"next,omitzero"`
 }
 
 // Succeeded evaluates onSuccess with result bound. What fails in it is left
@@ -534,12 +630,12 @@ func (r *ResolvedAction) Succeeded(ctx context.Context, result map[string]any) (
 	s := *r.s
 	s.items = append(append([]binding(nil), s.items...), binding{nResult, result})
 	out = Success{Refresh: os.get("refresh").strsOrNil(), Close: os.litBool("close", false), Stay: os.litBool("stay", false)}
-	if f := os.get("toast"); f != nil {
+	if f := os.get("toast"); f != nil && !(r.bulk && ofOneRow(f)) {
 		if x := ev.text(f, &s); x.ok() {
 			out.Toast = ev.out(x.str())
 		}
 	}
-	if n := os.child("navigate"); n != nil {
+	if n := os.child("navigate"); n != nil && !r.bulk {
 		a := ev.drawAction(n, &s, "then", actionCtx{viewRow: ev.rowRef != nil})
 		if a != nil && a.State == "" && !a.Disabled && slices.Contains(navigateKinds, a.Kind) {
 			out.Then = &Perform{Kind: a.Kind, Ref: a.Ref, In: a.In, Navigate: a.Navigate}

@@ -38,7 +38,9 @@ type actionBar struct {
 	// row of a view table that they are for, and menu what opens its menu, which
 	// has all of them: these buttons are no stops of the Tab key, and leave the
 	// keyboard to home.
-	row  *services.ActionRow
+	row *services.ActionRow
+	// rows are those that a bulk action is for.
+	rows func() []services.ActionRow
 	menu func(*gui.Window)
 	home string
 }
@@ -57,6 +59,16 @@ func (at Place) shown(actions []model.Action) []*model.Action {
 		}
 	}
 	return append(first, rest...)
+}
+
+func (b actionBar) run(run *panelview.Actions, a *model.Action) {
+	if b.rows != nil {
+		if rows := b.rows(); len(rows) > 0 {
+			run.RunRows(a, rows)
+		}
+		return
+	}
+	run.RunRow(a, b.row)
 }
 
 // off is why an action cannot be run, "" if it can.
@@ -135,7 +147,7 @@ func (at Place) actions(b actionBar) gui.View {
 			busy = busy || run.Running(a)
 			items[i] = choice{
 				name: names[b.inline+i], label: title(&a.Label), icon: panelview.Or(a.Icon, ""), off: b.off(at, a), hint: panelview.ChangesAtOnce(a), busy: run.Running(a),
-				danger: panelview.Or(a.Intent, "") == model.ActionIntentDanger, do: func(*gui.Window) { run.Run(a) },
+				danger: panelview.Or(a.Intent, "") == model.ActionIntentDanger, do: func(*gui.Window) { b.run(run, a) },
 			}
 		}
 		press := Press{ID: b.id + ":more", Role: gui.AccessRoleButton, Says: panelview.Head(panelview.Plain(b.more), 200), Border: c.Border, Hot: c.Hover, Radius: 4, Padding: gui.NewPadding(6, 12, 6, 12)}
@@ -177,7 +189,7 @@ func (b actionBar) button(at Place, id string, a *model.Action) gui.View {
 			if b.home != "" {
 				w.SetFocus(b.home)
 			}
-			run.RunRow(a, b.row)
+			b.run(run, a)
 		},
 	}
 	ink := b.ink()

@@ -1206,6 +1206,9 @@ func (j *ChartSpec) UnmarshalJSON(value []byte) error {
 
 // One chip, with item bound.
 type ChipItem struct {
+	// With ref: the dot of the object, as of a ref value.
+	Health bool `json:"health,omitempty"`
+
 	// What a click on a chip without a ref does; takes what a value's onClick takes.
 	OnClick *Action `json:"onClick,omitempty"`
 
@@ -1235,6 +1238,9 @@ func (j *ChipItem) UnmarshalJSON(value []byte) error {
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if v, ok := raw["health"]; !ok || v == nil {
+		plain.Health = false
 	}
 	*j = ChipItem(plain)
 	return nil
@@ -3817,6 +3823,12 @@ type OnSuccess struct {
 	// Data sources to run again.
 	Refresh []Ident `json:"refresh,omitempty"`
 
+	// After a patch, an apply or a delete, another of them, with one click: at most 4
+	// in all. Each keeps its target, permission, message and undo; the question comes
+	// once, before the first, and says all of them. klados begins only when it could
+	// do each, and a step that fails ends it.
+	Run *Action `json:"run,omitempty"`
+
 	// Keep the dialog open and show the result.
 	Stay *bool `json:"stay,omitempty"`
 
@@ -4613,7 +4625,13 @@ func (j *TabEntry) UnmarshalJSON(value []byte) error {
 
 // A table.
 type TableSpec struct {
-	// Run once per selected row (at most 100 a run); needs select: multi.
+	// patch, apply or delete, once for each selected row, at most 100; needs select:
+	// multi. row is bound, also of a table of rows, where target says which object of
+	// which kind (or kinds) a row is. klados always asks, one question for all, and
+	// names each object in it. confirm and the toast of onSuccess may read total; one
+	// that reads row is for a single row, and left out here, so that a fragment
+	// serves a row and several. A row whose when is false or whose action is off is
+	// left out, and named with the reason.
 	BulkActions Actions `json:"bulkActions,omitempty"`
 
 	// At most 16.
@@ -5192,6 +5210,10 @@ type TreeSpec struct {
 	// The top-level nodes.
 	Roots *CelList `json:"roots,omitempty"`
 
+	// Of ownership and references: whether the root is a node. false for the page of
+	// the root itself: the tree begins with what is below it.
+	ShowRoot bool `json:"showRoot,omitempty"`
+
 	// What klados makes the nodes of.
 	Source *TreeSource `json:"source,omitempty"`
 }
@@ -5224,6 +5246,9 @@ func (j *TreeSpec) UnmarshalJSON(value []byte) error {
 	}
 	if 1 > plain.MaxNodes {
 		return fmt.Errorf("field %s: must be >= %v", "maxNodes", 1)
+	}
+	if v, ok := raw["showRoot"]; !ok || v == nil {
+		plain.ShowRoot = true
 	}
 	*j = TreeSpec(plain)
 	return nil
@@ -5554,6 +5579,9 @@ type ValueObject struct {
 
 	// time and number: the display format.
 	Format *string `json:"format,omitempty"`
+
+	// ref: the dot of the object.
+	Health *bool `json:"health,omitempty"`
 
 	// icon: the icon.
 	Icon *Icon `json:"icon,omitempty"`

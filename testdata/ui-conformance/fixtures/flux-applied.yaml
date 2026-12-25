@@ -1,0 +1,14 @@
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: infrastructure, namespace: flux-system, uid: k1}
+status: {conditions: [{type: Ready, status: "False", reason: BuildFailed, message: "kustomize build failed: no such file", lastTransitionTime: "2026-12-20T11:50:00Z"}]}
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata: {name: flux-system, namespace: flux-system, uid: g1}
+status: {conditions: [{type: Ready, status: "True", reason: Succeeded, message: "stored artifact", lastTransitionTime: "2026-12-20T10:00:00Z"}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: checkout, namespace: shop, uid: d1}
+status: {conditions: [{type: Progressing, status: "True", reason: ReplicaSetUpdated, message: "ReplicaSet is progressing"}]}

@@ -113,7 +113,7 @@ func (ev *ev) table(t *pnode, s *bind, k string) *Block {
 		return ev.failed(b, &e)
 	}
 	b.Empty = ev.empty(t.get("empty"), s, k, "Nothing to show")
-	b.BulkActions = ev.actions(t.list("bulkActions"), s, k+":bulk", actionCtx{noTarget: true, deferWhen: true, noConfirm: true})
+	b.BulkActions = ev.actions(t.list("bulkActions"), s, k+":bulk", actionCtx{noTarget: true, deferWhen: true, bulk: true, table: k, rowGVR: rowGVR})
 	return b
 }
 
@@ -197,6 +197,10 @@ func (ev *ev) rowsTable(b *Block, t *pnode, columns []TableColumn, s *bind, k st
 		keys = append(keys, key)
 		key = uniqueKey(seen, key)
 		row := TableRow{K: ev.out(key), Cells: make([]*Value, 0, len(cols))}
+		if ev.want != nil && strings.HasPrefix(ev.want.key, k+":bulk:") {
+			ev.want.rows[row.K] = rs
+			ev.want.order = append(ev.want.order, row.K)
+		}
 		for ci, c := range cols {
 			v := ev.value(c.get("value"), rs, valueCtx{sort: true, key: k, row: key, col: ci, inRow: true})
 			if v == nil {

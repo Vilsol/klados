@@ -298,8 +298,14 @@ func (ev *ev) walkTree(b *Block, t *pnode, s *bind, budget int) *Block {
 		return tn
 	}
 	b.Nodes, b.Truncated = []*TreeNode{}, len(w.left) > 0
-	if len(w.nodes) > 0 {
+	switch {
+	case len(w.nodes) == 0:
+	case t.litBool("showRoot", true):
 		b.Nodes = append(b.Nodes, draw(w.nodes[0]))
+	default:
+		for _, n := range w.nodes[0].below {
+			b.Nodes = append(b.Nodes, draw(n))
+		}
 	}
 	return ev.failed(b, &e)
 }

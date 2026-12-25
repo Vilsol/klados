@@ -69,6 +69,7 @@ export interface Would {
   target?: Action["target"];
   effect?: Record<string, unknown>;
   onSuccess?: Record<string, unknown>;
+  then?: Would;
   error?: string;
 }
 
@@ -87,7 +88,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
 export const about = () => call<About>("about");
 export const look = (l: Look) => call<Seen>("look", l);
 export const around = (l: Look) => call<ClusterFixture>("around", l);
-export const would = (l: Look, key: string, uid = "") => call<Would>("action", {...l, key, uid});
+export const would = (l: Look, key: string, uid = "", row = "") => call<Would>("action", {...l, key, uid, row});
 
 export async function rows(l: Look, query: ViewQuery): Promise<ScriptRow[]> {
   const found = await call<{uid: string; name: string; namespace?: string; cells: JsonValue[]}[]>("rows", {

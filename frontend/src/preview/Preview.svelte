@@ -160,7 +160,7 @@
               <strong>{w.label}</strong>
               would {w.kind}
               {w.target ? `${w.target.kind ?? w.target.gvr ?? ""} ${w.target.name ?? ""}` : (w.row ?? "")}
-              <pre class="whitespace-pre-wrap font-mono text-muted">{JSON.stringify({...w.effect, onSuccess: w.onSuccess}, null, 2)}</pre>
+              <pre class="whitespace-pre-wrap font-mono text-muted">{JSON.stringify({...w.effect, onSuccess: w.onSuccess, then: w.then}, null, 2)}</pre>
             </li>
           {:else}
             <li class="text-muted">Nothing here changes anything. Click an action to see.</li>

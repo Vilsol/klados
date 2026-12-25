@@ -69,6 +69,9 @@ type scope struct {
 	// rowObject: row is an object (a view table), so actions on row know
 	// its kind.
 	rowObject bool
+	// rowAction: an action of a table's rows, or what runs after it. bulk: one
+	// for all that are selected.
+	rowAction, bulk bool
 	// column names the table whose column's value the engine computes, "a view
 	// table" or "a list column": what an expression gives is all there is.
 	column string

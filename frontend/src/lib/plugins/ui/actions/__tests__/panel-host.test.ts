@@ -31,7 +31,7 @@ describe("panelActions", () => {
     expect(RunAction).toHaveBeenLastCalledWith(expect.objectContaining({confirms: undefined}));
     RunAction.mockResolvedValue({status: "ok", refusal: "", message: "", perform: null, success: {toast: "Gone"}, confirmation: null});
     expect(await host.run({...request, agreed: {question: "q1", typed: "apps"}})).toMatchObject({status: "ok", success: {toast: "Gone"}});
-    expect(RunAction).toHaveBeenLastCalledWith({...request, row: undefined, input: undefined, confirms: "q1", typed: "apps"});
+    expect(RunAction).toHaveBeenLastCalledWith({...request, row: undefined, rows: undefined, after: undefined, input: undefined, confirms: "q1", typed: "apps"});
   });
 
   it("holds a dialog to the object it was opened for", () => {

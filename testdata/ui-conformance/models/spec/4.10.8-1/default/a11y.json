@@ -1,0 +1,28 @@
+[
+  {"role":"grid","name":"Table","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","children":[
+        {"role":"checkbox","name":"Select all rows","checked":false}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Name"}
+      ]}
+    ]},
+    {"role":"row","selected":false,"children":[
+      {"role":"gridcell","children":[
+        {"role":"checkbox","name":"Select infrastructure","checked":false}
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"infrastructure","description":"Kustomization"}
+      ]}
+    ]},
+    {"role":"row","selected":false,"children":[
+      {"role":"gridcell","children":[
+        {"role":"checkbox","name":"Select podinfo","checked":false}
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"podinfo","description":"HelmRelease"}
+      ]}
+    ]}
+  ]}
+]

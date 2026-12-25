@@ -50,6 +50,8 @@ type invocation struct {
 	started time.Time
 	// undo reverts what it did; set before it is done, nil when nothing does.
 	undo *patchUndo
+	// next is what the click goes on with, once.
+	next *actionOffer
 }
 
 type invocations struct {
@@ -163,6 +165,20 @@ func (v *invocations) undoable(req *ActionRequest) *patchUndo {
 	return nil
 }
 
+// follows is what req goes on with after another action of the same client, once.
+func (v *invocations) follows(req *ActionRequest) *actionOffer {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.forget()
+	inv := v.byID[req.After]
+	if inv == nil || inv.state != invocationDone || inv.client != req.Client || inv.next == nil || inv.next.key != req.Action {
+		return nil
+	}
+	next := inv.next
+	inv.next = nil
+	return next
+}
+
 // question is the one that req confirms, if it still waits for its answer.
 func (v *invocations) question(req *ActionRequest) *actionOffer {
 	what := req.digest()
@@ -176,11 +192,12 @@ func (v *invocations) question(req *ActionRequest) *actionOffer {
 }
 
 // previewed holds the question to what the user was shown of it.
-func (v *invocations) previewed(req *ActionRequest, offer *actionOffer, held []heldValue) {
+// step is the part of it that this was about: the offer, or what follows.
+func (v *invocations) previewed(req *ActionRequest, offer, step *actionOffer, held []heldValue) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if inv := v.byID[req.Invocation]; inv != nil && inv.state == invocationOffered && inv.offer == offer {
-		offer.held, offer.previewed = held, true
+		step.held, step.previewed = held, true
 	}
 }
 

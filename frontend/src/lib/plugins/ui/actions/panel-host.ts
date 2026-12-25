@@ -6,15 +6,23 @@ import type {PanelStore, PanelTarget} from "$lib/realtime/panel-store.svelte";
 import type {ValueSecret} from "../model";
 import type {ActionAnswer, ActionHost, ActionPerform, ActionQuestion, ActionRequest} from "./host";
 
-function question({id, plugin, cluster, target, danger, effect, preview, pluginTexts}: ActionConfirmation): ActionQuestion {
-  return {id, facts: {plugin, cluster, target, danger, kind: effect.kind, effect: effect.text, count: effect.count, creates: effect.creates}, ...pluginTexts, preview};
+function question({id, plugin, cluster, target, danger, effect, preview, then, objects, leftOut, pluginTexts}: ActionConfirmation): ActionQuestion {
+  const steps = then?.map(({target: of, effect: does}) => ({target: of, kind: does.kind, effect: does.text, creates: does.creates}));
+  return {
+    id,
+    facts: {plugin, cluster, target, danger, kind: effect.kind, effect: effect.text, count: effect.count, creates: effect.creates, then: steps, objects, leftOut},
+    ...pluginTexts,
+    preview,
+  };
 }
 
-const click = ({invocation, panel, action, row, input, agreed}: ActionRequest) => ({
+const click = ({invocation, panel, action, row, rows, after, input, agreed}: ActionRequest) => ({
   invocation,
   panel,
   action,
   row,
+  rows,
+  after,
   input,
   confirms: agreed?.question,
   typed: agreed?.typed,

@@ -1,0 +1,76 @@
+{
+  "model": "model/1.0",
+  "slot": "page",
+  "template": "example",
+  "blocks": [
+    {
+      "t": "table",
+      "k": "0",
+      "source": "rows",
+      "total": 2,
+      "columns": [
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "k1",
+          "cells": [
+            {
+              "t": "ref",
+              "text": "infrastructure",
+              "ref": {
+                "gvr": "kustomize.toolkit.fluxcd.io.v1.kustomizations",
+                "group": "kustomize.toolkit.fluxcd.io",
+                "kind": "Kustomization",
+                "namespace": "flux-system",
+                "name": "infrastructure",
+                "text": "infrastructure"
+              },
+              "sort": "infrastructure"
+            }
+          ]
+        },
+        {
+          "k": "h1",
+          "cells": [
+            {
+              "t": "ref",
+              "text": "podinfo",
+              "ref": {
+                "gvr": "helm.toolkit.fluxcd.io.v2.helmreleases",
+                "group": "helm.toolkit.fluxcd.io",
+                "kind": "HelmRelease",
+                "namespace": "shop",
+                "name": "podinfo",
+                "text": "podinfo"
+              },
+              "sort": "podinfo"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "multi",
+      "empty": "Nothing to show",
+      "bulkActions": [
+        {
+          "t": "action",
+          "k": "0:bulk:resume",
+          "id": "resume",
+          "label": "Resume",
+          "kind": "patch",
+          "intent": "default",
+          "mutates": true,
+          "confirm": {
+            "title": "Resume"
+          }
+        }
+      ]
+    }
+  ]
+}

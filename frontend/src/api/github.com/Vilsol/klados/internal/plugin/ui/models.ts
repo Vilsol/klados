@@ -17,6 +17,7 @@ export interface Action {
   readOnly?: boolean;
   confirm?: Confirm;
   undo?: boolean;
+  then?: Action;
   target?: Ref;
   ref?: Ref;
   in?: string;
@@ -104,6 +105,11 @@ export interface FileStatus {
   warnings: number;
 }
 
+export interface Health {
+  level: string;
+  reason?: string;
+}
+
 export interface Navigate {
   to: string;
   gvr?: string;
@@ -151,6 +157,7 @@ export interface Ref {
   name: string;
   text?: string;
   served?: boolean;
+  health?: Health;
 }
 
 export interface Set {
@@ -188,6 +195,7 @@ export interface Success {
   then?: Perform;
   close?: boolean;
   stay?: boolean;
+  next?: string;
 }
 
 export interface TableColumn {

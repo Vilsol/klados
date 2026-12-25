@@ -27,7 +27,7 @@ func TestRunAction_AnotherObjectIsConfirmed(t *testing.T) {
 	testza.AssertEqual(t, ActionConfirm, res.Status, res.Message)
 	testza.AssertEqual(t, "pp (Pod tools)", res.Confirmation.Plugin)
 	testza.AssertEqual(t, "prod", res.Confirmation.Cluster)
-	testza.AssertEqual(t, ui.Ref{GVR: podsGVR, Namespace: "default", Name: "db"}, *res.Confirmation.Target)
+	testza.AssertEqual(t, ui.Ref{GVR: podsGVR, Kind: "Pod", Namespace: "default", Name: "db"}, *res.Confirmation.Target, "klados says what kind it is")
 
 	d.api.put(podPath("db"), pod("db", "u-db2", nil))
 	assertRefused(t, RefusedChanged, d.confirm(req), "another db by then")
