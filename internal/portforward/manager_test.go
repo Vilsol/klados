@@ -512,3 +512,34 @@ func TestOnlyWhenAsked(t *testing.T) {
 	testza.AssertEqual(t, 1, h.tun.callCount())
 	testza.AssertLen(t, h.lastSnapshot(), 0)
 }
+
+// klados connects a cluster anew, as a setting or its kubeconfig changed. Where no
+// connect starts a forward, one that ran says why it ended until it is started again.
+func TestEndContext(t *testing.T) {
+	const why = "The kubeconfig of its cluster changed."
+	for _, asked := range []bool{true, false} {
+		h := newHarness(t, makePod("web", "Running", true, time.Now()))
+		h.m.onlyAsked = asked
+		h.save(config.SavedPortForward{ID: "a", TargetKind: "pod", TargetName: "web", LocalPort: 8080})
+		h.save(config.SavedPortForward{ID: "off", TargetKind: "pod", TargetName: "web", LocalPort: 8081})
+		testza.AssertNoError(t, h.m.Disable("ctx1", "off"))
+		_, err := h.m.Enable("ctx1", "a")
+		testza.AssertNoError(t, err)
+		h.waitStatus("a", StatusActive)
+
+		h.m.EndContext("ctx1", why)
+		h.m.DisconnectContext("ctx1")
+		h.m.ConnectContext("ctx1")
+		testza.AssertEqual(t, "", h.state("off").Error)
+		if !asked {
+			h.waitStatus("a", StatusActive)
+			continue
+		}
+		testza.AssertEqual(t, []any{StatusStopped, why}, []any{h.state("a").Status, h.state("a").Error})
+		_, err = h.m.Enable("ctx1", "a")
+		testza.AssertNoError(t, err)
+		h.waitStatus("a", StatusActive)
+		testza.AssertNoError(t, h.m.Disable("ctx1", "a"))
+		testza.AssertEqual(t, []any{StatusStopped, ""}, []any{h.state("a").Status, h.state("a").Error}, "by the user")
+	}
+}

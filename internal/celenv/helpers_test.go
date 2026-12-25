@@ -241,6 +241,7 @@ func TestConditionHelpers(t *testing.T) {
 		{"conditionTone({'type': 'MemoryPressure', 'status': 'False'})", "ok", ""},
 		{"conditionTone({'type': 'Progressing', 'status': 'True'})", "info", ""},
 		{"conditionTone({'type': 'Progressing', 'status': 'False'})", "neutral", ""},
+		{"conditionTone({'type': 'Progressing', 'status': 'False', 'reason': 'ProgressDeadlineExceeded'})", "error", ""},
 		{"conditionTone({'type': 'Issuing', 'status': 'True'}, {'Issuing': 'progressing'})", "info", ""},
 		{"conditionTone({'type': 'Ready', 'status': 'True'}, {'Ready': 'negative'})", "error", ""},
 		{"conditionTone({'type': 'Ready', 'status': 'Maybe'})", "neutral", ""},

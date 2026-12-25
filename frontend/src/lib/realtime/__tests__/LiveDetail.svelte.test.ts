@@ -4,6 +4,7 @@ import {afterEach, describe, expect, it, vi} from "vitest";
 import {SourceState} from "../../../gen/klados/v1/realtime_pb";
 import {RealtimeClient} from "../client";
 import LiveResourceDetailPage from "../components/detail/LiveResourceDetailPage.svelte";
+import {KNOWN_CHILDREN} from "../components/detail/related";
 import {FakeScheduler, FakeServer, type FakeSession, tick} from "./fake";
 import {FetchResponder, type Obj, sendObject} from "./scripted-objects";
 import {ScriptedView} from "./scripted-view";
@@ -122,6 +123,55 @@ describe("LiveResourceDetailPage", () => {
     expect(container.textContent).toContain("This object no longer exists in the cluster");
     expect(screen.queryByRole("button", {name: "Restart"})).toBeNull();
     expectNoOldPipeline();
+  });
+
+  it("has its tab in the address: the next object of the kind, back and forward come to theirs", async () => {
+    const at = (name: string, tab = "") => `#/c/kind/core.v1.pods/default/${name}${tab && `?tab=${tab}`}`;
+    const come = (hash: string) => vi.waitFor(() => expect(window.location.hash).toBe(hash));
+    // No kind of the cluster's owns objects of its own kind.
+    const children = KNOWN_CHILDREN as Record<string, string[]>;
+    children["core.v1.pods"] = ["core.v1.pods"];
+    window.location.hash = at("web-1");
+    await come(at("web-1"));
+    const {session, container, rerender} = await mount();
+    const tab = () => container.querySelector("button[aria-current]")?.textContent?.trim();
+    // The router would give the page what the address says.
+    const show = async (name: string, watches: number) => {
+      await rerender({params: {ctx: "kind", gvr: "core.v1.pods", ns: "default", name}});
+      await session.waitFor("watchObject", watches);
+      sendObject(session, watchId(session), {object: {...pod(name), metadata: {uid: name, name, namespace: "default"}}, version: 1n});
+      await tick();
+    };
+    await show("web-1", 1);
+    expect(tab()).toBe("Overview");
+    const pages = window.history.length;
+    await fireEvent.click(screen.getByRole("button", {name: "Events"}));
+    await come(at("web-1", "events"));
+    await vi.waitFor(() => expect(tab()).toBe("Events"));
+    await fireEvent.click(screen.getByRole("button", {name: "Related"}));
+    await come(at("web-1", "related"));
+    expect(window.history.length, "a tab is no page to go back to").toBe(pages);
+
+    // A pod that this one owns: its page opens at the tab, too.
+    await vi.waitFor(() => expect(session.of("openView").at(-1)?.query?.gvr).toBe("core.v1.pods"));
+    new ScriptedView(session, session.of("openView").at(-1)?.viewId ?? 0, [{uid: "web-2", name: "web-2", namespace: "default"}]).push();
+    await fireEvent.click(await screen.findByRole("button", {name: "default/web-2"}));
+    await come(at("web-2", "related"));
+    await show("web-2", 2);
+    expect(tab()).toBe("Related");
+    await fireEvent.click(screen.getByRole("button", {name: "Events"}));
+    await come(at("web-2", "events"));
+
+    window.history.back();
+    await come(at("web-1", "related"));
+    await show("web-1", 3);
+    expect(tab()).toBe("Related");
+    window.history.forward();
+    await come(at("web-2", "events"));
+    await show("web-2", 4);
+    expect(tab()).toBe("Events");
+    delete children["core.v1.pods"];
+    window.location.hash = "";
   });
 
   it("shows a missing object and a forbidden one", async () => {

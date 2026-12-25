@@ -56,6 +56,65 @@
       ]
     },
     {
+      "t": "table",
+      "k": "2",
+      "source": "rows",
+      "title": "Not evicted yet (1)",
+      "total": 1,
+      "columns": [
+        {
+          "id": "pod",
+          "label": "Pod",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "namespace",
+          "label": "Namespace",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "why",
+          "label": "Why",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "ref",
+              "text": "db-0",
+              "ref": {
+                "gvr": "core.v1.pods",
+                "namespace": "shop",
+                "name": "db-0",
+                "text": "db-0"
+              },
+              "sort": "db-0"
+            },
+            {
+              "t": "text",
+              "text": "shop",
+              "sort": "shop"
+            },
+            {
+              "t": "text",
+              "text": "Not evicted: Cannot evict pod as it would violate the pod's disruption budget. The disruption budget db needs 1 healthy pods and has 1 currently",
+              "maxLines": 0,
+              "sort": "Not evicted: Cannot evict pod as it would violate the pod's disruption budget. The disruption budget db needs 1 healthy pods and has 1 currently"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "Nothing to show"
+    },
+    {
       "t": "code",
       "k": "4",
       "title": "Log",

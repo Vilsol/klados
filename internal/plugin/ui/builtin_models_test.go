@@ -136,7 +136,7 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 			return map[string]any{"apiVersion": "v1", "kind": "Pod", "namespace": "shop", "name": names[i], "events": []any{"test"}, "policies": []any{}, "weight": int64(i), "phase": "", "manifest": "kind: Pod"}
 		})}),
 		"drain": {State: DataReady, Value: map[string]any{"known": true, "active": false, "keepEmptyDir": false, "pods": int64(n), "gone": int64(0), "outcome": "failed", "message": "The pods did not leave.", "left": pods, "log": "",
-			"dropped": int64(0), "plan": map[string]any{"evict": int64(n), "emptyDir": pods, "refuses": "", "problem": ""}}},
+			"dropped": int64(0), "plan": map[string]any{"evict": int64(n), "emptyDir": pods, "refuses": "", "refused": pods, "problem": ""}}},
 		"roleBindings":        {State: DataReady, Value: []any{}},
 		"jobs":                {State: DataReady, Value: list(500, func(i int) map[string]any { return map[string]any{"metadata": map[string]any{"name": names[i]}} })},
 		"classes":             {State: DataReady, Value: list(500, func(i int) map[string]any { return map[string]any{"metadata": named(i)} })},

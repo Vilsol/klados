@@ -2347,7 +2347,7 @@ async function bottomPanelChecks(browser) {
 
 async function panelChecks(browser) {
   await bottomPanelChecks(browser);
-  const server = await startServer({spec: "pods=6,nodes=2,churn=0,namespaces=1,configmaps=1,secrets=1,bare_kinds=1"});
+  const server = await startServer({spec: "pods=6,nodes=2,churn=0,namespaces=1,deployments=1,configmaps=1,secrets=1,bare_kinds=1"});
   const page = await newPage(browser, server);
   const patch = async (path, body) => {
     const res = await fetch(`${server.api}${path}`, {method: "PATCH", headers: {"Content-Type": "application/merge-patch+json"}, body: JSON.stringify(body)});
@@ -2380,6 +2380,28 @@ async function panelChecks(browser) {
   try {
     await patch(QUOTA, fixture("resourcequota"));
     await patch(WIDGET, fixture("widget"));
+
+    await check("a key works as soon as there is a page, while it still asks for what it shows", async () => {
+      await openPods(page);
+      for (const [key, field] of [["Control+k", page.getByLabel("Command palette search")], ["/", page.locator("input:focus")]]) {
+        // Nothing is answered until the key was pressed.
+        let answer;
+        const pressed = new Promise((ok) => (answer = ok));
+        await page.route("**/klados.v1.AppService/GetSession", async (route) => {
+          await pressed;
+          await route.continue();
+        });
+        await page.reload({waitUntil: "commit"});
+        await page.locator("#app > *").first().waitFor({state: "attached"});
+        await page.keyboard.press(key);
+        answer();
+        await field.waitFor();
+        await page.unroute("**/klados.v1.AppService/GetSession");
+      }
+      await page.keyboard.type("nothing-has-this");
+      await waitTotal(page, 0);
+      await page.reload();
+    });
 
     await check("a pod's overview is in the first frame that shows its drawer, and leads to the logs of a container", async () => {
       const pod = JSON.parse(readFileSync(join(repo, "testdata/ui-conformance/fixtures/klados/pod.json"), "utf8"));
@@ -2486,6 +2508,25 @@ async function panelChecks(browser) {
       await until("no cordoned node", async () => !(await view.innerText()).includes("Cordoned"));
     });
 
+    await check("a rollout that does not get on is red while the old pods run: in the list, on its page and in the numbers", async () => {
+      const path = "/apis/apps/v1/namespaces/ns-000/deployments/app-0000000";
+      const {status} = await (await fetch(`${server.api}${path}`)).json();
+      const message = "ReplicaSet \"web-2\" has timed out progressing.";
+      await patch(path, {status: {readyReplicas: 3, availableReplicas: 3, conditions: [{type: "Available", status: "True", reason: "MinimumReplicasAvailable"}, {type: "Progressing", status: "False", reason: "ProgressDeadlineExceeded", message}]}, spec: {replicas: 3}});
+      await page.getByRole("button", {name: "Overview", exact: true}).first().click();
+      const view = page.locator('[data-plugin-page="cluster"]');
+      await view.getByText("1 stalled rollout").waitFor();
+      await view.getByRole("button", {name: /Deployments with a problem/}).or(view.getByRole("link", {name: /Deployments with a problem/})).first().click();
+      await waitTotal(page, 1);
+      await page.locator('[role=grid] [data-row-index="0"] [aria-label="rollout stalled"]').waitFor();
+      await page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]').click();
+      await page.locator("[data-object-banner]").getByText(`Progressing: ${message}`).waitFor();
+      await page.locator('[data-template-tab="overview"]').getByText("Stalled").waitFor();
+      await page.keyboard.press("Escape");
+      await patch(path, {status});
+      await waitTotal(page, 0);
+    });
+
     await check("a quota's Usage tab in the drawer has its content with the click, and follows the quota", async () => {
       await openList(page, "core.v1.resourcequotas");
       await page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]').click();
@@ -2583,7 +2624,20 @@ async function panelChecks(browser) {
       };
       await page.evaluate(([ctx]) => { location.hash = `#/c/${ctx}/core.v1.nodes/_/node-0000000`; }, [server.ctx]);
       await tab("Drain").last().click();
+      // The tab is in the address: a reload comes back to it, and back goes to the page before.
+      await until("the tab in the address", () => page.evaluate(() => location.hash.endsWith("/node-0000000?tab=drain")));
+      await page.reload();
       await page.getByText("1 pod has data in emptyDir volumes").waitFor();
+      await page.evaluate(([ctx]) => { location.hash = `#/c/${ctx}/core.v1.nodes/_/node-0000001`; }, [server.ctx]);
+      await page.locator('[data-template-tab="overview"]').waitFor();
+      await page.goBack();
+      await page.getByText("1 pod has data in emptyDir volumes").waitFor();
+      const {metadata} = await (await fetch(`${server.api}/api/v1/namespaces/ns-000/pods/${keeps}`)).json();
+      await patch(`/api/v1/namespaces/ns-000/pods/${keeps}`, {metadata: {ownerReferences: null}});
+      await page.reload();
+      await until("the pod that stops it", async () => (await row(keeps)) === `${keeps}|ns-000|It has no controller: nothing would start it again on another node.`);
+      await patch(`/api/v1/namespaces/ns-000/pods/${keeps}`, {metadata: {ownerReferences: metadata.ownerReferences}});
+      await page.reload();
       await page.getByRole("checkbox", {name: "Leave pods with emptyDir data on the node"}).click();
       const kept = await drain();
       assert(kept.includes(`1 pod with emptyDir data stay there: ns-000/${keeps}`), kept);

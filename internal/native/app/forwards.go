@@ -266,7 +266,7 @@ func (a *App) forwardRow(w *gui.Window, c *look.Colors, f backend.Forward, i int
 	if f.PodPort != 0 && f.PodPort != f.RemotePort && f.Enabled {
 		where = append(where, "its port "+strconv.Itoa(f.PodPort))
 	}
-	if f.Error != "" && f.Enabled {
+	if f.Error != "" {
 		where = append(where, f.Error)
 	}
 	detail := strings.Join(where, "  ·  ")

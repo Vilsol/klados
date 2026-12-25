@@ -1,4 +1,4 @@
 object: klados/node.json
 data:
   drain:
-    value: {"known": true, "active": true, "keepEmptyDir": true, "pods": 8, "gone": 3, "outcome": "", "message": "", "left": [], "log": "node/node-1 cordoned\nevicting pod shop/web-1\npod/web-1 evicted\n", "dropped": 40, "plan": null}
+    value: {"known": true, "active": true, "keepEmptyDir": true, "pods": 8, "gone": 3, "outcome": "", "message": "", "left": [{"namespace": "shop", "name": "db-0", "reason": "Not evicted: Cannot evict pod as it would violate the pod's disruption budget. The disruption budget db needs 1 healthy pods and has 1 currently"}], "log": "node/node-1 cordoned\nevicting pod shop/web-1\npod/web-1 evicted\n", "dropped": 40, "plan": null}

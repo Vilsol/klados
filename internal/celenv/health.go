@@ -45,7 +45,7 @@ func computeHealth(status map[string]any) (level, reason string) {
 		}
 	}
 	conditions, _ := status["conditions"].([]any)
-	var negativeTrue, positiveFalse, positiveTrue, progressingTrue, rolling bool
+	var negativeTrue, positiveFalse, positiveTrue, progressingTrue, rolling, stalled bool
 	for _, raw := range conditions {
 		c, ok := raw.(map[string]any)
 		if !ok {
@@ -61,8 +61,11 @@ func computeHealth(status map[string]any) (level, reason string) {
 		positiveTrue = positiveTrue || (positiveConditions[typ] && st == "True")
 		progressingTrue = progressingTrue || (progressingConditions[typ] && st == "True")
 		rolling = rolling || tone.Rolling(c)
+		stalled = stalled || tone.Stalled(c)
 	}
 	switch {
+	case stalled:
+		return "unhealthy", "rollout stalled"
 	case negativeTrue || positiveFalse:
 		return "unhealthy", "negative condition active"
 	case rolling:

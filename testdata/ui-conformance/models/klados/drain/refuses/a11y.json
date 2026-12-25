@@ -4,9 +4,33 @@
     {"role":"note","name":"The drain would stop before it evicts a pod","children":[
       {"role":"img","name":"Warning"},
       "The drain would stop before it evicts a pod",
-      "Cannot delete Pods that declare no controller: shop/debug."
+      "Klados leaves the pods below alone. Delete those that you do not need, then drain the node."
     ]},
-    "Lets no new pods onto the node, and evicts 11 pods. Pods of DaemonSets stay, and disruption budgets are kept. It gives up after 5 minutes.",
+    "Pods that stop it (1)",
+    {"role":"grid","name":"Pods that stop it (1)","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Pod"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Namespace"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Why"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          {"role":"link","name":"debug"}
+        ]},
+        {"role":"gridcell","children":[
+          "shop"
+        ]},
+        {"role":"gridcell","children":[
+          "It has no controller: nothing would start it again on another node."
+        ]}
+      ]}
+    ]},
     {"role":"group","name":"Leave pods with emptyDir data on the node","children":[
       {"role":"checkbox","name":"Leave pods with emptyDir data on the node","checked":false},
       "Leave pods with emptyDir data on the node"

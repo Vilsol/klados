@@ -5002,8 +5002,8 @@ page "prod"
       button "Nodes that are not ready": navigate
     field "Pods with a problem": 10, error
       button "Pods with a problem": navigate
-    field "Deployments not ready": 2, warn
-      button "Deployments that are not ready": navigate
+    field "Deployments with a problem": 3, 1 stalled rollout, error
+      button "Deployments with a problem": navigate
     field "Jobs that failed": 1, warn
       button "Jobs that failed": navigate
     field "Volume claims not bound": 1, warn
@@ -5013,7 +5013,7 @@ page "prod"
   section "Workloads"
     field "Pods": 1,234, 1,200 running
       button "Pods": navigate
-    field "Deployments": 58, 56 ready
+    field "Deployments": 58, 55 ready
       button "Deployments": navigate
     field "StatefulSets": 7, 7 ready
       button "StatefulSets": navigate
@@ -5092,8 +5092,8 @@ page "dev"
       button "Nodes that are not ready": navigate
     field "Pods with a problem": (loading), error
       button "Pods with a problem": navigate, disabled, loading
-    field "Deployments not ready": (loading), warn
-      button "Deployments that are not ready": navigate
+    field "Deployments with a problem": (loading)
+      button "Deployments with a problem": navigate
     field "StatefulSets not ready": (loading), warn
       button "StatefulSets that are not ready": navigate
     field "DaemonSets not ready": (loading), warn
@@ -5825,8 +5825,9 @@ detailTab "Drain"
 ```text
 detailTab "Drain"
   section "Drain this node"
-    callout "The drain would stop before it evicts a pod": warn, Cannot delete Pods that declare no controller: shop/debug.
-    text: Lets no new pods onto the node, and evicts 11 pods. Pods of DaemonSets stay, and disruption budgets are kept. It gives up after 5 minutes.
+    callout "The drain would stop before it evicts a pod": warn, Klados leaves the pods below alone. Delete those that you do not need, then drain the node.
+    table "Pods that stop it (1)": Pod | Namespace | Why
+      row: debug | shop | It has no controller: nothing would start it again on another node.
     form "options"
       input "Leave pods with emptyDir data on the node": toggle, false
       button "Drain worker-1": command, asks Drain worker-1?
@@ -5842,6 +5843,8 @@ detailTab "Drain"
     field "Pods gone": 38% 3 of 8
     field "Pods with emptyDir data": stay on the node
     button "Cancel drain": command
+  table "Not evicted yet (1)": Pod | Namespace | Why
+    row: db-0 | shop | Not evicted: Cannot evict pod as it would violate the pod's disruption budget. The disruption budget db needs 1 healthy pods and has 1 currently
   code "Log": log
     | node/node-1 cordoned
     | evicting pod shop/web-1

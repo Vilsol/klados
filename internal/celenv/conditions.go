@@ -149,6 +149,8 @@ func readinessOf(obj ref.Val) (string, map[string]any) {
 //	False     error     ok        neutral
 //	Unknown   warn      warn      warn
 //	other     neutral   neutral   neutral
+//
+// The condition of a rollout that does not get on (tone.Stalled) is an error.
 func conditionTone(cond, polarity ref.Val) ref.Val {
 	c, ok := asMap(unopt(cond))
 	if !ok {
@@ -174,6 +176,8 @@ func conditionTone(cond, polarity ref.Val) ref.Val {
 		}
 	}
 	switch status := str0(c, "status"); {
+	case pol == "progressing" && tone.Stalled(c):
+		return types.String("error")
 	case status == "Unknown":
 		return types.String("warn")
 	case status == "True" && pol == "positive", status == "False" && pol == "negative":

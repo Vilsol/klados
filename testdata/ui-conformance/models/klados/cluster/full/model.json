@@ -96,25 +96,26 @@
               }
             },
             {
-              "label": "Deployments not ready",
+              "label": "Deployments with a problem",
               "value": {
                 "t": "number",
-                "text": "2",
-                "value": 2
+                "text": "3",
+                "value": 3
               },
-              "tone": "warn",
+              "sub": "1 stalled rollout",
+              "tone": "error",
               "onClick": {
                 "t": "action",
-                "k": "2.0:2:deployments-that-are-not-ready",
-                "id": "deployments-that-are-not-ready",
-                "label": "Deployments that are not ready",
+                "k": "2.0:2:deployments-with-a-problem",
+                "id": "deployments-with-a-problem",
+                "label": "Deployments with a problem",
                 "kind": "navigate",
                 "intent": "default",
                 "mutates": false,
                 "navigate": {
                   "to": "list",
                   "gvr": "apps.v1.deployments",
-                  "search": "column:status=NotReady"
+                  "search": "column:status=NotReady column:status=Stalled"
                 }
               }
             },
@@ -230,7 +231,7 @@
                 "text": "58",
                 "value": 58
               },
-              "sub": "56 ready",
+              "sub": "55 ready",
               "onClick": {
                 "t": "action",
                 "k": "3.0:1:deployments",

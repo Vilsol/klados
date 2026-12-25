@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
@@ -72,7 +73,7 @@ func (d *drainTab) click(keep bool) ActionRequest {
 		Plugin: ui.App, Slot: "detailTab", TemplateID: "drain", Context: d.id, Target: &realtime.PanelTarget{GVR: gvrNodes, Name: "node1"},
 	}}
 	d.panels.shown[d.revs] = f
-	key := "3.5:submit:drain"
+	key := "3.6:submit:drain"
 	if data["active"] == true {
 		key = "0.1:cancel"
 	}
@@ -232,4 +233,16 @@ func TestDrainTab_Refuses(t *testing.T) {
 	assertRefused(t, RefusedPlugin, d.run(req))
 	testza.AssertLen(t, d.evictions(), 0)
 	testza.AssertLen(t, d.svc.Operations(), 0)
+}
+
+// The tab says of each pod why the drain would not evict it.
+func TestDrainTab_SaysWhichPodsStopIt(t *testing.T) {
+	d := newDrainTab(t)
+	d.api.bare = "b"
+	plan := d.data()["plan"].(map[string]any)
+	testza.AssertEqual(t, "Cannot delete Pods that declare no controller: default/b.", plan["refuses"])
+	testza.AssertEqual(t, []any{map[string]any{"namespace": "default", "name": "b", "reason": "It has no controller: nothing would start it again on another node."}}, plan["refused"])
+
+	testza.AssertEqual(t, []DrainPodLeft{{"a", "x", "Error getting: it: is gone."}, {"ns", "a", "Cannot delete Pods with a reason."}, {"ns", "b", "Cannot delete Pods with a reason."}},
+		refusedPods([]error{errors.New("cannot delete Pods with a reason (use --force to override): ns/b, ns/a"), errors.New("error getting: it: is gone: a/x")}))
 }

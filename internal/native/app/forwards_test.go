@@ -201,3 +201,35 @@ func TestShots_Forwards(t *testing.T) {
 	u.client.resize(560, 700)
 	u.client.shot("forwards-light-150-narrow", 1)
 }
+
+// klados connects the cluster anew with what changed, and says what ended with that.
+func TestForwards_EndWithAnotherKubeconfig(t *testing.T) {
+	m := uitest.New(t, two())
+	m.AllowWrites = true
+	u := start(t, m)
+	u.click("item", "prod")
+	u.reads("grid", "Pods", "Live")
+	u.press("Home", "Enter")
+	u.click("button", "Forward Port")
+	u.isAt("textbox", "Its port")
+	u.sees("button", "Port 8080 http app") // which it suggests
+	u.press("Enter")
+	u.browsed()
+	u.press("Alt+P")
+	u.reads("item", "Pod pod-0000029:8080", "active")
+	testza.AssertNotContains(t, u.outline(), "ended")
+
+	data, err := os.ReadFile(m.Kubeconfig)
+	testza.AssertNoError(t, err)
+	changed := strings.ReplaceAll(string(data), "user: {}", "user: {token: another}")
+	testza.AssertNotEqual(t, string(data), changed)
+	testza.AssertNoError(t, os.WriteFile(m.Kubeconfig, []byte(changed), 0o600))
+	u.reads("item", "Pod pod-0000029:8080", "stopped")
+	u.reads("item", "Pod pod-0000029:8080", "The kubeconfig of its cluster changed. Start it again when you need it.")
+	u.sees("group", "The port-forward of Pod pod-0000029:8080 ended…")
+	u.click("button", "Start: Pod pod-0000029:8080")
+	u.reads("item", "Pod pod-0000029:8080", "active")
+	u.click("button", "Stop: Pod pod-0000029:8080")
+	u.reads("item", "Pod pod-0000029:8080", "stopped")
+	testza.AssertNotContains(t, u.outline(), "The kubeconfig of its cluster changed. Start it again when you need it.  ·", "the user stopped it")
+}

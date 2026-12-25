@@ -11,19 +11,19 @@
       "blocks": [
         {
           "t": "text",
-          "k": "3.2",
+          "k": "3.3",
           "text": "Lets no new pods onto the node, and evicts 12 pods. Pods of DaemonSets stay, and disruption budgets are kept. It gives up after 5 minutes."
         },
         {
           "t": "callout",
-          "k": "3.3",
+          "k": "3.4",
           "title": "2 pods have data in emptyDir volumes",
           "body": "An eviction deletes this data for good.",
           "tone": "warn"
         },
         {
           "t": "table",
-          "k": "3.4",
+          "k": "3.5",
           "source": "rows",
           "title": "Pods with emptyDir data",
           "total": 2,
@@ -91,13 +91,13 @@
         },
         {
           "t": "form",
-          "k": "3.5",
+          "k": "3.6",
           "id": "options",
           "layout": "stack",
           "inputs": [
             {
               "t": "input",
-              "k": "3.5:keepEmptyDir",
+              "k": "3.6:keepEmptyDir",
               "id": "keepEmptyDir",
               "type": "toggle",
               "label": "Leave pods with emptyDir data on the node",
@@ -107,7 +107,7 @@
           ],
           "submit": {
             "t": "action",
-            "k": "3.5:submit:drain",
+            "k": "3.6:submit:drain",
             "id": "drain",
             "label": "Drain worker-1",
             "kind": "command",

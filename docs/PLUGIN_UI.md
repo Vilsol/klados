@@ -4144,7 +4144,10 @@ Decisions T3 and T4 took where 5.2 and 5.3 were open, ambiguous or wrong
 - **`conditionTone`.** Polarity values are `positive` (the default),
   `negative` and `progressing`. Types missing from the map take the host's
   maps (`health`'s). An `Unknown` status is `warn`, consistent with
-  `toneOf('Unknown')`. A progressing condition that is False is `neutral`.
+  `toneOf('Unknown')`. A progressing condition that is False is `neutral`,
+  but `error` for a rollout that does not get on (`Progressing=False` with
+  reason `ProgressDeadlineExceeded` or `ReplicaSetCreateError`), which
+  `health()` calls unhealthy, too.
   This differs from the spike's table, which gave `error` for
   `Issuing=False` and `neutral` for Unknown.
 - **`toneOf`** also maps bools (`true` ok, `false` error), a `health()` map

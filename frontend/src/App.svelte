@@ -4,7 +4,7 @@
   import Layout from "$lib/components/Layout.svelte";
   import {Notification} from "@klados/ui";
   import CommandPalette from "$lib/components/CommandPalette.svelte";
-  import {onMount} from "svelte";
+  import {onMount, tick} from "svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {sessionStore} from "$lib/stores/session.svelte";
   import {setTheme} from "$lib/theme.svelte";
@@ -99,8 +99,171 @@
     };
 
     let unsubPlugins: (() => void) | undefined;
-    let handler: ((e: KeyboardEvent) => void) | undefined;
     const removeReloadGuard = installReloadGuard(() => capabilitiesStore.mode === "desktop");
+
+    // The keys work before anything is loaded. A list has its search only then: whoever
+    // asked for it meanwhile gets it.
+    let loading = true;
+    let searchAsked = false;
+    const focusSearch = () => {
+      searchAsked = loading;
+      fireShortcutAction("focusSearch");
+    };
+    shortcutStore.register({
+      id: "command-palette",
+      keys: "Control+k",
+      description: "Open command palette",
+      modes: ["normal", "editor"],
+      category: "General",
+      action: () => {
+        paletteOpen = !paletteOpen;
+      },
+    });
+
+    shortcutStore.register({
+      id: "shortcut-help",
+      keys: "?",
+      description: "Show keyboard shortcuts",
+      category: "General",
+      action: () => {
+        shortcutsHelpOpen = true;
+      },
+    });
+
+    shortcutStore.register({
+      id: "focus-search",
+      keys: "/",
+      description: "Focus search / filter bar",
+      category: "General",
+      action: () => {
+        focusSearch();
+      },
+    });
+
+    shortcutStore.register({
+      id: "focus-search-ctrl",
+      keys: "Control+f",
+      description: "Focus search / filter bar",
+      category: "General",
+      hidden: true,
+      action: () => {
+        focusSearch();
+      },
+    });
+
+    shortcutStore.register({
+      id: "escape",
+      keys: "Escape",
+      description: "Close dialog / go back",
+      modes: ["normal", "editor"],
+      category: "General",
+      action: () => {
+        if (shortcutsHelpOpen) {
+          shortcutsHelpOpen = false;
+        } else if (paletteOpen) {
+          paletteOpen = false;
+        } else if (createResourceStore.open) {
+          createResourceStore.close();
+        } else if (applyManifestStore.open) {
+          applyManifestStore.close();
+        } else {
+          // On detail page — navigate back to resource list
+          const detail = parseDetailPath(location.hash.slice(1));
+          if (detail) {
+            push(paths.list(detail.ctx, detail.gvr));
+          }
+        }
+      },
+    });
+
+    shortcutStore.register({
+      id: "confirm-dialog",
+      keys: "Control+Enter",
+      description: "Confirm / submit dialog",
+      modes: ["normal", "editor"],
+      category: "General",
+      action: () => {
+        fireShortcutAction("confirmDialog");
+      },
+    });
+
+    shortcutStore.register({
+      id: "toggle-sidebar",
+      keys: "Control+b",
+      description: "Toggle sidebar",
+      category: "Navigation",
+      action: () => {
+        sessionStore.toggleSidebar();
+      },
+    });
+
+    shortcutStore.register({
+      id: "create-resource",
+      keys: "Control+Shift+N",
+      description: "Create new resource",
+      category: "Resources",
+      action: () => {
+        const context = clusterStore.activeContext;
+        if (!context) {
+          notificationStore.push("Open a cluster to create a resource in", "info");
+          return;
+        }
+        createResourceStore.openDialog({context});
+      },
+    });
+
+    shortcutStore.register({
+      id: "apply-manifest",
+      keys: "Control+Shift+A",
+      description: "Apply manifest",
+      category: "Resources",
+      action: () => {
+        const context = clusterStore.activeContext;
+        if (!context) {
+          notificationStore.push("Open a cluster to apply a manifest to", "info");
+          return;
+        }
+        applyManifestStore.openDialog({context});
+      },
+    });
+
+    shortcutStore.register({
+      id: "browse-volume",
+      keys: "",
+      description: "Browse volume of selected PVC",
+      category: "Resources",
+      action: () => {
+        if (!clusterStore.canMutate()) {
+          return;
+        }
+        const pvc = focusedPVC();
+        if (!pvc) {
+          notificationStore.push("Select a PVC to browse its volume", "info");
+          return;
+        }
+        void volumeBrowserStore.spawn(pvc.contextName, pvc.namespace, pvc.name);
+      },
+    });
+
+    const handler = (e: KeyboardEvent) => shortcutStore.dispatch(e);
+    window.addEventListener("keydown", handler);
+
+    // WebKitGTK doesn't wire Ctrl+Z/Y to undo/redo for native inputs
+    window.addEventListener("keydown", (e: KeyboardEvent) => {
+      const el = document.activeElement;
+      if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
+        return;
+      }
+      if (e.ctrlKey && !e.altKey && !e.metaKey) {
+        if (e.key === "z" && !e.shiftKey) {
+          e.preventDefault();
+          document.execCommand("undo");
+        } else if ((e.key === "z" && e.shiftKey) || e.key === "y") {
+          e.preventDefault();
+          document.execCommand("redo");
+        }
+      }
+    });
 
     (async () => {
       // A pop-out shows one panel: it never restores or records the main
@@ -112,7 +275,9 @@
         const sess = panelId ? null : await GetSession();
         sessionRead = true;
         if (sess) {
-          sessionStore.restore(sess.sidebarCollapsed ?? false, sess.terminalFontSize || undefined, sess.sidebarWidth || undefined);
+          // Collapsed by now is what the user did since the page is there.
+          const collapsed = (sess.sidebarCollapsed ?? false) !== sessionStore.sidebarCollapsed;
+          sessionStore.restore(collapsed, sess.terminalFontSize || undefined, sess.sidebarWidth || undefined);
         }
       } catch {
         // Session restore not available
@@ -122,172 +287,19 @@
       preferencesStore.subscribe();
       await preferencesStore.load(clusterStore.activeContext ?? "");
       await descriptorRegistry.load();
+      loading = false;
+      if (searchAsked) {
+        await tick();
+        fireShortcutAction("focusSearch");
+      }
 
       unsubPlugins = Events.On("plugins:loaded", () => {
         descriptorRegistry.reloadPlugins();
       });
-
-      shortcutStore.register({
-        id: "command-palette",
-        keys: "Control+k",
-        description: "Open command palette",
-        modes: ["normal", "editor"],
-        category: "General",
-        action: () => {
-          paletteOpen = !paletteOpen;
-        },
-      });
-
-      shortcutStore.register({
-        id: "shortcut-help",
-        keys: "?",
-        description: "Show keyboard shortcuts",
-        category: "General",
-        action: () => {
-          shortcutsHelpOpen = true;
-        },
-      });
-
-      shortcutStore.register({
-        id: "focus-search",
-        keys: "/",
-        description: "Focus search / filter bar",
-        category: "General",
-        action: () => {
-          fireShortcutAction("focusSearch");
-        },
-      });
-
-      shortcutStore.register({
-        id: "focus-search-ctrl",
-        keys: "Control+f",
-        description: "Focus search / filter bar",
-        category: "General",
-        hidden: true,
-        action: () => {
-          fireShortcutAction("focusSearch");
-        },
-      });
-
-      shortcutStore.register({
-        id: "escape",
-        keys: "Escape",
-        description: "Close dialog / go back",
-        modes: ["normal", "editor"],
-        category: "General",
-        action: () => {
-          if (shortcutsHelpOpen) {
-            shortcutsHelpOpen = false;
-          } else if (paletteOpen) {
-            paletteOpen = false;
-          } else if (createResourceStore.open) {
-            createResourceStore.close();
-          } else if (applyManifestStore.open) {
-            applyManifestStore.close();
-          } else {
-            // On detail page — navigate back to resource list
-            const detail = parseDetailPath(location.hash.slice(1));
-            if (detail) {
-              push(paths.list(detail.ctx, detail.gvr));
-            }
-          }
-        },
-      });
-
-      shortcutStore.register({
-        id: "confirm-dialog",
-        keys: "Control+Enter",
-        description: "Confirm / submit dialog",
-        modes: ["normal", "editor"],
-        category: "General",
-        action: () => {
-          fireShortcutAction("confirmDialog");
-        },
-      });
-
-      shortcutStore.register({
-        id: "toggle-sidebar",
-        keys: "Control+b",
-        description: "Toggle sidebar",
-        category: "Navigation",
-        action: () => {
-          sessionStore.toggleSidebar();
-        },
-      });
-
-      shortcutStore.register({
-        id: "create-resource",
-        keys: "Control+Shift+N",
-        description: "Create new resource",
-        category: "Resources",
-        action: () => {
-          const context = clusterStore.activeContext;
-          if (!context) {
-            notificationStore.push("Open a cluster to create a resource in", "info");
-            return;
-          }
-          createResourceStore.openDialog({context});
-        },
-      });
-
-      shortcutStore.register({
-        id: "apply-manifest",
-        keys: "Control+Shift+A",
-        description: "Apply manifest",
-        category: "Resources",
-        action: () => {
-          const context = clusterStore.activeContext;
-          if (!context) {
-            notificationStore.push("Open a cluster to apply a manifest to", "info");
-            return;
-          }
-          applyManifestStore.openDialog({context});
-        },
-      });
-
-      shortcutStore.register({
-        id: "browse-volume",
-        keys: "",
-        description: "Browse volume of selected PVC",
-        category: "Resources",
-        action: () => {
-          if (!clusterStore.canMutate()) {
-            return;
-          }
-          const pvc = focusedPVC();
-          if (!pvc) {
-            notificationStore.push("Select a PVC to browse its volume", "info");
-            return;
-          }
-          void volumeBrowserStore.spawn(pvc.contextName, pvc.namespace, pvc.name);
-        },
-      });
-
-      handler = (e: KeyboardEvent) => shortcutStore.dispatch(e);
-      window.addEventListener("keydown", handler);
-
-      // WebKitGTK doesn't wire Ctrl+Z/Y to undo/redo for native inputs
-      window.addEventListener("keydown", (e: KeyboardEvent) => {
-        const el = document.activeElement;
-        if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
-          return;
-        }
-        if (e.ctrlKey && !e.altKey && !e.metaKey) {
-          if (e.key === "z" && !e.shiftKey) {
-            e.preventDefault();
-            document.execCommand("undo");
-          } else if ((e.key === "z" && e.shiftKey) || e.key === "y") {
-            e.preventDefault();
-            document.execCommand("redo");
-          }
-        }
-      });
     })();
 
     return () => {
-      if (handler) {
-        window.removeEventListener("keydown", handler);
-      }
+      window.removeEventListener("keydown", handler);
       unsubPlugins?.();
       removeReloadGuard();
       preferencesStore.destroy();

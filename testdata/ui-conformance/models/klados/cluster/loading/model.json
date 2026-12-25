@@ -59,24 +59,23 @@
               }
             },
             {
-              "label": "Deployments not ready",
+              "label": "Deployments with a problem",
               "value": {
                 "t": "number",
                 "state": "pending"
               },
-              "tone": "warn",
               "onClick": {
                 "t": "action",
-                "k": "2.0:2:deployments-that-are-not-ready",
-                "id": "deployments-that-are-not-ready",
-                "label": "Deployments that are not ready",
+                "k": "2.0:2:deployments-with-a-problem",
+                "id": "deployments-with-a-problem",
+                "label": "Deployments with a problem",
                 "kind": "navigate",
                 "intent": "default",
                 "mutates": false,
                 "navigate": {
                   "to": "list",
                   "gvr": "apps.v1.deployments",
-                  "search": "column:status=NotReady"
+                  "search": "column:status=NotReady column:status=Stalled"
                 }
               }
             },
