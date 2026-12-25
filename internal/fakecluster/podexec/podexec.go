@@ -247,7 +247,7 @@ func (s *Shells) serve(w http.ResponseWriter, r *http.Request, namespace, pod st
 	case code = <-over:
 		s.forget(id)
 	case <-ctx.Done():
-		if context.Cause(ctx) != (killed{}) {
+		if !errors.Is(context.Cause(ctx), killed{}) {
 			return
 		}
 		code = 137

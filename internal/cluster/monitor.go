@@ -788,7 +788,7 @@ func cause(at string, err error) string {
 	if v, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
 		return at + "its certificate is not trusted: " + v.Err.Error()
 	}
-	if t, ok := err.(net.Error); errors.Is(err, context.DeadlineExceeded) || ok && t.Timeout() {
+	if t, ok := errors.AsType[net.Error](err); errors.Is(err, context.DeadlineExceeded) || ok && t.Timeout() {
 		return at + "no answer"
 	}
 	if op, ok := errors.AsType[*net.OpError](err); ok {
