@@ -1,6 +1,7 @@
 import {describe, it, expect, beforeEach, vi} from "vitest";
 import {fireEvent, render, screen, waitFor} from "@testing-library/svelte";
 import Sidebar from "$lib/components/Sidebar.svelte";
+import {Events} from "@wailsio/runtime";
 import {clusterStore} from "$lib/stores/cluster.svelte";
 import {sessionStore} from "$lib/stores/session.svelte";
 import type {SidebarEntry} from "$api/github.com/Vilsol/klados/internal/plugin/models";
@@ -173,6 +174,18 @@ describe("Sidebar plugin entries", () => {
     await waitFor(() => {
       expect(screen.getByText("Security")).toBeTruthy();
     });
+  });
+
+  it("reads the entries again when the connection to the server was gone", async () => {
+    const {GetPluginSidebarEntries} = await import("$api/github.com/Vilsol/klados/internal/services/pluginservice.js");
+    vi.mocked(GetPluginSidebarEntries).mockRejectedValueOnce(new Error("no answer"));
+    vi.mocked(Events.On).mockClear();
+    render(Sidebar);
+    vi.mocked(GetPluginSidebarEntries).mockResolvedValue([{category: "Late", label: "Certificates", gvr: "cert-manager.io.v1.certificates", icon: "", plugin: "cert-manager"}] as unknown as SidebarEntry[]);
+    for (const [topic, open] of vi.mocked(Events.On).mock.calls) {
+      if (topic === "events:open") (open as () => void)();
+    }
+    await screen.findByText("Late");
   });
 
   it("shows no plugin sections when entries list is empty", async () => {

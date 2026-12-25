@@ -37,6 +37,7 @@ import {type TemplateEntry, templateEntries, type TemplateSlot, type WirePlugin}
 import {ListResources, GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
 import {serverMessage} from "$lib/utils/errors";
 import {Order} from "$lib/utils/order";
+import {descriptorRegistry} from "$lib/registry/index";
 
 export type {PermsSummary};
 
@@ -361,11 +362,27 @@ function buildPluginContext(pluginName: string, perms: PermsSummary, ctx: string
   });
 }
 
-/** Has the registry follow the plugins of the server. For the app's start: the page of the preview draws without one. */
+/** Has the registries follow the plugins of the server. For the app's start: the page of the preview draws without one. */
 export function followPlugins(): void {
-  Events.On("plugins:loaded", () => {
-    slotRegistry.initFromBackend();
-  });
+  let told = false;
+  const read = async () => {
+    await slotRegistry.initFromBackend();
+    if (told || !slotRegistry.statuses) {
+      return;
+    }
+    told = true;
+    const waiting = Object.values(slotRegistry.statuses).filter((s) => s.status === "asks").length;
+    if (waiting > 0) {
+      notificationStore.push(`${waiting === 1 ? "A plugin is" : `${waiting} plugins are`} off until you agree to what ${waiting === 1 ? "it" : "they"} may do: see Plugins`, "warning");
+    }
+  };
+  // What was said before the server listened to this window, or while it was gone, is lost.
+  for (const topic of ["plugins:loaded", "events:open"]) {
+    Events.On(topic, () => {
+      void read();
+      void descriptorRegistry.reloadPlugins();
+    });
+  }
 
   Events.On("plugin:reloading", (wailsEvent: unknown) => {
     const ev = wailsEvent as {data?: {name?: string}; name?: string} | undefined;
@@ -405,10 +422,5 @@ export function followPlugins(): void {
     }
   });
 
-  slotRegistry.initFromBackend().then(() => {
-    const waiting = Object.values(slotRegistry.statuses ?? {}).filter((s) => s.status === "asks").length;
-    if (waiting > 0) {
-      notificationStore.push(`${waiting === 1 ? "A plugin is" : `${waiting} plugins are`} off until you agree to what ${waiting === 1 ? "it" : "they"} may do: see Plugins`, "warning");
-    }
-  });
+  void read();
 }

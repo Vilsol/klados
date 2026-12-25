@@ -287,11 +287,13 @@ func (c *checker) descriptor(rel, at string, kinds *resource.Registry) {
 		c.add(ui.SeverityWarning, at, rel+": without is passed over, for the tabs and actions of a kind that klados knows itself stay", "remove it")
 		return
 	}
-	own := append(slices.DeleteFunc(slices.Clone(resource.UniversalPanels), func(p string) bool { return p == "yaml" }), "status", "scale", "edit-yaml", "delete")
+	own := append(slices.DeleteFunc(slices.Clone(resource.UniversalPanels), func(p string) bool { return p == "yaml" }), "status", "scale", "edit-yaml")
 	for _, name := range d.Without {
 		switch {
 		case name == "yaml":
 			c.add(ui.SeverityWarning, at, rel+": the tab yaml stays: it shows what an object really is", "take it out of without")
+		case name == "delete":
+			c.add(ui.SeverityWarning, at, rel+": the action delete stays: whoever may delete an object can do it on its page", "take it out of without")
 		case !slices.Contains(own, name):
 			c.add(ui.SeverityWarning, at, rel+": without names "+plainMessage(name)+", which klados does not have on such a page", "it takes "+strings.Join(own, ", "))
 		case slices.Contains(d.DetailPanels, name) || slices.ContainsFunc(d.Actions, func(a resource.Action) bool { return a.Name == name }):
