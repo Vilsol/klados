@@ -433,9 +433,9 @@ func (at Place) related(id string, h *hosted) []gui.View {
 		out = append(out, at.column(6, parts...))
 	}
 	if !found {
-		says := "Looking for related resources…"
+		says := "Looking for owned objects…"
 		if settled {
-			says = "No related resources found."
+			says = "No owned objects found."
 		}
 		out = append(out, at.column(4, at.Text(says, muted), at.Text("Klados looks for "+strings.Join(kinds, ", ")+" owned by this resource.", Ink{Size: small, Color: c.Muted})))
 	}

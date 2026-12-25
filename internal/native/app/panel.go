@@ -7,6 +7,7 @@ import (
 	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/ui/detail"
@@ -52,7 +53,7 @@ func (a *App) openPanelIn(slot string, p *page, tab detail.Tab, id string) *pane
 	if slot != bannerSlot {
 		t.p.Waits = func() bool { return !t.settled() }
 	}
-	if tab.ID == detail.Events || tab.ID == detail.Related {
+	if tab.ID == detail.Events {
 		_ = t.p.Set(a.w, detail.Panel(tab.ID, o.Ref)) // klados' own
 	}
 	return t
@@ -60,6 +61,9 @@ func (a *App) openPanelIn(slot string, p *page, tab detail.Tab, id string) *pane
 
 // rest does no more work until the next View.
 func (t *panelTab) rest() {
+	if t.tab.Plugin == ui.App && t.tab.ID == detail.Related {
+		t.leave() // it reads lists of the namespace
+	}
 	t.look(t.tab.Depends) // nothing else says when such a tab comes or goes
 	t.p.Rest()
 }

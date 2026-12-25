@@ -1,0 +1,5 @@
+# The autoscaler scales the Deployment of its ReplicaSet.
+object: klados/pod.json
+host: {gvr: core.v1.pods}
+patch: {metadata: {labels: {app: web, tier: front, version: v2, app.kubernetes.io/name: null}}}
+objects: [klados/related.yaml]

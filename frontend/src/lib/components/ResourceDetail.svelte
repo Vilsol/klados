@@ -25,7 +25,6 @@
   import {confirmDiscardEdits} from "@klados/ui";
   import type {KubernetesResource} from "$lib/types";
   import LiveEventsPanel from "$lib/realtime/components/detail/LiveEventsPanel.svelte";
-  import LiveRelatedPanel from "$lib/realtime/components/detail/LiveRelatedPanel.svelte";
   import LiveYamlEditor from "$lib/realtime/components/detail/LiveYamlEditor.svelte";
 
   type PanelComponent = Component<KubernetesResource>;
@@ -38,7 +37,6 @@
     ["aggregate-logs", AggregateLogsPanel as PanelComponent],
     ["metrics", MetricsTab as PanelComponent],
     ["drift", DriftPanel as PanelComponent],
-    ["related", LiveRelatedPanel as PanelComponent],
   ]);
 
   // A panel that is not among the components above is a template of klados' own
@@ -344,8 +342,6 @@
             <PanelCmp {ctxName} {gvr} {namespace} {name} />
           {:else if panel === 'metrics'}
             <PanelCmp {obj} {ctxName} {gvr} {namespace} {name} />
-          {:else if panel === 'related'}
-            <div class="overflow-auto h-full"><PanelCmp {obj} contextName={ctxName} {onopenresource} /></div>
           {/if}
         </Part>
       {/if}

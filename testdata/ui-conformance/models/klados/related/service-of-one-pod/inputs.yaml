@@ -1,0 +1,5 @@
+# A label that a program sets on a pod, and the template lacks.
+object: klados/service.json
+host: {gvr: core.v1.services}
+patch: {metadata: {name: db-primary}, spec: {selector: {app: null, tier: null, role: primary}}}
+objects: [klados/related.yaml]

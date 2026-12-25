@@ -1917,14 +1917,15 @@ host blocks.
   in `labels` (`detail/tabs.go`) and one in `openTab` (`app/detail.go`).
 - Left out, as they are not there yet: aggregate logs, drain,
   and the panels that are no template yet.
-- Events and Related are models that klados makes itself, and so is the first tab of
+- Events is a model that klados makes itself, and so is the first tab of
   an event, so all of them are one kind of tab with the templates, with the renderer's
   focus, tooltips and copy buttons.
 
 **A tab** is opened when it is first shown, which for a template means through the
 gate (`Backend.OpenPanel`), told `Hidden` when another is chosen, and closed with
 the object. While it is hidden it is not evaluated, its host blocks watch nothing
-(`Panel.Rest`) and its overview is not made anew. What it showed stays, and so
+(`Panel.Rest`) and its overview is not made anew. Related, which reads lists of the
+namespace, is closed and opened again (`opened.leave`). What it showed stays, and so
 does its place. The next object of a kind opens on the tab that the kind was left
 with, but at the top. (The web app begins each object on its first tab.)
 

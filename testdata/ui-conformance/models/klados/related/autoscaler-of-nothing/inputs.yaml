@@ -1,0 +1,4 @@
+object: klados/hpa.json
+host: {gvr: autoscaling.v2.horizontalpodautoscalers}
+patch: {spec: {scaleTargetRef: {name: gone}}}
+objects: [klados/related.yaml]

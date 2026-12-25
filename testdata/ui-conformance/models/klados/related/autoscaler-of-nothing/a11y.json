@@ -1,0 +1,27 @@
+[
+  "Workloads",
+  {"role":"grid","name":"Workloads","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Kind"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Name"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"State"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Deployment"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"gone","description":"Deployment"}
+      ]},
+      {"role":"gridcell","children":[
+        "Missing"
+      ]}
+    ]}
+  ]}
+]

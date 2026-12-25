@@ -1,10 +1,10 @@
 import {fireEvent, render, screen} from "@testing-library/svelte";
 import {Events} from "@wailsio/runtime";
 import {afterEach, describe, expect, it, vi} from "vitest";
-import {SourceState} from "../../../gen/klados/v1/realtime_pb";
+import {PanelStatus, SourceState} from "../../../gen/klados/v1/realtime_pb";
 import {RealtimeClient} from "../client";
 import LiveResourceDetailPage from "../components/detail/LiveResourceDetailPage.svelte";
-import {KNOWN_CHILDREN} from "../components/detail/related";
+import LiveRelatedPanel from "../components/detail/LiveRelatedPanel.svelte";
 import {FakeScheduler, FakeServer, type FakeSession, tick} from "./fake";
 import {FetchResponder, type Obj, sendObject} from "./scripted-objects";
 import {ScriptedView} from "./scripted-view";
@@ -32,6 +32,8 @@ vi.mock("$lib/stores/cluster.svelte", () => ({
 
 const {descriptorRegistry} = await import("$lib/registry/index");
 const {setRegistryLoaded} = await import("$lib/registry/loaded.svelte");
+// The chunk that draws templates.
+await import("$lib/plugins/panels");
 
 descriptorRegistry.registerVirtual("core.v1.pods", {
   group: "",
@@ -78,7 +80,7 @@ async function mount() {
   clients.push(client);
   client.start();
   const session = await server.session(0);
-  session.welcome();
+  session.welcome(45, ["panels", "model/1.0"]);
   await tick();
   const r = render(LiveResourceDetailPage, {params: {ctx: "kind", gvr: "core.v1.pods", ns: "default", name: "web-1"}, client});
   await session.waitFor("watchObject");
@@ -128,9 +130,6 @@ describe("LiveResourceDetailPage", () => {
   it("has its tab in the address: the next object of the kind, back and forward come to theirs", async () => {
     const at = (name: string, tab = "") => `#/c/kind/core.v1.pods/default/${name}${tab && `?tab=${tab}`}`;
     const come = (hash: string) => vi.waitFor(() => expect(window.location.hash).toBe(hash));
-    // No kind of the cluster's owns objects of its own kind.
-    const children = KNOWN_CHILDREN as Record<string, string[]>;
-    children["core.v1.pods"] = ["core.v1.pods"];
     window.location.hash = at("web-1");
     await come(at("web-1"));
     const {session, container, rerender} = await mount();
@@ -152,10 +151,13 @@ describe("LiveResourceDetailPage", () => {
     await come(at("web-1", "related"));
     expect(window.history.length, "a tab is no page to go back to").toBe(pages);
 
-    // A pod that this one owns: its page opens at the tab, too.
-    await vi.waitFor(() => expect(session.of("openView").at(-1)?.query?.gvr).toBe("core.v1.pods"));
-    new ScriptedView(session, session.of("openView").at(-1)?.viewId ?? 0, [{uid: "web-2", name: "web-2", namespace: "default"}]).push();
-    await fireEvent.click(await screen.findByRole("button", {name: "default/web-2"}));
+    // Another pod, which that tab names: its page opens at the tab, too.
+    await vi.waitFor(() => expect(session.of("openPanel").at(-1)?.templateId).toBe("related"));
+    const ref = {t: "ref", text: "web-2", ref: {gvr: "core.v1.pods", namespace: "default", name: "web-2", text: "web-2"}};
+    const model = {model: "model/1.0", slot: "detailTab", template: "related", blocks: [{t: "fields", k: "0", items: [{label: "Pod", value: ref}]}]};
+    const modelJson = new TextEncoder().encode(JSON.stringify(model));
+    session.send({case: "panelState", value: {panelId: session.of("openPanel").at(-1)?.panelId ?? 0, revision: 1n, status: PanelStatus.LIVE, targetUid: "web-1", modelJson}});
+    await fireEvent.click(await screen.findByRole("link", {name: "web-2"}));
     await come(at("web-2", "related"));
     await show("web-2", 2);
     expect(tab()).toBe("Related");
@@ -170,7 +172,6 @@ describe("LiveResourceDetailPage", () => {
     await come(at("web-2", "events"));
     await show("web-2", 4);
     expect(tab()).toBe("Events");
-    delete children["core.v1.pods"];
     window.location.hash = "";
   });
 
@@ -234,17 +235,6 @@ describe("LiveResourceDetailPage", () => {
   });
 
   it("finds related objects through an owner-UID view of the known child kinds", async () => {
-    descriptorRegistry.registerVirtual("apps.v1.replicasets", {
-      group: "apps",
-      version: "v1",
-      resource: "replicasets",
-      kind: "ReplicaSet",
-      gvr: "apps.v1.replicasets",
-      columns: [],
-      overviewFields: [],
-      detailPanels: ["related"],
-      actions: [],
-    });
     const server = new FakeServer();
     const scheduler = new FakeScheduler();
     const client = new RealtimeClient({transport: server.transport, scheduler, random: () => 0.5});
@@ -253,11 +243,8 @@ describe("LiveResourceDetailPage", () => {
     const session = await server.session(0);
     session.welcome();
     await tick();
-    const {container} = render(LiveResourceDetailPage, {params: {ctx: "kind", gvr: "apps.v1.replicasets", ns: "default", name: "web-abc"}, client});
-    await session.waitFor("watchObject");
-    const rs = {apiVersion: "apps/v1", kind: "ReplicaSet", metadata: {uid: "rs1", name: "web-abc", namespace: "default"}};
-    sendObject(session, watchId(session), {object: rs as Obj, version: 1n});
-    await tick();
+    const obj = {apiVersion: "apps/v1", kind: "ReplicaSet", metadata: {uid: "rs1", name: "web-abc", namespace: "default"}};
+    const {container} = render(LiveRelatedPanel, {contextName: "kind", obj, client});
     await session.waitFor("openView");
     const open = session.of("openView")[0];
     expect(open?.query).toMatchObject({gvr: "core.v1.pods", namespaces: ["default"], filter: {terms: [{field: 5, value: "rs1"}]}});
@@ -269,7 +256,7 @@ describe("LiveResourceDetailPage", () => {
     view.rows = [];
     view.push();
     await tick();
-    expect(container.querySelector("[data-live-related]")?.textContent).toContain("No related resources found");
+    expect(container.querySelector("[data-live-related]")?.textContent).toContain("No owned objects found");
     expect(session.of("fetchObjects")).toHaveLength(0);
   });
 

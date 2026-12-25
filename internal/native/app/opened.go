@@ -40,6 +40,7 @@ type opened struct {
 
 	p      *tmpl.Panel
 	live   backend.Panel // nil until it is opened, and once it ended
+	end    context.CancelFunc
 	state  realtime.PanelState
 	broken error  // the last model cannot be read
 	ups    int    // how often the cluster had come up when it was looked at last
@@ -93,8 +94,17 @@ func (t *opened) look(shown bool) {
 		t.live.SetHost(host)
 		return
 	}
-	t.live = t.a.b.OpenPanel(t.ctx, t.request(), t.see)
+	ctx, end := context.WithCancel(t.ctx)
+	t.live, t.end = t.a.b.OpenPanel(ctx, t.request(), t.see), end
 	t.p.Reopened()
+}
+
+// leave has klados read nothing more for it, until the next look.
+func (t *opened) leave() {
+	if t.live != nil {
+		t.end()
+		t.live = nil
+	}
 }
 
 func (t *opened) request() realtime.PanelRequest {

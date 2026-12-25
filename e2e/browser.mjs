@@ -3031,6 +3031,28 @@ async function panelChecks(browser) {
       await panel.getByText("web-abcde").waitFor();
       assert((await panel.getByRole("button", {name: /Forward port/}).count()) === 0, "a button that can do nothing");
     });
+
+    await check("what selects, scales and leads to a workload is on its Related tab, and leads there and back", async () => {
+      const one = (group, resource, name) => patch.bind(null, `/apis/${group}/namespaces/ns-000/${resource}/${name}-0000000`);
+      const app = "app-0000000";
+      await patch("/api/v1/namespaces/ns-000/services/svc-0000000", {spec: {selector: {app, tier: null}, ports: [{port: 8080}]}});
+      await one("networking.k8s.io/v1", "ingresses", "ingress")({spec: {rules: [{host: "shop.example.com", http: {paths: [{path: "/", backend: {service: {name: "svc-0000000", port: {number: 8080}}}}]}}]}});
+      await one("policy/v1", "poddisruptionbudgets", "budget")({spec: {selector: {matchLabels: {app}}}, status: {currentHealthy: 2, desiredHealthy: 1, expectedPods: 3, disruptionsAllowed: 1}});
+      const scaler = one("autoscaling/v2", "horizontalpodautoscalers", "scaler");
+      await scaler({spec: {scaleTargetRef: {apiVersion: "apps/v1", kind: "Deployment", name: app}, minReplicas: 2, maxReplicas: 7}, status: {currentReplicas: 3}});
+      await open("apps.v1.deployments", `ns-000/${app}`, "Related");
+      for (const text of ["svc-0000000", "8080/TCP", "ingress-0000000", "shop.example.com", "budget-0000000", "1 disruption allowed", "3 replicas", "2 to 7"]) {
+        await panel.getByText(text, {exact: true}).waitFor();
+      }
+      await scaler({status: {currentReplicas: 4}});
+      await panel.getByText("4 replicas", {exact: true}).waitFor();
+      await panel.getByRole("link", {name: "svc-0000000"}).click();
+      await tab("Endpoints").waitFor();
+      await tab("Related").click();
+      await panel.getByText("ingress-0000000", {exact: true}).waitFor();
+      await panel.getByRole("link", {name: app}).click();
+      await tab("Details").waitFor();
+    });
   } finally {
     await page.context().close();
     await server.stop();

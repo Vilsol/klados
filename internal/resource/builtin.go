@@ -37,7 +37,7 @@ var builtinDescriptors = []*Descriptor{
 			{Label: "Restart Policy", Expr: "spec.restartPolicy", RenderType: RenderBadge},
 			{Label: "DNS Policy", Expr: "spec.dnsPolicy", RenderType: RenderText},
 		},
-		DetailPanels: []string{"overview", "containers", "logs", "terminal", "labels", "events", "metrics", "yaml"},
+		DetailPanels: []string{"overview", "containers", "logs", "terminal", "related", "labels", "events", "metrics", "yaml"},
 		Actions: []Action{
 			{Name: "delete", Label: "Delete"},
 			{Name: "force-delete", Label: "Force Delete"},
@@ -612,7 +612,7 @@ var builtinDescriptors = []*Descriptor{
 			{Label: "Current", Expr: "status.currentReplicas", RenderType: RenderText},
 			{Label: "Age", Expr: "metadata.creationTimestamp", RenderType: RenderAge},
 		},
-		DetailPanels: []string{"overview", "hpa", "labels", "events", "metrics", "yaml"},
+		DetailPanels: []string{"overview", "hpa", "related", "labels", "events", "metrics", "yaml"},
 		Actions:      []Action{{Name: "delete", Label: "Delete"}},
 	},
 	{
@@ -634,7 +634,7 @@ var builtinDescriptors = []*Descriptor{
 			{Label: "Max Unavailable", Expr: "spec.maxUnavailable", RenderType: RenderText},
 			{Label: "Age", Expr: "metadata.creationTimestamp", RenderType: RenderAge},
 		},
-		DetailPanels: []string{"overview", "pdb", "labels", "events", "yaml"},
+		DetailPanels: []string{"overview", "pdb", "related", "labels", "events", "yaml"},
 		Actions:      []Action{{Name: "delete", Label: "Delete"}},
 	},
 	{

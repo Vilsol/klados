@@ -1,0 +1,3 @@
+object: klados/service.json
+host: {gvr: core.v1.services}
+objects: [klados/related.yaml]

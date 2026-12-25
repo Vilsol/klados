@@ -1,0 +1,9 @@
+{
+  "place": {"context": "related-service-takes-nothing", "access": "app", "object": {"gvr": "core.v1.services", "namespace": "shop", "name": "lost"}},
+  "objects": {
+    "core.v1.services": [
+      {"apiVersion": "v1", "kind": "Service", "metadata": {"uid": "u1", "name": "lost", "namespace": "shop", "resourceVersion": "1"}}
+    ],
+    "discovery.k8s.io.v1.endpointslices": []
+  }
+}

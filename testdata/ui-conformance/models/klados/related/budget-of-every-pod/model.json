@@ -1,0 +1,249 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "related",
+  "label": "Related",
+  "blocks": [
+    {
+      "t": "table",
+      "k": "2",
+      "source": "rows",
+      "title": "Workloads",
+      "total": 7,
+      "columns": [
+        {
+          "id": "kind",
+          "label": "Kind",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "state",
+          "label": "State",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "Deployment/web",
+          "cells": [
+            {
+              "t": "text",
+              "text": "Deployment",
+              "sort": "Deployment"
+            },
+            {
+              "t": "ref",
+              "text": "web",
+              "ref": {
+                "gvr": "apps.v1.deployments",
+                "group": "apps",
+                "kind": "Deployment",
+                "namespace": "shop",
+                "name": "web",
+                "text": "web",
+                "served": true
+              },
+              "sort": "web"
+            },
+            {
+              "t": "badge",
+              "text": "3/4",
+              "tone": "info",
+              "sort": "3/4"
+            }
+          ]
+        },
+        {
+          "k": "Deployment/asleep",
+          "cells": [
+            {
+              "t": "text",
+              "text": "Deployment",
+              "sort": "Deployment"
+            },
+            {
+              "t": "ref",
+              "text": "asleep",
+              "ref": {
+                "gvr": "apps.v1.deployments",
+                "group": "apps",
+                "kind": "Deployment",
+                "namespace": "shop",
+                "name": "asleep",
+                "text": "asleep",
+                "served": true
+              },
+              "sort": "asleep"
+            },
+            {
+              "t": "badge",
+              "text": "0/0",
+              "tone": "ok",
+              "sort": "0/0"
+            }
+          ]
+        },
+        {
+          "k": "StatefulSet/db",
+          "cells": [
+            {
+              "t": "text",
+              "text": "StatefulSet",
+              "sort": "StatefulSet"
+            },
+            {
+              "t": "ref",
+              "text": "db",
+              "ref": {
+                "gvr": "apps.v1.statefulsets",
+                "group": "apps",
+                "kind": "StatefulSet",
+                "namespace": "shop",
+                "name": "db",
+                "text": "db",
+                "served": true
+              },
+              "sort": "db"
+            },
+            {
+              "t": "badge",
+              "text": "1/2",
+              "tone": "warn",
+              "sort": "1/2"
+            }
+          ]
+        },
+        {
+          "k": "DaemonSet/agent",
+          "cells": [
+            {
+              "t": "text",
+              "text": "DaemonSet",
+              "sort": "DaemonSet"
+            },
+            {
+              "t": "ref",
+              "text": "agent",
+              "ref": {
+                "gvr": "apps.v1.daemonsets",
+                "group": "apps",
+                "kind": "DaemonSet",
+                "namespace": "shop",
+                "name": "agent",
+                "text": "agent",
+                "served": true
+              },
+              "sort": "agent"
+            },
+            {
+              "t": "badge",
+              "text": "3/3",
+              "tone": "ok",
+              "sort": "3/3"
+            }
+          ]
+        },
+        {
+          "k": "ReplicaSet/lone",
+          "cells": [
+            {
+              "t": "text",
+              "text": "ReplicaSet",
+              "sort": "ReplicaSet"
+            },
+            {
+              "t": "ref",
+              "text": "lone",
+              "ref": {
+                "gvr": "apps.v1.replicasets",
+                "group": "apps",
+                "kind": "ReplicaSet",
+                "namespace": "shop",
+                "name": "lone",
+                "text": "lone",
+                "served": true
+              },
+              "sort": "lone"
+            },
+            {
+              "t": "badge",
+              "text": "0/1",
+              "tone": "warn",
+              "sort": "0/1"
+            }
+          ]
+        },
+        {
+          "k": "Pod/toolbox",
+          "cells": [
+            {
+              "t": "text",
+              "text": "Pod",
+              "sort": "Pod"
+            },
+            {
+              "t": "ref",
+              "text": "toolbox",
+              "ref": {
+                "gvr": "core.v1.pods",
+                "kind": "Pod",
+                "namespace": "shop",
+                "name": "toolbox",
+                "text": "toolbox",
+                "served": true
+              },
+              "sort": "toolbox"
+            },
+            {
+              "t": "badge",
+              "text": "ImagePullBackOff",
+              "tone": "error",
+              "sort": "ImagePullBackOff"
+            }
+          ]
+        },
+        {
+          "k": "Job/backup-29",
+          "cells": [
+            {
+              "t": "text",
+              "text": "Job",
+              "sort": "Job"
+            },
+            {
+              "t": "ref",
+              "text": "backup-29",
+              "ref": {
+                "gvr": "batch.v1.jobs",
+                "group": "batch",
+                "kind": "Job",
+                "namespace": "shop",
+                "name": "backup-29",
+                "text": "backup-29",
+                "served": true
+              },
+              "sort": "backup-29"
+            },
+            {
+              "t": "badge",
+              "text": "1 pod",
+              "tone": "neutral",
+              "sort": "1 pod"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "No workload and no pod has the labels that it selects"
+    }
+  ]
+}

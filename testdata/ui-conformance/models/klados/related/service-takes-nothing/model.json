@@ -1,0 +1,86 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "related",
+  "label": "Related",
+  "blocks": [
+    {
+      "t": "table",
+      "k": "0",
+      "source": "rows",
+      "title": "Ingresses and routes",
+      "total": 0,
+      "columns": [
+        {
+          "id": "kind",
+          "label": "Kind",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "state",
+          "label": "State",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "details",
+          "label": "Details",
+          "align": "start",
+          "width": "l"
+        }
+      ],
+      "rows": [],
+      "search": false,
+      "select": "none",
+      "empty": "No Ingress or HTTPRoute of this namespace leads to it"
+    },
+    {
+      "t": "table",
+      "k": "2",
+      "source": "rows",
+      "title": "Workloads",
+      "total": 0,
+      "columns": [
+        {
+          "id": "kind",
+          "label": "Kind",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "state",
+          "label": "State",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [],
+      "search": false,
+      "select": "none",
+      "empty": "No workload and no pod has the labels that it selects"
+    },
+    {
+      "t": "related",
+      "k": "3",
+      "for": {
+        "gvr": "core.v1.services",
+        "kind": "Service",
+        "namespace": "shop",
+        "name": "lost"
+      }
+    }
+  ]
+}

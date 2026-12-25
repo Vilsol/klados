@@ -1,0 +1,43 @@
+# What is about the first deployment of the fake cluster (--fake-cluster pods=3,deployments=1,namespaces=1,objects=<this file>).
+apiVersion: v1
+kind: Service
+metadata: {name: shop, namespace: ns-000}
+spec: {type: LoadBalancer, clusterIP: 10.96.0.20, selector: {app: app-0000000}, ports: [{name: http, port: 80, targetPort: 8080, nodePort: 30080}, {name: metrics, port: 9090}]}
+---
+# The template of the deployment has no tier, its pods do.
+apiVersion: v1
+kind: Service
+metadata: {name: shop-backend, namespace: ns-000}
+spec: {type: ClusterIP, clusterIP: 10.96.0.21, selector: {app: app-0000000, tier: backend}, ports: [{port: 8080}]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: unrelated, namespace: ns-000}
+spec: {type: ClusterIP, clusterIP: 10.96.0.22, ports: [{port: 80}]}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: shop, namespace: ns-000}
+spec: {ingressClassName: nginx, rules: [{host: shop.example.com, http: {paths: [{path: /, pathType: Prefix, backend: {service: {name: shop, port: {number: 80}}}}]}}]}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: shop-www, namespace: ns-000}
+spec: {hostnames: [www.example.com], rules: [{backendRefs: [{name: shop, port: 80}]}]}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: shop, namespace: ns-000}
+spec: {scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: app-0000000}, minReplicas: 2, maxReplicas: 10}
+status: {currentReplicas: 3, desiredReplicas: 3, conditions: [{type: ScalingActive, status: "True", reason: ValidMetricFound}]}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: shop, namespace: ns-000}
+spec: {minAvailable: 2, selector: {matchLabels: {app: app-0000000}}}
+status: {currentHealthy: 3, desiredHealthy: 2, expectedPods: 3, disruptionsAllowed: 1}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: ns-000}
+spec: {podSelector: {}, policyTypes: [Ingress, Egress]}

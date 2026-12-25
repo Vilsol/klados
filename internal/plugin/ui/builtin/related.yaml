@@ -1,0 +1,169 @@
+schema: ui/1.1
+slot: detailTab
+id: related
+gvr: "*"
+label: Related
+# What selects, scales or leads to the pods of an object, and the other way round the workloads
+# that a Service, an autoscaler or a disruption budget is about. The pods of a workload are those
+# of its template, there or not; a CronJob has that in its jobTemplate.
+data:
+  # It names the Deployment that the autoscaler of a pod scales.
+  replicaSet:
+    when: "self.kind == 'Pod' && controllerRef(metadata) != null && controllerRef(metadata).kind == 'ReplicaSet'"
+    lookup: {gvr: apps.v1.replicasets, namespace: metadata.namespace, name: controllerRef(metadata).name}
+  # Those with a label that the template lacks: from an older template in a rollout, or set on a
+  # pod alone, as its name in a StatefulSet or its role in a database.
+  pods:
+    when: "self.kind != 'Pod' && self.?spec.?template.?spec.?containers.hasValue() && selectorString(self.spec.?selector.orValue({})) != ''"
+    lookupAll:
+      kinds: [core.v1.pods]
+      namespace: metadata.namespace
+      labelSelector: selectorString(spec.selector)
+      filter: >-
+        item.metadata.?labels.orValue({}).exists(k, v, !(k in ['pod-template-hash', 'controller-revision-hash', 'pod-template-generation'])
+        && !(k in args.labels && args.labels[k] == v))
+    args: {labels: "self.?spec.?template.?metadata.?labels.orValue({})"}
+    max: 50
+  takers:
+    when: "self.kind == 'Pod' || self.?spec.?jobTemplate.orValue(self).?spec.?template.?spec.?containers.hasValue()"
+    lookupAll:
+      kinds: [core.v1.services, autoscaling.v2.horizontalpodautoscalers, policy.v1.poddisruptionbudgets, networking.k8s.io.v1.networkpolicies]
+      namespace: metadata.namespace
+      # An empty selector takes no pod in a Service, and every one in a budget and a policy.
+      filter: >-
+        item.kind == 'HorizontalPodAutoscaler' ? args.scaled.exists(t, t.kind == item.spec.scaleTargetRef.kind && t.name == item.spec.scaleTargetRef.name
+        && t.apiVersion.split('/')[0] == item.spec.scaleTargetRef.?apiVersion.orValue(t.apiVersion).split('/')[0])
+        : item.kind == 'Service' ? size(item.?spec.?selector.orValue({})) > 0 && item.spec.?type.orValue('') != 'ExternalName' && args.pods.exists(l, matchesSelector(l, item.spec.selector))
+        : args.pods.exists(l, matchesSelector(l, item.kind == 'NetworkPolicy' ? item.?spec.?podSelector.orValue({}) : item.?spec.?selector.orValue(null)))
+    args:
+      pods: >-
+        [self.kind == 'Pod' ? self.metadata.?labels.orValue({}) : self.?spec.?jobTemplate.orValue(self).?spec.?template.?metadata.?labels.orValue({})]
+        + (sources.pods.state == 'ready' ? data.pods.groupBy(p, selectorString(p.metadata.labels)).transformList(k, same, same[0].metadata.labels) : [])
+      scaled: >-
+        [dyn({'apiVersion': self.apiVersion, 'kind': self.kind, 'name': metadata.name}), controllerRef(metadata),
+        sources.replicaSet.failed || data.replicaSet == null ? null : controllerRef(data.replicaSet.metadata)].filter(t, t != null)
+    max: 200
+  # What leads to a Service of these, or to this one.
+  doors:
+    when: "self.apiVersion == 'v1' && self.kind == 'Service' || data.takers != null && data.takers.exists(o, o.kind == 'Service')"
+    lookupAll:
+      kinds: [networking.k8s.io.v1.ingresses, gateway.networking.k8s.io.v1.httproutes]
+      namespace: metadata.namespace
+      filter: >-
+        item.kind == 'Ingress' ? args.services[?item.?spec.?defaultBackend.?service.?name.orValue('')].hasValue()
+        || item.?spec.?rules.orValue([]).map(r, r.?http.?paths.orValue([])).flatten().exists(p, args.services[?p.backend.?service.?name.orValue('')].hasValue())
+        : item.?spec.?rules.orValue([]).map(r, r.?backendRefs.orValue([])).flatten().exists(b, args.services[?b.name].hasValue()
+        && b.?kind.orValue('Service') == 'Service' && b.?namespace.orValue(args.namespace) == args.namespace)
+    args:
+      # By name, which is faster to ask than a list.
+      services: "self.apiVersion == 'v1' && self.kind == 'Service' ? {metadata.name: 1} : data.takers.filter(o, o.kind == 'Service').countBy(o, o.metadata.name)"
+      namespace: metadata.namespace
+    max: 200
+  # A ReplicaSet of a Deployment is that Deployment.
+  workloads:
+    when: >-
+      self.kind == 'PodDisruptionBudget' ? self.?spec.?selector.hasValue()
+      : self.apiVersion == 'v1' && self.kind == 'Service' && self.?spec.?type.orValue('') != 'ExternalName' && size(self.?spec.?selector.orValue({})) > 0
+    lookupAll:
+      kinds: [apps.v1.deployments, apps.v1.statefulsets, apps.v1.daemonsets, apps.v1.replicasets]
+      namespace: metadata.namespace
+      filter: "(item.kind != 'ReplicaSet' || controllerRef(item.metadata) == null) && matchesSelector(item.?spec.?template.?metadata.?labels.orValue({}), args.selector)"
+    args: {selector: spec.selector}
+    max: 200
+  # Pods of none of them: bare ones, those of a Job or a custom resource, and one that a Service
+  # takes by a label that its template lacks.
+  others:
+    when: data.workloads != null
+    lookupAll:
+      kinds: [core.v1.pods]
+      namespace: metadata.namespace
+      labelSelector: selectorString(spec.selector)
+      filter: "!args.selectors.exists(s, matchesSelector(item.metadata.?labels.orValue({}), s))"
+    args: {selectors: "data.workloads.map(w, w.?spec.?selector.orValue(null))"}
+    max: 200
+  target:
+    when: self.kind == 'HorizontalPodAutoscaler'
+    lookup: {ref: "refOf(spec.scaleTargetRef, metadata.namespace)", kinds: [apps.v1.deployments, apps.v1.statefulsets, apps.v1.replicasets]}
+let:
+  service: self.apiVersion == 'v1' && self.kind == 'Service'
+  scaler: self.kind == 'HorizontalPodAutoscaler'
+  labels: "self.kind == 'Pod' ? self.metadata.?labels.orValue({}) : self.?spec.?jobTemplate.orValue(self).?spec.?template.?metadata.?labels.orValue({})"
+blocks:
+  - when: "let.service || sources.takers.state != 'off'"
+    table:
+      title: "${let.service ? 'Ingresses and routes' : 'Services, scaling and policies'}"
+      rows: >-
+        let.service ? (sources.doors.failed ? [] : data.doors)
+        : data.takers.filter(o, o.kind == 'Service') + (sources.doors.state == 'ready' ? data.doors : []) + data.takers.filter(o, o.kind != 'Service')
+      rowKey: row.kind + '/' + row.metadata.name
+      empty: >-
+        ${!(let.service ? sources.doors : sources.takers).complete ? 'None found, but not all could be read'
+        : let.service ? 'No Ingress or HTTPRoute of this namespace leads to it' : 'No Service, autoscaler, disruption budget or network policy is about it'}
+      let:
+        spec: "row.?spec.orValue({})"
+        status: "row.?status.orValue({})"
+        scaling: "condition(row, 'ScalingActive').orValue({})"
+        # It takes the old pods of a rollout, one of a StatefulSet, or all by what an admission webhook adds.
+        beside: >-
+          row.kind in ['Service', 'PodDisruptionBudget', 'NetworkPolicy']
+          && !matchesSelector(let.labels, row.kind == 'NetworkPolicy' ? let.spec.?podSelector.orValue({}) : let.spec.?selector.orValue(null))
+      columns:
+        - {label: Kind, value: {text: row.kind}}
+        - {label: Name, value: {ref: "{'apiVersion': row.apiVersion, 'kind': row.kind, 'namespace': metadata.namespace, 'name': row.metadata.name, 'text': row.metadata.name}"}}
+        - label: State
+          value:
+            badge: >-
+              row.kind == 'Service' ? let.spec.?type.orValue('ClusterIP')
+              : row.kind == 'PodDisruptionBudget' ? string(let.status.?currentHealthy.orValue(0)) + ' of ' + string(let.status.?expectedPods.orValue(0)) + ' healthy'
+              : let.scaling.?status.orValue('') == 'True' ? 'Active' : let.scaling.?reason.orValue('')
+            tone: >-
+              row.kind == 'PodDisruptionBudget' ? (let.status.?currentHealthy.orValue(0) < let.status.?desiredHealthy.orValue(0) ? 'error' : 'ok')
+              : let.scaling.?status.orValue('') == 'True' ? 'ok' : let.scaling.?reason.orValue('ScalingDisabled') == 'ScalingDisabled' ? 'neutral' : 'error'
+        # The widest is the one that goes below its row in a drawer.
+        - label: Details
+          width: l
+          value:
+            chips: >-
+              (row.kind == 'Service' ? let.spec.?ports.orValue([]).map(p, string(p.port) + (has(p.nodePort) ? ':' + string(p.nodePort) : '') + '/' + p.?protocol.orValue('TCP'))
+              : row.kind == 'HorizontalPodAutoscaler' ? [plural(let.status.?currentReplicas.orValue(0), 'replica'), string(let.spec.?minReplicas.orValue(1)) + ' to ' + string(let.spec.?maxReplicas.orValue(1))]
+              : row.kind == 'PodDisruptionBudget' ? [plural(let.status.?disruptionsAllowed.orValue(0), 'disruption') + ' allowed']
+              : row.kind == 'NetworkPolicy' ? let.spec.?policyTypes.orValue(['Ingress']).map(t, 'restricts ' + t.lowerAscii())
+              : row.kind == 'HTTPRoute' ? let.spec.?hostnames.orValue(['any host'])
+              : let.spec.?rules.orValue([{}]).map(r, r.?host.orValue('any host'))) + (let.beside ? ['by a label that its template lacks'] : [])
+            max: 5
+  - when: "sources.pods.state == 'ready' && !sources.pods.complete || sources.replicaSet.state in ['error', 'unavailable']"
+    text: "${self.kind == 'Pod' ? 'Its ReplicaSet cannot be read, so the autoscaler of its Deployment may be missing.' : 'What selects some pods by a label that the template lacks may be missing.'}"
+    tone: neutral
+  - when: "let.service || let.scaler || self.kind == 'PodDisruptionBudget'"
+    table:
+      title: Workloads
+      rows: >-
+        let.scaler ? [{'apiVersion': spec.scaleTargetRef.?apiVersion.orValue(''), 'kind': spec.scaleTargetRef.kind, 'name': spec.scaleTargetRef.name, 'pods': 0, 'object': sources.target.failed ? dyn({}) : data.target}]
+        : sources.workloads.state == 'off' ? []
+        : data.workloads.map(w, {'apiVersion': w.apiVersion, 'kind': w.kind, 'name': w.metadata.name, 'pods': 0, 'object': dyn(w)})
+        + (sources.others.state == 'ready' ? data.others : []).groupBy(p, controllerRef(p.metadata) == null ? '/' + p.metadata.name : controllerRef(p.metadata).kind + '/' + controllerRef(p.metadata).name)
+        .transformList(k, ps, cel.bind(of, controllerRef(ps[0].metadata), {'apiVersion': of == null ? 'v1' : of.apiVersion, 'kind': of == null ? 'Pod' : of.kind,
+        'name': of == null ? ps[0].metadata.name : of.name, 'pods': of == null ? 0 : size(ps), 'object': dyn(ps[0])}))
+      rowKey: row.kind + '/' + row.name
+      empty: >-
+        ${sources.workloads.state == 'off' ? 'It selects no pods' : sources.others.state == 'pending' ? 'Looking for the pods that it selects…'
+        : sources.workloads.complete && sources.others.complete ? 'No workload and no pod has the labels that it selects' : 'None found, but not all could be read'}
+      let:
+        status: "row.object == null ? {} : row.object.?status.orValue({})"
+        ready: "let.status.?readyReplicas.or(let.status.?numberReady).orValue(0)"
+        wanted: "row.kind == 'DaemonSet' ? let.status.?desiredNumberScheduled.orValue(0) : row.object.?spec.?replicas.orValue(1)"
+        state: >-
+          row.object == null ? 'Missing' : row.pods > 0 ? plural(row.pods, 'pod') : size(row.object) == 0 ? ''
+          : row.kind != 'Pod' ? string(let.ready) + '/' + string(let.wanted)
+          : row.object.metadata.?deletionTimestamp.hasValue() ? 'Terminating'
+          : let.status.?containerStatuses.orValue([]).map(c, c.?state.?waiting.?reason.orValue('')).filter(r, r != '')[?0].orValue(let.status.?phase.orValue(''))
+      columns:
+        - {label: Kind, value: {text: row.kind}}
+        - {label: Name, value: {ref: "{'apiVersion': row.apiVersion, 'kind': row.kind, 'namespace': metadata.namespace, 'name': row.name, 'text': row.name}"}}
+        - label: State
+          value:
+            badge: let.state
+            tone: "row.pods > 0 ? 'neutral' : row.kind == 'Pod' || row.object == null ? toneOf(let.state) : health(let.status) != null ? toneOf(health(let.status)) : let.ready < let.wanted ? 'warn' : 'ok'"
+  # What it owns, of the kinds that own something.
+  - when: "!(self.kind in ['Pod', 'HorizontalPodAutoscaler', 'PodDisruptionBudget'])"
+    related: {for: self}

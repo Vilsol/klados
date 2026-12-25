@@ -1,0 +1,190 @@
+apiVersion: v1
+kind: Service
+metadata: {name: web, namespace: shop, uid: s1}
+spec: {type: LoadBalancer, selector: {app: web, tier: front}, ports: [{port: 80, targetPort: http, nodePort: 30080}, {port: 53, protocol: UDP}]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: web-old, namespace: shop, uid: s2}
+spec: {type: ClusterIP, selector: {app: web, version: v1}, ports: [{port: 80}]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: web-of-another-namespace, namespace: other, uid: s3}
+spec: {type: ClusterIP, selector: {app: web}, ports: [{port: 80}]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: without-selector, namespace: shop, uid: s4}
+spec: {type: ClusterIP, ports: [{port: 80}]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: empty-selector, namespace: shop, uid: s5}
+spec: {type: ClusterIP, selector: {}, ports: [{port: 80}]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: external, namespace: shop, uid: s6}
+spec: {type: ExternalName, externalName: shop.example.org, selector: {app: web}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: db-0, namespace: shop, uid: s7}
+spec: {type: ClusterIP, selector: {statefulset.kubernetes.io/pod-name: db-0}, ports: [{port: 5432}]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: db, namespace: shop, uid: s8}
+spec: {clusterIP: None, selector: {app: db}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: asleep, namespace: shop, uid: s9}
+spec: {type: ClusterIP, selector: {app: asleep}, ports: [{port: 80}]}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: web, namespace: shop, uid: h1}
+spec: {scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: web}, minReplicas: 2, maxReplicas: 10}
+status: {currentReplicas: 4, desiredReplicas: 4, conditions: [{type: AbleToScale, status: "True"}, {type: ScalingActive, status: "True", reason: ValidMetricFound}]}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: db, namespace: shop, uid: h2}
+spec: {scaleTargetRef: {kind: StatefulSet, name: db}, maxReplicas: 5}
+status: {currentReplicas: 1, desiredReplicas: 1, conditions: [{type: ScalingActive, status: "False", reason: FailedGetResourceMetric}]}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: of-a-rollout, namespace: shop, uid: h3}
+spec: {scaleTargetRef: {apiVersion: argoproj.io/v1alpha1, kind: Rollout, name: web}, maxReplicas: 5}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: of-another-group, namespace: shop, uid: h4}
+spec: {scaleTargetRef: {apiVersion: example.com/v1, kind: Deployment, name: web}, maxReplicas: 5}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: web, namespace: shop, uid: b1}
+spec: {minAvailable: 2, selector: {matchLabels: {app: web}, matchExpressions: [{key: tier, operator: In, values: [front, back]}]}}
+status: {currentHealthy: 3, desiredHealthy: 2, expectedPods: 4, disruptionsAllowed: 1}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: every-pod, namespace: shop, uid: b2}
+spec: {maxUnavailable: 0, selector: {}}
+status: {currentHealthy: 5, desiredHealthy: 7, expectedPods: 7, disruptionsAllowed: 0}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: no-pod, namespace: shop, uid: b3}
+spec: {maxUnavailable: 1}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: shop, uid: n1}
+spec: {podSelector: {}, policyTypes: [Ingress, Egress]}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: all-but-databases, namespace: shop, uid: n2}
+spec: {podSelector: {matchExpressions: [{key: app, operator: NotIn, values: [db]}]}, policyTypes: [Ingress]}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: databases, namespace: shop, uid: n3}
+spec: {podSelector: {matchLabels: {app: db}}, policyTypes: [Ingress]}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: shop, namespace: shop, uid: i1}
+spec:
+  rules:
+    - {host: shop.example.com, http: {paths: [{path: /, backend: {service: {name: web, port: {number: 80}}}}, {path: /old, backend: {service: {name: web-old, port: {number: 80}}}}]}}
+    - {host: admin.example.com, http: {paths: [{path: /, backend: {service: {name: admin, port: {number: 80}}}}]}}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: the-rest, namespace: shop, uid: i2}
+spec: {defaultBackend: {service: {name: web, port: {number: 80}}}}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: of-another-service, namespace: shop, uid: i3}
+spec: {rules: [{http: {paths: [{path: /, backend: {service: {name: admin, port: {number: 80}}}}, {path: /files, backend: {resource: {kind: Bucket, name: web}}}]}}]}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: www, namespace: shop, uid: r1}
+spec: {hostnames: [www.example.com, example.com], rules: [{backendRefs: [{name: web, port: 80}]}]}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: to-another-namespace, namespace: shop, uid: r2}
+spec: {rules: [{backendRefs: [{name: web, namespace: other, port: 80}]}, {}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web, namespace: shop, uid: d1}
+spec: {replicas: 4, selector: {matchLabels: {app: web}}, template: {metadata: {labels: {app: web, tier: front, version: v2}}, spec: {containers: [{name: app}]}}}
+status: {readyReplicas: 3, conditions: [{type: Available, status: "True"}, {type: Progressing, status: "True", reason: ReplicaSetUpdated}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: asleep, namespace: shop, uid: d2}
+spec: {replicas: 0, selector: {matchLabels: {app: asleep}}, template: {metadata: {labels: {app: asleep}}, spec: {containers: [{name: app}]}}}
+status: {}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: db, namespace: shop, uid: d3}
+spec: {replicas: 2, selector: {matchLabels: {app: db}}, template: {metadata: {labels: {app: db}}, spec: {containers: [{name: db}]}}}
+status: {readyReplicas: 1}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: {name: agent, namespace: shop, uid: d4}
+spec: {selector: {matchLabels: {app: agent}}, template: {metadata: {labels: {app: agent}}, spec: {containers: [{name: agent}]}}}
+status: {desiredNumberScheduled: 3, numberReady: 3}
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata: {name: web-7d9f6c, namespace: shop, uid: d5, ownerReferences: [{apiVersion: apps/v1, kind: Deployment, name: web, uid: d1, controller: true}]}
+spec: {replicas: 3, selector: {matchLabels: {app: web, pod-template-hash: 7d9f6c}}, template: {metadata: {labels: {app: web, tier: front, version: v2, pod-template-hash: 7d9f6c}}, spec: {containers: [{name: app}]}}}
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata: {name: lone, namespace: shop, uid: d6}
+spec: {selector: {matchLabels: {app: lone}}, template: {metadata: {labels: {app: lone}}, spec: {containers: [{name: app}]}}}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: web-7d9f6c-x2x9k, namespace: shop, uid: p1, labels: {app: web, tier: front, version: v2, pod-template-hash: 7d9f6c}, ownerReferences: [{apiVersion: apps/v1, kind: ReplicaSet, name: web-7d9f6c, uid: d5, controller: true}]}
+status: {phase: Running}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: web-5b8c44-q7r2p, namespace: shop, uid: p2, labels: {app: web, tier: front, version: v1, pod-template-hash: 5b8c44}, ownerReferences: [{apiVersion: apps/v1, kind: ReplicaSet, name: web-5b8c44, uid: d7, controller: true}]}
+status: {phase: Running}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: db-0, namespace: shop, uid: p3, labels: {app: db, role: primary, controller-revision-hash: db-1, statefulset.kubernetes.io/pod-name: db-0}, ownerReferences: [{apiVersion: apps/v1, kind: StatefulSet, name: db, uid: d3, controller: true}]}
+status: {phase: Running}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: db-1, namespace: shop, uid: p4, labels: {app: db, role: replica, controller-revision-hash: db-1, statefulset.kubernetes.io/pod-name: db-1}, ownerReferences: [{apiVersion: apps/v1, kind: StatefulSet, name: db, uid: d3, controller: true}]}
+status: {phase: Pending}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: toolbox, namespace: shop, uid: p5, labels: {run: toolbox}}
+status: {phase: Pending, containerStatuses: [{name: shell, state: {waiting: {reason: ImagePullBackOff}}}]}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: backup-29-abcde, namespace: shop, uid: p6, labels: {job-name: backup-29}, ownerReferences: [{apiVersion: batch/v1, kind: Job, name: backup-29, uid: j1, controller: true}]}
+status: {phase: Running}

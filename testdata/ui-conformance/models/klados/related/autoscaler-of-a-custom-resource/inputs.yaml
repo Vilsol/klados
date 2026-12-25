@@ -1,0 +1,4 @@
+object: klados/hpa.json
+host: {gvr: autoscaling.v2.horizontalpodautoscalers}
+patch: {spec: {scaleTargetRef: {apiVersion: argoproj.io/v1alpha1, kind: Rollout}}}
+objects: [klados/related.yaml]

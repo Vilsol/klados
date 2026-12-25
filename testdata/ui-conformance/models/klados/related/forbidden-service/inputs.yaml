@@ -1,0 +1,4 @@
+object: klados/service.json
+host: {gvr: core.v1.services}
+objects: [klados/related.yaml]
+denied: [networking.k8s.io.v1.ingresses, apps.v1.deployments, core.v1.pods]

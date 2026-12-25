@@ -8241,6 +8241,290 @@ detailTab "Pods"
 
 </details>
 
+### related
+
+[related.yaml](../../internal/plugin/ui/builtin/related.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/related/asleep">asleep</a></summary>
+
+```text
+detailTab "Related"
+  table "Services, scaling and policies": Kind | Name | State | Details
+    row: Service | asleep | ClusterIP | [80/TCP]
+    row: PodDisruptionBudget | every-pod | 5 of 7 healthy (error) | [0 disruptions allowed]
+    row: NetworkPolicy | default-deny | — | [restricts ingress] [restricts egress]
+    row: NetworkPolicy | all-but-databases | — | [restricts ingress]
+  related: of Deployment shop/asleep
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/related/autoscaler">autoscaler</a></summary>
+
+```text
+detailTab "Related"
+  table "Workloads": Kind | Name | State
+    row: Deployment | web | 3/4 (info)
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/related/autoscaler-of-a-custom-resource">autoscaler-of-a-custom-resource</a></summary>
+
+```text
+detailTab "Related"
+  table "Workloads": Kind | Name | State
+    row: Rollout | web {Kind Rollout is not served by this cluster} | —
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/related/autoscaler-of-nothing">autoscaler-of-nothing</a></summary>
+
+```text
+detailTab "Related"
+  table "Workloads": Kind | Name | State
+    row: Deployment | gone | Missing (error)
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/related/budget">budget</a></summary>
+
+```text
+detailTab "Related"
+  table "Workloads": Kind | Name | State
+    row: Deployment | web | 3/4 (info)
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/related/budget-of-every-pod">budget-of-every-pod</a></summary>
+
+```text
+detailTab "Related"
+  table "Workloads": Kind | Name | State
+    row: Deployment | web | 3/4 (info)
+    row: Deployment | asleep | 0/0 (ok)
+    row: StatefulSet | db | 1/2 (warn)
+    row: DaemonSet | agent | 3/3 (ok)
+    row: ReplicaSet | lone | 0/1 (warn)
+    row: Pod | toolbox | ImagePullBackOff (error)
+    row: Job | backup-29 | 1 pod
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/related/cronjob">cronjob</a></summary>
+
+```text
+detailTab "Related"
+  table "Services, scaling and policies": Kind | Name | State | Details
+    row: PodDisruptionBudget | every-pod | 5 of 7 healthy (error) | [0 disruptions allowed]
+    row: NetworkPolicy | default-deny | — | [restricts ingress] [restricts egress]
+    row: NetworkPolicy | all-but-databases | — | [restricts ingress]
+  related: of CronJob shop/backup
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/related/custom">custom</a></summary>
+
+```text
+detailTab "Related"
+  related: of Widget shop/gadget
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/related/deployment">deployment</a></summary>
+
+```text
+detailTab "Related"
+  table "Services, scaling and policies": Kind | Name | State | Details
+    row: Service | web | LoadBalancer | [80:30080/TCP] [53/UDP]
+    row: Service | web-old | ClusterIP | [80/TCP] [by a label that its template lacks]
+    row: Ingress | shop | — | [shop.example.com] [admin.example.com]
+    row: Ingress | the-rest | — | [any host]
+    row: HTTPRoute | www | — | [www.example.com] [example.com]
+    row: HorizontalPodAutoscaler | web | Active (ok) | [4 replicas] [2 to 10]
+    row: PodDisruptionBudget | web | 3 of 4 healthy (ok) | [1 disruption allowed]
+    row: PodDisruptionBudget | every-pod | 5 of 7 healthy (error) | [0 disruptions allowed]
+    row: NetworkPolicy | default-deny | — | [restricts ingress] [restricts egress]
+    row: NetworkPolicy | all-but-databases | — | [restricts ingress]
+  related: of Deployment shop/web
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/related/forbidden">forbidden</a></summary>
+
+```text
+detailTab "Related"
+  table "Services, scaling and policies": Kind | Name | State | Details
+    row: HorizontalPodAutoscaler | web | Active (ok) | [4 replicas] [2 to 10]
+    row: PodDisruptionBudget | web | 3 of 4 healthy (ok) | [1 disruption allowed]
+    row: PodDisruptionBudget | every-pod | 5 of 7 healthy (error) | [0 disruptions allowed]
+    row: NetworkPolicy | default-deny | — | [restricts ingress] [restricts egress]
+    row: NetworkPolicy | all-but-databases | — | [restricts ingress]
+  text: What selects some pods by a label that the template lacks may be missing.
+  related: of Deployment shop/web
+  note: pods are missing: Not permitted: list on core.v1.pods
+  note: services are missing: Not permitted: list on core.v1.services
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/related/forbidden-pod">forbidden-pod</a></summary>
+
+```text
+detailTab "Related"
+  table "Services, scaling and policies": Kind | Name | State | Details
+    row: NetworkPolicy | default-deny | — | [restricts ingress] [restricts egress]
+    row: NetworkPolicy | all-but-databases | — | [restricts ingress]
+  text: Its ReplicaSet cannot be read, so the autoscaler of its Deployment may be missing.
+  note: poddisruptionbudgets are missing: Not permitted: list on policy.v1.poddisruptionbudgets
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/related/forbidden-service">forbidden-service</a></summary>
+
+```text
+detailTab "Related"
+  table "Ingresses and routes": Kind | Name | State | Details
+    row: HTTPRoute | www | — | [www.example.com] [example.com]
+  table "Workloads": Kind | Name | State
+  empty: None found, but not all could be read
+  related: of Service shop/web
+  note: ingresses are missing: Not permitted: list on networking.k8s.io.v1.ingresses
+  note: deployments are missing: Not permitted: list on apps.v1.deployments
+  note: pods are missing: Not permitted: list on core.v1.pods
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/related/loading">loading</a></summary>
+
+```text
+detailTab "Related"
+  table: loading
+  related: of Deployment shop/web
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/related/nothing">nothing</a></summary>
+
+```text
+detailTab "Related"
+  table "Services, scaling and policies": Kind | Name | State | Details
+  empty: No Service, autoscaler, disruption budget or network policy is about it
+  related: of Deployment quiet/web
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/related/pod">pod</a></summary>
+
+```text
+detailTab "Related"
+  table "Services, scaling and policies": Kind | Name | State | Details
+    row: Service | web | LoadBalancer | [80:30080/TCP] [53/UDP]
+    row: Ingress | shop | — | [shop.example.com] [admin.example.com]
+    row: Ingress | the-rest | — | [any host]
+    row: HTTPRoute | www | — | [www.example.com] [example.com]
+    row: HorizontalPodAutoscaler | web | Active (ok) | [4 replicas] [2 to 10]
+    row: PodDisruptionBudget | web | 3 of 4 healthy (ok) | [1 disruption allowed]
+    row: PodDisruptionBudget | every-pod | 5 of 7 healthy (error) | [0 disruptions allowed]
+    row: NetworkPolicy | default-deny | — | [restricts ingress] [restricts egress]
+    row: NetworkPolicy | all-but-databases | — | [restricts ingress]
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/related/pod-bare">pod-bare</a></summary>
+
+```text
+detailTab "Related"
+  table "Services, scaling and policies": Kind | Name | State | Details
+    row: PodDisruptionBudget | every-pod | 5 of 7 healthy (error) | [0 disruptions allowed]
+    row: NetworkPolicy | default-deny | — | [restricts ingress] [restricts egress]
+    row: NetworkPolicy | all-but-databases | — | [restricts ingress]
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/related/service">service</a></summary>
+
+```text
+detailTab "Related"
+  table "Ingresses and routes": Kind | Name | State | Details
+    row: Ingress | shop | — | [shop.example.com] [admin.example.com]
+    row: Ingress | the-rest | — | [any host]
+    row: HTTPRoute | www | — | [www.example.com] [example.com]
+  table "Workloads": Kind | Name | State
+    row: Deployment | web | 3/4 (info)
+  related: of Service shop/web
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/related/service-no-selector">service-no-selector</a></summary>
+
+```text
+detailTab "Related"
+  table "Ingresses and routes": Kind | Name | State | Details
+  empty: No Ingress or HTTPRoute of this namespace leads to it
+  table "Workloads": Kind | Name | State
+  empty: It selects no pods
+  related: of Service shop/without-selector
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/related/service-of-one-pod">service-of-one-pod</a></summary>
+
+```text
+detailTab "Related"
+  table "Ingresses and routes": Kind | Name | State | Details
+  empty: No Ingress or HTTPRoute of this namespace leads to it
+  table "Workloads": Kind | Name | State
+    row: StatefulSet | db | 1 pod
+  related: of Service shop/db-primary
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/related/service-takes-nothing">service-takes-nothing</a></summary>
+
+```text
+detailTab "Related"
+  table "Ingresses and routes": Kind | Name | State | Details
+  empty: No Ingress or HTTPRoute of this namespace leads to it
+  table "Workloads": Kind | Name | State
+  empty: No workload and no pod has the labels that it selects
+  related: of Service shop/lost
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/related/statefulset">statefulset</a></summary>
+
+```text
+detailTab "Related"
+  table "Services, scaling and policies": Kind | Name | State | Details
+    row: Service | db-0 | ClusterIP | [5432/TCP] [by a label that its template lacks]
+    row: Service | db | ClusterIP | —
+    row: HorizontalPodAutoscaler | db | FailedGetResourceMetric (error) | [1 replica] [1 to 5]
+    row: PodDisruptionBudget | every-pod | 5 of 7 healthy (error) | [0 disruptions allowed]
+    row: NetworkPolicy | default-deny | — | [restricts ingress] [restricts egress]
+    row: NetworkPolicy | databases | — | [restricts ingress]
+  related: of StatefulSet shop/db
+```
+
+</details>
+
 ### resourcequota
 
 [resourcequota.yaml](../../internal/plugin/ui/builtin/resourcequota.yaml)

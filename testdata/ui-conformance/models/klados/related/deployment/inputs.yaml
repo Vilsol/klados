@@ -1,0 +1,8 @@
+# In a rollout: web-old takes the pods of the template before.
+object: klados/deployment.json
+host: {gvr: apps.v1.deployments}
+patch:
+  kind: Deployment
+  metadata: {name: web}
+  spec: {selector: {matchLabels: {app: web, tier: null}, matchExpressions: null}, template: {metadata: {labels: {app: web, tier: front, version: v2}}, spec: {containers: [{name: app}]}}}
+objects: [klados/related.yaml]

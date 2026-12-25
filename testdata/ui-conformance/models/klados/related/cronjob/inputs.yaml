@@ -1,0 +1,8 @@
+object: klados/deployment.json
+host: {gvr: batch.v1.cronjobs}
+patch:
+  apiVersion: batch/v1
+  kind: CronJob
+  metadata: {name: backup}
+  spec: {selector: null, jobTemplate: {spec: {template: {metadata: {labels: {app: backup}}, spec: {containers: [{name: app}]}}}}}
+objects: [klados/related.yaml]

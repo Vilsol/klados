@@ -1,0 +1,55 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "related",
+  "label": "Related",
+  "blocks": [
+    {
+      "t": "table",
+      "k": "0",
+      "source": "rows",
+      "title": "Services, scaling and policies",
+      "total": 0,
+      "columns": [
+        {
+          "id": "kind",
+          "label": "Kind",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "state",
+          "label": "State",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "details",
+          "label": "Details",
+          "align": "start",
+          "width": "l"
+        }
+      ],
+      "rows": [],
+      "search": false,
+      "select": "none",
+      "empty": "No Service, autoscaler, disruption budget or network policy is about it"
+    },
+    {
+      "t": "related",
+      "k": "3",
+      "for": {
+        "gvr": "apps.v1.deployments",
+        "kind": "Deployment",
+        "namespace": "quiet",
+        "name": "web"
+      }
+    }
+  ]
+}

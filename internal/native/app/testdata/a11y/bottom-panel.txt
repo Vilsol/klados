@@ -39,6 +39,7 @@ role-28 "What to show of the pod"
 tab "Overview" selected
 tab "Logs"
 tab "Terminal"
+tab "Related"
 tab "Events"
 tab "Metrics"
 tab "YAML"

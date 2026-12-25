@@ -1,0 +1,8 @@
+# Of a namespace where nothing is about it.
+object: klados/deployment.json
+host: {gvr: apps.v1.deployments}
+patch:
+  kind: Deployment
+  metadata: {name: web, namespace: quiet}
+  spec: {selector: {matchLabels: {app: web, tier: null}, matchExpressions: null}, template: {metadata: {labels: {app: web}}, spec: {containers: [{name: app}]}}}
+objects: [klados/related.yaml]

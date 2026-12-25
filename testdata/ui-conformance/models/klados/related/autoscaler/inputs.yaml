@@ -1,0 +1,3 @@
+object: klados/hpa.json
+host: {gvr: autoscaling.v2.horizontalpodautoscalers}
+objects: [klados/related.yaml]

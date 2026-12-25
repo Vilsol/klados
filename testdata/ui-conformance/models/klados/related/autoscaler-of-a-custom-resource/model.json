@@ -1,0 +1,70 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "related",
+  "label": "Related",
+  "blocks": [
+    {
+      "t": "table",
+      "k": "2",
+      "source": "rows",
+      "title": "Workloads",
+      "total": 1,
+      "columns": [
+        {
+          "id": "kind",
+          "label": "Kind",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "state",
+          "label": "State",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "Rollout/web",
+          "cells": [
+            {
+              "t": "text",
+              "text": "Rollout",
+              "sort": "Rollout"
+            },
+            {
+              "t": "ref",
+              "text": "web",
+              "ref": {
+                "group": "argoproj.io",
+                "kind": "Rollout",
+                "namespace": "shop",
+                "name": "web",
+                "text": "web",
+                "served": false
+              },
+              "tooltip": "Kind Rollout is not served by this cluster",
+              "sort": "web"
+            },
+            {
+              "t": "badge",
+              "state": "empty",
+              "tone": "warn",
+              "empty": "—"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "It selects no pods"
+    }
+  ]
+}
