@@ -28,12 +28,11 @@
   const HIGH_WATER = 512 * 1024
   const LOW_WATER = 128 * 1024
 
-  let { sessionID, streamingConfig, ondisconnect, useWebGL, onSetShortcutMode, fontSize = 13, onclear, inputBlocked = false }: {
+  let { sessionID, streamingConfig, ondisconnect, useWebGL, fontSize = 13, onclear, inputBlocked = false }: {
     sessionID: string
     streamingConfig: StreamingConfig
     ondisconnect?: (info: { code: number; reason: string; receivedData: boolean }) => void
     useWebGL?: boolean
-    onSetShortcutMode?: (mode: string) => void
     fontSize?: number
     onclear?: (fn: () => void) => void
     /** Keystrokes are dropped, not sent to the session. */
@@ -141,8 +140,6 @@
       return false
     })
 
-    term.textarea?.addEventListener('focus', () => onSetShortcutMode?.('terminal'))
-    term.textarea?.addEventListener('blur', () => onSetShortcutMode?.('normal'))
 
     try {
       term.loadAddon(new ClipboardAddon(undefined, programClipboard))

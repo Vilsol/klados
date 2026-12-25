@@ -4,7 +4,7 @@
     "enabled": false
   },
   "files": {
-    "includes": ["**", "!!dist", "!!bindings"]
+    "includes": ["**", "!!dist", "!!src/gen"]
   },
   "formatter": {
     "enabled": true,

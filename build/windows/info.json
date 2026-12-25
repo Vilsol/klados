@@ -6,7 +6,7 @@
 		"0000": {
 			"ProductVersion": "0.0.1",
 			"CompanyName": "Vilsol",
-			"FileDescription": "A kubernetes observability tool",
+			"FileDescription": "Kubernetes desktop client",
 			"LegalCopyright": "(c) 2026, Vilsol",
 			"ProductName": "klados",
 			"Comments": "This is a comment"
