@@ -299,16 +299,7 @@ func (b *Backend) WatchNamespaces(ctx context.Context, id cluster.ContextID, fn 
 		p := newPoker()
 		defer view.Subscribe(p.poke)()
 		p.poke()
-		follow(ctx, b, p, func() backend.Namespaces {
-			// The status first: a view that is live has all its rows.
-			out := backend.Namespaces{Status: view.Status()}
-			keys, _, _ := view.Keys(0, 0)
-			for _, k := range keys {
-				out.Names = append(out.Names, k.Name)
-			}
-			slices.Sort(out.Names)
-			return out
-		}, deepEqual, fn)
+		follow(ctx, b, p, func() backend.Namespaces { return backend.NamespacesOf(view) }, deepEqual, fn)
 	})
 }
 
@@ -321,13 +312,7 @@ func (b *Backend) WatchKinds(ctx context.Context, id cluster.ContextID, fn func(
 			}
 		})()
 		p.poke()
-		follow(ctx, b, p, func() []backend.Kind {
-			var out []backend.Kind
-			for _, r := range b.rt.Info.Resources(string(id)) {
-				out = append(out, backend.Kind{GVR: r.GVR, Kind: r.Kind, Namespaced: r.Namespaced, Unlisted: r.Unlisted})
-			}
-			return out
-		}, slices.Equal, fn)
+		follow(ctx, b, p, func() []backend.Kind { return backend.KindsOf(b.rt.Info.Resources(string(id))) }, slices.Equal, fn)
 	})
 }
 

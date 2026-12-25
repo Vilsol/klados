@@ -1,4 +1,4 @@
-package manifest
+package manifest_test
 
 import (
 	"net/http"
@@ -10,6 +10,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/services"
+	. "github.com/Vilsol/klados/internal/ui/manifest"
 )
 
 func configMap(name, data string) string {
@@ -114,7 +115,7 @@ func TestApply_ManyWithFieldsOfOthers(t *testing.T) {
 	testza.AssertLen(t, w.Sendable(), 0)
 	held, release := w.a.Hold(isDry)
 	w.Choose(LeaveFields, w.Asked()...)
-	for range atOnce {
+	for range AtOnce {
 		<-held
 	}
 	testza.AssertEqual(t, 6, w.Waits())
@@ -130,7 +131,7 @@ func TestApply_ManyWithFieldsOfOthers(t *testing.T) {
 	testza.AssertEqual(t, []string{"+mine: c"}, changes(w.Items[2]))
 	w.sent()
 	testza.AssertLen(t, w.a.Writes(), 5)
-	testza.AssertLen(t, fieldNames([]services.FieldConflict{{Field: "x", Manager: "a"}, {Field: "x", Manager: "b"}}), 1)
+	testza.AssertLen(t, FieldNames([]services.FieldConflict{{Field: "x", Manager: "a"}, {Field: "x", Manager: "b"}}), 1)
 }
 
 // What others change after the question is asked about again, and only that: what

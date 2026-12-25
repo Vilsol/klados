@@ -3331,13 +3331,20 @@ async function applyChecks(page, server) {
   };
   const map = (name, size) => `apiVersion: v1\nkind: ConfigMap\nmetadata: {name: ${name}, namespace: ns-000}\ndata: {size: "${size}", mine: "${size}"}\n`;
   const dialog = page.getByRole("dialog", {name: /^Apply Manifest/});
-  const question = page.getByRole("alertdialog", {name: "Take over fields that others manage?"});
-  const editor = dialog.locator(".cm-content");
+  const editor = dialog.locator(".cm-content").first();
+  const objects = dialog.getByRole("listbox", {name: "Objects"});
+  const button = (name) => dialog.getByRole("button", {name});
   const focused = (locator) => until("the focus", () => locator.evaluate((el) => el === document.activeElement || el.contains(document.activeElement)));
   const write = async (text) => {
     await editor.click();
     await page.keyboard.press("Control+a");
     await page.keyboard.insertText(text);
+  };
+  const said = async (...texts) => {
+    await until(texts.join(", "), async () => {
+      const all = await objects.getByRole("option").allInnerTexts();
+      return all.length === texts.length && texts.every((t, i) => all[i].replace(/\s+/g, " ").includes(t));
+    }).catch(async (e) => { throw new Error(`${e.message}: ${await objects.innerText()}`); });
   };
 
   const open = async () => {
@@ -3346,61 +3353,99 @@ async function applyChecks(page, server) {
     await dialog.waitFor();
   };
 
-  await check("Apply Manifest asks before it takes a field from another, by keyboard alone, and applies nothing when it is cancelled", async () => {
+  await check("Apply Manifest shows what would change before it sends anything, and goes back to the text, by keyboard alone", async () => {
     await theirs("shared-a");
     await open();
+    await dialog.getByText("Objects without a namespace go to").waitFor();
     await write(`${map("fresh-a", 1)}---\n${map("shared-a", 2)}`);
     await page.keyboard.press("Control+Enter");
-    await question.waitFor();
-    await question.getByRole("row", {name: 'data.size autoscaler "5" "2"'}).waitFor();
-    await focused(question.getByRole("button", {name: "Cancel"}));
+    await said("shared-a is left out, as it would change what others manage: autoscaler: data.size", "fresh-a would be created");
+    await dialog.getByRole("row", {name: 'data.size autoscaler "5" "2"'}).waitFor();
+    await focused(objects);
     await page.keyboard.press("Control+Enter");
-    await page.keyboard.press("Escape");
-    await question.waitFor({state: "detached"});
-    await dialog.getByText("Nothing was applied.").waitFor();
-    await focused(editor);
-    assert((await editor.innerText()).replaceAll("\u00a0", " ").trimEnd().endsWith('mine: "2"}'), `the text is another: ${await editor.innerText()}`);
+    await page.keyboard.press("ArrowDown");
+    await dialog.getByLabel("Changes of ConfigMap ns-000/fresh-a").getByText('mine: "1"').waitFor();
     assert((await get("fresh-a")).kind === "Status" && (await get("shared-a")).data.size === "5", "something was applied");
     const asked = page.waitForEvent("dialog");
     await page.evaluate(() => setTimeout(() => location.reload()));
     assert((await asked).type() === "beforeunload", "a reload loses the text without a question");
     await (await asked).dismiss();
-    assert((await editor.innerText()).includes("shared-a"), "the text is gone");
+    page.once("dialog", (d) => d.dismiss());
+    await page.keyboard.press("Escape");
+    await button("Back to the text").click();
+    await focused(editor);
+    assert((await editor.innerText()).replaceAll("\u00a0", " ").trimEnd().endsWith('mine: "2"}'), `the text is another: ${await editor.innerText()}`);
   });
 
-  await check("Apply Manifest leaves the fields of others out, or takes them over, as the user says", async () => {
-    const answer = async (name) => {
-      await page.keyboard.press("Control+Enter");
-      await question.getByRole("button", {name}).click();
-      await question.waitFor({state: "detached"});
-    };
-    await answer("Leave those fields out");
-    await dialog.getByText("1 created, 1 configured.").waitFor();
-    assert(isDeepStrictEqual((await get("shared-a")).data, {size: "5", mine: "2"}), JSON.stringify(await get("shared-a")));
-    await answer("Take them over");
-    await dialog.getByText("1 configured, 1 unchanged.").waitFor();
-    assert((await get("shared-a")).data.size === "2", "it was not taken over");
-    // Nothing is asked where nobody else manages it, and nothing is lost with the dialog.
-    await write(map("shared-a", 3));
+  await check("Apply Manifest leaves the fields of others out, or takes them over, as the user says, and sends what it showed", async () => {
     await page.keyboard.press("Control+Enter");
-    await dialog.getByText("1 configured.", {exact: true}).waitFor();
-    await focused(editor);
+    await button("Leave those fields out").click();
+    const diff = dialog.getByLabel("Changes of ConfigMap ns-000/shared-a");
+    await diff.getByText('+   mine: "2"').waitFor();
+    assert(!(await diff.innerText()).includes("+   size"), `it shows what is left out: ${await diff.innerText()}`);
+    await button("Apply 2 objects").click();
+    await said("fresh-a created", "shared-a changed, without 1 field of others");
+    assert(isDeepStrictEqual((await get("shared-a")).data, {size: "5", mine: "2"}), JSON.stringify(await get("shared-a")));
+    await button("Close").click();
+    await dialog.waitFor({state: "detached"});
+
+    await open();
+    await write(map("shared-a", 2));
+    await page.keyboard.press("Control+Enter");
+    await button("Take them over").click();
+    await diff.getByText('-   size: "5"').waitFor();
+    await button("Apply 1 object").click();
+    await said("shared-a changed, with 1 field taken over");
+    assert((await get("shared-a")).data.size === "2", "it was not taken over");
+    await focused(objects);
+    await page.keyboard.press("Escape"); // nothing is lost with it
+    await dialog.waitFor({state: "detached"});
+  });
+
+  await check("Apply Manifest takes lists apart, sends a namespace before what is in it, and has what failed on top", async () => {
+    await fetch(`${server.api}/api/v1/namespaces`, {method: "POST", body: JSON.stringify({apiVersion: "v1", kind: "Namespace", metadata: {name: "default"}})});
+    await open();
+    await write(`apiVersion: v1
+kind: List
+items:
+- {apiVersion: v1, kind: ConfigMap, metadata: {name: inside, namespace: e2e-made}}
+- {apiVersion: v1, kind: ConfigMap, metadata: {name: loose}}
+---
+{apiVersion: v1, kind: Nothing, metadata: {name: x}}
+---
+{apiVersion: v1, kind: Namespace, metadata: {name: e2e-made}}
+`);
+    await button("Check").click();
+    await said("Nothing x is left out: line 7: the cluster has no Nothing in v1", "Namespace e2e-made would be created", "ConfigMap e2e-made/inside not tried: its namespace is made with it", "ConfigMap default/loose would be created");
+    await dialog.getByText("1 object says no namespace, and goes to default.").waitFor();
+    await button("Apply 3 objects, 1 untried").click();
+    await said("Nothing x is left out", "Namespace e2e-made created", "ConfigMap e2e-made/inside created", "ConfigMap default/loose created");
+    const inside = await fetch(`${server.api}/api/v1/namespaces/e2e-made/configmaps/inside`);
+    assert(inside.ok, `inside: ${inside.status}`);
+    page.once("dialog", (d) => d.accept());
     await page.keyboard.press("Escape");
     await dialog.waitFor({state: "detached"});
-    assert((await get("shared-a")).data.size === "3", "it was not applied");
+
+    // One namespace is chosen: it is that one.
+    await page.getByLabel("All Namespaces").first().click();
+    await page.getByRole("option", {name: "ns-000", exact: true}).click();
+    await page.keyboard.press("Escape");
+    await open();
+    await dialog.getByText("Objects without a namespace go to ns-000.").waitFor();
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({state: "detached"});
   });
 
   await check("a read-only cluster says what a manifest would change, and applies nothing", async () => {
     await theirs("shared-b");
     await clusterRPC(page, "AppService/SetReadOnly", {enabled: true});
     await open();
-    await dialog.getByText("Read-only: nothing is applied").waitFor();
+    await dialog.getByText("Read-only: it can be checked, and nothing is applied").waitFor();
     await write(`${map("fresh-b", 1)}---\n${map("shared-b", 2)}`);
-    assert(await dialog.getByRole("button", {name: /^Apply/}).isDisabled(), "Apply is on");
-    await dialog.getByRole("button", {name: "Check"}).click();
-    await dialog.getByText("This is what would happen. Nothing was applied.").waitFor();
-    await dialog.getByText("would be created").waitFor();
-    await dialog.getByRole("row", {name: 'data.size autoscaler "5" "2"'}).waitFor();
+    await button("Check").click();
+    await said("shared-b is left out", "fresh-b would be created");
+    await dialog.getByText(/^Nothing can be sent: .* is read-only/).waitFor();
+    assert(await button("Apply 1 object").isDisabled(), "Apply is on");
     assert((await get("fresh-b")).kind === "Status" && (await get("shared-b")).data.size === "5", "something was applied");
     page.once("dialog", (d) => d.accept());
     await page.keyboard.press("Escape");
@@ -4235,8 +4280,8 @@ async function identityChecks(browser) {
       const before = await settled();
       rewriteTwin([SECOND]);
       await page.locator("[data-dialog-context-gone]").waitFor({timeout: 30_000});
-      const apply = page.getByRole("dialog").getByRole("button", {name: /^Apply/});
-      assert(await apply.isDisabled(), "Apply is still enabled");
+      const checks = page.getByRole("dialog").getByRole("button", {name: "Check"});
+      assert(await checks.isDisabled(), "Check is still enabled");
       // Nothing became the viewed cluster by itself, the other twin least of all:
       // asserted once the context store has finished the load that dropped
       // the twin, its tail (where a restore would happen) included, and the

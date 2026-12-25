@@ -1,6 +1,6 @@
 # Resource Creation & Template System
 
-> **Status: a design of April 2026, built, kept as a record.** Code: `internal/resource/template_registry.go`, `internal/resource/templates/`, `internal/services/manifest.go`, `CreateResourceDialog.svelte`, `ApplyManifestDialog.svelte`. Plugins can add a form to the create dialog, too (slot `createForm`, `docs/PLUGIN_UI.md`).
+> **Status: a design of April 2026, built, kept as a record.** Applying a manifest has been `internal/ui/manifest` since, for both frontends. Code: `internal/resource/template_registry.go`, `internal/resource/templates/`, `internal/services/manifest.go`, `CreateResourceDialog.svelte`, `ApplyManifestDialog.svelte`. Plugins can add a form to the create dialog, too (slot `createForm`, `docs/PLUGIN_UI.md`).
 
 ## Context
 Klados has a basic `CreateResourceDialog` with a hardcoded YAML skeleton and clipboard import. This work extends it into a full resource creation system with per-GVR templates (builtin curated, schema-generated fallback, plugin-contributed), and adds a separate "Apply Manifest" flow for multi-document YAML with server-side apply semantics.

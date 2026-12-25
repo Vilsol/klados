@@ -4,20 +4,26 @@
 // as it is typed: its syntax, and against the kinds, their schemas and the
 // namespaces of the cluster. Then the cluster is asked what each object would
 // change (a dry run, which changes nothing), the user is shown that and asked,
-// and the objects go out one after another, each at most once. What becomes of
-// fields that others manage is for the user to say, object by object (Choice).
+// and the objects go out one after another, each at most once: namespaces and
+// definitions of kinds before what needs them. What becomes of fields that others
+// manage is for the user to say, object by object (Choice).
+//
+// The web app has the same Drafts, over a websocket (internal/server/manifest.go).
 //
 // The text holds what the objects hold, the values of Secrets too. It is not
 // for logs, and is gone with the Draft.
 package manifest
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/resource"
@@ -69,11 +75,28 @@ const (
 	Unsent
 )
 
-// atOnce is how many objects are tried at a time.
-const atOnce = 4
+const (
+	// atOnce is how many objects are tried at a time.
+	atOnce = 4
+	// A new kind is served a moment after its definition was made.
+	kindWait, kindPoll = 30 * time.Second, 250 * time.Millisecond
+)
+
+// Backend is what a Draft needs of a backend.Backend.
+type Backend interface {
+	WatchKinds(ctx context.Context, id cluster.ContextID, fn func([]backend.Kind))
+	FindKinds(ctx context.Context, id cluster.ContextID, names []backend.KindName, fn func(map[backend.KindName]backend.Found, error))
+	WatchNamespaces(ctx context.Context, id cluster.ContextID, fn func(backend.Namespaces))
+	Templates(ctx context.Context, id cluster.ContextID, kind backend.Kind, fn func([]resource.Template, error))
+	Schema(ctx context.Context, id cluster.ContextID, kind backend.Kind, fn func(map[string]any, error))
+	Try(ctx context.Context, id cluster.ContextID, m backend.Manifest, fn func(backend.Trial, error))
+	Send(ctx context.Context, id cluster.ContextID, m backend.Manifest, ticket string, fn func(backend.Kept, error))
+}
 
 // Item is an object of the text.
 type Item struct {
+	// ID is its place in the order in which they are sent.
+	ID                         int
 	Kind, Namespace, Name, GVR string
 	// Line where it begins, from 1.
 	Line  int
@@ -90,6 +113,10 @@ type Item struct {
 
 	object map[string]any
 	doc    *yamledit.Doc
+	// filled: the text says no namespace, and it has that of the Options.
+	filled bool
+	// definition is the one of its kind, if the text brings that.
+	definition *Item
 	// sends is the object as the user has it now, and all with the Fields, of which
 	// whole is the Trial.
 	sends, all map[string]any
@@ -108,13 +135,26 @@ func (i *Item) Title() string {
 	return visible.Name(strings.TrimSpace(i.Kind + " " + name))
 }
 
+// LineOfTrouble is that of what is wrong with it, or else where it begins.
+func (i *Item) LineOfTrouble() int {
+	if at, is := errors.AsType[*yamledit.Error](i.Err); is && at.Line > 0 {
+		return at.Line
+	}
+	if refused, is := errors.AsType[*yamledit.Refused](i.Err); is && len(refused.At) > 0 {
+		return refused.At[0].Line
+	}
+	return i.Line
+}
+
 // Options of a Draft.
 type Options struct {
-	Backend backend.Backend
+	Backend Backend
 	Post    backend.Post
 	// Window is the ctx of the window: what was sent goes on without the Draft.
 	Window  context.Context
 	Context cluster.ContextID
+	// Cluster is what the user calls it.
+	Cluster string
 	// Namespace is that of the objects that say none.
 	Namespace string
 	// Create objects of Kind, from a template. Otherwise objects are applied.
@@ -134,7 +174,9 @@ type Options struct {
 type Draft struct {
 	Session *editor.Session
 	Stage   Stage
-	Items   []*Item
+	// Items are in the order in which they are sent, but for those that need a look:
+	// they come first while the user is asked, and when it is done.
+	Items []*Item
 	// Trouble is why what was asked for last, a check say, did not come to its end,
 	// "" if it did.
 	Trouble string
@@ -147,7 +189,8 @@ type Draft struct {
 	ctx    context.Context
 	known  atomic.Pointer[known]
 	wanted map[string]bool // the schemas that were asked for
-	given  string          // the text as it was before the user typed
+	asked  map[backend.KindName]bool
+	given  string // the text as it was before the user typed
 	trial  context.Context
 	end    context.CancelFunc // of trial
 	// waits: a check begins once it is known what the cluster serves.
@@ -157,12 +200,12 @@ type Draft struct {
 
 // Open begins one, until ctx ends.
 func Open(ctx context.Context, opt Options) *Draft {
-	d := &Draft{Session: editor.NewSession(""), ctx: ctx, opt: opt, wanted: map[string]bool{}}
+	d := &Draft{Session: editor.NewSession(""), ctx: ctx, opt: opt, wanted: map[string]bool{}, asked: map[backend.KindName]bool{}}
 	d.known.Store(&known{namespace: opt.Namespace, create: opt.Create})
 	d.Session.SetLinter(d.lint)
 	b := opt.Backend
 	b.WatchKinds(ctx, opt.Context, func(kinds []backend.Kind) {
-		d.learn(func(k *known) { k.kinds = byName(kinds) })
+		d.learn(func(k *known) { k.kinds, k.found = byName(kinds), nil })
 	})
 	b.WatchNamespaces(ctx, opt.Context, func(ns backend.Namespaces) {
 		d.learn(func(k *known) { k.namespaces = namesIn(ns) })
@@ -188,11 +231,52 @@ func (d *Draft) learn(what func(*known)) {
 	k := *d.known.Load()
 	what(&k)
 	d.known.Store(&k)
-	if d.waits && k.kinds != nil {
-		d.begin()
-	}
+	d.begin()
 	d.opt.Recheck()
 	d.opt.Changed()
+}
+
+// find asks the cluster about kinds.
+func (d *Draft) find(names []backend.KindName) {
+	k := d.known.Load()
+	names = slices.DeleteFunc(names, func(name backend.KindName) bool {
+		_, is := k.kind(name)
+		return is || d.asked[name]
+	})
+	if len(names) == 0 {
+		if len(d.asked) == 0 {
+			d.begin()
+		}
+		return
+	}
+	for _, name := range names {
+		d.asked[name] = true
+	}
+	d.opt.Backend.FindKinds(d.ctx, d.opt.Context, names, func(found map[backend.KindName]backend.Found, err error) {
+		for _, name := range names {
+			delete(d.asked, name)
+		}
+		if err != nil {
+			d.unanswered(err)
+			return
+		}
+		d.learn(func(k *known) {
+			k.found = maps.Clone(k.found)
+			if k.found == nil {
+				k.found = map[backend.KindName]backend.Found{}
+			}
+			maps.Copy(k.found, found)
+		})
+	})
+}
+
+// unanswered ends a check that waits for what the cluster did not say.
+func (d *Draft) unanswered(err error) {
+	if d.waits {
+		d.Back()
+		d.Trouble = "The cluster could not be asked: " + cluster.Cause(err)
+		d.opt.Changed()
+	}
 }
 
 // Create reports whether objects are created, and not applied.
@@ -247,17 +331,30 @@ func (d *Draft) Check() {
 	}
 	d.Stage, d.Items, d.Trouble, d.Session.Refused = Trying, nil, "", nil
 	d.trial, d.end = context.WithCancel(d.ctx)
-	if d.waits = d.known.Load().kinds == nil; !d.waits {
-		d.begin()
+	d.waits = true
+	if d.known.Load().kinds == nil { // which may take a moment, or never come
+		namespace := backend.KindName{APIVersion: "v1", Kind: "Namespace"}
+		d.opt.Backend.FindKinds(d.trial, d.opt.Context, []backend.KindName{namespace}, func(found map[backend.KindName]backend.Found, err error) {
+			if err = cmp.Or(err, found[namespace].Err); err != nil {
+				d.unanswered(err)
+			}
+		})
 	}
+	d.begin()
 	d.opt.Changed()
 }
 
+// begin goes on with a check that waits, if it is known what the cluster serves.
 func (d *Draft) begin() {
+	ctx, k := d.trial, d.known.Load()
+	if !d.waits || k.kinds == nil {
+		return
+	}
 	d.waits = false
-	ctx, text, k := d.trial, d.text(), d.known.Load()
+	text := d.text()
 	go func() {
 		docs, err := yamledit.ParseAll(text)
+		unasked := k.unasked(docs)
 		items, _ := k.items(docs)
 		for _, item := range items {
 			if item.Trial.Untried != "" {
@@ -266,7 +363,12 @@ func (d *Draft) begin() {
 			}
 		}
 		d.opt.Post(func() {
-			if ctx.Err() == nil {
+			switch {
+			case ctx.Err() != nil:
+			case err == nil && len(unasked) > 0:
+				d.waits = true
+				d.find(unasked)
+			default:
 				d.read(items, err)
 			}
 		})
@@ -300,7 +402,23 @@ func (d *Draft) try() {
 	}
 	if d.Stage == Trying && d.Waits() == 0 {
 		d.Stage = Asking
+		d.arrange((*Item).trouble)
 	}
+}
+
+// arrange sorts the Items by a rank, and by their turn.
+func (d *Draft) arrange(rank func(*Item) int) {
+	slices.SortFunc(d.Items, func(a, b *Item) int { return cmp.Or(rank(a)-rank(b), a.ID-b.ID) })
+}
+
+func (i *Item) trouble() int {
+	switch {
+	case i.State == Barred, i.State == Failed, i.State == Unsure:
+		return 0
+	case i.State == Unsent, i.LeftOut():
+		return 1
+	}
+	return 2
 }
 
 func down(err error) bool {
@@ -357,12 +475,12 @@ func (d *Draft) Locked() string { return d.opt.Locked() }
 
 // Send sends them, one after another.
 func (d *Draft) Send() {
-	items := d.Sendable()
-	if d.Stage != Asking || len(items) == 0 || d.Waits() > 0 || d.Locked() != "" {
+	if d.Stage != Asking || len(d.Sendable()) == 0 || d.Waits() > 0 || d.Locked() != "" {
 		return
 	}
 	d.Stage, d.stopped = Sending, false
-	d.send(items)
+	d.arrange(func(*Item) int { return 0 })
+	d.send(d.Sendable())
 	d.opt.Changed()
 }
 
@@ -374,13 +492,24 @@ func (d *Draft) send(items []*Item) {
 		for _, item := range items {
 			item.State = Unsent
 		}
-		if d.Stage = Done; !d.stopped {
+		d.Stage = Done
+		d.arrange((*Item).trouble)
+		if !d.stopped {
 			d.askAgain()
 		}
 		return
 	}
 	item := items[0]
 	item.State = Underway
+	if of := item.definition; of != nil {
+		if of.State != Created && of.State != Changed && of.State != Same {
+			item.State, item.Err = Unsent, errors.New("the definition of its kind was not applied")
+			d.send(items[1:])
+			return
+		}
+		d.await(items, time.Now().Add(kindWait))
+		return
+	}
 	d.opt.Backend.Send(d.opt.Window, d.opt.Context, item.manifest(d.opt.Create), item.Trial.Ticket, func(k backend.Kept, err error) {
 		_, unsure := errors.AsType[*cluster.UncertainWriteError](err)
 		others, asks := errors.AsType[*services.OthersError](err)
@@ -405,11 +534,36 @@ func (d *Draft) send(items []*Item) {
 		} else {
 			item.Name = k.Name // the cluster may have made one up
 		}
-		d.send(items[1:])
-		if d.Complete() && d.opt.Made != nil {
-			d.opt.Made(d.Items)
+		d.goOn(items[1:])
+	})
+}
+
+func (d *Draft) goOn(items []*Item) {
+	d.send(items)
+	if d.Complete() && d.opt.Made != nil {
+		d.opt.Made(d.Items)
+	}
+	d.opt.Changed()
+}
+
+// await sends the items once the kind of the first one, whose definition was sent, is
+// served.
+func (d *Draft) await(items []*Item, until time.Time) {
+	item, name := items[0], nameOf(items[0].object)
+	d.opt.Backend.FindKinds(d.opt.Window, d.opt.Context, []backend.KindName{name}, func(found map[backend.KindName]backend.Found, err error) {
+		switch {
+		case found[name].GVR != "" || d.stopped:
+			item.definition = nil
+			d.goOn(items)
+		case down(err):
+			item.Err, d.stopped = err, true
+			d.goOn(items)
+		case time.Now().After(until):
+			item.State, item.Err = Unsent, errors.New("the cluster does not serve its kind yet, whose definition was applied")
+			d.goOn(items[1:])
+		default:
+			time.AfterFunc(kindPoll, func() { d.opt.Post(func() { d.await(items, until) }) })
 		}
-		d.opt.Changed()
 	})
 }
 
@@ -510,15 +664,15 @@ func (d *Draft) Help() editor.Completer {
 // schemaOf is the schema of a kind, nil until it is there.
 func (d *Draft) schemaOf(apiVersion, kind string) *schema.Schema {
 	k := d.known.Load()
-	of, ok := k.kinds[named{apiVersion, kind}]
-	if !ok {
+	of, _ := k.kind(backend.KindName{APIVersion: apiVersion, Kind: kind})
+	if of.GVR == "" {
 		return nil
 	}
 	if s := k.schemas[of.GVR]; s != nil || d.wanted[of.GVR] {
 		return s
 	}
 	d.wanted[of.GVR] = true
-	d.opt.Backend.Schema(d.ctx, d.opt.Context, of, func(got map[string]any, err error) {
+	d.opt.Backend.Schema(d.ctx, d.opt.Context, of.Kind, func(got map[string]any, err error) {
 		if err != nil {
 			delete(d.wanted, of.GVR) // for whoever needs it next
 		} else if s := schema.OfKind(got); s != nil {

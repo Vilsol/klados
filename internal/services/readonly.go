@@ -37,7 +37,7 @@ import (
 //   - the steps of a Helm action that was let through (wholeAction): stopped
 //     between two, it would leave the release half changed.
 //
-// ResourceService.TryApply, TryManifest and TryCreate only try a write out (cluster.DryRuns),
+// ResourceService.TryApply and TryCreate only try a write out (cluster.DryRuns),
 // so they are reads, and a read-only cluster answers them. None is sent to an API
 // server that may not know dry runs (canTry).
 //

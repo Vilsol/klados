@@ -5,17 +5,6 @@
 import { resource, fromJsonBytes, toJsonBytes } from "$lib/transport/clients";
 import { CACHED_SAVE_REFUSED, fromCache } from "$lib/realtime/cache-marks";
 
-// answers are what the user said of the objects that change fields of others
-// (ManifestAnswer in resource.proto).
-export function ApplyManifest(contextName, yamlContent, answers = []) {
-    return resource.applyManifest({ context: contextName, yamlContent, answers }).then((r) => fromJsonBytes(r.resultJson));
-}
-
-// What ApplyManifest would do, which changes nothing.
-export function TryManifest(contextName, yamlContent) {
-    return resource.tryManifest({ context: contextName, yamlContent }).then((r) => fromJsonBytes(r.resultJson));
-}
-
 export function CreateResource(contextName, gvr, $namespace, obj) {
     return resource
         .createResource({ context: contextName, gvr, namespace: $namespace, objectJson: toJsonBytes(obj) })

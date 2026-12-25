@@ -147,8 +147,8 @@ Lists, the drawer, detail pages, the events page and plugin `ctx.k8s.watch` all 
 Both deployment shapes run this same stack: `klados serve` binds it publicly
 (Kubernetes/remote, port-forwarding disabled via GetCapabilities), the desktop
 shell (`cmd/desktop.go`, default build) runs it on loopback and points a Wails
-webview at it. Logs/exec ride plain WebSockets (`/ws/podlogs`,
-`/ws/exec/{id}`) because exec needs full duplex, which browser fetch cannot do.
+webview at it. Logs, exec and Apply ride plain WebSockets (`/ws/podlogs`,
+`/ws/exec/{id}`, `/ws/manifest`) because exec needs full duplex, which browser fetch cannot do.
 
 Desktop-only native features (file dialogs, pop-out OS windows) are provided
 by a `server.Desktop` interface the Wails shell implements; server mode passes
@@ -257,7 +257,7 @@ The YAML of an object is `internal/ui/yamlview` (reading, and in `edit.go` editi
 
 Charts are `internal/ui/chart` (gaps, scales, thinning, the time range and cursor that a page shares: `Span`) drawn by `internal/native/widgets/chart`; `internal/ui/usage` is what an object uses, read only while its Metrics tab or a `chart` block is on the screen.
 
-Applying a manifest and creating an object is `internal/ui/manifest` (the text, its checks, the trial by dry runs, what becomes of fields that others manage, the sending, each object once) drawn by `internal/native/app/draft.go` and `draftothers.go`. Its text is not logged and not kept.
+Applying a manifest and creating an object is `internal/ui/manifest` (the text, its checks, the trial by dry runs, what becomes of fields that others manage, the sending, each object once) drawn by `internal/native/app/draft.go` and `draftothers.go`, and by the web app's Apply dialog, which has it over a WebSocket (`internal/server/manifest.go`, `frontend/src/lib/manifest/draft.svelte.ts`): rules and words go into the package, and into neither frontend. Its text is not logged and not kept.
 
 Logs are `internal/ui/podlogs` (which containers are read, of one pod or of all that a workload or a selector finds, and going on behind the last line after whatever ended it; the web app's panels are the same `View`, whose lines go to the browser as its `Options.Log`) over `internal/ui/logview` (lines by time with where they are from, formats, search, selection), drawn by the widgets of the same names. The log of a page that is not on screen is not read (`Rest`); one in the bottom panel or a window of its own is. A tab of the bottom panel can be in a window of its own (`internal/native/app/windows.go`): all windows are drawn on one goroutine, so whatever invalidates the main window for something that several may show calls `App.redraw`.
 

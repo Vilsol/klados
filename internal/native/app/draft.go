@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -113,7 +112,7 @@ func (a *App) openDraft(w *gui.Window, create bool, kind backend.Kind) {
 		f.forms = a.createForms(kind.GVR)
 	}
 	f.m = manifest.Open(ctx, manifest.Options{
-		Backend: a.b, Post: func(fn func()) { w.QueueCommand(func(*gui.Window) { fn() }) }, Window: a.ctx, Context: id,
+		Backend: a.b, Post: func(fn func()) { w.QueueCommand(func(*gui.Window) { fn() }) }, Window: a.ctx, Context: id, Cluster: kc.DisplayName,
 		Namespace: a.namespaceNow(), Create: create, Kind: kind, Locked: func() string { return a.lockedFor(id) },
 		Changed: func() { f.changed(w) }, Recheck: func() {
 			if f.text != nil {
@@ -222,13 +221,11 @@ func (f *draft) changed(w *gui.Window) {
 		f.maker.write() // the template of the kind came after it
 	}
 	if f.m.Stage != f.stage {
-		if f.stage = f.m.Stage; f.stage != manifest.Sending {
-			f.at = 0
-			if asked := f.m.Asked(); f.stage == manifest.Asking && len(asked) > 0 {
-				f.at = slices.Index(f.m.Items, asked[0])
-				reveal(w, draftID+"rows", f.at)
-			}
+		f.stage, f.at = f.m.Stage, 0
+		if asked := f.m.Asked(); f.stage == manifest.Asking && len(asked) > 0 {
+			f.at = slices.Index(f.m.Items, asked[0])
 		}
+		reveal(w, draftID+"rows", f.at)
 		f.text.SetEditable(w, f.stage == manifest.Writing && !f.led())
 		if f.leaves == nil {
 			f.focus(w)
@@ -442,79 +439,34 @@ func (f *draft) writing(w *gui.Window, c *look.Colors, width float32) []gui.View
 	))
 }
 
-func (f *draft) verb() (verb, done string) {
-	if f.m.Create() {
-		return "Create", "Created"
-	}
-	return "Apply", "Applied"
-}
-
-func objects(n int) string {
-	if n == 1 {
-		return "1 object"
-	}
-	return fmt.Sprint(n, " objects")
-}
-
 // items are the objects with what would become of them, or did.
 func (f *draft) items(w *gui.Window, c *look.Colors, width, height float32) []gui.View {
 	m := f.m
-	verb, done := f.verb()
-	n := len(m.Sendable())
-	var title string
+	page := m.Page()
 	var buttons []look.Button
-	why := ""
 	back := look.Button{ID: draftID + "back", Label: "Back to the text", Do: func(*gui.Window) { m.Back() }}
 	switch m.Stage {
 	case manifest.Trying:
-		title = "Asking " + f.cluster + " what would change"
-		if len(m.Items) > 0 {
-			title += fmt.Sprintf(" (%d of %d)", m.Tried(), len(m.Items))
-		}
 		buttons = []look.Button{back}
 	case manifest.Asking:
-		title = verb + " " + objects(n) + " " + map[bool]string{true: "in", false: "to"}[m.Create()] + " " + f.cluster + "?"
-		label := verb
-		if n > 0 {
-			label += " " + objects(n)
-		}
-		untried := m.Untried()
-		if untried > 0 {
-			label += ", " + map[bool]string{true: "untried", false: fmt.Sprint(untried, " untried")}[untried == n]
-		}
-		do := look.Button{ID: draftID + "send", Label: label, On: true, Off: m.Locked(), Do: func(*gui.Window) { m.Send() }}
-		switch waits := m.Waits(); {
-		case n == 0 && len(m.Asked()) > 0:
-			title, do.Off = takeOver, "say first what becomes of the fields that others manage"
-		case n == 0:
-			title, do.Off = "None of it can be sent to "+f.cluster, "there is nothing that can be sent"
-		case waits > 0:
-			do.Off = "the cluster is still asked about " + objects(waits)
-		}
-		if locked := m.Locked(); locked != "" {
-			why = "Nothing can be sent: " + locked + "."
-		}
-		buttons = []look.Button{{ID: draftID + "cancel", Label: "Cancel", Do: f.escape}, back, do}
+		buttons = []look.Button{{ID: draftID + "cancel", Label: "Cancel", Do: f.escape}, back, {ID: draftID + "send", Label: page.Send, On: true, Off: page.Off, Do: func(*gui.Window) { m.Send() }}}
 	case manifest.Sending:
-		title = verb + " " + objects(len(m.Items)) + ": on the way"
 		buttons = []look.Button{{ID: draftID + "stop", Label: "Stop", Says: "Stop: send no more of them", Do: f.escape}}
 	case manifest.Done:
-		title = done + " in " + f.cluster
 		if !m.Complete() {
-			title = "Not all of it was done in " + f.cluster
 			buttons = append(buttons, back)
 		}
 		buttons = append(buttons, look.Button{ID: draftID + "close", Label: "Close", Do: f.escape})
 	}
 	content := []gui.View{gui.Row(gui.ContainerCfg{
 		ID: draftID + "title", Sizing: gui.FillFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive,
-		A11YCfg: gui.A11YCfg{A11YLabel: title}, Content: []gui.View{wrappedStrong(title, c.Fg, 15)},
-	}), wrapped(m.Summary(), c.Muted, 12)}
-	if m.Stage == manifest.Asking {
-		content = append(content, f.others(c)...)
-	}
-	if n := m.Untried(); n > 0 && m.Stage == manifest.Asking {
-		content = append(content, live(draftID+"untried", untriedNote(n), c.Tones[list.Warn].Text))
+		A11YCfg: gui.A11YCfg{A11YLabel: page.Title}, Content: []gui.View{wrappedStrong(page.Title, c.Fg, 15)},
+	}), wrapped(page.Summary, c.Muted, 12)}
+	content = append(content, f.others(c, page.Others)...)
+	for _, note := range [][2]string{{"untried", page.Untried}, {"filled", page.Filled}} {
+		if note[1] != "" {
+			content = append(content, live(draftID+note[0], note[1], c.Tones[list.Warn].Text))
+		}
 	}
 	if len(m.Items) > 0 {
 		f.at = min(f.at, len(m.Items)-1)
@@ -524,43 +476,7 @@ func (f *draft) items(w *gui.Window, c *look.Colors, width, height float32) []gu
 	} else {
 		content = append(content, look.Gap())
 	}
-	return append(content, f.buttons(c, why, buttons...))
-}
-
-func untriedNote(n int) string {
-	if n == 1 {
-		return "1 object was not tried, so nobody checked what it changes. It would be sent as it is shown."
-	}
-	return fmt.Sprint(n, " objects were not tried, so nobody checked what they change. They would be sent as they are shown.")
-}
-
-// sign tells the states apart without their colours.
-func sign(i *manifest.Item) (string, list.Tone) {
-	switch i.State {
-	case manifest.Ready:
-		switch {
-		case i.LeftOut():
-			return "!", list.Warn
-		case i.Trial.Untried != "":
-			return "?", list.Info
-		case !i.Trial.Exists:
-			return "+", list.OK
-		case i.Trial.Lines == nil:
-			return "=", list.Neutral
-		}
-		return "~", list.Info
-	case manifest.Created:
-		return "+", list.OK
-	case manifest.Changed:
-		return "~", list.OK
-	case manifest.Same:
-		return "=", list.Neutral
-	case manifest.Barred, manifest.Failed:
-		return "×", list.Bad
-	case manifest.Unsure, manifest.Unsent:
-		return "!", list.Warn
-	}
-	return "…", list.Neutral
+	return append(content, f.buttons(c, page.Why, buttons...))
 }
 
 func (f *draft) list(w *gui.Window, c *look.Colors, width, height float32) gui.View {
@@ -570,7 +486,7 @@ func (f *draft) list(w *gui.Window, c *look.Colors, width, height float32) gui.V
 		Sizing: gui.FillFixed, Height: height, Color: c.Bg, A11YCfg: gui.A11YCfg{A11YLabel: "Objects"}, ItemKey: strconv.Itoa,
 		ItemView: func(n int, _ float32) gui.View {
 			item := items[n]
-			mark, tone := sign(item)
+			mark, tone := item.Sign()
 			bg, state := c.Bg, gui.AccessStateNone
 			if n == f.at {
 				bg, state = c.SelectedIdle, gui.AccessStateSelected
@@ -617,29 +533,28 @@ func (f *draft) list(w *gui.Window, c *look.Colors, width, height float32) gui.V
 // what is the change of one object, or what there is to say in its place, below
 // what others manage of it.
 func (f *draft) what(w *gui.Window, c *look.Colors, i *manifest.Item, width, height float32) gui.View {
+	asks, changes, says := f.m.Detail(i)
 	var content []gui.View
-	if f.m.Stage == manifest.Asking && slices.Contains(f.m.Asked(), i) {
+	if asks {
 		content = f.asks(w, c, i, width, height)
 	}
-	untried := i.Trial.Untried != ""
 	switch {
-	case i.LeftOut() && content != nil: // which says it
-	case len(i.Trial.Lines) == 0, i.Err != nil, i.State == manifest.Waiting, i.LeftOut():
-		content = append(content, gui.Column(gui.ContainerCfg{ID: draftID + "says", Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PadAll(14), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Content: []gui.View{
-			live(draftID+"why", i.Title()+" "+i.Says(), c.Muted),
-		}}))
-	default:
-		if untried {
-			content = append(content, note(draftID+"why", i.Title()+" "+i.Says(), list.Info, c))
+	case changes != nil:
+		if says != "" {
+			content = append(content, note(draftID+"why", says, list.Info, c))
 		}
-		if lines := &i.Trial.Lines[0]; f.of != lines {
+		if lines := &changes[0]; f.of != lines {
 			label := "Changes of "
-			if untried {
+			if says != "" {
 				label = "What would be sent of "
 			}
-			f.of, f.diff = lines, text.NewDiff(i.Trial.Lines, text.Options{ID: draftID + "diff", Label: label + i.Title()})
+			f.of, f.diff = lines, text.NewDiff(changes, text.Options{ID: draftID + "diff", Label: label + i.Title()})
 		}
 		content = append(content, f.kept(1, gui.FillFill, look.Room(100), f.diff.View(w)))
+	case says != "":
+		content = append(content, gui.Column(gui.ContainerCfg{ID: draftID + "says", Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PadAll(14), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Content: []gui.View{
+			live(draftID+"why", says, c.Muted),
+		}}))
 	}
 	return gui.Column(gui.ContainerCfg{ID: draftID + "what-" + strconv.Itoa(i.Line), Scrollable: true, ScrollMode: gui.ScrollVerticalOnly, Sizing: gui.FillFill, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Content: content})
 }

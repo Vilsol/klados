@@ -5,8 +5,6 @@ import (
 	"cmp"
 	"context"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -15,7 +13,6 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/logs"
 	"github.com/Vilsol/klados/internal/realtime"
-	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/logview"
 	"github.com/Vilsol/klados/internal/ui/podlogs"
@@ -39,19 +36,12 @@ const (
 // which says in its first message what it has already. So a new connection goes on
 // where the last one broke.
 //
-// Every message with something new waits until the browser has taken the one before.
-// So the slower it is, the more each brings, and what it cannot take stays in the
-// cluster.
+// What a slow browser cannot take stays in the cluster.
 type logsPanel struct {
+	*panelLoop
 	view *podlogs.View
 	log  *sentLog
 	set  bool
-
-	mu   sync.Mutex
-	todo []func()
-	wake chan struct{}
-	// taken: the browser has taken the last message.
-	taken chan struct{}
 
 	sources map[int]podlogs.Held // as the browser knows them
 	state   *logsState           // nil before the first message
@@ -77,6 +67,11 @@ type logsRequest struct {
 	First   time.Time      `json:"first"`
 	Dropped bool           `json:"dropped"`
 	Held    []podlogs.Held `json:"held"`
+}
+
+// panelLogsMessage is of the types "older" and "retry".
+type panelLogsMessage struct {
+	All bool `json:"all"`
 }
 
 type logsFrame struct {
@@ -121,37 +116,23 @@ func (s *Server) servePodLogs(conn *websocket.Conn) {
 	ctx, end := context.WithCancel(s.closing)
 	defer end()
 	p := &logsPanel{
-		log:  &sentLog{keep: min(cmp.Or(req.Keep, logview.DefaultLimits.Lines), logview.DefaultLimits.Lines), count: req.Count, first: req.First, dropped: req.Dropped},
-		wake: make(chan struct{}, 1), taken: make(chan struct{}, 1), sources: map[int]podlogs.Held{},
+		panelLoop: newPanelLoop(), sources: map[int]podlogs.Held{},
+		log: &sentLog{keep: min(cmp.Or(req.Keep, logview.DefaultLimits.Lines), logview.DefaultLimits.Lines), count: req.Count, first: req.First, dropped: req.Dropped},
 	}
-	p.open(ctx, logsBackend{s: s, post: p.post}, req)
+	p.open(ctx, logsBackend{panelBackend{s: s, post: p.post}}, req)
 	go func() {
 		defer end()
-		for {
-			var msg struct {
-				Type string `json:"type"`
-				All  bool   `json:"all"`
-			}
-			if conn.ReadJSON(&msg) != nil {
-				return
-			}
+		p.hear(conn, func(msg panelMessage) {
 			switch msg.Type {
-			case "taken":
-				select {
-				case p.taken <- struct{}{}:
-				default:
-				}
 			case "older":
-				p.post(func() {
-					p.loads++
-					p.view.LoadOlder(msg.All)
-				})
+				p.loads++
+				p.view.LoadOlder(msg.All)
 			case "retry":
-				p.post(p.view.Retry)
+				p.view.Retry()
 			}
-		}
+		})
 	}()
-	p.run(ctx, conn.WriteJSON)
+	p.run(ctx, conn.WriteJSON, func() bool { return p.log.size > logsPending }, func() (any, bool) { return p.frame() })
 }
 
 func (p *logsPanel) open(ctx context.Context, b logsBackend, req logsRequest) {
@@ -181,51 +162,6 @@ func (p *logsPanel) open(ctx context.Context, b logsBackend, req logsRequest) {
 	}
 	p.set = p.view.Set()
 	p.post(func() {})
-}
-
-// post has fn run in run, after what was posted before. It never waits.
-func (p *logsPanel) post(fn func()) {
-	p.mu.Lock()
-	p.todo = append(p.todo, fn)
-	p.mu.Unlock()
-	select {
-	case p.wake <- struct{}{}:
-	default:
-	}
-}
-
-// run is the goroutine that the View belongs to.
-func (p *logsPanel) run(ctx context.Context, send func(any) error) {
-	waits := false
-	for {
-		wake := p.wake
-		if waits && p.log.size > logsPending {
-			wake = nil
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-p.taken:
-			waits = false
-		case <-wake:
-			p.mu.Lock()
-			todo := p.todo
-			p.todo = nil
-			p.mu.Unlock()
-			for _, fn := range todo {
-				fn()
-			}
-		}
-		if waits {
-			continue
-		}
-		if f, ok := p.frame(); ok {
-			if send(f) != nil {
-				return
-			}
-			waits = true
-		}
-	}
 }
 
 // frame is what the browser does not know yet.
@@ -342,48 +278,11 @@ func (l *sentLog) Bytes() int       { return 0 }
 func (l *sentLog) Full() bool       { return l.room() == 0 }
 func (l *sentLog) First() time.Time { return l.first }
 
-// logsBackend is the podlogs.Backend of a panel, over this process' services.
-type logsBackend struct {
-	s         *Server
-	post      func(fn func())
-	contextID string
-}
-
-func (b logsBackend) deliver(ctx context.Context, fn func()) {
-	b.post(func() {
-		if ctx.Err() == nil {
-			fn()
-		}
-	})
-}
-
-// follow runs fn now, and after each change that subscribe tells of, until ctx ends.
-func (b logsBackend) follow(ctx context.Context, subscribe func(fn func()) (cancel func()), fn func()) {
-	var posted atomic.Bool
-	tell := func() {
-		if !posted.Swap(true) {
-			b.deliver(ctx, func() {
-				posted.Store(false)
-				fn()
-			})
-		}
-	}
-	context.AfterFunc(ctx, subscribe(tell))
-	tell()
-}
+// logsBackend is the podlogs.Backend of a panel.
+type logsBackend struct{ panelBackend }
 
 func (b logsBackend) WatchContexts(ctx context.Context, fn func([]cluster.KubeContext)) {
-	b.follow(ctx, func(tell func()) func() {
-		var cancels []func()
-		for _, topic := range []string{"kubeconfigs:updated", "status:" + b.contextID + ":connection", "status:" + b.contextID + ":problem"} {
-			cancels = append(cancels, b.s.hub.On(topic, func([]byte) { tell() }))
-		}
-		return func() {
-			for _, cancel := range cancels {
-				cancel()
-			}
-		}
-	}, func() { fn(b.s.deps.Cluster.ListContexts()) })
+	b.follow(ctx, b.topics("kubeconfigs:updated", "status:"+b.contextID+":connection", "status:"+b.contextID+":problem"), func() { fn(b.s.deps.Cluster.ListContexts()) })
 }
 
 func (b logsBackend) WatchObject(ctx context.Context, ref realtime.ObjectRef, fn func(backend.Object)) {
@@ -448,11 +347,8 @@ func (b logsBackend) FollowLog(ctx context.Context, pod logs.Pod, opts logs.LogO
 }
 
 func askLogs[T any](ctx context.Context, b logsBackend, pod logs.Pod, read func(context.Context, logs.Pod) (T, error), then func(T, error)) {
-	go func() {
-		v, err := services.Ask(cluster.ReadsOnly(ctx), b.s.deps.App, cluster.Request{Context: pod.Context}, func(ctx context.Context, id string) (T, error) {
-			pod.Context = id
-			return read(ctx, pod)
-		})
-		b.deliver(ctx, func() { then(v, err) })
-	}()
+	askPanel(ctx, b.panelBackend, pod.Context, func(ctx context.Context, id string) (T, error) {
+		pod.Context = id
+		return read(ctx, pod)
+	}, then)
 }

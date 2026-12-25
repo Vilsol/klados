@@ -1450,7 +1450,9 @@ Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
   strict field validation for a create. What comes back is shown object by object,
   with a diff. One that the cluster refuses, or that has a problem, is left out and
   says why; the others can still go. An object in a namespace that the text itself
-  makes cannot be tried, and is sent after it.
+  makes cannot be tried, and is sent after it. So is one whose kind the text defines
+  (a CustomResourceDefinition), once the cluster serves that. What was refused, or
+  waits for an answer, is on top of the list; so is what failed when it is done.
 - **The question** names the cluster and the number of objects. No key but the button
   sends anything. Then they go out one after another, one request each
   (`PATCH` with the field manager `klados`, or `POST`), and say what became of them:
@@ -1464,8 +1466,9 @@ Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
   the cluster is asked once more, so the diff is always the one of what is sent.
   Only what was named is forced (`services.OthersError`, whose ticket stands for the
   fields, their managers and values): what others changed or took since is asked
-  about again once the rest was sent. The web app asks by the same rules and in the
-  same words (`ResourceService.ApplyManifest`), with one answer for all objects.
+  about again once the rest was sent.
+- **The web app** has the same Drafts and words since December 2026, over a
+  WebSocket (`internal/server/manifest.go`). It writes the text in its own editor.
 - **Read-only clusters** have all but the last step, which says why. The gate of the
   connection lets dry runs pass for that, if the call says that it is one
   (`cluster.DryRuns`) and the request has `dryRun=All`; the previews of plugins
