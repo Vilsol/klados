@@ -939,3 +939,23 @@ func TestHiddenPanelIsNotEvaluated(t *testing.T) {
 		}))
 	})
 }
+
+// What is counted is what the table lists, also for a selector that leaves something out.
+func TestSizesOfViewsWithoutALabel(t *testing.T) {
+	scene(t, map[string]string{"t": `views:
+  own: {gvr: apps.v1.deployments, labelSelector: "'tier notin (db),!old,app in (a,b)'"}
+blocks:
+  - text: "${views.own.count}"
+`}, func(t *testing.T, w *world) {
+		w.views.View("apps.v1.deployments").SetStatus(realtime.Status{State: realtime.StateLive})
+		w.put(pod("web"), "u1", nil)
+		w.open(tab("t", "web")).expect("live: 0")
+		queries := w.views.Queries()
+		testza.AssertLen(t, queries, 1)
+		testza.AssertEqual(t, []realtime.FilterTerm{
+			{Field: realtime.FilterLabel, Key: "app", Values: []string{"a", "b"}},
+			{Field: realtime.FilterLabel, Value: "old", Negated: true},
+			{Field: realtime.FilterLabel, Value: "tier=db", Negated: true},
+		}, queries[0].Filter.Terms)
+	})
+}
