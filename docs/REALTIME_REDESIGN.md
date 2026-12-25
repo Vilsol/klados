@@ -213,7 +213,17 @@ Of the 245 MB, cells are 60 MB (19 a pod, 32 bytes each), packed objects 50 MB, 
 
 **Not built**, because each changes more than the engine's inside. Only the first is measured, the other gains are estimates:
 
-- **Collect garbage earlier** (`debug.SetGCPercent(50)` at the start). One run: 532 MB instead of 749 MB for the page, 983 MB instead of 1,430 MB for two clusters, at the same CPU, since most of the heap now holds no pointers. It is a setting of the whole process, also of small clusters, plugins and the native client, which have to be measured first.
+- **Collect garbage earlier** (`debug.SetGCPercent(50)` at the start). Measured on 25 December 2026 with a process of its own for the fake cluster, pods of varied shape (up to 40 more variables, 12 more annotations and 4 more containers each), lists of pods, deployments, nodes and events, then 200 changes a second for 25 s, 2 cores of a busy machine:
+
+  | `GOGC` | 10,000 pods: memory at most; CPU to load; CPU of the changes | 100,000 pods: the same |
+  | --- | --- | --- |
+  | 100 (as it is) | 254 MB; 2.8 s; 7.5% of a core | 1,160 MB; 27 s; 7 to 9% |
+  | 75 | | 1,000 MB; 28 s; 10% |
+  | 50 | 194 MB; 3.2 s; 9% | 820 MB; 32 s; 9 to 10% |
+  | 25 | 169 MB; 4.8 s; 13% | 630 MB; 46 s; 13% |
+  | 100, with a limit of 400 MB | | 594 MB; 60 s; **145%** |
+
+  50 takes 30% of the memory away for 10 to 20% more CPU while a list loads. A memory limit is no way to do it: what is live at 100,000 pods is 430 MB, and with a limit below that the collector never rests. It stays at 100, since the gain is in large clusters only; who has one can set `GOGC=50` in the environment.
 - **Use the maps of a decoded object again.** They are 2.6 GB of the 4.5 GB allocated for the page; perhaps 2 to 3 s of its 15 s of CPU. It needs a new rule for Sinks, enrichers and plugins: nobody holds an object, or a part of it, once it is projected.
 - **Cells by column instead of by Record**, with a table of the texts of each column: perhaps 20 MB instead of 60 MB for 100,000 pods. It changes the Record, which everything reads.
 - **Keep Stores on disk** and show them, marked as old, while the list loads: a page in about a second for a cluster seen before. It writes what a cluster holds to the user's disk, and needs a state "from before" that no row may hide.
