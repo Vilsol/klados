@@ -186,7 +186,10 @@
       viewWidth && viewWidth - besides,
     ),
   );
-  const columns = $derived(fitted ? fitted.ids.map((id) => given.find((c) => c.id === id)).filter((c) => c !== undefined) : given);
+  let resizing = $state<{id: string; startX: number; startWidth: number; order: string[]} | null>(null);
+  // While an edge is dragged no column changes its place under the mouse.
+  const order = $derived(resizing?.order ?? fitted?.ids);
+  const columns = $derived(order ? order.map((id) => given.find((c) => c.id === id)).filter((c) => c !== undefined) : given);
 
   function measure() {
     if (!scrollEl) {
@@ -383,7 +386,6 @@
   const activeRendered = $derived(activeIndex >= drawn.first && activeIndex < drawn.first + drawn.count);
 
   // Header: same interactions as DataTable (sort, resize, drag to reorder, context menu).
-  let resizing = $state<{id: string; startX: number; startWidth: number} | null>(null);
   let headerCtxMenu = $state<{x: number; y: number; id: string; name: string} | null>(null);
 
   $effect(() => {
@@ -470,9 +472,10 @@
     const onDown = (e: MouseEvent) => {
       e.stopPropagation();
       e.preventDefault();
+      const order = columns.map((c) => c.id);
       snapAllColumnsToPixels();
       const width = node.parentElement?.getBoundingClientRect().width ?? current.width ?? 100;
-      resizing = {id: current.id, startX: e.clientX, startWidth: width};
+      resizing = {id: current.id, startX: e.clientX, startWidth: width, order};
       window.addEventListener("mousemove", onResizeMove);
       window.addEventListener("mouseup", onResizeUp, {once: true});
     };
