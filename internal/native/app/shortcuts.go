@@ -108,6 +108,9 @@ func (a *App) commandList() []command {
 		{id: "logs", group: inObject, title: "Show the logs of the pod, or what was there before", keys: "Alt+L", when: a.hasLogs, do: func(w *gui.Window) { a.showLogs(w, !a.logsShown()) }},
 		{id: "terminal", group: inObject, title: "Show the terminal of the pod", keys: "Alt+T", when: a.hasTerminal, do: a.showTerminal},
 		{id: "shells", group: inObject, title: "Go to an open shell", keys: "Alt+S", when: a.hasShells, do: a.openShells},
+		{id: "download-log", group: inObject, title: "Download the whole log", when: func() bool { return a.logHere() != nil && a.logHere().HasText() }, do: func(w *gui.Window) { a.saveLogs(w, a.logHere(), true) }},
+		{id: "download-shown-log", group: inObject, title: "Save the lines of the log that are shown", when: func() bool { return a.logHere() != nil && a.logHere().HasText() }, do: func(w *gui.Window) { a.saveLogs(w, a.logHere(), false) }},
+		{id: "stop-log-downloads", group: inObject, title: "Stop the downloads of logs", when: func() bool { return len(a.saves) > 0 }, do: a.stopSaves},
 
 		{id: "bottom-panel", group: inPanel, title: "Open or close the bottom panel", keys: "Ctrl+J", do: func(w *gui.Window) { a.openBottom(w, !a.bottom.Open()) }},
 		{id: "to-bottom", group: inPanel, title: "Move the logs or the terminal to the bottom panel", keys: "Alt+J", when: a.canGoToBottom, do: a.toBottom},
