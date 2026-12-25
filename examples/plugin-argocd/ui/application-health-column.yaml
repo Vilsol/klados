@@ -4,7 +4,7 @@ id: health
 label: Health
 gvr: argoproj.io.v1alpha1.applications
 order: 20
-width: s
+width: m
 value:
   badge: "status.?health.status.orValue('') == '' ? 'Unknown' : status.health.status"
   # Argo CD calls broken what other projects call degraded.
