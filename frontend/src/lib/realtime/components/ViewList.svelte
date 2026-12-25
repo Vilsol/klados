@@ -45,6 +45,7 @@
   import {renderer} from "$lib/plugins/panels/renderer.svelte";
   import type {TemplateEntry} from "$lib/plugins/template-entry";
   import type {Ref} from "$lib/plugins/ui/model";
+  import {fitColumns} from "../column-fit";
   import {takeSearch} from "../list-search";
   import type {RowPreview} from "../row-preview";
   import {facetSuggestions, filterColumns, filterTerms, type FilterTermInit, suggestionRequest} from "../search";
@@ -107,10 +108,10 @@
     "batch.v1.cronjobs",
   ]);
 
-  const store = untrack(() => new ViewStore({client, scheduler}));
   /** The kinds whose ports can be forwarded, as in the native client (internal/ui/shell/forwards.go). */
   const FORWARD_GVRS = new Set(["core.v1.pods", "core.v1.services", ...POD_OWNER_GVRS].filter((kind) => kind !== "batch.v1.cronjobs"));
 
+  const store = untrack(() => new ViewStore({client, scheduler}));
   const columns = new ViewColumns();
   const selection = new ViewSelection(store);
   export const view = {store, selection, columns};
@@ -131,8 +132,8 @@
   // Helm releases, which klados makes of Secrets, are changed on their page.
   const canMutate = $derived(clusterStore.canMutate() && !(registryLoaded() && descriptorRegistry.get(gvr).isVirtual));
   const isPod = $derived(gvr === "core.v1.pods");
-  const canViewLogs = $derived(isPod || POD_OWNER_GVRS.has(gvr));
   const canForward = $derived(capabilitiesStore.portForwarding && FORWARD_GVRS.has(gvr));
+  const canViewLogs = $derived(isPod || POD_OWNER_GVRS.has(gvr));
   const canOpenTerminal = $derived(isPod && canMutate);
   const status = $derived({...store.shownStatus, ...outage(clusterStore.connectionStatus[contextName], store.shownStatus.phase, "rows")});
   const details = $derived(store.details);
@@ -443,11 +444,11 @@
     });
   }
 
-  // One facet request in flight: the Session caps requests and has no cancel, so keystrokes
   function forwardPort({namespace, name}: Row) {
     portForwardDialogStore.target = {context: contextName, gvr, namespace, name, port: 0};
   }
 
+  // One facet request in flight: the Session caps requests and has no cancel, so keystrokes
   // that are superseded while one runs never go out.
   let facetSeq = 0;
   let facetInFlight: Promise<unknown> | undefined;
@@ -512,6 +513,7 @@
 <ViewTable
   {store}
   columns={columns.visible}
+  fit={(shown, room) => fitColumns(shown, columns.all.map((e) => e.col.id), room, namespaces.length === 1)}
   pinnedIds={columns.pinnedIds()}
   sort={columns.sort}
   compact={columns.compact}
@@ -755,11 +757,11 @@
     {#if canOpenTerminal}
       <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={fromMenu((row) => void openPanel(row, "terminal"))}>Open terminal</button>
     {/if}
-    <PluginMenuItems
-      {gvr}
     {#if canForward}
       <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={fromMenu((row) => forwardPort(row))}>Forward a port…</button>
     {/if}
+    <PluginMenuItems
+      {gvr}
       ref={{context: contextName, gvr, namespace: menuRow.namespace, name: menuRow.name, uid: menuRow.uid}}
       onclose={() => { ctxMenu = null }}
       fetchObject={() => fetchObject(menuRow)}

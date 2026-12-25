@@ -62,6 +62,7 @@
 
   let selected = $state.raw<Selection | null>(null);
   let drawerHost = $state<HTMLDivElement | undefined>();
+  let drawerWidth = $state(0);
   const pointing = new Pointing();
   const selectedDescriptor = $derived(selected && registryLoaded() ? descriptorRegistry.get(selected.gvr) : descriptor);
 
@@ -232,23 +233,26 @@
   {#if descriptor}<ColumnsOfPlugin {descriptor} />{/if}
   <div class="flex-1 overflow-hidden relative" bind:this={drawerHost} {@attach pointing.over}>
     {#if descriptor}
-      {#key `${ctxName}/${gvr}`}
-        <ViewList
-          {client}
-          contextName={ctxName}
-          {gvr}
-          namespaces={selectedNamespaces}
-          clusterScoped={descriptor.clusterScoped ?? false}
-          selectedUid={selected?.gvr === gvr ? (objectStore.uid || null) : null}
-          onselect={(_row, _fetchObject, preview) => choose(gvr, preview, "row")}
-          onopenowner={openOwnerDrawer}
-          onopenresource={openResourceDrawer}
-          {sparklineGvrs}
-          {sparklineData}
-          {sparklineColumns}
-          onSparklineToggle={(cols) => { sparklineColumns = cols; if (cols.length === 0) sparklineData = {} }}
-        />
-      {/key}
+      <!-- The list ends where the drawer begins, so that its columns can use what room there is. -->
+      <div class="h-full min-w-md" style:width={selected && drawerWidth ? `calc(100% - ${drawerWidth}px)` : undefined}>
+        {#key `${ctxName}/${gvr}`}
+          <ViewList
+            {client}
+            contextName={ctxName}
+            {gvr}
+            namespaces={selectedNamespaces}
+            clusterScoped={descriptor.clusterScoped ?? false}
+            selectedUid={selected?.gvr === gvr ? (objectStore.uid || null) : null}
+            onselect={(_row, _fetchObject, preview) => choose(gvr, preview, "row")}
+            onopenowner={openOwnerDrawer}
+            onopenresource={openResourceDrawer}
+            {sparklineGvrs}
+            {sparklineData}
+            {sparklineColumns}
+            onSparklineToggle={(cols) => { sparklineColumns = cols; if (cols.length === 0) sparklineData = {} }}
+          />
+        {/key}
+      </div>
 
       {#if selected && placeholder}
         <DetailDrawer
@@ -257,6 +261,7 @@
           gvr={selected.gvr}
           onclose={() => select(null)}
           onFetchResource={async () => shown ?? null}
+          onwidth={(px) => { drawerWidth = px }}
         >
           {#snippet children()}
             {#if selected && shown}

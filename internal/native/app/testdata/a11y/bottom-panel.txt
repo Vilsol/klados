@@ -13,10 +13,11 @@ button "Choose columns"
 grid "Pods" (30 items, Live)
 checkbox "Clear the selection" checked
 button "Name" (not sorted, pinned, column 1 of 8)
-button "Namespace" (not sorted, column 2 of 8)
+button "Status" (not sorted, column 2 of 8)
 button "Ready" (not sorted, column 3 of 8)
-item "pod-0000029" (Namespace ns-002, Ready 2/2, Containers app healthy, sidecar healthy, Status Running, Restarts 0, Controlled By ReplicaSet, in the selection)
-item "pod-0000028" (Namespace ns-001, Ready 2/2, Containers app healthy, sidecar healthy, Status Running, Restarts 0, Controlled By ReplicaSet, in the selection) selected
+button "Containers" (not sorted, column 4 of 8)
+item "pod-0000029" (Status Running, Ready 2/2, Containers app healthy, sidecar healthy, Restarts 0, Controlled By ReplicaSet, Namespace ns-002, in the selection)
+item "pod-0000028" (Status Running, Ready 2/2, Containers app healthy, sidecar healthy, Restarts 0, Controlled By ReplicaSet, Namespace ns-001, in the selection) selected
 scrollbar "Scroll up and down"
 scrollbar "Scroll sideways"
 splitter "Width of the object" (521 pixels. Left and Right change it, Home makes it as it was at first)

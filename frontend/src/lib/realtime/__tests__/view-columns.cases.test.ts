@@ -4,6 +4,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import type {GVRColumnPrefs} from "$api/github.com/Vilsol/klados/internal/config/models.js";
 import table from "../../../../../testdata/list-columns/cases.json" with {type: "json"};
+import fits from "../../../../../testdata/list-columns/fit.json" with {type: "json"};
 
 const saves: (GVRColumnPrefs | "reset")[] = [];
 let stored: GVRColumnPrefs | null = null;
@@ -19,6 +20,7 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () =
 import {slotRegistry} from "../../plugins/slots.svelte.js";
 import {type ColumnDef, descriptorRegistry} from "../../registry/index";
 import {preferencesStore} from "../../stores/preferences.svelte";
+import {fitColumns} from "../column-fit";
 import {ViewColumns} from "../view-columns.svelte";
 
 interface Case {
@@ -151,4 +153,32 @@ it("saves a width that was just set when another kind is opened", async () => {
   columns.resize(id, 321);
   await columns.load("core.v1.nodes");
   expect(saves).toMatchObject([{columns: {[id]: {width: 321}}}]);
+});
+
+interface FitCase {
+  name: string;
+  kind?: [string, number][];
+  shown?: string[];
+  pinned?: string[];
+  fixed?: string[];
+  room: number;
+  one?: boolean;
+  want: string[];
+  width: number;
+}
+
+describe("the columns in the room there is, the cases both clients have", () => {
+  it.each(fits.cases as unknown as FitCase[])("$name", (c) => {
+    const kind = c.kind ?? (fits.pods as [string, number][]);
+    const pinned = c.pinned ?? ["Name"];
+    const ids = c.shown ?? kind.map(([id]) => id);
+    const columns = [...ids.filter((id) => pinned.includes(id)), ...ids.filter((id) => !pinned.includes(id))].map((id) => ({
+      id,
+      width: kind.find(([k]) => k === id)?.[1] ?? 0,
+      pinned: pinned.includes(id),
+      fixed: c.fixed?.includes(id),
+    }));
+    const order = kind.map(([id]) => id);
+    expect(fitColumns(columns, order, c.room, c.one === true)).toEqual({ids: c.want, name: c.width});
+  });
 });

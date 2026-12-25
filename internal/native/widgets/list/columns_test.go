@@ -58,8 +58,8 @@ func TestScrollingSideways(t *testing.T) {
 // Held at the edge, a column scrolls the others until it is where it is to go.
 func TestAColumnIsCarriedToTheEnd(t *testing.T) {
 	r := narrow(t)
-	testza.AssertEqual(t, "Namespace", columnIDs(r.l)[1])
-	s, body := r.shape("list:col:Namespace"), r.shape("list:body-main")
+	carried := columnIDs(r.l)[1]
+	s, body := r.shape(r.l.titleID(carried)), r.shape("list:body-main")
 	mouse := func(kind gui.EventType, x float32) {
 		r.event(gui.Event{Type: kind, MouseButton: gui.MouseLeft, MouseX: x, MouseY: s.Y + 5})
 	}
@@ -73,7 +73,7 @@ func TestAColumnIsCarriedToTheEnd(t *testing.T) {
 		return r.l.T.Left() == float32(content-size) && line > 0
 	})
 	mouse(gui.EventMouseUp, body.X+body.Width-10)
-	testza.AssertEqual(t, "Namespace", columnIDs(r.l)[len(columnIDs(r.l))-1])
+	testza.AssertEqual(t, carried, columnIDs(r.l)[len(columnIDs(r.l))-1])
 	testza.AssertNil(t, r.l.moving)
 	draws := r.l.Draws
 	for range 5 {
