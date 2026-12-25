@@ -94,11 +94,10 @@ export default defineConfig({
   resolve: {
     alias: {
       $lib: path.resolve("./src/lib"),
-      // Connect-backed service facades + DTO models. Lives OUTSIDE
-      // frontend/bindings so `wails3 generate bindings` can never clobber it.
+      // Connect-backed service facades and the types of their JSON.
       $api: path.resolve("./src/api"),
-      // The Wails desktop bridge is gone; Events/Browser/System/Create are
-      // served by the Connect-backed shim for app code, models, and tests.
+      // The Wails desktop bridge is gone; Events/Browser/System are
+      // served by the Connect-backed shim for app code and tests.
       "@wailsio/runtime": path.resolve("./src/lib/transport/wails-runtime.ts"),
     },
   },

@@ -57,14 +57,11 @@ func (h *ResourceHandler) ListResourcesWithVersion(ctx context.Context, req *kla
 	if err != nil {
 		return nil, apiError(err)
 	}
-	items, err := json.Marshal(result.Items)
-	if err != nil {
+	out := &kladosv1.ListResourcesWithVersionResponse{ResourceVersion: result.ResourceVersion}
+	if out.ItemsJson, err = json.Marshal(result.Items); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
-	return &kladosv1.ListResourcesWithVersionResponse{
-		ItemsJson:       items,
-		ResourceVersion: result.ResourceVersion,
-	}, nil
+	return out, nil
 }
 
 func (h *ResourceHandler) GetResource(ctx context.Context, req *kladosv1.GetResourceRequest) (*kladosv1.JsonResponse, error) {
@@ -84,19 +81,6 @@ func (h *ResourceHandler) DeleteResource(ctx context.Context, req *kladosv1.Reso
 func (h *ResourceHandler) ForceDeleteResource(ctx context.Context, req *kladosv1.ResourceRefRequest) (*kladosv1.EmptyResponse, error) {
 	m := req
 	return apiEmpty(h.svc.For(ctx).ForceDeleteResource(m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetName()))
-}
-
-func (h *ResourceHandler) UpdateResource(ctx context.Context, req *kladosv1.MutateResourceRequest) (*kladosv1.JsonResponse, error) {
-	m := req
-	var obj map[string]any
-	if err := json.Unmarshal(m.GetObjectJson(), &obj); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
-	}
-	result, err := h.svc.For(ctx).UpdateResource(m.GetContext(), m.GetGvr(), m.GetNamespace(), obj)
-	if err != nil {
-		return nil, apiError(err)
-	}
-	return jsonResponse(result)
 }
 
 func (h *ResourceHandler) GetResourceRaw(ctx context.Context, req *kladosv1.GetResourceRequest) (*kladosv1.JsonResponse, error) {

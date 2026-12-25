@@ -32,8 +32,10 @@ checkbox "Indent guides" checked
 checkbox "Word wrap"
 button "Copy"
 button "Save the YAML in a file"
-textarea "YAML of Deployment app-0000000" (58 lines. Escape, then Tab, leaves the text) focused
+textarea "YAML of Deployment app-0000000" (Warning: unknown field "xapiVersion" in document. 58 lines. Escape, then Tab, leaves the text) focused
 scrollbar "Scroll up and down"
 scrollbar "Scroll sideways"
+text "Line 1: unknown field \"xapiVersion\" in document"
+button "Go to the next problem"
 text "Line 1, column 2"
 text "1:2"

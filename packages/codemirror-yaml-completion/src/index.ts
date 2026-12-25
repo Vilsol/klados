@@ -1,1 +1,0 @@
-export { yamlSchemaCompletion } from './completion'

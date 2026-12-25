@@ -254,3 +254,19 @@ func TestFakeObjects(t *testing.T) {
 	_, err = FakeObjects(t.Context(), "pods=100000")
 	testza.AssertContains(t, err.Error(), "at most 5000 objects")
 }
+
+// A code input is helped as in klados, without a cluster.
+func TestServer_Help(t *testing.T) {
+	dir := folder(t, map[string]string{"manifest.json": nodesManifest, "ui/nodes.yaml": nodesPage})
+	_, ask := serving(t, dir, twoNodes)
+	of := map[string]any{"type": "object", "properties": map[string]any{"size": map[string]any{"type": "integer", "description": "How large."}}}
+	for _, c := range []struct{ kind, text, rest, want string }{
+		{"complete", "si", "", `{"before":"si","offers":[{"label":"size","detail":"integer","doc":"How large.","insert":"size: "}]}`},
+		{"hover", "si", "ze: 1", `{"says":"size (integer)\nHow large."}`},
+		{"lint", "size: a", "", `{"marks":[{"line":1,"from":6,"to":7,"text":"size: expected integer, got string"}]}`},
+	} {
+		code, body := ask("/api/help", map[string]any{"type": c.kind, "text": c.text, "rest": c.rest, "schema": of})
+		testza.AssertEqual(t, http.StatusOK, code)
+		testza.AssertEqual(t, c.want, strings.TrimSpace(body))
+	}
+}

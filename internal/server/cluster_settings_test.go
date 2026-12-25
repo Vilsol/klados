@@ -26,8 +26,8 @@ func savePageDisplayName(t *testing.T, h *ConfigHandler, name string) {
 	testza.AssertNoError(t, err)
 }
 
-// A patch is checked like SetClusterPrefs checks a whole entry, and a refused
-// one changes nothing.
+// A patch is checked like the global settings are, and a refused one changes
+// nothing.
 func TestConfigHandler_UpdateClusterSettingsChecksPatch(t *testing.T) {
 	ctx := context.Background()
 	cfg := config.DefaultConfig()

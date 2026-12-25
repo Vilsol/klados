@@ -39,13 +39,11 @@ func TestWrites_OfClusterScopedKindsAreInNoNamespace(t *testing.T) {
 		dyn.ClearActions()
 		_, err = s.CreateResource("c", gvr, "default", obj())
 		testza.AssertNoError(t, err)
-		_, err = s.UpdateResource("c", gvr, "default", obj())
-		testza.AssertNoError(t, err)
 		_, err = s.UpdateResourceRaw("c", gvr, "default", obj())
 		testza.AssertNoError(t, err)
 		testza.AssertNoError(t, s.ForceDeleteResource("c", gvr, "default", "x"))
 		want := map[bool]string{true: "default", false: ""}[kind == "ConfigMap"]
-		testza.AssertLen(t, dyn.Actions(), 4)
+		testza.AssertLen(t, dyn.Actions(), 3)
 		for _, a := range dyn.Actions() {
 			testza.AssertEqual(t, want, a.GetNamespace(), a)
 		}

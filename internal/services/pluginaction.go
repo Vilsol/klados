@@ -1222,31 +1222,22 @@ func (s *PluginService) logAction(ctx context.Context, preview bool, req *Action
 		}
 	}
 	if c != nil {
-		r := RecentAction{
-			Time: began, Action: c.act.ID, Kind: c.act.Kind, Context: req.Context, Cluster: s.clusterName(req.Context), Changes: c.changes(),
-			Confirmed: req.Confirms != "", Undo: c.undoOf != nil, Status: res.Status, Refusal: res.Refusal,
-		}
-		args = append(args, "action", r.Action, "kind", r.Kind, "mutates", c.mutates)
+		args = append(args, "action", c.act.ID, "kind", c.act.Kind, "mutates", c.mutates)
 		if !preview {
-			args = append(args, "confirmed", r.Confirmed)
+			args = append(args, "confirmed", req.Confirms != "")
 		}
 		if t := c.act.Target; t != nil {
-			r.GVR = t.GVR
 			args = append(args, "gvr", t.GVR)
 			sent := !preview && c.mutates && res.Status != ActionRefused && res.Status != ActionConfirm
 			if c.targetUID != "" || c.act.OwnTarget() || sent {
-				r.Namespace, r.Name, r.UID = t.Namespace, t.Name, c.targetUID
 				args = append(args, "namespace", t.Namespace, "name", t.Name, "uid", c.targetUID)
 			}
 		}
-		if len(r.Changes) > 0 {
-			args = append(args, "changes", r.Changes)
+		if changes := c.changes(); len(changes) > 0 {
+			args = append(args, "changes", changes)
 		}
-		if r.Undo {
+		if c.undoOf != nil {
 			args = append(args, "undoes", req.Undoes)
-		}
-		if c.mutates && res.Status != ActionConfirm && res.Status != ActionRunning && !preview {
-			s.recent.add(req.Plugin, r)
 		}
 		if !c.effect.acts {
 			log = slox.Debug

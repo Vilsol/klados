@@ -1,4 +1,5 @@
 import type {Action, Input} from "../model";
+import type {YamlHelper} from "$lib/yaml/ask";
 import type {FormState} from "./form.svelte";
 
 /** A form's values for the host, by input id; null for an empty or unreadable number, quantity, duration, date, file or object. */
@@ -91,8 +92,8 @@ export interface FormSources {
   namespaces?: () => string[] | undefined;
   /** Opens a resourcePicker's view. The keys are refKey of the object. */
   objects?: (view: Record<string, unknown>) => PickSource;
-  /** The JSON Schema of a kind, for a code input whose schema is a GVR. */
-  schema?: (gvr: string) => Promise<Record<string, unknown> | undefined>;
+  /** The help with a code input whose schema is this one, or that of a GVR. */
+  help?: (schema: string | Record<string, unknown>) => YamlHelper;
 }
 
 /** What Form.svelte takes besides its block; Block.svelte passes them down. */

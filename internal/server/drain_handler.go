@@ -15,16 +15,6 @@ func NewDrainHandler(svc *services.DrainService) *DrainHandler {
 	return &DrainHandler{svc: svc}
 }
 
-func (h *DrainHandler) StartDrain(ctx context.Context, req *kladosv1.DrainNodeRequest) (*kladosv1.EmptyResponse, error) {
-	return emptyResponse(h.svc.StartDrain(req.GetContext(), req.GetNodeName()))
-}
-
-func (h *DrainHandler) IsActive(ctx context.Context, req *kladosv1.DrainNodeRequest) (*kladosv1.DrainIsActiveResponse, error) {
-	return &kladosv1.DrainIsActiveResponse{
-		Active: h.svc.IsActive(req.GetContext(), req.GetNodeName()),
-	}, nil
-}
-
 func (h *DrainHandler) ListActive(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.StringListResponse, error) {
 	return &kladosv1.StringListResponse{
 		Values: h.svc.ListActive(req.GetContext()),

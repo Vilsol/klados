@@ -1,0 +1,60 @@
+// Web-transport facade for klados.v1.AppService.
+
+import { app, fromJsonBytes } from "$lib/transport/clients";
+
+export function GetSession() {
+    return app.getSession({}).then((r) => fromJsonBytes(r.resultJson));
+}
+
+export function SaveUIState(sidebarCollapsed: boolean, terminalFontSize: number, sidebarWidth: number) {
+    return app.saveUIState({ sidebarCollapsed, terminalFontSize, sidebarWidth }).then(() => undefined);
+}
+
+export function LogFrontend(level: string, message: string, attrsJSON: string) {
+    return app.logFrontend({ level, message, attrsJson: attrsJSON }).then(() => undefined);
+}
+
+export function SetReadOnly(enabled: boolean) {
+    return app.setReadOnly({ enabled }).then(() => undefined);
+}
+
+export function SetLastActiveContext(name: string) {
+    return app.setLastActiveContext({ context: name }).then(() => undefined);
+}
+
+// Why the cluster does not let the user do each of actions to any of objects
+// ({namespace, name}), by action. What is not in it may be done, or is not known.
+export function GetRefusals(contextName: string, gvr: string, objects: {namespace: string; name: string}[], actions: string[], some = false) {
+    return app.getRefusals({ context: contextName, gvr, objects, actions, some }).then((r) => r.refusals);
+}
+
+export function GetCapabilities() {
+    return app.getCapabilities({});
+}
+
+// The streaming server is same-origin in the web build; port/token are
+// vestigial. Kept for call-site compatibility during the transition.
+export function GetStreamingConfig() {
+    return Promise.resolve({
+        port: Number(window.location.port) || (window.location.protocol === "https:" ? 443 : 80),
+        token: "",
+    });
+}
+
+// Native dialogs — desktop only (GetCapabilities().nativeDialogs); the
+// server rejects these with CodeUnimplemented.
+export function BrowseKubeconfigFile() {
+    return app.browseKubeconfigFile({}).then((r) => r.value);
+}
+
+export function BrowseManifestFile() {
+    return app.browseManifestFile({}).then((r) => r.value);
+}
+
+export function BrowsePluginFile() {
+    return app.browsePluginFile({}).then((r) => r.value);
+}
+
+export function ShowLogFile() {
+    return app.showLogFile({}).then(() => undefined);
+}

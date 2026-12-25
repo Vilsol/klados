@@ -183,11 +183,6 @@ func (c *ClusterService) GetActiveNamespace(contextName string) string {
 	return ns
 }
 
-func (c *ClusterService) GetStatus(contextName string) cluster.ConnectionStatus {
-	status, _ := c.manager().ConnectionState(contextName)
-	return status
-}
-
 func (c *ClusterService) CreateNamespace(contextName, name string) error {
 	return c.appService.Serve(c.ctx, cluster.Request{Context: contextName, Write: "creating a namespace"}, func(ctx context.Context, id string) error {
 		return c.manager().CreateNamespace(ctx, id, name)

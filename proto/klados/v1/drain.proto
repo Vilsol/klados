@@ -7,8 +7,6 @@ import "klados/v1/resource.proto";
 // DrainService mirrors internal/services.DrainService. StartDrain returns
 // immediately; drain:ended tells every window how a drain ended.
 service DrainService {
-  rpc StartDrain(DrainNodeRequest) returns (EmptyResponse);
-  rpc IsActive(DrainNodeRequest) returns (DrainIsActiveResponse);
   rpc ListActive(ContextRequest) returns (StringListResponse);
   rpc CordonNode(DrainNodeRequest) returns (EmptyResponse);
   rpc UncordonNode(DrainNodeRequest) returns (EmptyResponse);
@@ -17,8 +15,4 @@ service DrainService {
 message DrainNodeRequest {
   string context = 1;
   string node_name = 2;
-}
-
-message DrainIsActiveResponse {
-  bool active = 1;
 }

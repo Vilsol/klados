@@ -1489,9 +1489,9 @@ Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
   `SchemaService.GetSchema`, read once per kind; the YAML tab has them too. The
   links of what a hover says are below it, three at most, and open in the browser;
   the pointer can go there.
-- **Otherwise than in the web app:** the checks as one types (the web's editor knows the
-  schema only), and a new object begins in `default` where not one namespace is chosen
-  (there in the first one that is, or in the context's own).
+- The web app has the same checks, completion and hover, from here (`/ws/yaml`).
+- **Otherwise than in the web app:** a new object begins in `default` where not one
+  namespace is chosen (there in the first one that is, or in the context's own).
 - **Missing:** a kind whose CustomResourceDefinition is in the same
   text has to be applied after it; the discovery does not keep the verbs, so kinds
   that cannot be created are offered too.
@@ -2097,8 +2097,8 @@ display can show of N5.8.
   gives what the program writes on a goroutine of the shell, not on the UI
   goroutine: there it is parsed, and while that takes time the program waits. The
   fake cluster has an exec endpoint (`internal/fakecluster/podexec`): a small shell
-  (`help` says what it knows, `yes` floods), or a `Program` of a test, over SPDY as
-  the real one.
+  (`help` says what it knows, `yes` floods), or a `Program` of a test, over a
+  WebSocket and SPDY as the real one.
 - **The tab** (Alt+T): container, shell (bash, sh, zsh, as in the web app), and
   nothing connects until "Open bash in app". Several shells of one pod side by
   side. A shell belongs to the window, not to its tab: it runs on behind YAML, logs,

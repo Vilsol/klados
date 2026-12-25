@@ -103,7 +103,7 @@
                 pnpmDeps = fetchPnpmDeps {
                   inherit (finalAttrs) pname version src;
                   inherit pnpm;
-                  hash = "sha256-hAI0LdC71uoZZpT10ccdbVETmm/71Dk2+HyEdpabuqQ=";
+                  hash = "sha256-G9xbp7MKAwF+NSfjNomh8dJFAeE8aSAt5fKvuFQC5zQ=";
                   fetcherVersion = 3;
                 };
 

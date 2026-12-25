@@ -22,28 +22,29 @@ import (
 	"github.com/Vilsol/klados/internal/plugin/types"
 )
 
-// The kinds of a PluginQuestion.
+type QuestionKind string
+
 const (
 	// QuestionInstall: no plugin of the name is installed.
-	QuestionInstall = "install"
-	QuestionUpgrade = "upgrade"
+	QuestionInstall QuestionKind = "install"
+	QuestionUpgrade QuestionKind = "upgrade"
 	// QuestionDowngrade: it is older than the installed one, or klados cannot
 	// tell.
-	QuestionDowngrade = "downgrade"
+	QuestionDowngrade QuestionKind = "downgrade"
 	// QuestionReview: it is in the plugins folder already.
-	QuestionReview = "review"
+	QuestionReview QuestionKind = "review"
 )
 
 // PluginQuestion is what klados asks before a plugin may do what it asks for.
 // Name, DisplayName, Version and Description are the plugin's own words, on one
 // line and without what a user cannot see; the rest is klados'.
 type PluginQuestion struct {
-	ID          string `json:"id"`
-	Kind        string `json:"kind"`
-	Name        string `json:"name"`
-	DisplayName string `json:"displayName"`
-	Version     string `json:"version"`
-	Description string `json:"description,omitempty"`
+	ID          string       `json:"id"`
+	Kind        QuestionKind `json:"kind"`
+	Name        string       `json:"name"`
+	DisplayName string       `json:"displayName"`
+	Version     string       `json:"version"`
+	Description string       `json:"description,omitempty"`
 	// Source is where it comes from: a registry repository, or "a file".
 	Source string `json:"source,omitempty"`
 	// From is the version that is installed.

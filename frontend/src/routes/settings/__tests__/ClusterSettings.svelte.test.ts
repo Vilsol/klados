@@ -1,18 +1,6 @@
 import {describe, it, expect, vi, beforeEach, afterEach} from "vitest";
 import {render, screen, fireEvent, waitFor} from "@testing-library/svelte";
 
-vi.mock("codemirror-json-schema", () => ({
-  stateExtensions: () => [],
-  handleRefresh: () => [],
-}));
-vi.mock("codemirror-json-schema/yaml", () => ({
-  yamlSchemaLinter: () => [],
-  yamlSchemaHover: () => [],
-  yamlSchema: () => [],
-}));
-vi.mock("codemirror-yaml-completion", () => ({
-  yamlSchemaCompletion: () => [],
-}));
 
 let stored: Record<string, unknown> = {};
 const GetClusterPrefs = vi.fn(async () => JSON.parse(JSON.stringify(stored)));
@@ -87,6 +75,8 @@ async function renderLoaded() {
   return {...view, input};
 }
 
+const shown = {displayName: "prod", serverVersion: "", provider: ""};
+
 describe("ClusterSettings", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -124,7 +114,7 @@ describe("ClusterSettings", () => {
 
   it("names the cluster by its display name and shows its file's errors", async () => {
     vi.mocked(GetClusterInfo).mockResolvedValueOnce({
-      context: {id: "kprod", name: "prod", cluster: "c", user: "u", namespace: "default", status: 0, sourcePath: "/kube/a.yaml", isDefault: false},
+      context: {id: "kprod", name: "prod", cluster: "c", user: "u", namespace: "default", status: 0, sourcePath: "/kube/a.yaml", isDefault: false, ...shown},
       serverUrl: "https://prod.invalid",
       metricsServer: "unknown",
       prometheusUrl: "",
@@ -140,7 +130,7 @@ describe("ClusterSettings", () => {
 
   it("shows a twin only the errors of its own file", async () => {
     vi.mocked(GetClusterInfo).mockResolvedValueOnce({
-      context: {id: "kprod2", name: "prod", cluster: "c", user: "u", namespace: "default", status: 0, sourcePath: "/kube/b.yaml", isDefault: false},
+      context: {id: "kprod2", name: "prod", cluster: "c", user: "u", namespace: "default", status: 0, sourcePath: "/kube/b.yaml", isDefault: false, ...shown},
       serverUrl: "https://prod.invalid",
       metricsServer: "unknown",
       prometheusUrl: "",
@@ -172,7 +162,7 @@ describe("ClusterSettings", () => {
   it("shows a user taken from another kubeconfig file", async () => {
     vi.mocked(GetClusterInfo).mockResolvedValueOnce({
       context: {
-        name: "prod", cluster: "c", user: "u", namespace: "default", status: 0,
+        ...shown, id: "kprod", name: "prod", cluster: "c", user: "u", namespace: "default", status: 0,
         sourcePath: "/kube/contexts.yaml", isDefault: true, userSourcePath: "/kube/users.yaml",
       },
       serverUrl: "https://prod.invalid",

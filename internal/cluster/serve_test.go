@@ -516,3 +516,38 @@ func TestGate_AsksAgainBeforeEachWrite(t *testing.T) {
 	_, err = pods.Get(ctx, "pod-0000001", metav1.GetOptions{})
 	testza.AssertNoError(t, err, "a read asks nobody, and the pod is there")
 }
+
+// A shell over a WebSocket is a GET, and a write in all that the gate does with one:
+// what is asked before it goes out, and that it goes out once.
+func TestGate_AShellOverAWebSocketIsAWrite(t *testing.T) {
+	var shells atomic.Int32
+	api := syntheticAPI()
+	outage := clustertest.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/exec") {
+			api.ServeHTTP(w, r)
+			return
+		}
+		shells.Add(1)
+		w.Header().Set("Retry-After", "0")
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	m := NewManager(func(string, any) {}, nil, noopLogger())
+	m.QuickMonitorForTest()
+	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, "{}", map[string]string{"prod": outage.URL()}))
+	testza.AssertNoError(t, m.LoadKubeconfigs(nil))
+	id := string(onlyID(t, m, "prod"))
+	bg := context.Background()
+	testza.AssertNoError(t, m.Connect(bg, id))
+	t.Cleanup(func() { _ = m.DisconnectAll() })
+	conn, err := m.GetConnection(id)
+	testza.AssertNoError(t, err)
+	shell := func(ctx context.Context) error {
+		return conn.Clientset.CoreV1().RESTClient().Get().Namespace("ns-000").Resource("pods").Name("pod-0000000").SubResource("exec").Do(ctx).Error()
+	}
+	testza.AssertNotNil(t, shell(Writing(bg, nil)))
+	testza.AssertEqual(t, int32(1), shells.Load(), "it is not sent again after a 503 with Retry-After")
+
+	op := &operation{abandoned: errors.New("given up")}
+	testza.AssertErrorIs(t, shell(manner{writes: true, op: op}.mark(bg)), op.abandoned)
+	testza.AssertEqual(t, int32(1), shells.Load())
+}

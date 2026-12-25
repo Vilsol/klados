@@ -9,7 +9,7 @@ import {
   SetColumnPrefs,
   SetCompactRows,
 } from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
-import {ColumnSettings, GVRColumnPrefs, SortPrefs} from "$api/github.com/Vilsol/klados/internal/config/models.js";
+import type {GVRColumnPrefs} from "$api/github.com/Vilsol/klados/internal/config/models.js";
 import {type AlignType, type ColumnDef, defaultAlign, descriptorRegistry, type RenderType} from "../registry/index";
 import {type RegisteredListColumn, slotRegistry} from "../plugins/slots.svelte.js";
 import {preferencesStore} from "../stores/preferences.svelte";
@@ -194,9 +194,9 @@ export class ViewColumns {
     }
     for (const c of preferencesStore.prefs.userColumns?.[this.#gvr] ?? []) {
       const id = c.id || c.name;
-      const renderType = c.renderType || "text";
+      const renderType = (c.renderType || "text") as RenderType;
       if (id && !pool.some((p) => p.id === id)) {
-        pool.push({id, name: c.name, renderType, align: c.align || defaultAlign(renderType), width: c.width, hidden: c.hidden});
+        pool.push({id, name: c.name, renderType, align: (c.align as AlignType) || defaultAlign(renderType), width: c.width, hidden: c.hidden});
       }
     }
     const byId = new Map(pool.map((c) => [c.id, c]));
@@ -243,15 +243,15 @@ export class ViewColumns {
   }
 
   #prefs(): GVRColumnPrefs {
-    return new GVRColumnPrefs({
+    return {
       order: this.visible.map((c) => c.id),
       columns: Object.fromEntries(
-        this.all.filter(({col}) => col.width !== undefined).map(({col}) => [col.id, new ColumnSettings({width: col.width})]),
+        this.all.filter(({col}) => col.width !== undefined).map(({col}) => [col.id, {width: col.width}]),
       ),
-      sort: this.sort ? new SortPrefs({column: this.sort.columnId, direction: this.sort.descending ? "desc" : "asc"}) : null,
+      sort: this.sort ? {column: this.sort.columnId, direction: this.sort.descending ? "desc" : "asc"} : undefined,
       pinned: [...this.#pinned],
       knownColumns: this.all.map(({col}) => col.id),
-    });
+    };
   }
 
   #cancelSave(): void {

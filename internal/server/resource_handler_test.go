@@ -105,7 +105,7 @@ func TestResourceHandlerKeepsAPIErrorMeaning(t *testing.T) {
 	c := resourceClient(t)
 	update := func(gvr, name string) error {
 		obj, _ := json.Marshal(map[string]any{"metadata": map[string]any{"name": name, "namespace": "default"}})
-		_, err := c.UpdateResource(ctx, &kladosv1.MutateResourceRequest{Context: fakeContext, Gvr: gvr, Namespace: "default", ObjectJson: obj})
+		_, err := c.UpdateResourceRaw(ctx, &kladosv1.MutateResourceRequest{Context: fakeContext, Gvr: gvr, Namespace: "default", ObjectJson: obj})
 		return err
 	}
 
@@ -190,8 +190,4 @@ func TestResourceHandlerRawUpdateAnswersStoredObject(t *testing.T) {
 
 	res, err := c.UpdateResourceRaw(ctx, req)
 	testza.AssertEqual(t, storedConfigMap, decodeObject(t, res, err))
-
-	res, err = c.UpdateResource(ctx, req)
-	_, enriched := decodeObject(t, res, err)["status"]
-	testza.AssertTrue(t, enriched, "UpdateResource still enriches")
 }

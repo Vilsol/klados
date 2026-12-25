@@ -10,16 +10,11 @@
   let host: HTMLDivElement | undefined = $state();
   let editor: CodeEditor | undefined;
   let failed = $state(false);
-  let kindSchema = $state.raw<Record<string, unknown>>();
 
   const lang = $derived(field.input.language ?? "yaml");
-  const schema = $derived(
-    typeof field.input.schema === "string" ? kindSchema : (field.input.schema as Record<string, unknown> | undefined),
-  );
-
   const options = $derived<EditorOptions>({
     language: lang,
-    schema,
+    schema: field.input.schema as EditorOptions["schema"],
     dark: getResolved() === "dark",
     readonly: field.disabled,
     attrs: Object.fromEntries(
@@ -37,16 +32,6 @@
   const optionsKey = $derived(JSON.stringify(options));
 
   $effect(() => {
-    const gvr = field.input.schema as unknown;
-    if (typeof gvr === "string") {
-      sources.schema?.(gvr).then(
-        (s) => (kindSchema = s),
-        () => (kindSchema = undefined),
-      );
-    }
-  });
-
-  $effect(() => {
     const parent = host;
     if (!parent) {
       return;
@@ -60,6 +45,7 @@
             untrack(() => field.draft as string),
             untrack(() => options),
             (text) => field.edit(text, "typing"),
+            sources.help,
           );
         }
       },

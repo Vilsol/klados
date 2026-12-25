@@ -207,31 +207,8 @@ func TestUndo_IsConfirmedWhereDue(t *testing.T) {
 	}
 }
 
-func TestRecentActions(t *testing.T) {
-	d, did := suspended(t)
-	d.run(d.undo(did))
-	testza.AssertNoError(t, d.cfg.Update(func(c *config.Config) { c.ReadOnly = true }))
-	d.click("0:suspend", pod("web", "u1", map[string]any{"suspend": false}))
-
-	got := d.svc.RecentActions("pp")
-	testza.AssertEqual(t, 3, len(got))
-	for i, want := range []string{"suspend refused readOnly undo=false", "suspend ok  undo=true", "suspend ok  undo=false"} {
-		a := got[i]
-		testza.AssertEqual(t, want, fmt.Sprintf("%s %s %s undo=%v", a.Action, a.Status, a.Refusal, a.Undo))
-		testza.AssertEqual(t, []string{"spec.suspend"}, a.Changes)
-		testza.AssertEqual(t, "core.v1.pods default web", a.GVR+" "+a.Namespace+" "+a.Name)
-	}
-	testza.AssertEqual(t, 0, len(d.svc.RecentActions("other")))
-
-	for range maxRecent + 5 {
-		d.svc.recent.add("pp", RecentAction{Action: "x"})
-	}
-	testza.AssertEqual(t, maxRecent, len(d.svc.RecentActions("pp")))
-}
-
-// Whatever became of it, an action leaves one line in the log and one among the
-// recent ones.
-func TestRecentActions_WhateverHappened(t *testing.T) {
+// Whatever became of it, an action leaves one line in the log.
+func TestLog_WhateverHappened(t *testing.T) {
 	for want, change := range map[string]func(d *door){
 		"ok ":                func(*door) {},
 		"error ":             func(d *door) { d.api.answer = func(sentWrite) map[string]any { return apiStatus(400, "", "x") } },
@@ -255,9 +232,6 @@ func TestRecentActions_WhateverHappened(t *testing.T) {
 			status, _, _ := strings.Cut(want, ",")
 			line := h.action(t)
 			testza.AssertEqual(t, status, line.attrs["result"]+" "+line.attrs["refusal"])
-			got := d.svc.RecentActions("pp")
-			testza.AssertEqual(t, 1, len(got))
-			testza.AssertEqual(t, status, string(got[0].Status)+" "+string(got[0].Refusal))
 		})
 	}
 }
@@ -273,7 +247,6 @@ func TestLog_PreviewsAndClicksTurnedAway(t *testing.T) {
 	line := h.line(t, "plugin action preview")
 	testza.AssertEqual(t, "ok checked a u1 [spec.a]", strings.Join([]string{line.attrs["result"], line.attrs["outcome"], line.attrs["action"], line.attrs["uid"], line.attrs["changes"]}, " "))
 	testza.AssertFalse(t, strings.Contains(fmt.Sprint(line.attrs), "hunter2"))
-	testza.AssertEqual(t, 0, len(d.svc.RecentActions("pp")))
 
 	other := req
 	other.Action = "0:other"
@@ -295,9 +268,8 @@ func TestLog_PreviewsAndClicksTurnedAway(t *testing.T) {
 	testza.AssertEqual(t, 0, len(h.records), "a retry is told what happened, and nothing happens")
 }
 
-// Neither the log nor the recent actions have a value, also when a plugin puts
-// one where a key belongs. A question is no action yet.
-func TestRecentActions_HaveNoValues(t *testing.T) {
+// The log has no value, also when a plugin puts one where a key belongs.
+func TestLog_HasNoValues(t *testing.T) {
 	files := map[string]string{"tab": tab + `blocks:
   - form:
       id: f
@@ -308,17 +280,12 @@ func TestRecentActions_HaveNoValues(t *testing.T) {
 	req := d.open("detailTab", "tab", "0:submit:save", pod("web", "u1", nil))
 	req.Input = []byte(`{"pw": "hunter2"}`)
 	testza.AssertEqual(t, ActionConfirm, d.run(req).Status)
-	testza.AssertEqual(t, 0, len(d.svc.RecentActions("pp")))
 
 	h := &recordingHandler{}
 	res := d.svc.RunAction(logTo(h), func() ActionRequest { req.Confirms = d.asked[req.Invocation]; return req }())
 	testza.AssertEqual(t, ActionDone, res.Status, res.Message)
-	got := d.svc.RecentActions("pp")
-	testza.AssertEqual(t, []string{`metadata.annotations["*"]`, "metadata.annotations.z"}, got[0].Changes)
-	testza.AssertTrue(t, got[0].Confirmed)
 	line := h.action(t)
+	testza.AssertEqual(t, "true", line.attrs["confirmed"])
 	testza.AssertEqual(t, `[metadata.annotations["*"] metadata.annotations.z]`, line.attrs["changes"])
-	for _, s := range []string{fmt.Sprint(line.attrs), jsonOf(got)} {
-		testza.AssertFalse(t, strings.Contains(s, "hunter2"), s)
-	}
+	testza.AssertFalse(t, strings.Contains(fmt.Sprint(line.attrs), "hunter2"))
 }

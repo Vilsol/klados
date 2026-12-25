@@ -78,9 +78,9 @@ export function createPluginContext(manifest: PluginManifest, host: HostServices
           container,
           follow: opts?.follow ?? false,
           previous: opts?.previous ?? false,
-          tailLines: opts?.tailLines == null ? null : opts.tailLines,
+          tailLines: opts?.tailLines ?? undefined,
           timestamps: false,
-        } as Parameters<typeof StartLogStream>[3]),
+        }),
       stop: (streamID: string) => StopLogStream(streamID),
     });
   }

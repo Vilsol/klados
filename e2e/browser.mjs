@@ -119,7 +119,7 @@ async function startServer({spec, state, port = 0, env = {}}) {
     proc.stdout.on("data", on);
     proc.stderr.on("data", on);
     exited.then(() => fail(new Error(`server exited early:\n${log}`)));
-    setTimeout(() => fail(new Error(`server not ready after 60s:\n${log}`)), 60_000);
+    setTimeout(() => fail(new Error(`server not ready after 60s:\n${log}`)), 60_000).unref();
   });
   const {addr, api, twinApi} = await ready;
   const contexts = await listContexts(addr);
@@ -1714,7 +1714,7 @@ async function metricChecks(browser) {
     await check("a template's chart shows what Prometheus and the usage of the object say", async () => {
       await openList(page, "core.v1.nodes");
       await waitTotal(page, 2);
-      await clusterRPC(page, "MetricsService/SetPrometheusEndpoint", {context: server.ctx, url: `http://127.0.0.1:${prometheus.address().port}`});
+      await updateSettings(page, server.ctx, {prometheusUrl: `http://127.0.0.1:${prometheus.address().port}`});
       const row = page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]');
       node = (await row.textContent()).trim();
       await row.click();
@@ -1766,7 +1766,8 @@ async function metricChecks(browser) {
       await page.getByRole("button", {name: "Events", exact: true}).click();
       await tab.waitFor({state: "hidden"});
       const before = requested().length;
-      await clusterRPC(page, "MetricsService/RedetectSources", {context: server.ctx});
+      // Another URL of the same server: klados detects the sources again.
+      await updateSettings(page, server.ctx, {prometheusUrl: `http://127.0.0.1:${prometheus.address().port}/`});
       await page.waitForTimeout(3000);
       assert(requested().length === before, `${requested().length - before} queries for nobody`);
     });
@@ -3645,6 +3646,34 @@ items:
     await dialog.waitFor({state: "detached"});
   });
 
+  await check("a manifest gets its keys offered by the kind of each of its documents, and what is wrong with them marked", async () => {
+    await open();
+    await write("apiVersion: v1\nkind: ConfigMap\nmetadata: {name: a}\n---\napiVersion: v1\nkind: Pod\nmetadata: {name: a}\nspec:\n  containers:\n    - ");
+    const offers = page.locator(".cm-tooltip-autocomplete [role=option]");
+    const text = async () => (await editor.innerText()).replaceAll("\u00a0", " ").trimEnd();
+    const take = async () => {
+      await page.waitForTimeout(100); // the list takes no key in the first 75 ms
+      await page.keyboard.press("Enter");
+    };
+    await page.keyboard.press("Control+Space");
+    await until("the required key first", async () => (await offers.count()) > 5 && (await offers.first().innerText()).includes("name"));
+    await take();
+    await page.keyboard.type("a");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("imageP");
+    await until("the one key with that", async () => (await offers.allInnerTexts()).join().includes("imagePullPolicy"), 5000)
+      .catch(async (e) => { throw new Error(`${e.message}: ${JSON.stringify(await text())}, ${await offers.allInnerTexts()}`); });
+    await take();
+    assert(/- name: a\n +imagePullPolicy:$/.test(await text()), `the text is: ${await text()}`);
+    await page.keyboard.type("Always");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("prots: []");
+    await dialog.locator("[class*=cm-lintRange]", {hasText: "prots"}).waitFor();
+    page.once("dialog", (d) => d.accept());
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({state: "detached"});
+  });
+
   await check("a read-only cluster says what a manifest would change, and applies nothing", async () => {
     await theirs("shared-b");
     await clusterRPC(page, "AppService/SetReadOnly", {enabled: true});
@@ -4421,7 +4450,7 @@ async function identityChecks(browser) {
       assert(after.metadata.resourceVersion === before.metadata.resourceVersion && after.metadata.name === name, "the twin's pod changed");
       await tab.getByRole("button", {name: "Cancel", exact: true}).click();
       // The twin had no settings of its own: none again.
-      await clusterRPC(page, "ConfigService/DeleteClusterPrefs", {context: b.id});
+      await setReadOnly(page, b.id, null);
     });
 
     await check("a plugin command from the palette acts on the twin on screen, not the first connected cluster, and names it", async () => {
@@ -4471,7 +4500,8 @@ async function identityChecks(browser) {
         const c = f.clusters?.[a.id];
         return c?.readOnly === true && c.favoriteNamespaces?.includes("ns-007") && f;
       }, 10_000);
-      assert(file.clusters?.[b.id] === undefined && file.clusters?.[CTX] === undefined, `settings stored elsewhere too: ${JSON.stringify(Object.keys(file.clusters))}`);
+      const twins = Object.keys(file.clusters[b.id] ?? {}); // an entry stays when its last setting is cleared
+      assert(twins.length === 0 && file.clusters[CTX] === undefined, `settings stored elsewhere too: ${twins}, of ${Object.keys(file.clusters)}`);
       await go(`/settings/clusters/${b.id}`);
       await page.getByRole("heading", {name: `Cluster: ${b.displayName}`}).waitFor({timeout: 20_000});
       await loaded.waitFor({timeout: 20_000});
@@ -4571,8 +4601,8 @@ async function identityChecks(browser) {
       await sleepUntilListed(page, b.id, false);
       await until("the context store settled after the reload", async () =>
         (await settled()) > before && (await page.locator("[data-contexts-loading]").getAttribute("data-contexts-loading")) === "0", 30_000);
-      const status = await clusterRPC(page, "ClusterService/GetStatus", {context: a.id});
-      assert(status.status === 2, `the first twin is not connected: ${JSON.stringify(status)}`);
+      const first = decoded(await clusterRPC(page, "ClusterService/ListContexts", {})).find((c) => c.id === a.id);
+      assert(first?.status === 2, `the first twin is not connected: ${JSON.stringify(first)}`);
       const active = page.locator("[data-active-context]");
       if ((await active.count()) > 0) {
         throw new Error(`the app switched to ${await active.getAttribute("data-active-context")}`);
@@ -4611,6 +4641,11 @@ async function clusterRPC(page, path, body) {
   return json;
 }
 
+/** The value in a JSON answer of clusterRPC. */
+function decoded(json) {
+  return JSON.parse(Buffer.from(json.resultJson ?? "", "base64").toString() || "null");
+}
+
 // ---------------------------------------------------------------------------
 // A held name end to end (docs/KUBECONFIG_IDENTITY.md, "Held names"): a
 // config.json from before context ids keeps HELD's settings by name, and a
@@ -4642,7 +4677,6 @@ async function heldChecks(browser) {
     const res = await fetch(`/klados.v1.${p}`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(bd)});
     return {status: res.status, json: await res.json()};
   }, [path, body]);
-  const decoded = (json) => JSON.parse(Buffer.from(json.resultJson ?? "", "base64").toString() || "null");
   const prefs = async (c) => decoded(await clusterRPC(page, "ConfigService/GetResolvedPrefs", {context: c.id}));
   try {
     await page.goto(`http://${server.addr}/#/`);
@@ -4703,9 +4737,13 @@ async function heldChecks(browser) {
   }
 }
 
-/** Sets a context's own read-only setting through the app's RPC, as the settings page does. */
+/** Changes a context's own settings through the app's RPC, as the settings page does. */
+async function updateSettings(page, id, patch) {
+  await clusterRPC(page, "ConfigService/UpdateClusterSettings", {context: id, patchJson: btoa(JSON.stringify(patch))});
+}
+
 async function setReadOnly(page, id, readOnly) {
-  await clusterRPC(page, "ConfigService/UpdateClusterSettings", {context: id, patchJson: btoa(JSON.stringify({readOnly}))});
+  await updateSettings(page, id, {readOnly});
 }
 
 /** Waits until the cluster list in the page lists (or no longer lists) the context. */
@@ -4984,7 +5022,7 @@ async function releaseChecks(browser) {
 // visits used them all and no page of any cluster loaded for minutes.
 /** The page of a cluster asks for what it needs before the Connect of the same click is through. */
 async function overtakenConnectCheck(browser) {
-  const server = await startServer({spec: "pods=200,churn=0", state: join(root, "state-overtaken")});
+  const server = await startServer({spec: "pods=200,churn=0,bare_kinds=1", state: join(root, "state-overtaken")});
   const context = await browser.newContext({viewport: {width: 1600, height: 1000}});
   const page = await context.newPage();
   currentPage = page;
@@ -4995,10 +5033,14 @@ async function overtakenConnectCheck(browser) {
         await sleep(700);
         await route.continue();
       });
-      const activated = page.waitForResponse((r) => r.url().endsWith("ClusterService/Activate"));
+      const early = ["ClusterService/Activate", "ResourceService/ListAPIResources"].map((rpc) => page.waitForResponse((r) => r.url().endsWith(rpc)));
       await page.goto(`http://${server.addr}/#/`);
       await page.locator(`[data-context-id="${server.ctx}"]`).click();
-      assert(!(await activated).ok(), "Activate came after the connection: this proves nothing");
+      for (const answer of await Promise.all(early)) {
+        assert(!answer.ok(), `${answer.url()} came after the connection: this proves nothing`);
+      }
+      await page.getByRole("button", {name: "Custom Resources"}).click();
+      await page.getByRole("button", {name: "example.com"}).waitFor({timeout: 10_000}); // which the sidebar knows from discovery alone
       await openPods(page);
       await waitTotal(page, 200, 20_000);
       await until("the cluster watched", () => logLines(server, "cluster monitoring activated", "").length > 0, 10_000);

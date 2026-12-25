@@ -1,20 +1,7 @@
-export type ForwardStatus = "connecting" | "active" | "reconnecting" | "waiting" | "target-gone" | "failed" | "stopped";
+import type {SavedPortForward} from "$api/github.com/Vilsol/klados/internal/config/models.js";
+import type {ForwardSpec, ForwardStatus} from "$api/github.com/Vilsol/klados/internal/portforward/models.js";
 
-export interface ForwardSpec {
-  id: string;
-  contextName: string;
-  namespace: string;
-  targetKind: string;
-  targetName: string;
-  targetGVR?: string;
-  localPort: number;
-  remotePort: number;
-  enabled: boolean;
-  status: ForwardStatus;
-  podName?: string;
-  podPort?: number;
-  error?: string;
-}
+export type {ForwardSpec, ForwardStatus};
 
 const labels: Record<ForwardStatus, string> = {
   connecting: "Connecting",
@@ -48,7 +35,7 @@ export function podPortOf(f: Pick<ForwardSpec, "podPort" | "remotePort">): numbe
   return f.podPort || f.remotePort;
 }
 
-export function targetLabel(f: Pick<ForwardSpec, "targetKind" | "targetName" | "targetGVR">): string {
+export function targetLabel(f: Pick<SavedPortForward, "targetKind" | "targetName" | "targetGVR">): string {
   if (f.targetKind === "selector") {
     const resource = f.targetGVR?.split(".").pop() || "workload";
     return `${resource}/${f.targetName}`;

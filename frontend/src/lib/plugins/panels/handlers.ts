@@ -113,7 +113,7 @@ async function openPanel(at: PanelAt, action: Action): Promise<void> {
   const kind = panel === "logs" ? logs : panel === "edit" ? "yaml" : panel;
   try {
     // The YAML editor reads the object itself.
-    const obj = kind === "yaml" ? {metadata: {name, namespace}} : ((await GetResource(at.context, gvr, namespace, name)) as Record<string, unknown>);
+    const obj = kind === "yaml" ? {metadata: {name, namespace}} : ((await GetResource(at.context, gvr, namespace, name)) ?? {});
     const resourceKind = "kind" in ref && ref.kind ? ref.kind : (gvr.split(".").at(-1) ?? "");
     bottomPanelStore.addTab({kind, container, resourceKind, resourceName: name, ctxName: at.context, gvr, namespace, name, obj});
   } catch (e) {

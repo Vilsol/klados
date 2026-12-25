@@ -8,7 +8,6 @@
     GetSavedFilters,
     GetClusterPrefs,
   } from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
-  import {SavedFilter as BindingSavedFilter} from "$api/github.com/Vilsol/klados/internal/config/models.js";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {serverMessage} from "$lib/utils/errors";
 
@@ -58,12 +57,11 @@
   /** The filters of one scope alone: those of the preferences are of both. */
   async function filtersOf(scope: Scope): Promise<SavedFilter[]> {
     const filters = scope === "global" ? await GetSavedFilters(gvr) : (await GetClusterPrefs(contextName))?.savedFilters?.[gvr];
-    return (filters ?? []) as SavedFilter[];
+    return filters ?? [];
   }
 
   function store(scope: Scope, filters: SavedFilter[]): Promise<void> {
-    const of = filters.map((f) => new BindingSavedFilter(f));
-    return scope === "global" ? SetSavedFilters(gvr, of) : SetClusterSavedFilters(contextName, gvr, of);
+    return scope === "global" ? SetSavedFilters(gvr, filters) : SetClusterSavedFilters(contextName, gvr, filters);
   }
 
   async function saveFilter(force = false) {

@@ -54,13 +54,13 @@ function errorMessage(e: unknown): string {
 }
 
 function overridesFromPrefs(cfg: VolumeBrowserConfig): SpawnOverridesDTO {
-  const o: Partial<SpawnOverridesDTO> = {};
+  const o: SpawnOverridesDTO = {};
   if (cfg.image) o.image = cfg.image;
   if (cfg.mountPath) o.mountPath = cfg.mountPath;
   if (cfg.readOnly != null) o.readOnly = cfg.readOnly;
   if (cfg.activeDeadlineSeconds != null) o.activeDeadlineSeconds = cfg.activeDeadlineSeconds;
   if (cfg.resources != null) {
-    o.resources = cfg.resources as SpawnOverridesDTO["resources"];
+    o.resources = cfg.resources;
   }
   if (cfg.nodeSelector && Object.keys(cfg.nodeSelector).length > 0) {
     o.nodeSelector = cfg.nodeSelector;
@@ -68,7 +68,7 @@ function overridesFromPrefs(cfg: VolumeBrowserConfig): SpawnOverridesDTO {
   if (cfg.tolerations && cfg.tolerations.length > 0) {
     o.tolerations = cfg.tolerations;
   }
-  return o as SpawnOverridesDTO;
+  return o;
 }
 
 class VolumeBrowserStore {
@@ -92,7 +92,7 @@ class VolumeBrowserStore {
     const oldTab = bottomPanelStore.tabs.find((t) => t.managedId === managedId);
     const oldTabId = oldTab?.id;
     try {
-      const result = (await Replace(managedId, req)) as SpawnResult;
+      const result = await Replace(managedId, req);
       this.lastRequests.delete(managedId);
       this.lastRequests.set(result.id, req);
       if (oldTabId) {
@@ -171,14 +171,14 @@ class VolumeBrowserStore {
       namespace,
       pvcName,
       ...(overrides && Object.keys(overrides).length > 0 ? {overrides} : {}),
-    } as SpawnRequestDTO;
+    };
 
     let result: SpawnResult;
     try {
       if (replaceId) {
-        result = (await Replace(replaceId, req)) as SpawnResult;
+        result = await Replace(replaceId, req);
       } else {
-        result = (await Spawn(req)) as SpawnResult;
+        result = await Spawn(req);
       }
     } catch (e: unknown) {
       if (replaceId) {
@@ -193,7 +193,7 @@ class VolumeBrowserStore {
           return;
         }
         if (choice === "attach") {
-          result = {id: collision.existingId, namespace, podName: collision.existingPodName} as SpawnResult;
+          result = {id: collision.existingId, namespace, podName: collision.existingPodName};
         } else {
           await this.performSpawn(ctxName, namespace, pvcName, overrides, collision.existingId);
           return;

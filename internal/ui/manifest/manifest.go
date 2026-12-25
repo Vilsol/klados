@@ -212,7 +212,7 @@ type Draft struct {
 func Open(ctx context.Context, opt Options) *Draft {
 	d := &Draft{Session: editor.NewSession(""), ctx: ctx, opt: opt, wanted: map[string]bool{}, asked: map[backend.KindName]bool{}}
 	d.known.Store(&known{namespace: opt.Namespace, create: opt.Create})
-	d.Session.SetLinter(d.lint)
+	d.Session.SetLinter(d.Lint)
 	b := opt.Backend
 	b.WatchKinds(ctx, opt.Context, func(kinds []backend.Kind) {
 		d.learn(func(k *known) { k.kinds, k.found = byName(kinds), nil })
@@ -688,10 +688,26 @@ func (d *Draft) Help() editor.Completer {
 	return &schema.Completer{For: d.schemaOf}
 }
 
-// schemaOf is the schema of a kind, nil until it is there.
+// Learning reports whether the cluster is still to say something of the kinds that Help
+// needs. Changed runs when it did, or did not answer.
+func (d *Draft) Learning() bool {
+	k := d.known.Load()
+	for gvr := range d.wanted {
+		if _, said := k.schemas[gvr]; !said {
+			return true
+		}
+	}
+	return k.kinds == nil
+}
+
+// schemaOf is the schema of a kind, nil until it is there. What an object to be created
+// does not say of its kind is that of Options.
 func (d *Draft) schemaOf(apiVersion, kind string) *schema.Schema {
 	k := d.known.Load()
 	of, _ := k.kind(backend.KindName{APIVersion: apiVersion, Kind: kind})
+	if own := d.opt.Kind; own.GVR != "" && (apiVersion == "" || apiVersion == apiVersionOf(own.GVR)) && (kind == "" || kind == own.Kind) {
+		of.Kind = own
+	}
 	if of.GVR == "" {
 		return nil
 	}
@@ -700,11 +716,15 @@ func (d *Draft) schemaOf(apiVersion, kind string) *schema.Schema {
 	}
 	d.wanted[of.GVR] = true
 	d.opt.Backend.Schema(d.ctx, d.opt.Context, of.Kind, func(got map[string]any, err error) {
-		if err != nil {
-			delete(d.wanted, of.GVR) // for whoever needs it next
-		} else if s := schema.OfKind(got); s != nil {
-			d.learn(func(k *known) { k.schemas = with(k.schemas, of.GVR, s) })
+		if err == nil {
+			d.learn(func(k *known) { k.schemas = with(k.schemas, of.GVR, schema.OfKind(got)) })
+			return
 		}
+		delete(d.wanted, of.GVR) // for whoever needs it next
+		k := *d.known.Load()
+		k.schemas = with(k.schemas, of.GVR, nil)
+		d.known.Store(&k)
+		d.opt.Changed()
 	})
 	return nil
 }

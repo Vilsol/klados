@@ -62,10 +62,6 @@ func (s *PortForwardService) ListForwards(contextName string) []portforward.Forw
 	return s.manager.ListForwards(contextName)
 }
 
-func (s *PortForwardService) SavePortForward(ctxName string, fwd config.SavedPortForward) error {
-	return s.manager.SaveForward(ctxName, fwd)
-}
-
 func (s *PortForwardService) RemoveSavedPortForward(ctxName, id string) error {
 	return s.manager.RemoveSavedForward(ctxName, id)
 }

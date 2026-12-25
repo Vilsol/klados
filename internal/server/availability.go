@@ -22,7 +22,6 @@ var connectionProcedures = map[string]bool{
 	kladosv1connect.ClusterServiceDisconnectProcedure:         true,
 	kladosv1connect.ClusterServiceActivateProcedure:           true,
 	kladosv1connect.ClusterServiceDeactivateProcedure:         true,
-	kladosv1connect.ClusterServiceGetStatusProcedure:          true,
 	kladosv1connect.ClusterServiceApplyParkedStateProcedure:   true,
 	kladosv1connect.ClusterServiceDiscardParkedStateProcedure: true,
 	kladosv1connect.ClusterServicePreviewParkedStateProcedure: true,
@@ -32,18 +31,15 @@ var connectionProcedures = map[string]bool{
 // they work while it is down (cluster.Request.Local). Every other RPC that
 // names a context needs its cluster.
 var localProcedures = map[string]bool{
-	kladosv1connect.AppServiceGetRefusalsProcedure:               true,
-	kladosv1connect.ClusterServiceGetClusterInfoProcedure:        true,
-	kladosv1connect.DrainServiceIsActiveProcedure:                true,
-	kladosv1connect.DrainServiceListActiveProcedure:              true,
-	kladosv1connect.LogServiceStartLogStreamProcedure:            true,
-	kladosv1connect.MetricsServiceGetCapabilitiesProcedure:       true,
-	kladosv1connect.PluginServiceInvokeCommandProcedure:          true,
-	kladosv1connect.PortForwardServiceStartForwardProcedure:      true,
-	kladosv1connect.ResourceServiceGetTemplatesProcedure:         true,
-	kladosv1connect.ResourceServiceGetAllTemplateGVRsProcedure:   true,
-	kladosv1connect.VolumeBrowserServiceListManagedProcedure:     true,
-	kladosv1connect.MetricsServiceSetPrometheusEndpointProcedure: true,
+	kladosv1connect.AppServiceGetRefusalsProcedure:             true,
+	kladosv1connect.ClusterServiceGetClusterInfoProcedure:      true,
+	kladosv1connect.DrainServiceListActiveProcedure:            true,
+	kladosv1connect.LogServiceStartLogStreamProcedure:          true,
+	kladosv1connect.MetricsServiceGetCapabilitiesProcedure:     true,
+	kladosv1connect.PluginServiceInvokeCommandProcedure:        true,
+	kladosv1connect.PortForwardServiceStartForwardProcedure:    true,
+	kladosv1connect.ResourceServiceGetTemplatesProcedure:       true,
+	kladosv1connect.ResourceServiceGetAllTemplateGVRsProcedure: true,
 }
 
 // clusterInterceptor serves the unary RPCs with a "context" field through
@@ -95,9 +91,7 @@ func clusterInterceptor(app *services.AppService) connect.ServerInterceptor {
 				err = app.Serve(ctx, cluster.Request{
 					Context: ref,
 					Local:   localProcedures[spec.Procedure],
-					// Its answer follows as an event.
-					NoWait: spec.Procedure == kladosv1connect.AppServiceGetClusterHealthProcedure,
-					Detach: call.detach,
+					Detach:  call.detach,
 				}, handle)
 			}
 			return refusalError(err)

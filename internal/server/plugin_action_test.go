@@ -181,13 +181,6 @@ func TestRunAction_OverTheWire(t *testing.T) {
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, kladosv1.PluginRunActionResponse_STATUS_OK, res.GetStatus(), res.GetMessage())
 	testza.AssertNil(t, paused())
-	recent, err := p.c.plugin.ListRecentActions(ctx, &kladosv1.PluginNameRequest{Name: "action-test"})
-	testza.AssertNoError(t, err)
-	var actions []services.RecentAction
-	testza.AssertNoError(t, json.Unmarshal(recent.GetResultJson(), &actions))
-	testza.AssertEqual(t, 2, len(actions))
-	testza.AssertTrue(t, actions[0].Undo)
-	testza.AssertEqual(t, "pause", actions[1].Action)
 
 	_, err = p.c.config.UpdateClusterSettings(ctx, &kladosv1.ConfigUpdateClusterSettingsRequest{Context: p.second, PatchJson: []byte(`{"readOnly":true}`)})
 	testza.AssertNoError(t, err)

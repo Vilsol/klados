@@ -53,6 +53,10 @@ mise run native:packages
 # no output is hand-edited, function signatures are `tsType` in the schema):
 mise run generate:plugin-types
 
+# The web app's types of the JSON in klados' RPCs, from the Go types (required
+# after changing one, or a handler of internal/server; see "Bindings facade"):
+mise run generate:web-types
+
 # Rewrite docs/plugin-ui (reference and gallery of templates) after editing
 # schemas/ui.v1.json, the function tables of docs/PLUGIN_UI.md 5.3 or the
 # conformance suite; internal/plugin/author/reference's test compares them.
@@ -151,8 +155,8 @@ Lists, the drawer, detail pages and plugin `ctx.k8s.watch` all ride the Session;
 Both deployment shapes run this same stack: `klados serve` binds it publicly
 (Kubernetes/remote, port-forwarding disabled via GetCapabilities), the desktop
 shell (`cmd/desktop.go`, default build) runs it on loopback and points a Wails
-webview at it. Logs, exec, Apply and the events page ride plain WebSockets (`/ws/podlogs`,
-`/ws/exec/{id}`, `/ws/manifest`, `/ws/events`) because exec needs full duplex, which browser fetch cannot do.
+webview at it. Logs, exec, Apply, the help of the YAML editors and the events page ride plain
+WebSockets (`/ws/podlogs`, `/ws/exec/{id}`, `/ws/manifest`, `/ws/yaml`, `/ws/events`) because exec needs full duplex, which browser fetch cannot do.
 
 Desktop-only native features (file dialogs, pop-out OS windows) are provided
 by a `server.Desktop` interface the Wails shell implements; server mode passes
@@ -164,8 +168,10 @@ file dialogs (`cmd/filedialogs.go`) try the XDG desktop portal first
 only if its file-chooser schema resolves (GTK aborts the process otherwise),
 then the downloads folder (save) or `ErrNoFileDialog` (open). What Wails leaves
 undone for a page on WebKitGTK is in `cmd/webview_linux.go` (`followPage`: a page
-whose process died is loaded again, closing a window asks its page first), and
-what WebKitGTK does otherwise with keys in `frontend/src/lib/utils/webkit-keys.ts`.
+whose process died is loaded again, closing a window asks first when something in
+its page is unsaved), and what WebKitGTK does otherwise with keys in
+`frontend/src/lib/utils/webkit-keys.ts`. Closing the main window ends klados with
+its pop-outs, which live from it; its place is kept by `cmd/window_place.go`.
 Tests never reach
 the real session bus or display: `testenv` points both elsewhere, and D-Bus
 tests use a private bus that cannot activate services. `task dev` still hot-
@@ -186,6 +192,7 @@ API same-origin.
 | `server/` | The transport: `Hub` (coalescing event bus), ConnectRPC handlers adapting `services/`, WebSocket routes for logs/exec, plugin static serving, SPA serving, `Bootstrap()` service wiring shared by `serve` and desktop |
 | `logs/` | `LogStreamer`: the log of a container as a stream with backpressure; `Follow` and `ReadPage` are what `ui/podlogs` reads for both frontends (the web app through `server/podlogs.go`, one WebSocket `/ws/podlogs` per panel); `StartStream` and `/ws/logs/{id}` are the raw stream of the plugins' `ctx.logs`; `OpenLogs` backs downloads (`GET /download/logs`, desktop `POST /save/logs` via a native save dialog) |
 | `exec/` | `ExecManager`: interactive shell sessions via WebSocket, resize via text JSON frames; `Open` gives the same `Shell` in process |
+| `podstream/` | How shells and port-forwards reach a pod: over SPDY, and over a WebSocket where that is refused (`docs/port-forwarding.md`, "SPDY and WebSockets"). Test a change with `clustertest.Without(clustertest.SPDY, …)` and with the other one |
 | `portforward/` | `Manager`: port-forward lifecycle (klados connects every cluster with an enabled forward when it starts, `docs/port-forwarding.md`), emits `portforward:{ctx}:{id}` (per-forward) and `portforward:{ctx}:updated` (aggregate) events |
 | `metrics/` | Metrics collection and aggregation |
 | `services/` | Transport-agnostic service layer (`Startup(ctx)`/`Shutdown()` lifecycle, injected `emit`/`on`) — `AppService` owns `cluster.Manager`; `ResourceService` owns `ResourceEngine` |
@@ -241,7 +248,7 @@ To test an outage use `clustertest.Serve` with `Manager.QuickMonitorForTest`; te
 
 ### Bindings facade
 
-`frontend/src/api/.../services/*.js` (imported as `$api/...`) keep their original module paths and export names but are hand-written facades over the generated connect-web clients (`frontend/src/gen/`, from `buf generate`). Structured results ride as `bytes *_json` proto fields decoded with `fromJsonBytes` — byte-identical to the old Wails JSON shapes. After changing a proto, run `buf generate`; after changing a service signature, update the proto + handler + facade.
+`frontend/src/api/.../services/*.ts` (imported as `$api/....js`, which resolves to them) keep the module paths and export names of the old Wails bindings but are hand-written facades over the generated connect-web clients (`frontend/src/gen/`, from `buf generate`). Structured results ride as `bytes *_json` proto fields. What is in each is known from the Go code: `mise run generate:web-types` reads the handlers of `internal/server` and writes `frontend/src/api/rpc.ts` (the type in every such field, by RPC) and the types themselves, `api/.../<package>/models.ts`, so that `fromJsonBytes(r.resultJson)` has the type that the handler wrote, and a wrong field or argument fails `pnpm check:types`. Run it after changing a Go type that an RPC carries or a handler (`TestWebTypes` fails until then); a handler names the type by `jsonResponse(v)`, `json.Unmarshal(req.GetXJson(), &v)` or `res.XJson, err = json.Marshal(v)`, and a field that it cannot follow is `unknown`. Write no second copy of these types in the web app, and cast no answer: a list, map or pointer that Go may leave nil is `| null`, and has to be handled. After changing a proto, run `buf generate`; after changing a service signature, update the proto + handler + facade. An RPC that the page does not call fails `rpcs.test.ts`.
 
 ### Connect handlers
 
@@ -313,4 +320,4 @@ This repo uses plain git. At the end of every unit of work (bugfix, feature, sma
 - **Waiting in Go tests**: `testenv.Eventually`, whose 30 s do not count a machine that stands still.
 - **Logging**: `slox.Info/Warn/Error(ctx, msg, key, val...)` — context carries the logger. Structs store `ctx context.Context` (not `*slog.Logger`).
 - **Tests**: `testza` for Go assertions, `vitest` + `@testing-library/svelte` for frontend. Frontend tests mock `@wailsio/runtime` (in `setup.ts`) and must also mock any binding they import transitively.
-- **Bindings facades**: JS files at `frontend/src/api/...` — import with `.js` extension (ESM pattern). Update the facade with the proto and handler after any service change.
+- **Bindings facades**: TypeScript at `frontend/src/api/...` — import with `.js` extension (ESM pattern). Update the facade with the proto and handler after any service change.

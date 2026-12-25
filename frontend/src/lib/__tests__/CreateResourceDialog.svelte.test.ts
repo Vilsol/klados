@@ -7,11 +7,7 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", ()
   GetAllTemplateGVRs: vi.fn().mockResolvedValue(["core.v1.pods", "apps.v1.deployments"]),
 }));
 
-vi.mock("$api/github.com/Vilsol/klados/internal/services/schemaservice.js", () => ({
-  GetSchema: vi.fn().mockResolvedValue({}),
-}));
 
-vi.mock("codemirror-json-schema/yaml", () => ({yamlSchemaLinter: () => () => [], yamlSchemaHover: () => () => null}));
 
 vi.mock("$lib/stores/notification.svelte", () => ({
   notificationStore: {push: vi.fn()},
@@ -31,9 +27,7 @@ vi.mock("$lib/plugins/panels/renderer.svelte", () => ({
   },
 }));
 
-import {stateExtensions} from "codemirror-json-schema";
 import {push} from "svelte-spa-router";
-import {GetSchema} from "$api/github.com/Vilsol/klados/internal/services/schemaservice.js";
 import {EditorView} from "@codemirror/view";
 import {undo} from "@codemirror/commands";
 import "$lib/utils/leave-guard";
@@ -141,7 +135,7 @@ describe("CreateResourceDialog", () => {
   it("asks for a kind where it was opened without one", async () => {
     render(CreateResourceDialog, {props: {open: true, ctxName: "test-ctx"}});
     await waitFor(() => expect(screen.getByText("Resource Type")).toBeTruthy());
-    expect([GetTemplates, GetSchema].map((f) => vi.mocked(f).mock.calls.some(([, kind]) => !kind))).toEqual([false, false]);
+    expect(vi.mocked(GetTemplates).mock.calls.some(([, kind]) => !kind)).toBe(false);
     expect(screen.queryByText("Template")).toBeNull();
     expect(button("Check").disabled).toBe(true);
   });
@@ -152,36 +146,25 @@ describe("CreateResourceDialog", () => {
     await waitFor(() => expect(screen.getByText("There is no template: no answer")).toBeTruthy());
   });
 
-  it("checks the text by the schema of the kind that is picked, not of one before it", async () => {
-    let answer: (schema: unknown) => void = () => {};
-    vi.mocked(GetSchema).mockImplementation(((_ctx: string, gvr: string) =>
-      gvr === "core.v1.pods" ? new Promise((r) => (answer = r)) : Promise.resolve({title: "Deployment"})) as never);
-    vi.mocked(stateExtensions).mockClear();
-    try {
-      const {rerender} = await opened();
-      await rerender({gvr: "apps.v1.deployments"});
-      await waitFor(() => expect(stateExtensions).toHaveBeenCalledWith({title: "Deployment"}));
-      answer({title: "Pod"});
-      await settle();
-      expect(stateExtensions).not.toHaveBeenCalledWith({title: "Pod"});
-    } finally {
-      vi.mocked(GetSchema)
-        .mockReset()
-        .mockResolvedValue({} as never);
-    }
+  it("has help for the kind that is picked", async () => {
+    const {rerender} = await opened();
+    write("me");
+    await waitFor(() => expect(Socket.last?.sent.length).toBeGreaterThan(1), {timeout: 3000});
+    const of = {of: "objects", context: "test-ctx", namespace: "shop", create: true};
+    expect(Socket.last.sent[0]).toEqual({...of, gvr: "core.v1.pods"});
+    const first = Socket.last;
+    await rerender({gvr: "apps.v1.deployments"});
+    expect(first.readyState).toBe(3);
+    write("met");
+    await waitFor(() => expect(Socket.last.sent[0]).toEqual({...of, gvr: "apps.v1.deployments"}), {timeout: 3000});
   });
 
-  it("keeps what was written while the schema and the templates were on their way, and what can be undone", async () => {
-    let schema: (schema: unknown) => void = () => {};
+  it("keeps what was written while the templates were on their way, and what can be undone", async () => {
     let templates: (list: unknown) => void = () => {};
-    vi.mocked(GetSchema).mockReturnValueOnce(new Promise((r) => (schema = r)) as never);
     vi.mocked(GetTemplates).mockReturnValueOnce(new Promise((r) => (templates = r)) as never);
     render(CreateResourceDialog, {props: {open: true, ctxName: "test-ctx", gvr: "core.v1.pods"}});
     await waitFor(() => expect(editor()).toBeTruthy());
     write("kind: Mine");
-    vi.mocked(stateExtensions).mockClear();
-    schema({title: "Pod"});
-    await waitFor(() => expect(stateExtensions).toHaveBeenCalled());
     templates([template("Basic Pod", POD)]);
     await settle();
     expect(text()).toBe("kind: Mine");

@@ -638,10 +638,10 @@ func TestHelmPage_TellsNoSecret(t *testing.T) {
 	testza.AssertEqual(t, services.ActionFailed, op.Status)
 	testza.AssertContains(t, op.Result, "expected string")
 	look("3")
-	recent, _ := json.Marshal([]any{a.Plugin.Operations(), a.Plugin.RecentActions(ui.App)})
+	operations, _ := json.Marshal(a.Plugin.Operations())
 	own := log.String()[beside:]
 	testza.AssertContains(t, own, `Rollback \"web\" failed`)
-	for _, text := range append(texts, string(recent), own) {
+	for _, text := range append(texts, string(operations), own) {
 		for _, value := range []string{"hunter2", "aHVudGVyMg", "73519264", "7.3519264e"} {
 			if i := strings.Index(text, value); i >= 0 {
 				t.Errorf("%s in …%s…", value, text[max(0, i-300):min(len(text), i+40)])

@@ -5,14 +5,14 @@
   import type {GVRColumnPrefs} from "$api/github.com/Vilsol/klados/internal/config/models.js";
 
   let kladosColumns = $state<string[]>([]);
-  let columnPrefs = $state<Record<string, GVRColumnPrefs>>({});
+  let columnPrefs = $state<Record<string, GVRColumnPrefs | null>>({});
 
   onMount(() => {
     (async () => {
       const config = await GetConfig();
       kladosColumns = config?.kladosColumns ?? [];
       if (config?.columnPrefs) {
-        columnPrefs = config.columnPrefs as Record<string, GVRColumnPrefs>;
+        columnPrefs = config.columnPrefs;
       }
     })();
   });
@@ -58,7 +58,7 @@
           <button type="button" class="text-xs text-destructive hover:underline" onclick={() => resetGVR(gvr)}>Reset to default</button>
         </div>
         <div class="px-4 py-3 space-y-2">
-          {#if prefs?.order?.length > 0}
+          {#if prefs?.order?.length}
             <div>
               <span class="text-xs text-muted-foreground">Column order:</span>
               <div class="flex flex-wrap gap-1 mt-1">

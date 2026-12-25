@@ -44,8 +44,6 @@
     "ansi_up": "^6.0.6",
     "bits-ui": "^2",
     "codemirror": "^6.0.2",
-    "codemirror-json-schema": "^0.8.1",
-    "codemirror-yaml-completion": "workspace:*",
     "js-yaml": "^4.3.3",
     "lucide-svelte": "^1",
     "stacktrace-js": "^2.0.2",

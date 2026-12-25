@@ -10,13 +10,13 @@
   <p class="text-sm text-muted">It asks for no permissions.</p>
 {:else}
   <ul class="flex flex-col gap-1.5 text-sm">
-    {#each grants as grant (grant.keys.join())}
+    {#each grants as grant (grant.text)}
       <li class="flex gap-2" data-grant={grant.level}>
         <span class="mt-0.5 w-3.5 shrink-0 {grant.level === 'danger' ? 'text-destructive' : 'text-yellow-500'}">
           {#if grant.level === "danger" || grant.level === "change"}<TriangleAlert size={14} aria-hidden="true" />{/if}
         </span>
         <span class="min-w-0">
-          <span class={grant.level === "danger" ? "font-medium text-destructive" : ""} title={grant.keys.join(", ")}>{grant.text}</span>
+          <span class={grant.level === "danger" ? "font-medium text-destructive" : ""} title={grant.keys?.join(", ")}>{grant.text}</span>
           {#if marksNew && grant.new}<span class="ml-1 rounded border border-border px-1 text-xs font-medium">New</span>{/if}
           {#each grant.uses ?? [] as use}<span class="block text-xs text-muted break-words">{use}</span>{/each}
           {#if grant.unused?.length}

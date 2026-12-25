@@ -21,20 +21,6 @@ func NewVolumeBrowserHandler(svc *services.VolumeBrowserService) *VolumeBrowserH
 }
 
 // start runs a start of a volume browser, whose request is JSON.
-func (h *VolumeBrowserHandler) start(ctx context.Context, data []byte, fn func(*services.VolumeBrowserService, services.SpawnRequestDTO) (services.SpawnResult, error)) (*kladosv1.JsonResponse, error) {
-	var req services.SpawnRequestDTO
-	if err := json.Unmarshal(data, &req); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
-	}
-	result, err := fn(h.svc.For(ctx), req)
-	if err != nil {
-		return nil, spawnError(err)
-	}
-	return jsonResponse(result)
-}
-
-// spawnError carries a CollisionError as a VolumeBrowserCollision detail so
-// the frontend can offer to attach to or replace the existing pod.
 func spawnError(err error) error {
 	var collision *services.CollisionError
 	if errors.As(err, &collision) {
@@ -54,7 +40,15 @@ func spawnError(err error) error {
 }
 
 func (h *VolumeBrowserHandler) Spawn(ctx context.Context, req *kladosv1.VolumeBrowserSpawnRequest) (*kladosv1.JsonResponse, error) {
-	return h.start(ctx, req.GetRequestJson(), (*services.VolumeBrowserService).Spawn)
+	var spawn services.SpawnRequestDTO
+	if err := json.Unmarshal(req.GetRequestJson(), &spawn); err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+	}
+	result, err := h.svc.For(ctx).Spawn(spawn)
+	if err != nil {
+		return nil, spawnError(err)
+	}
+	return jsonResponse(result)
 }
 
 func (h *VolumeBrowserHandler) Stop(ctx context.Context, req *kladosv1.VolumeBrowserIDRequest) (*kladosv1.EmptyResponse, error) {
@@ -62,17 +56,19 @@ func (h *VolumeBrowserHandler) Stop(ctx context.Context, req *kladosv1.VolumeBro
 }
 
 func (h *VolumeBrowserHandler) Replace(ctx context.Context, req *kladosv1.VolumeBrowserReplaceRequest) (*kladosv1.JsonResponse, error) {
-	return h.start(ctx, req.GetRequestJson(), func(svc *services.VolumeBrowserService, spawn services.SpawnRequestDTO) (services.SpawnResult, error) {
-		return svc.Replace(req.GetId(), spawn)
-	})
+	var spawn services.SpawnRequestDTO
+	if err := json.Unmarshal(req.GetRequestJson(), &spawn); err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+	}
+	result, err := h.svc.For(ctx).Replace(req.GetId(), spawn)
+	if err != nil {
+		return nil, spawnError(err)
+	}
+	return jsonResponse(result)
 }
 
 func (h *VolumeBrowserHandler) AttachTab(ctx context.Context, req *kladosv1.VolumeBrowserAttachTabRequest) (*kladosv1.EmptyResponse, error) {
 	return emptyResponse(h.svc.AttachTab(req.GetId(), req.GetTabId()))
-}
-
-func (h *VolumeBrowserHandler) ListManaged(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.JsonResponse, error) {
-	return jsonResponse(h.svc.ListManaged(req.GetContext()))
 }
 
 func (h *VolumeBrowserHandler) CleanupOrphans(ctx context.Context, req *kladosv1.VolumeBrowserCleanupRequest) (*kladosv1.EmptyResponse, error) {

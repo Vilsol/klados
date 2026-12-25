@@ -10,7 +10,6 @@ service VolumeBrowserService {
   rpc Stop(VolumeBrowserIDRequest) returns (EmptyResponse);
   rpc Replace(VolumeBrowserReplaceRequest) returns (JsonResponse);
   rpc AttachTab(VolumeBrowserAttachTabRequest) returns (EmptyResponse);
-  rpc ListManaged(ContextRequest) returns (JsonResponse);
   rpc CleanupOrphans(VolumeBrowserCleanupRequest) returns (EmptyResponse);
   rpc TriggerOrphanScan(ContextRequest) returns (JsonResponse);
 }

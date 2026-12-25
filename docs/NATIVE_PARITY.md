@@ -152,7 +152,7 @@ object that fills it, the conformance suite compares the models.
 | E06 | Search language | yes, the same cases | `ui/search` |
 | E07, E08 | Helpers of Kubernetes and events | yes, templates and enrichers | `internal/celenv`, `ui/events` |
 | E09 | Ages, links, impact of a delete, tree of CRDs, download, clipboard, unsaved edits | yes | `ui/shell`, `ui/state/kinds.go`, `unsaved.go` |
-| E10 | Completion from schemas | yes | `ui/editor/schema` |
+| E10 | Completion from schemas | yes; the web app has it from there (`/ws/yaml`) | `ui/editor/schema` |
 | F01 | User interfaces of plugins in JavaScript | otherwise: never run; the page of the plugin says what is missing by it | `plugins.go`, `TestPluginsThatDoNotRun` |
 | F02 to F04 | Generated types, browser plumbing, transport | n/a | |
 

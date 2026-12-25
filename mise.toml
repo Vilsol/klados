@@ -57,6 +57,11 @@ node frontend/scripts/ui-icons.mjs "$web/ui/values/icons.ts"
 description = "Write the reference and the gallery of plugin UI templates (docs/plugin-ui) from the schema and the conformance suite"
 run = "CGO_ENABLED=0 go test ./internal/plugin/author/reference -run '^TestPages$' -count=1 -update"
 
+# The test that compares them runs in ci:go-test.
+[tasks."generate:web-types"]
+description = "Write the web app's types of the JSON in klados' RPCs (frontend/src/api) from the Go types that the handlers write and read"
+run = "CGO_ENABLED=0 go test ./internal/server -run '^TestWebTypes$' -count=1 -update"
+
 [tasks."generate:proto"]
 description = "Generate ConnectRPC code into gen/ and frontend/src/gen/"
 run = "buf generate"
@@ -153,9 +158,9 @@ env -i PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" HOME="$work/home" TM
 '''
 
 # The desktop app in its own web view, WebKitGTK, where e2e:browser has Chromium
-# (e2e/webview.mjs): keys, clipboard, a web process that dies, closing. On a virtual
-# display and a private bus. `-- --rounds 40` is the long run instead: what the
-# processes hold after each round through all pages.
+# (e2e/webview.mjs): keys, clipboard, a web process that dies, the place of the
+# window, closing. On a virtual display and a private bus. `-- --rounds 40` is the
+# long run instead: what the processes hold after each round through all pages.
 [tasks."e2e:webview"]
 description = "The desktop app on WebKitGTK, on a virtual display (Linux, needs nix; not in the gate)"
 depends = ["generate:proto", "install:frontend"]

@@ -33,7 +33,7 @@
   onMount(() => {
     (async () => {
       try {
-        const plugins = (await ListPlugins()) as {name: string; ui?: TemplateLoad; failures?: TemplateFailure[]}[];
+        const plugins = await ListPlugins();
         const plugin = plugins.find((p) => p.name === pluginName);
         templates = plugin?.ui ?? null;
         failures = plugin?.failures ?? [];

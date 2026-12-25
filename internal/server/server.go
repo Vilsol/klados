@@ -242,7 +242,6 @@ func (s *Server) connectServer() *connect.Server {
 	kladosv1connect.RegisterClusterServiceHandler(server, NewClusterHandler(s.deps.Cluster))
 	kladosv1connect.RegisterConfigServiceHandler(server, NewConfigHandler(s.deps.Config))
 	kladosv1connect.RegisterResourceServiceHandler(server, NewResourceHandler(s.deps.Resource))
-	kladosv1connect.RegisterSchemaServiceHandler(server, NewSchemaHandler(s.deps.Schema))
 	kladosv1connect.RegisterLogServiceHandler(server, NewLogHandler(s.deps.Log))
 	kladosv1connect.RegisterExecServiceHandler(server, NewExecHandler(s.deps.Exec))
 	kladosv1connect.RegisterPortForwardServiceHandler(server, NewPortForwardHandler(s.deps.PortForward, s.opts.Capabilities.PortForwarding))
@@ -315,6 +314,13 @@ func (s *Server) registerStreams(mux *http.ServeMux) {
 		if conn, err := upgrader.Upgrade(w, r, nil); err == nil {
 			defer conn.Close()
 			s.serveManifest(conn)
+		}
+	})
+
+	mux.HandleFunc("GET /ws/yaml", func(w http.ResponseWriter, r *http.Request) {
+		if conn, err := upgrader.Upgrade(w, r, nil); err == nil {
+			defer conn.Close()
+			s.serveText(conn)
 		}
 	})
 

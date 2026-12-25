@@ -145,8 +145,8 @@ const jsonSchemaRefPrefix = "#/definitions/"
 // document's components/schemas and attaches them as "definitions" on the root schema.
 // It rewrites $ref pointers from OpenAPI format (#/components/schemas/X) to
 // JSON Schema Draft-07 format (#/definitions/X) and unwraps single-element
-// allOf wrappers (allOf: [{$ref: "..."}]) to plain $ref, since json-schema-library's
-// Draft07 cannot resolve $ref through allOf.
+// allOf wrappers (allOf: [{$ref: "..."}]) to plain $ref, so that only a $ref is to be
+// followed.
 func bundleSchemaRefs(schema, fullDoc map[string]any) {
 	components, ok := fullDoc["components"].(map[string]any)
 	if !ok {
@@ -199,7 +199,6 @@ func bundleSchemaRefs(schema, fullDoc map[string]any) {
 
 // unwrapAllOfRef converts allOf: [{"$ref": "..."}] into a direct $ref on the parent map.
 // Kubernetes OpenAPI wraps $ref in allOf alongside "default" and "description" fields.
-// json-schema-library Draft07 can't resolve $ref through allOf, so we flatten it.
 func unwrapAllOfRef(m map[string]any) {
 	allOf, ok := m["allOf"].([]any)
 	if !ok || len(allOf) != 1 {

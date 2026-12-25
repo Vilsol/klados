@@ -91,6 +91,9 @@ func mkState(mode int, quote byte, depth, parent int) State {
 // appends the tokens to out, and returns them with the state at the start
 // of the next line. Gaps between tokens are whitespace.
 func Lex(line string, st State, out []Token) ([]Token, State) {
+	if isDocStart(line) {
+		st = 0 // whatever was left open before it
+	}
 	l := lexer{s: line, out: out, depth: st.depth()}
 	switch st.mode() {
 	case modeBlock:

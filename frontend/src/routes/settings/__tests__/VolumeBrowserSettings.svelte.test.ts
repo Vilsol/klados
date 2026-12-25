@@ -1,21 +1,6 @@
 import {describe, it, expect, vi, beforeEach} from "vitest";
 import {render, screen, fireEvent} from "@testing-library/svelte";
 
-// @klados/ui barrel re-exports YAMLEditor, which imports codemirror-json-schema
-// internals that vitest can't resolve against the installed dist. Mock those
-// transitive imports so the component under test can load.
-vi.mock("codemirror-json-schema", () => ({
-  stateExtensions: () => [],
-  handleRefresh: () => [],
-}));
-vi.mock("codemirror-json-schema/yaml", () => ({
-  yamlSchemaLinter: () => [],
-  yamlSchemaHover: () => [],
-  yamlSchema: () => [],
-}));
-vi.mock("codemirror-yaml-completion", () => ({
-  yamlSchemaCompletion: () => [],
-}));
 
 import VolumeBrowserSettings from "../VolumeBrowserSettings.svelte";
 import type {VolumeBrowserConfig} from "$lib/stores/preferences.svelte";

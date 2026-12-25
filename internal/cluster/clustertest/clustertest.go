@@ -12,6 +12,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -245,4 +247,50 @@ func Kubeconfig(t testing.TB, user string, urls map[string]string) string {
 	path := filepath.Join(t.TempDir(), "kubeconfig")
 	testza.AssertNoError(t, os.WriteFile(path, []byte(out), 0o600))
 	return path
+}
+
+// What a request for a shell or a port-forward wants its connection to become.
+const (
+	WebSocket = "websocket"
+	SPDY      = "SPDY/3.1"
+)
+
+// OnUpgrade is a server, or a proxy, with an answer of its own for the requests that
+// want to go on over protocol.
+func OnUpgrade(protocol string, answer http.HandlerFunc, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Upgrade") == protocol {
+			answer(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// Without is a proxy that does not know protocol: it passes such a request on
+// without what asks for it.
+func Without(protocol string, next http.Handler) http.Handler {
+	return OnUpgrade(protocol, func(w http.ResponseWriter, r *http.Request) {
+		r = r.Clone(r.Context())
+		r.Header.Del("Upgrade")
+		r.Header.Del("Connection")
+		next.ServeHTTP(w, r)
+	}, next)
+}
+
+// ForWebSockets is a proxy in front of h like an nginx that is set up for WebSockets
+// alone: of any other request it leaves the Upgrade header out, as nginx does by default.
+func ForWebSockets(t testing.TB, h http.Handler) http.Handler {
+	t.Helper()
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	at, err := url.Parse(srv.URL)
+	testza.AssertNoError(t, err)
+	return &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+		r.SetURL(at)
+		if r.Out.Header.Get("Upgrade") != WebSocket {
+			r.Out.Header.Del("Upgrade")
+			r.Out.Header.Set("Connection", "close")
+		}
+	}}
 }

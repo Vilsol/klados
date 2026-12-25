@@ -37,11 +37,6 @@ vi.mock("@xterm/addon-clipboard", () => ({ClipboardAddon: vi.fn()}));
 vi.mock("@xterm/addon-search", () => ({SearchAddon: vi.fn()}));
 vi.mock("@xterm/addon-web-links", () => ({WebLinksAddon: vi.fn()}));
 
-// codemirror-json-schema has missing internal files in the installed dist
-// (dist/index.js imports dist/features/completion which doesn't exist)
-vi.mock("codemirror-json-schema", () => ({stateExtensions: vi.fn(() => []), handleRefresh: vi.fn()}));
-vi.mock("codemirror-json-schema/yaml", () => ({yamlSchema: vi.fn(() => [])}));
-
 // jsdom doesn't provide matchMedia
 Object.defineProperty(window, "matchMedia", {
   writable: true,
@@ -87,21 +82,6 @@ vi.mock("@wailsio/runtime", () => ({
     IsWindows: vi.fn().mockReturnValue(false),
   },
   CancellablePromise: Promise,
-  Create: {
-    Array: (fn: (v: unknown) => unknown) => (arr: unknown[]) => arr?.map(fn) ?? [],
-    Any: (v: unknown) => v,
-    Nullable: (fn: (v: unknown) => unknown) => (v: unknown) => (v == null ? null : fn(v)),
-    Map: (_kfn: unknown, vfn: (v: unknown) => unknown) => (obj: Record<string, unknown>) => {
-      if (obj == null) {
-        return {};
-      }
-      const result: Record<string, unknown> = {};
-      for (const k of Object.keys(obj)) {
-        result[k] = vfn(obj[k]);
-      }
-      return result;
-    },
-  },
 }));
 
 // A test asks no server: jsdom's page is at localhost:3000, where one may listen.

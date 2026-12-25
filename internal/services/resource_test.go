@@ -97,7 +97,7 @@ func TestResourceService_UpdateResource(t *testing.T) {
 	}
 	meta["labels"].(map[string]any)["test"] = "true"
 
-	updated, err := svc.UpdateResource("ctx", "apps.v1.deployments", "default", obj)
+	updated, err := svc.UpdateResourceRaw("ctx", "apps.v1.deployments", "default", obj)
 	testza.AssertNoError(t, err)
 	testza.AssertNotNil(t, updated)
 }

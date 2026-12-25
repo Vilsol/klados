@@ -87,6 +87,24 @@ func CheckOne(text string) (docs []Doc, wrong []Error) {
 	return docs, wrong
 }
 
+// CheckValue reads a text that is a value of any type, or none yet. The docs have a
+// Node and no Object, and of its syntax the first error is found.
+func CheckValue(text string) (docs []Doc, wrong []Error) {
+	roots, err := rootsOf(strings.NewReader(text))
+	if err != nil {
+		wrong = append(wrong, *broken(err))
+	}
+	aliased := 0
+	for _, root := range roots {
+		in := &yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{{Kind: yaml.ScalarNode, Tag: "!!str"}, root}}
+		obj, bad := valuesOf(in, &aliased)
+		if wrong = append(wrong, bad...); obj != nil {
+			docs = append(docs, Doc{Line: root.Line, Partial: err != nil || len(bad) > 0, Node: root})
+		}
+	}
+	return docs, wrong
+}
+
 // documents splits a text where one begins, which nothing in YAML can hide.
 func documents(text string) (parts []string) {
 	start, cut := 0, 0 // from cut on there are only comments and directives, unless it is -1

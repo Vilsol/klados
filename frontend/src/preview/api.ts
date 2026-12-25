@@ -4,6 +4,7 @@ import type {ClusterFixture} from "$lib/plugins/ui/host/__tests__/cluster";
 import type {ScriptRow} from "$lib/realtime/__tests__/scripted-view";
 import type {Action, PanelModel} from "$lib/plugins/ui/model";
 import type {FormUpdate} from "$lib/plugins/ui/inputs/host";
+import type {Answer, YamlHelper} from "$lib/yaml/ask";
 
 // What `klados plugin preview` answers (internal/plugin/author/server.go).
 
@@ -97,6 +98,11 @@ export async function rows(l: Look, query: ViewQuery): Promise<ScriptRow[]> {
     cells: Object.fromEntries(cells.map((c, i) => [query.columnIds[i], fromJson(CellSchema, c)])),
   }));
 }
+
+/** The help with a code input. There is no cluster that has the schema of a kind. */
+export const help = (schema: string | Record<string, unknown>): YamlHelper => ({
+  ask: async (q) => (typeof schema === "string" ? undefined : call<Answer>("help", {...q, schema}).catch(() => undefined)),
+});
 
 /** Calls fn now and at each change of the plugin's files, until the returned function is called. */
 export function onchange(fn: () => void): () => void {

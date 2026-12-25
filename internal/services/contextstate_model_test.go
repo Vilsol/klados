@@ -1265,7 +1265,14 @@ func (m *model) userWrite() {
 			return
 		}
 		v := "http://" + m.marker("p") + ".invalid"
-		_ = m.ms.SetPrometheusEndpoint(id, v)
+		if err := m.app.config.Update(func(c *config.Config) {
+			if c.Metrics == nil {
+				c.Metrics = map[string]*config.MetricsConfig{}
+			}
+			c.Metrics[id] = &config.MetricsConfig{PrometheusURL: v}
+		}); err != nil {
+			m.fail("prom: %v", err)
+		}
 		o.prom = v
 		what = "prom=" + v
 	case 3:
@@ -1313,7 +1320,7 @@ func (m *model) userWrite() {
 		m.allowStartup[id] = true
 		what = "startup"
 	case 8:
-		if err := m.cs.DeleteClusterPrefs(id); err != nil {
+		if err := m.cs.UpdateClusterSettings(id, config.ClusterSettingsPatch{ReadOnly: config.Optional[bool]{Set: true}, DisplayName: config.Optional[string]{Set: true}}); err != nil {
 			m.fail("reset: %v", err)
 		}
 		o.ro, o.dn = nil, ""

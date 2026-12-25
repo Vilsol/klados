@@ -37,7 +37,6 @@ type rpcClients struct {
 	plugin        kladosv1connect.PluginServiceClient
 	portForward   kladosv1connect.PortForwardServiceClient
 	resource      kladosv1connect.ResourceServiceClient
-	schema        kladosv1connect.SchemaServiceClient
 	volumeBrowser kladosv1connect.VolumeBrowserServiceClient
 }
 
@@ -55,7 +54,6 @@ func newRPCClients(c *connect.Client) rpcClients {
 		plugin:        kladosv1connect.NewPluginServiceClient(c),
 		portForward:   kladosv1connect.NewPortForwardServiceClient(c),
 		resource:      kladosv1connect.NewResourceServiceClient(c),
-		schema:        kladosv1connect.NewSchemaServiceClient(c),
 		volumeBrowser: kladosv1connect.NewVolumeBrowserServiceClient(c),
 	}
 }
@@ -155,14 +153,14 @@ func TestConnectUnaryPerHandler(t *testing.T) {
 			testza.AssertContains(t, string(res.(*kladosv1.JsonResponse).GetResultJson()), `"name":"c1"`)
 		}},
 		{"config", func(c rpcClients) (proto.Message, error) {
-			return c.config.GetTheme(ctx, &kladosv1.EmptyRequest{})
+			return c.config.GetCompactRows(ctx, &kladosv1.EmptyRequest{})
 		}, func(t *testing.T, res proto.Message) {
-			testza.AssertEqual(t, "system", res.(*kladosv1.ConfigStringResponse).GetValue())
+			testza.AssertFalse(t, res.(*kladosv1.ConfigBoolResponse).GetValue())
 		}},
 		{"drain", func(c rpcClients) (proto.Message, error) {
-			return c.drain.IsActive(ctx, &kladosv1.DrainNodeRequest{Context: c1, NodeName: "n"})
+			return c.drain.ListActive(ctx, &kladosv1.ContextRequest{Context: c1})
 		}, func(t *testing.T, res proto.Message) {
-			testza.AssertFalse(t, res.(*kladosv1.DrainIsActiveResponse).GetActive())
+			testza.AssertLen(t, res.(*kladosv1.StringListResponse).GetValues(), 0)
 		}},
 		{"events", func(c rpcClients) (proto.Message, error) {
 			return c.events.Publish(ctx, &kladosv1.PublishRequest{Event: &kladosv1.Event{Name: "panel:unary"}})
@@ -185,8 +183,10 @@ func TestConnectUnaryPerHandler(t *testing.T) {
 			return c.log.StopLogStream(ctx, &kladosv1.StopLogStreamRequest{StreamId: "missing"})
 		}, func(*testing.T, proto.Message) {}},
 		{"volumebrowser", func(c rpcClients) (proto.Message, error) {
-			return c.volumeBrowser.ListManaged(ctx, &kladosv1.ContextRequest{Context: c1})
-		}, jsonResult("[]")},
+			_, err := c.volumeBrowser.AttachTab(ctx, &kladosv1.VolumeBrowserAttachTabRequest{Id: "missing"})
+			testza.AssertContains(t, fmt.Sprint(err), "unknown managed pod")
+			return nil, nil
+		}, func(*testing.T, proto.Message) {}},
 	}
 
 	forEachTransport(t, srv, func(t *testing.T, c rpcClients) {
@@ -229,10 +229,6 @@ func TestConnectErrorsKeepCodeAndMessage(t *testing.T) {
 			_, err := c.config.SetTheme(ctx, &kladosv1.ConfigSetThemeRequest{Theme: "plaid"})
 			return err
 		}, connect.CodeUnknown, `invalid theme: "plaid"`},
-		{"schema", func(c rpcClients) error {
-			_, err := c.schema.GetSchema(ctx, &kladosv1.SchemaGetSchemaRequest{Context: c1})
-			return err
-		}, connect.CodeUnknown, `not connected to "c1"`},
 		{"invalid json payload", func(c rpcClients) error {
 			_, err := c.config.SetSavedFilters(ctx, &kladosv1.ConfigSetSavedFiltersRequest{Gvr: "core.v1.pods", FiltersJson: []byte("not json")})
 			return err

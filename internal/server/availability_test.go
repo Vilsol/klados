@@ -90,8 +90,6 @@ func TestAvailability_SilentClusterHoldsUpNoRPC(t *testing.T) {
 	assertUnavailable(t, <-write, refusal+"; deleting a resource was already sent and may still take effect")
 	_, err := c.cluster.ListNamespaces(ctx, &kladosv1.ContextRequest{Context: ids["prod"]})
 	assertUnavailable(t, err, refusal)
-	_, err = c.app.GetClusterHealth(ctx, &kladosv1.ContextRequest{Context: ids["prod"]})
-	assertUnavailable(t, err, refusal)
 	_, err = c.resource.ListResourcesWithVersion(ctx, &kladosv1.ListResourcesWithVersionRequest{Context: ids["live"], Gvr: synthetic.GVRPods})
 	testza.AssertNoError(t, err)
 

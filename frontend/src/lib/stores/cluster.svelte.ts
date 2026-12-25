@@ -25,67 +25,24 @@ import {LiveNamespaces} from "$lib/realtime/namespace-list.svelte";
 
 const log = getLogger("cluster");
 // biome-ignore lint/style/noExportedImports: re-exported for consumers
-import {type KubeContext, ConnectionStatus} from "$api/github.com/Vilsol/klados/internal/cluster/models.js";
+import {type KubeContext, type Problem, ConnectionStatus} from "$api/github.com/Vilsol/klados/internal/cluster/models.js";
 import {buildKindGVRMap, resolveGVR} from "$lib/utils/relationships";
 import {contextLabel, matchContextRef, migrateContextRef, type ContextRefMatch} from "./context-refs";
 import {descriptorRegistry} from "$lib/registry";
 import {notificationStore} from "./notification.svelte";
 import {push} from "svelte-spa-router";
 import type {APIResource} from "$api/github.com/Vilsol/klados/internal/cluster/index.js";
+import type {KubeconfigIssues, ParkedContext} from "$api/github.com/Vilsol/klados/internal/services/models.js";
 
 export type {KubeContext};
 export {ConnectionStatus};
 
-// Settings kept under a context name that apply to no context
-// (services.ParkedContext, docs/KUBECONFIG_IDENTITY.md).
-export interface ParkedContext {
-  name: string;
-  // Held: its settings guard every context of the name.
-  held: boolean;
-  // Held, and read-only: every context of the name is read-only for it.
-  readOnly: boolean;
-  // The context it was recorded to belong to, and whether that is loaded.
-  target?: {id: string; displayName: string};
-  targetLoaded?: boolean;
-  // Files listed before it that did not load (doubt) or that define the
-  // name too (contested).
-  doubt?: string[];
-  contested?: string[];
-  reason: string;
-  settings: {settings?: string[]; prometheusUrl?: boolean; forwards?: number; startupCluster?: boolean};
-  session: {namespace?: boolean; tabs?: number; connected?: boolean};
-  // The loaded contexts of the name: where "Apply to" can put it.
-  contexts: Array<{id: string; displayName: string}>;
-}
-
-// What Apply (into set) or Discard does to the settings kept under a name
-// (services.MergeSummary); text says it in a sentence or two.
-export interface MergeSummary {
-  name: string;
-  into?: {id: string; displayName: string};
-  writable?: string[];
-  text: string;
-}
-
-// Mirrors services.KubeconfigIssues (internal/services/cluster.go).
-export interface KubeconfigIssues {
-  errors: Array<{path: string; context?: string; error: string}>;
-  parked?: ParkedContext[];
-  // Kept settings merged with nobody choosing, in this run.
-  merged?: MergeSummary[];
-  // Which clusters still skip TLS verification since that is a setting of
-  // each, until it was read.
-  tlsNotice?: string;
-}
+export type {KubeconfigIssues, MergeSummary, ParkedContext} from "$api/github.com/Vilsol/klados/internal/services/models.js";
 
 export type ConnectionStatusType = "disconnected" | "connecting" | "connected" | "error";
 
-// What is wrong with a connection (cluster.Problem). A connected cluster can
-// have one: it answers, but rejects the credentials, for one.
-export interface ConnectionProblem {
-  kind: "unreachable" | "certificate" | "credentials" | "unauthorized" | "forbidden" | "server" | "kubeconfig";
-  message: string;
-}
+// What is wrong with a connection. "kubeconfig": there is none, as Connect failed.
+export type ConnectionProblem = {kind: Problem["kind"] | "kubeconfig"; message: string};
 
 const CONNECTING_POLL_MS = 2000;
 // The longest that setTimeout takes: until something else ends it.
@@ -99,7 +56,7 @@ const statusToString: Record<number, ConnectionStatusType> = {
 };
 
 function contextProblem(ctx: KubeContext): ConnectionProblem | null {
-  return (ctx as unknown as {problem?: ConnectionProblem}).problem ?? null;
+  return ctx.problem ?? null;
 }
 
 class ClusterStore {
@@ -331,13 +288,13 @@ class ClusterStore {
 
   private async activateViewed() {
     while (this.activated !== this.activeContext) {
-      const left = this.activated;
-      this.activated = left ? null : this.activeContext;
+      const [left, entered] = this.activated ? [this.activated, null] : [null, this.activeContext];
+      this.activated = entered;
       try {
-        await (left ? Deactivate(left) : Activate(this.activated));
+        await (left ? Deactivate(left) : entered && Activate(entered));
       } catch (e) {
         // Activating is tried again once the context is connected.
-        log.warn(left ? "Deactivate failed" : "Activate failed", {ctxName: left ?? this.activated, error: String(e)});
+        log.warn(left ? "Deactivate failed" : "Activate failed", {ctxName: left ?? entered, error: String(e)});
       }
     }
   }
@@ -355,7 +312,7 @@ class ClusterStore {
   async loadKubeconfigIssues() {
     const newest = this.issues.ask();
     try {
-      const issues = (await ListKubeconfigIssues()) ?? {errors: []};
+      const issues = await ListKubeconfigIssues();
       if (newest()) {
         this.kubeconfigIssues = issues;
       }

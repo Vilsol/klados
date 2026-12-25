@@ -6,10 +6,10 @@
   // a save is a full replace. The handed object only says when a newer version
   // exists; the editor ignores updates while editing, where a conflict and its
   // Refresh stay the mechanism.
+  import type {K8sObject} from "../../object-store.svelte";
   import {untrack} from "svelte";
   import {YAMLEditor} from "@klados/ui";
   import {GetResourceRaw, UpdateResourceRaw} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
-  import {GetSchema} from "$api/github.com/Vilsol/klados/internal/services/schemaservice.js";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {Rights} from "$lib/stores/rights.svelte";
@@ -18,8 +18,9 @@
   import {unwrapError} from "$lib/utils/async";
   import {exportText} from "$lib/utils/download";
   import {CONTEXT_GONE_MESSAGE} from "$lib/utils/errors";
+  import {YamlSocket} from "$lib/yaml/ask";
+  import {yamlHelp} from "$lib/yaml/help";
 
-  type Obj = Record<string, unknown> & {metadata?: {resourceVersion?: string}};
 
   let {
     obj,
@@ -31,7 +32,7 @@
     clusterGone = false,
     saveDisabledReason = "",
   }: {
-    obj?: Obj;
+    obj?: K8sObject;
     ctxName: string;
     gvr: string;
     namespace: string;
@@ -45,7 +46,7 @@
 
   const rights = new Rights(() => ({context: ctxName, gvr, objects: [{namespace, name}], actions: ["edit"]}));
 
-  let full = $state.raw<Obj | undefined>(undefined);
+  let full = $state.raw<K8sObject | undefined>(undefined);
   let failure = $state<string | undefined>(undefined);
   let reading = false;
   let readAgain = false;
@@ -59,7 +60,7 @@
     }
     reading = true;
     try {
-      const got = (await GetResourceRaw(ctxName, gvr, namespace, name)) as Obj | null;
+      const got = await GetResourceRaw(ctxName, gvr, namespace, name);
       if (got) {
         full = got;
         failure = undefined;
@@ -100,11 +101,11 @@
   });
 
   async function save(c: string, g: string, ns: string, parsed: Record<string, unknown>, base: Record<string, unknown>) {
-    const result = (await UpdateResourceRaw(c, g, ns, parsed, base)) as Obj | null;
+    const result = await UpdateResourceRaw(c, g, ns, parsed, base);
     if (result) {
       full = result;
     }
-    return result;
+    return result ?? null;
   }
 </script>
 
@@ -122,11 +123,10 @@
         {gvr}
         {namespace}
         {name}
-        {kind}
         onSave={save}
-        onGetResource={(c: string, g: string, ns: string, n: string) => GetResourceRaw(c, g, ns, n)}
+        onGetResource={(c: string, g: string, ns: string, n: string) => GetResourceRaw(c, g, ns, n).then((got) => got ?? null)}
         {isConflict}
-        onGetSchema={(c: string, g: string, k: string) => GetSchema(c, g, k)}
+        help={() => yamlHelp(new YamlSocket({of: "object", context: ctxName, gvr, kind}))}
         onSetEditorMode={(mode: string) => shortcutStore.setMode(mode as "normal" | "editor")}
         onExport={exportText}
         saveDisabledReason={clusterGone ? `${CONTEXT_GONE_MESSAGE}: changes cannot be saved` : saveDisabledReason || (rights.why("edit") ?? "")}

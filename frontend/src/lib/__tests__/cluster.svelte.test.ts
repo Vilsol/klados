@@ -15,7 +15,6 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/clusterservice.js", () 
   DeleteNamespace: vi.fn(),
   SwitchNamespace: vi.fn(),
   GetActiveNamespace: vi.fn().mockResolvedValue(""),
-  GetStatus: vi.fn(),
   ListKubeconfigIssues: vi.fn().mockResolvedValue({errors: []}),
 }));
 vi.mock("$api/github.com/Vilsol/klados/internal/services/appservice.js", () => ({
@@ -23,7 +22,6 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/appservice.js", () => (
   SetLastActiveContext: vi.fn().mockResolvedValue(undefined),
   LogFrontend: vi.fn().mockResolvedValue(undefined),
   GetStreamingConfig: vi.fn().mockResolvedValue({port: 0, token: ""}),
-  GetClusterHealth: vi.fn(),
   SaveUIState: vi.fn(),
   GetSession: vi.fn(),
   BrowseKubeconfigFile: vi.fn(),

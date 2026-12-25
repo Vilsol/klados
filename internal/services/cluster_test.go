@@ -99,13 +99,6 @@ func TestClusterService_SwitchNamespace(t *testing.T) {
 	testza.AssertEqual(t, "kube-system", svc.GetActiveNamespace(id))
 }
 
-func TestClusterService_GetStatusDisconnected(t *testing.T) {
-	svc, _ := setupClusterService(t)
-
-	status := svc.GetStatus(idOf(t, svc.manager(), "test-context"))
-	testza.AssertEqual(t, cluster.StatusDisconnected, status)
-}
-
 func TestClusterService_DisconnectUpdatesSession(t *testing.T) {
 	svc, sess := setupClusterService(t)
 

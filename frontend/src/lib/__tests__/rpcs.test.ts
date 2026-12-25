@@ -1,24 +1,6 @@
 import {describe, expect, it} from "vitest";
 
-// What the page does not call, though browser checks and tests of the server do.
-const callers = [
-  "DeleteClusterPrefs",
-  "GetClusterHealth",
-  "GetNamespaceMetrics",
-  "GetStatus",
-  "GetTheme",
-  "IsActive",
-  "ListManaged",
-  "ListRecentActions",
-  "RedetectSources",
-  "SavePortForward",
-  "SetClusterPrefs",
-  "SetPrometheusEndpoint",
-  "StartDrain",
-  "UpdateResource",
-];
-
-const facades = Object.entries(import.meta.glob<string>("../../api/**/*.js", {query: "?raw", import: "default", eager: true}));
+const facades = Object.entries(import.meta.glob<string>("../../api/**/*.ts", {query: "?raw", import: "default", eager: true}));
 const page = Object.values(
   import.meta.glob<string>(["../../**/*.{ts,svelte}", "!../../{api,gen}/**", "!../../**/__tests__/**", "!../../**/*.test.ts"], {
     query: "?raw",
@@ -41,12 +23,12 @@ describe("the RPCs of klados", () => {
             .filter((part) => call.test(part))
             .map((part) => ({module: file.slice("../../api/".length), name: /^(?:async )?function (\w+)/.exec(part)?.[1]})),
         );
-        const used = (t: string) => call.test(t) || through.some((f) => t.includes(f.module) && new RegExp(`\\b${f.name}\\b`).test(t));
+        const used = (t: string) => call.test(t) || through.some((f) => t.includes(f.module.replace(/\.ts$/, "")) && new RegExp(`\\b${f.name}\\b`).test(t));
         if (!page.some(used)) {
           unused.push(rpc);
         }
       }
     }
-    expect(unused.sort()).toEqual(callers);
+    expect(unused).toEqual([]);
   });
 });

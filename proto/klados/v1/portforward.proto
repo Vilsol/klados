@@ -12,7 +12,6 @@ service PortForwardService {
   rpc StopForward(PortForwardIDRequest) returns (EmptyResponse);
   rpc ConnectSavedForward(PortForwardSavedRequest) returns (JsonResponse);
   rpc ListForwards(ContextRequest) returns (JsonResponse);
-  rpc SavePortForward(PortForwardSaveRequest) returns (EmptyResponse);
   rpc RemoveSavedPortForward(PortForwardSavedRequest) returns (EmptyResponse);
   rpc SetPortForwardEnabled(PortForwardSetEnabledRequest) returns (EmptyResponse);
   rpc ListSavedPortForwards(ContextRequest) returns (JsonResponse);
@@ -36,12 +35,6 @@ message PortForwardIDRequest {
 message PortForwardSavedRequest {
   string context = 1;
   string saved_id = 2;
-}
-
-message PortForwardSaveRequest {
-  string context = 1;
-  // JSON-encoded config.SavedPortForward.
-  bytes forward_json = 2;
 }
 
 message PortForwardSetEnabledRequest {

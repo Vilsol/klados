@@ -20,10 +20,6 @@ func NewConfigHandler(svc *services.ConfigService) *ConfigHandler {
 	return &ConfigHandler{svc: svc}
 }
 
-func (h *ConfigHandler) GetTheme(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.ConfigStringResponse, error) {
-	return &kladosv1.ConfigStringResponse{Value: h.svc.GetTheme()}, nil
-}
-
 func (h *ConfigHandler) SetTheme(ctx context.Context, req *kladosv1.ConfigSetThemeRequest) (*kladosv1.EmptyResponse, error) {
 	return emptyResponse(h.svc.SetTheme(req.GetTheme()))
 }
@@ -116,21 +112,6 @@ func (h *ConfigHandler) GetClusterPrefs(ctx context.Context, req *kladosv1.Conte
 	return jsonResponse(h.svc.GetClusterPrefs(req.GetContext()))
 }
 
-func (h *ConfigHandler) SetClusterPrefs(ctx context.Context, req *kladosv1.ConfigSetClusterPrefsRequest) (*kladosv1.EmptyResponse, error) {
-	var prefs *config.ClusterPrefs
-	if len(req.GetPrefsJson()) > 0 {
-		if err := json.Unmarshal(req.GetPrefsJson(), &prefs); err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
-		}
-	}
-	if prefs != nil && prefs.Realtime != nil {
-		if err := checkLoading(prefs.Realtime.Loading); err != nil {
-			return nil, err
-		}
-	}
-	return emptyResponse(h.svc.SetClusterPrefs(req.GetContext(), prefs))
-}
-
 func (h *ConfigHandler) UpdateClusterSettings(ctx context.Context, req *kladosv1.ConfigUpdateClusterSettingsRequest) (*kladosv1.EmptyResponse, error) {
 	var patch config.ClusterSettingsPatch
 	if len(req.GetPatchJson()) > 0 {
@@ -144,10 +125,6 @@ func (h *ConfigHandler) UpdateClusterSettings(ctx context.Context, req *kladosv1
 		}
 	}
 	return emptyResponse(h.svc.UpdateClusterSettings(req.GetContext(), patch))
-}
-
-func (h *ConfigHandler) DeleteClusterPrefs(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.EmptyResponse, error) {
-	return emptyResponse(h.svc.DeleteClusterPrefs(req.GetContext()))
 }
 
 func (h *ConfigHandler) GetSavedFilters(ctx context.Context, req *kladosv1.ConfigGVRRequest) (*kladosv1.JsonResponse, error) {

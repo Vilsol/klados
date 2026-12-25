@@ -19,14 +19,12 @@ import {ScriptedView} from "./scripted-view";
 const api = vi.hoisted(() => ({
   GetResource: vi.fn(),
   GetResourceRaw: vi.fn(),
-  UpdateResource: vi.fn(),
   UpdateResourceRaw: vi.fn(),
   DeleteResource: vi.fn(),
   ListResources: vi.fn().mockResolvedValue([]),
 }));
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => api);
-vi.mock("$api/github.com/Vilsol/klados/internal/services/schemaservice.js", () => ({GetSchema: vi.fn().mockResolvedValue({})}));
 vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () => ({
   GetColumnPrefs: vi.fn().mockResolvedValue(null),
   GetCompactRows: vi.fn().mockResolvedValue(false),
@@ -104,7 +102,6 @@ beforeAll(() => {
 
 const clients: RealtimeClient[] = [];
 beforeEach(() => {
-  api.UpdateResource.mockImplementation(async (_c: string, _g: string, _n: string, o: Record<string, unknown>) => o);
   api.UpdateResourceRaw.mockImplementation(async (_c: string, _g: string, _n: string, o: Record<string, unknown>) => o);
 });
 afterEach(() => {
@@ -429,7 +426,6 @@ describe("the YAML tab works on the stored object only", () => {
 
     const sent = await editLabelAndSave(container);
     expect(sent).toEqual({...realConfigMap(), metadata: {...realConfigMap().metadata, labels: {app: "web2"}}});
-    expect(api.UpdateResource).not.toHaveBeenCalled();
     await waitFor(() => expect(within(container, "Edit")).toBeTruthy());
     expect(editorView(container).state.doc.toString()).not.toContain("status");
   });

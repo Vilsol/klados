@@ -65,7 +65,7 @@
   let objects = $state.raw<{namespace: string; name: string}[]>([]);
   let picked = $state.raw<PanelAt | null>(null);
 
-  const mayWrite = (perms: PermsSummary) => perms.exec || perms.resources?.some((r) => r.verbs.some((v) => !["get", "list", "watch"].includes(v)));
+  const mayWrite = (perms: PermsSummary) => perms.exec || perms.resources?.some((r) => r.verbs?.some((v) => !["get", "list", "watch"].includes(v)));
   const kindOf = (gvr: string) => descriptorRegistry.get(gvr)?.kind || (gvr.split(".").at(-1) ?? gvr);
 
   function commandItem(entry: TemplateEntry, at: PanelAt): PaletteItem {

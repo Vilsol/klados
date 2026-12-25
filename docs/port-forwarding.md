@@ -4,17 +4,20 @@ A practical guide to implementing programmatic Kubernetes port forwarding in Go
 using `client-go`. Covers the protocol, the libraries, pod resolution strategies,
 reconnection logic, and the gotchas you'll hit along the way.
 
-## The Protocol: SPDY Under the Hood
+## The Protocol: SPDY, Sometimes Inside a WebSocket
 
 `kubectl port-forward` isn't doing anything magical. Under the hood, Kubernetes
 port forwarding uses SPDY (an HTTP/2 predecessor) to multiplex data streams over
 a single connection to the API server. The flow is:
 
-1. Your client sends a `POST` to the pod's `portforward` subresource:
+1. Your client asks for the pod's `portforward` subresource, with a `POST` for SPDY
+   alone, or over a WebSocket where a proxy does not pass that:
    ```
-   POST /api/v1/namespaces/{ns}/pods/{pod}/portforward
+   POST /api/v1/namespaces/{ns}/pods/{pod}/portforward   Upgrade: SPDY/3.1
+   GET  /api/v1/namespaces/{ns}/pods/{pod}/portforward   Upgrade: websocket
    ```
-2. The API server upgrades the HTTP connection to SPDY.
+2. The API server upgrades the HTTP connection. Through a WebSocket goes the same
+   SPDY, as its binary messages (subprotocol `SPDY/3.1+portforward.k8s.io`).
 3. Two SPDY streams are opened per forwarded port — one for data, one for errors.
 4. The kubelet on the node proxies traffic between your SPDY streams and the
    target container port.
@@ -31,12 +34,15 @@ All of these come from `k8s.io/client-go`:
 |---|---|
 | `k8s.io/client-go/tools/portforward` | The `PortForwarder` — manages the SPDY streams and local listener |
 | `k8s.io/client-go/transport/spdy` | `RoundTripperFor()` creates the SPDY transport; `NewDialer()` creates the upgrade dialer |
+| `k8s.io/client-go/transport/websocket` | The same for a WebSocket; `portforward.NewTunnelingConnection` puts SPDY into it |
 | `k8s.io/client-go/rest` | The `*rest.Config` that carries cluster auth, TLS certs, etc. |
 
 You'll also need `k8s.io/client-go/kubernetes` (or the dynamic client) to build
 the portforward URL and to resolve pods.
 
 ## Minimal Working Example
+
+Over SPDY alone; for the WebSocket see "SPDY and WebSockets" below.
 
 ```go
 import (
@@ -253,17 +259,48 @@ immediately. Either use `0` for auto-assign, or be prepared to handle
 the pod was deleted). Don't assume a nil error means "stopped cleanly by the user."
 Check your context to distinguish intentional stops from unexpected drops.
 
-### SPDY Deprecation (Sort Of)
+### SPDY and WebSockets
 
-SPDY has been "deprecated" in Kubernetes in favor of WebSocket-based tunneling
-(KEP-4006). `client-go` can do both: `portforward.NewSPDYOverWebsocketDialer` tunnels
-SPDY over a WebSocket, and `NewFallbackDialer` goes back to plain SPDY where the API
-server lacks it. klados uses plain SPDY, which some proxies in front of an
-API server do not pass.
+SPDY has been deprecated since 2015, and some proxies in front of an API server do not
+pass it. API servers take a WebSocket as well (KEP-4006): for a shell since Kubernetes
+1.30, for a port-forward since 1.31. klados tries SPDY first and a WebSocket if that is
+refused, for both (`internal/podstream`).
+
+- **Why not the other way round, as `kubectl` does.** For whom SPDY works, nothing is
+  gained by a WebSocket, and three things are lost. A role with only `create` gets a 403
+  for each WebSocket, which costs a request and is in the cluster's audit log. A long
+  transfer is slower (by a fifth, on loopback). And an API server from 1.30 to 1.35 ends
+  the WebSocket of a shell itself and speaks SPDY to the kubelet: if the kubelet goes
+  away under a running shell, it says that the program ended well, where SPDY has klados
+  say "the connection was lost". That gap is left for those behind a proxy without SPDY,
+  until the API server and the kubelet are 1.36. An API server that has no SPDY any more
+  will refuse it, and the WebSocket follows by itself.
+- **What is followed by a WebSocket.** An answer that refuses SPDY, after which nothing
+  has begun: a 403 of a proxy (Envoy), the API server's "Upgrade request required" (nginx
+  takes that header away by default), a 405, 426 or 501, and most other answers below 500
+  that are not the API server's. Not what else the API server says, as a 403 for the
+  user's rights or that a pod runs nowhere yet, nor what credentials or a kubelet are the
+  reason of (401, 404, 429, 500), nor a cluster that is down or read-only.
+- **What turns the order round**, for as long as klados is connected
+  (`cluster.Connection.WebSocketFirst`): the second protocol opened where the first was
+  refused, or the first one failed in a way after which a shell may be running: a bare
+  502, 503 or 504, as a proxy makes one up when it fails at the API server's answer, or
+  a connection that ended without an answer. A second shell is not klados' to start
+  then. The user reads the error, and the next try goes the other way; a port-forward
+  makes that try by itself after its backoff. With `client-go`'s own fallback
+  (`NewFallbackDialer`, `NewFallbackExecutor`) the other protocol follows a bare 502
+  at once, and never a connection that ends.
+- **Rights.** SPDY's `POST` needs `create` on `pods/portforward` or `pods/exec`, which is
+  what klados' buttons go by. A WebSocket is a `GET` and needs `get`; since Kubernetes
+  1.35 it needs `create` besides. So behind a proxy without SPDY the user needs both, and
+  the refusal that klados shows names `get`.
+- **The gate.** Each of the two requests passes the gate of the connection
+  (`cluster/link.go`) by itself, with the kubeconfig's proxy, the context's TLS
+  settings and its credentials: a tunnel is a write there, whatever its method.
 
 ### Auth and TLS
 
-The SPDY transport inherits auth from `*rest.Config`. If you're using token-based
+Both transports inherit auth from `*rest.Config`. If you're using token-based
 auth (e.g., exec-based credential plugins like `aws-iam-authenticator`), be aware
 that token refresh can race with long-lived tunnels. The tunnel itself doesn't
 re-authenticate — if the API server drops the connection due to an expired token,
@@ -356,7 +393,7 @@ this running whenever klados runs". The manager reconciles toward it:
   it listens, so retrying the tunnel would redial the cluster every backoff.
   The supervisor instead rechecks the port locally with backoff and resumes
   once it is free; Retry rechecks at once.
-- **Stopping is prompt**: `spdy.NewDialer` sends its upgrade request without a
+- **Stopping is prompt**: `client-go`'s dialers send their upgrade request without a
   context, so a dial hanging on a dead network ignored cancellation. The tunnel
   uses its own dialer that binds the request to the tunnel's context, and
   disconnect and shutdown stop all of a context's forwards in parallel.
@@ -406,17 +443,17 @@ Known limitations:
   object cache.
 - **No per-tunnel liveness check.** A half-open tunnel is caught through the
   cluster health monitor (see recovery above). One that dies while the probe
-  keeps passing, which needs the SPDY connection's path to fail but not the
+  keeps passing, which needs the path of the tunnel's connection to fail but not the
   probe's, stays `active` until the kernel times the socket out. client-go
   offers no portable hook to the tunnel's connection: closing that gap means
-  a per-OS socket timeout (`TCP_USER_TIMEOUT` on Linux) on the SPDY dialer.
+  a per-OS socket timeout (`TCP_USER_TIMEOUT` on Linux) on both dialers.
 
 ## Summary
 
 | Concern | Approach |
 |---|---|
-| Protocol | SPDY upgrade on pod `portforward` subresource |
-| Library | `k8s.io/client-go/tools/portforward` + `transport/spdy` |
+| Protocol | Upgrade on pod `portforward` subresource: SPDY, else SPDY in a WebSocket |
+| Library | `k8s.io/client-go/tools/portforward` + `internal/podstream` |
 | Local port | Pass `0` to auto-assign, read from `GetPorts()` after ready |
 | Pod resolution | Extract selector from parent resource, rank matching pods |
 | Reconnection | Exponential backoff for every tunnel drop, re-resolve pod each iteration; a gone generated-name pod ends the forward visibly |

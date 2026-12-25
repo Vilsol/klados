@@ -80,7 +80,7 @@ const addr = await new Promise((ok, fail) => {
   server.stdout.on("data", on);
   server.stderr.on("data", on);
   server.once("exit", () => fail(new Error(`server exited:\n${serverLog}`)));
-  setTimeout(() => fail(new Error(`server not ready after 60s:\n${serverLog}`)), 60_000);
+  setTimeout(() => fail(new Error(`server not ready after 60s:\n${serverLog}`)), 60_000).unref();
 });
 
 const browser = await chromium.launch({

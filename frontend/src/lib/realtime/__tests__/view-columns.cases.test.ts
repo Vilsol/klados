@@ -140,7 +140,7 @@ it("has the columns that the user added in config.json after the others, each on
     expect(columns.visible.at(-1)).toMatchObject({id: "Team", name: "Team", renderType: "badge", width: 90});
     expect(columns.all.at(-1)).toMatchObject({visible: false, col: {id: "mine", name: "Hidden", renderType: "text"}});
   } finally {
-    preferencesStore.prefs.userColumns = null;
+    preferencesStore.prefs.userColumns = undefined;
   }
 });
 

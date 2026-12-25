@@ -395,20 +395,6 @@ func (a *AppService) SetLastActiveContext(name string) error {
 	})
 }
 
-func (a *AppService) GetClusterHealth(ctx context.Context, connCtx string) (cluster.ClusterHealth, error) {
-	conn, err := a.clusterMgr.GetConnection(connCtx)
-	if err != nil {
-		return cluster.ClusterHealth{}, fmt.Errorf("not connected to %q", a.clusterMgr.DisplayName(connCtx))
-	}
-	// CheckHealth has no error to return: a cluster that takes no calls would
-	// read as one with every component degraded. While that is not known yet
-	// the caller does not wait either: cluster:<id>:health follows.
-	if err := conn.Usable(); err != nil {
-		return cluster.ClusterHealth{}, err
-	}
-	return cluster.CheckHealth(ctx, conn), nil
-}
-
 const kubeconfigChanged = "The kubeconfig of its cluster changed."
 
 // endForwards is for before klados connects a context anew (portforward.Manager.EndContext).

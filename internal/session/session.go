@@ -126,11 +126,15 @@ type BottomLog struct {
 	Pod            string `json:"pod"`
 }
 
+// WindowState is where a window is when it is not maximised. X and Y say so only with
+// Placed: older builds wrote there what GTK says on Wayland, which is no place.
 type WindowState struct {
-	X      int `json:"x"`
-	Y      int `json:"y"`
-	Width  int `json:"width"`
-	Height int `json:"height"`
+	X         int  `json:"x"`
+	Y         int  `json:"y"`
+	Width     int  `json:"width"`
+	Height    int  `json:"height"`
+	Placed    bool `json:"placed,omitempty"`
+	Maximised bool `json:"maximised,omitempty"`
 }
 
 type BottomPanel struct {
