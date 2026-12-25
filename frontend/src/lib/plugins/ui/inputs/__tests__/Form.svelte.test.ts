@@ -1,7 +1,9 @@
+import {hasUnsavedEdits} from "@klados/ui";
 import {cleanup, fireEvent, render, screen, waitFor, within} from "@testing-library/svelte";
 import {tick} from "svelte";
 import {afterEach, describe, expect, it, vi} from "vitest";
-import type {BlockForm, Input} from "../../model";
+import {Panel} from "../..";
+import type {BlockForm, Input, PanelModel} from "../../model";
 import {INPUT_FIXTURES} from "../fixtures";
 import Form from "../Form.svelte";
 import type {FormHost, FormSubmit, FormUpdate} from "../host";
@@ -395,5 +397,77 @@ describe("numbers and quantities", () => {
     expect([n.value, unit.value]).toEqual(["2Gi", "Mi"]);
     await fireEvent.blur(n);
     expect([n.value, unit.value]).toEqual(["2", "Gi"]);
+  });
+});
+
+describe("what was typed into a form of a panel", () => {
+  const panel = (block: unknown) => ({model: {v: "ui-model/1", blocks: [block]} as unknown as PanelModel});
+  const good = form([input("Name", "text"), input("Count", "number"), input("Zone", "text")]);
+  const box = (name: string) => screen.queryByLabelText(name, {selector: "input"}) as HTMLInputElement | null;
+  const type = (name: string, value: string) => fireEvent.input(box(name) as HTMLInputElement, {target: {value}});
+  const copy = () => screen.queryByRole("button", {name: "Copy what you typed"});
+  afterEach(async () => {
+    cleanup();
+    await new Promise((r) => setTimeout(r)); // what was typed there is forgotten a moment later
+  });
+
+  it("stays while the form has a state of its own", async () => {
+    const r = render(Panel, panel(good));
+    await type("Name", "web");
+    for (const state of ["pending", "error", "unavailable"]) {
+      await r.rerender(panel({t: "form", k: "0", state, error: "no such field"}));
+      expect(box("Name")?.value).toBe("web");
+    }
+    expect(screen.getByText("no such field")).toBeTruthy();
+    await r.rerender(panel({...good}));
+    expect(box("Name")?.value).toBe("web");
+    expect(screen.queryByText("no such field")).toBeNull();
+  });
+
+  it("can be copied while the form is broken, and is in the next one, once", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", {...navigator, clipboard: {writeText}});
+    const breaks = () => panel({...good, inputs: 5});
+    const r = render(Panel, panel(good));
+    await type("Name", "web");
+    await type("Count", "3x");
+    await r.rerender(breaks());
+    expect(box("Name")).toBeNull();
+    expect(hasUnsavedEdits(document.body)).toBe(true);
+    await fireEvent.click(copy() as HTMLElement);
+    expect(writeText).toHaveBeenCalledWith("Name: web\nCount: 3x");
+    await screen.findByRole("button", {name: "Copied"});
+
+    await r.rerender(panel({...good}));
+    expect([box("Name")?.value, box("Count")?.value, box("Zone")?.value]).toEqual(["web", "3x", ""]);
+
+    // Now it may be what it breaks with: the user says when it goes.
+    await r.rerender(breaks());
+    expect(copy()).toBeTruthy();
+    await r.rerender(panel({...good}));
+    expect(box("Name")).toBeNull();
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(true);
+    await fireEvent.click(screen.getByRole("button", {name: "Open it again"}));
+    expect(ask).toHaveBeenCalledOnce();
+    expect(box("Name")?.value).toBe("");
+
+    // There is nothing to copy where nothing was typed.
+    await r.rerender(breaks());
+    expect(copy()).toBeNull();
+    await r.rerender(panel({...good}));
+    expect(box("Name")).toBeTruthy();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("can still be copied when the next one breaks as well, while it is made", async () => {
+    const breaks = () => panel({...good, inputs: 5});
+    const r = render(Panel, panel(good));
+    await type("Name", "web");
+    for (let i = 0; i < 3; i++) {
+      await r.rerender(breaks());
+      expect(screen.getAllByRole("button", {name: "Copy what you typed"})).toHaveLength(1);
+    }
+    expect(hasUnsavedEdits(document.body)).toBe(true);
   });
 });
