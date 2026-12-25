@@ -1426,6 +1426,9 @@ Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
 - **Not compared:** quantities in another writing (`1000m` and `1`) differ. An
   object applied on the server side only has no such configuration, and the tab
   says so.
+- **The values of a Secret** are hidden there, and in the copy of it, as in the trial of
+  a manifest (7.6.3), until "Reveal values"; they are hidden again when the Secret
+  changes. "Your changes" and "What changed" of an edit show them, as the text does.
 - **Export** in the YAML tab saves what is on screen, an edit too, where the portal
   says, or in the downloads folder, readable for the user only.
 
@@ -1466,6 +1469,15 @@ Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
   Only what was named is forced (`services.OthersError`, whose ticket stands for the
   fields, their managers and values): what others changed or took since is asked
   about again once the rest was sent.
+- **The values of Secrets** are hidden in all that a Draft says until the user asks for
+  them, Secret by Secret ("Reveal values", `ui/manifest/secret.go`); so they are in no
+  frame to a browser either. That is what is in `data` and `stringData`, in kubectl's
+  annotation, and in a field that a Secret does not have (`yamledit.Hide`). The keys stay:
+  `(hidden)`, and `(hidden, changed)` for a value that would be another one. What the API
+  server or a policy says of a Secret may quote a value, so it is hidden too, but for
+  which fields it is about; that somebody may not do it, or that there is no such
+  namespace, is said. Another check hides all again. The text itself is shown as it was
+  typed. The warnings of policies about Secrets are not logged (`cluster/link.go`).
 - **The web app** has the same Drafts and words since December 2026, for both of its
   dialogs, over a WebSocket (`internal/server/manifest.go`). It writes the text in its
   own editor.

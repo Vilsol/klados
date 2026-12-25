@@ -546,7 +546,10 @@ type Drift struct {
 	// Applied is that configuration, "" if it has none. Now is what the object
 	// has of the fields in it, and All what it has at all, with the Unset ones
 	// beside those.
-	Applied, Now, All    string
+	Applied, Now, All string
+	// Values has the same three with the values of a Secret, which they are without. It is
+	// nil for another object.
+	Values               *Drift
 	Unset                int
 	UID, ResourceVersion string
 }
@@ -571,12 +574,14 @@ type Trial struct {
 	// Exists: there is one of its name, which would be changed.
 	Exists bool
 	// Lines are what would be different, all of a new object, nil if nothing
-	// would.
-	Lines []yamledit.Line
+	// would. They are without the values of a Secret; Values are the lines with
+	// them, nil for another object.
+	Lines, Values []yamledit.Line
 	// Conflicts are the fields to be changed that others manage. The Lines have
-	// them taken over, for which Send needs the Ticket.
-	Conflicts []services.FieldConflict
-	Ticket    string
+	// them taken over, for which Send needs the Ticket. Open has the values of a
+	// Secret, nil for another object.
+	Conflicts, Open []services.FieldConflict
+	Ticket          string
 	// Kept is the object as it is.
 	Kept
 }

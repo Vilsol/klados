@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -134,6 +135,31 @@ func (f linkFixture) listPodsAs(ctx context.Context) error {
 	}
 	_, err = conn.Clientset.CoreV1().Pods("").List(ctx, metav1.ListOptions{})
 	return err
+}
+
+type warned struct{ said []string }
+
+func (w *warned) HandleWarningHeader(_ int, _, text string) { w.said = append(w.said, text) }
+
+// What a policy warns of a Secret may quote a value, and client-go would log it.
+func TestLink_NoWarningsOfSecrets(t *testing.T) {
+	f := connectThrough(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Warning", `299 - "of `+path.Base(r.URL.Path)+`"`)
+		_, _ = io.WriteString(w, `{"kind":"Status","apiVersion":"v1","status":"Success","metadata":{}}`)
+	}), "{}", nil)
+	f.await(t, StatusConnected)
+	conn, err := f.m.GetConnection(f.id)
+	testza.AssertNoError(t, err)
+	said := &warned{}
+	cfg := rest.CopyConfig(conn.Config)
+	cfg.WarningHandler = said
+	client, err := kubernetes.NewForConfig(cfg)
+	testza.AssertNoError(t, err)
+	for _, kind := range []string{"secrets", "secrets/s", "configmaps", "configmaps/c"} {
+		client.CoreV1().RESTClient().Get().AbsPath("/api/v1/namespaces/n/" + kind).Do(t.Context())
+	}
+	testza.AssertEqual(t, []string{"of configmaps", "of c"}, said.said)
 }
 
 func syntheticAPI() http.Handler {

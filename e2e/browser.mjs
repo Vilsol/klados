@@ -3711,6 +3711,43 @@ items:
     await dialog.waitFor({state: "detached"});
   });
 
+  await check("Apply Manifest hides the values of a Secret, also in what the server sends, until they are asked for", async () => {
+    const [frames, base64] = [[], (text) => Buffer.from(text).toString("base64")];
+    const listen = (socket) => socket.url().endsWith("/ws/manifest") && socket.on("framereceived", ({payload}) => frames.push(String(payload)));
+    const none = async (what) => {
+      const all = frames.join("\n") + (await dialog.innerText()) + (await dialog.ariaSnapshot());
+      for (const value of ["e2e-old", "e2e-new"]) {
+        assert(!all.includes(value) && !all.includes(base64(value)), `${what}, ${value} is in: ${all}`);
+      }
+    };
+    page.on("websocket", listen);
+    const secrets = `${server.api}/api/v1/namespaces/ns-000/secrets`;
+    await fetch(secrets, {method: "POST", body: JSON.stringify({apiVersion: "v1", kind: "Secret", metadata: {name: "hides", namespace: "ns-000"}, data: {password: base64("e2e-old")}})});
+    await open();
+    await write("apiVersion: v1\nkind: Secret\nmetadata: {name: hides, namespace: ns-000}\nstringData: {password: e2e-new, added: e2e-new}\n");
+    await page.keyboard.press("Control+Enter");
+    const diff = dialog.getByLabel("Changes of Secret ns-000/hides");
+    await diff.getByText("+   password: (hidden, changed)").waitFor();
+    await diff.getByText("+   added: (hidden)").waitFor();
+    await none("before they are asked for");
+    await button("Reveal values of Secret ns-000/hides").click();
+    await diff.getByText(`-   password: ${base64("e2e-old")}`).waitFor();
+    await diff.getByText(`+   password: ${base64("e2e-new")}`).waitFor();
+    frames.length = 0;
+    await button("Hide values of Secret ns-000/hides").click();
+    await diff.getByText("+   password: (hidden, changed)").waitFor();
+    await button("Back to the text").click();
+    await focused(editor);
+    await page.keyboard.press("Control+Enter");
+    await button("Reveal values of Secret ns-000/hides").waitFor();
+    await button("Apply 1 object").click();
+    await said("hides changed");
+    await none("after they were hidden");
+    page.off("websocket", listen);
+    await button("Close").click();
+    await dialog.waitFor({state: "detached"});
+  });
+
   await check("a manifest gets its keys offered by the kind of each of its documents, and what is wrong with them marked", async () => {
     await open();
     await write("apiVersion: v1\nkind: ConfigMap\nmetadata: {name: a}\n---\napiVersion: v1\nkind: Pod\nmetadata: {name: a}\nspec:\n  containers:\n    - ");

@@ -39,13 +39,13 @@ func (f *draft) choose(c *look.Colors, id, of string, items []*manifest.Item) (o
 
 // asks has the fields of an object that others manage, and what the user can say
 // of them.
-func (f *draft) asks(w *gui.Window, c *look.Colors, i *manifest.Item, width, height float32) []gui.View {
+func (f *draft) asks(w *gui.Window, c *look.Colors, i *manifest.Item, fields []services.FieldConflict, width, height float32) []gui.View {
 	return []gui.View{f.kept(0, gui.FillFit, 0,
 		gui.Column(gui.ContainerCfg{Sizing: gui.FillFit, Color: c.Surface, Padding: gui.NewPadding(8, 10, 8, 10), Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Content: []gui.View{
 			f.strip(f.choose(c, "one-", i.Title(), []*manifest.Item{i})...),
 			wrapped(manifest.Answers([]*manifest.Item{i})[i.Choice].Then, c.Muted, 12),
 		}}),
-		fieldTable(w, c, i, width, height),
+		fieldTable(w, c, i, fields, width, height),
 		look.Rule(c),
 	)}
 }
@@ -60,7 +60,7 @@ func (f *draft) kept(part int, sizing gui.Sizing, least float32, content ...gui.
 }
 
 // fieldTable has the values as they are and as they would be.
-func fieldTable(w *gui.Window, c *look.Colors, i *manifest.Item, width, height float32) gui.View {
+func fieldTable(w *gui.Window, c *look.Colors, i *manifest.Item, fields []services.FieldConflict, width, height float32) gui.View {
 	column := width / 4
 	text := func(text string, ink tmpl.Ink, columns float32) gui.View {
 		return gui.Column(gui.ContainerCfg{
@@ -91,7 +91,6 @@ func fieldTable(w *gui.Window, c *look.Colors, i *manifest.Item, width, height f
 		}
 		return row(draftID+"field-"+strconv.Itoa(n), says, cells...)
 	}
-	fields := i.Fields()
 	return gui.Column(gui.ContainerCfg{
 		ID: draftID + "table", Sizing: gui.FillFit, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
 		A11YRole: gui.AccessRoleGrid, A11YCfg: gui.A11YCfg{A11YLabel: "Fields of " + i.Title() + " that others manage"},

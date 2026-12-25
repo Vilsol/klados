@@ -543,10 +543,15 @@ func (f *draft) list(w *gui.Window, c *look.Colors, width, height float32) gui.V
 // what is the change of one object, or what there is to say in its place, below
 // what others manage of it.
 func (f *draft) what(w *gui.Window, c *look.Colors, i *manifest.Item, width, height float32) gui.View {
-	asks, changes, says := f.m.Detail(i)
+	now := f.m.Detail(i)
+	changes, says := now.Changes, now.Says
 	var content []gui.View
-	if asks {
-		content = f.asks(w, c, i, width, height)
+	if now.Fields != nil {
+		content = f.asks(w, c, i, now.Fields, width, height)
+	}
+	if v := now.Values; v != nil {
+		reveal := look.Reveal(draftID+"values", i.Title(), v.Shown, func(*gui.Window) { f.m.Reveal(i, !v.Shown) })
+		content = append(content, note(draftID+"hides", v.Says, list.Neutral, c, reveal.View(c)))
 	}
 	switch {
 	case changes != nil:

@@ -131,6 +131,16 @@ type Button struct {
 	Do      func(*gui.Window)
 }
 
+// Reveal is the button that shows the values of a Secret, or hides them again.
+func Reveal(id, of string, shown bool, do func(*gui.Window)) Button {
+	b := Button{ID: id, Icon: gui.IconEye, Label: "Reveal values", Do: do}
+	if shown {
+		b.Label = "Hide values"
+	}
+	b.Says = b.Label + " of " + of
+	return b
+}
+
 // Width is the room that the button needs.
 func (b Button) Width(w *gui.Window) float32 {
 	width := float32(22) // its border and what is around its content

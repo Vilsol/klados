@@ -102,6 +102,9 @@ func (d *Drift) toolbar(c *look.Colors) gui.View {
 	if n := m.Unset(); n > 0 {
 		toggles = append(toggles, toggle(c, d.id+":all", fmt.Sprintf("What was not applied (%d)", n), m.All(), d.all))
 	}
+	if m.Hides() {
+		toggles = append(toggles, look.Reveal(d.id+":values", d.name, m.Reveals(), func(*gui.Window) { m.Reveal(!m.Reveals()) }).View(c))
+	}
 	first := []gui.View{line(d.id+":notice", says, c.Muted)}
 	last := d.copy.button(c, d.id+":copy", d.copyAll)
 	if d.Width == 0 || d.Width >= twoLines {
