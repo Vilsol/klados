@@ -52,6 +52,11 @@ Object.defineProperty(window, "matchMedia", {
   })),
 });
 
+// jsdom doesn't provide reportError. Here it fails the test, as vitest listens for those.
+globalThis.reportError ??= (error) => {
+  window.dispatchEvent(new ErrorEvent("error", {error, message: String(error), cancelable: true}));
+};
+
 // jsdom doesn't provide ResizeObserver
 if (!globalThis.ResizeObserver) {
   globalThis.ResizeObserver = class ResizeObserver {

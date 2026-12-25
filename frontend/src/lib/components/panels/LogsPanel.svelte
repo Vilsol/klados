@@ -5,7 +5,7 @@
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {downloadLogs, downloadText, saveLogs, saveText} from "$lib/utils/download";
   import {Combobox, type LogLine} from "@klados/ui";
-  import {resolveLogContainer} from "$lib/kubernetes/containers";
+  import {containersOf, resolveLogContainer} from "$lib/kubernetes/containers";
   import type {LogsSource} from "$lib/logs/pod-logs.svelte";
   import type {KubernetesResource} from "$lib/types";
   import {CONTEXT_GONE_MESSAGE, serverMessage} from "$lib/utils/errors";
@@ -40,16 +40,7 @@
     tools?: Snippet;
   } = $props();
 
-  // Ephemeral (debug) containers stream logs like any other, and the containers
-  // column links straight to them -- omitting them here made resolveLogContainer
-  // fall back to containers[0] and stream someone else's logs.
-  const containers = $derived<KubernetesResource[]>([
-    ...(obj.spec?.containers ?? []).map((c: KubernetesResource) => ({name: c.name, init: false})),
-    ...(obj.spec?.initContainers ?? []).map((c: KubernetesResource) => ({name: c.name, init: true})),
-    ...(obj.spec?.ephemeralContainers ?? []).map((c: KubernetesResource) => ({
-      name: c.name, init: false, ephemeral: true,
-    })),
-  ]);
+  const containers = $derived(containersOf(obj));
 
   // "" means All.
   let selectedContainer = $state("");

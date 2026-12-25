@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {log} from "$lib/caught";
   import type {TemplateEntry} from "../template-entry";
   import {Panel} from "../ui";
   import {StateMark} from "../ui/values";
@@ -19,7 +20,7 @@
     <div dir="auto" class="text-xs text-muted mb-0.5">{model?.label || entry.label || " "}</div>
     <div class="text-xs min-h-6 flex items-center">
       {#if model}
-        <svelte:boundary>
+        <svelte:boundary onerror={(e) => void log(`a value of the plugin ${entry.plugin}`, e)}>
           <Panel {model} plugin={entry.plugin} scope={panel.scope} place={panel.place} {...panel.handlers} />
           {#snippet failed()}<StateMark state="error" error="The value could not be drawn" />{/snippet}
         </svelte:boundary>

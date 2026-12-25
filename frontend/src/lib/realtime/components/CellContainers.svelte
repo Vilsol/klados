@@ -44,7 +44,7 @@
   style:mask-image="linear-gradient(to right, black calc(100% - 8px), transparent)"
   data-autofit-width={autofitWidth}
 >
-  {#each value.containers as sq, i (sq.group + "/" + sq.name)}
+  {#each value.containers as sq, i (i)}
     {#if i > 0 && value.containers[i - 1].group !== sq.group}
       <span data-divider aria-hidden="true" class="shrink-0 select-none mx-[3px] text-[9px] leading-none text-muted/70">→</span>
     {/if}

@@ -3,11 +3,12 @@
   import {Events} from "@wailsio/runtime";
   import {ArrowDownToLine} from "lucide-svelte";
   import AggregateLogsPanel from "./panels/AggregateLogsPanel.svelte";
+  import Part from "./Part.svelte";
   import LivePodPanel from "$lib/realtime/components/detail/LivePodPanel.svelte";
   import LiveYamlEditor from "$lib/realtime/components/detail/LiveYamlEditor.svelte";
   import {confirmDiscardEdits} from "@klados/ui";
   import {closeUnasked} from "$lib/utils/leave-guard";
-  import type {PanelKind} from "$lib/stores/bottom-panel.svelte";
+  import {type PanelKind, PART_NAME} from "$lib/stores/bottom-panel.svelte";
   import {CLUSTER_GONE_TEXT, panelClusterGone, panelClusterLabel} from "$lib/stores/panel-cluster";
 
   let {panelId}: {panelId: string} = $props();
@@ -111,13 +112,15 @@
   <!-- Panel content -->
   <div class="flex-1 overflow-hidden" bind:this={contentEl}>
     {#if panelData}
-      {#if panelData.kind === 'logs' || panelData.kind === 'terminal' || panelData.kind === 'terminal-pending'}
-        <LivePodPanel panel={panelData.kind === 'logs' ? 'logs' : 'terminal'} obj={panelData.obj} ctxName={panelData.ctxName} namespace={panelData.namespace} name={panelData.name} initialContainer={panelData.container ?? ''} {clusterGone} />
-      {:else if panelData.kind === 'aggregate-logs'}
-        <AggregateLogsPanel ctxName={panelData.ctxName} gvr={panelData.gvr} namespace={panelData.namespace} name={panelData.name} {clusterGone} />
-      {:else if panelData.kind === 'yaml'}
-        <LiveYamlEditor obj={panelData.obj} ctxName={panelData.ctxName} gvr={panelData.gvr} namespace={panelData.namespace} name={panelData.name} kind={panelData.resourceKind} {clusterGone} />
-      {/if}
+      <Part name={PART_NAME[panelData.kind]}>
+        {#if panelData.kind === 'logs' || panelData.kind === 'terminal' || panelData.kind === 'terminal-pending'}
+          <LivePodPanel panel={panelData.kind === 'logs' ? 'logs' : 'terminal'} obj={panelData.obj} ctxName={panelData.ctxName} namespace={panelData.namespace} name={panelData.name} initialContainer={panelData.container ?? ''} {clusterGone} />
+        {:else if panelData.kind === 'aggregate-logs'}
+          <AggregateLogsPanel ctxName={panelData.ctxName} gvr={panelData.gvr} namespace={panelData.namespace} name={panelData.name} {clusterGone} />
+        {:else if panelData.kind === 'yaml'}
+          <LiveYamlEditor obj={panelData.obj} ctxName={panelData.ctxName} gvr={panelData.gvr} namespace={panelData.namespace} name={panelData.name} kind={panelData.resourceKind} {clusterGone} />
+        {/if}
+      </Part>
     {:else if unanswered}
       <div role="alert" class="flex flex-col items-center justify-center gap-2 h-full text-sm text-muted">
         klados' main window did not answer. Its tab may be closed.

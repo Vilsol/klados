@@ -1,5 +1,13 @@
 import type {KubernetesResource} from "$lib/types";
 
+/** A pod's containers, then its init and its ephemeral ones: those too have logs and shells. What is no container is left out. */
+export function containersOf(pod: KubernetesResource): {name: string; init: boolean; ephemeral?: boolean}[] {
+  const named = (list: unknown, more: {init: boolean; ephemeral?: boolean}) =>
+    (Array.isArray(list) ? list : []).filter((c) => c?.name && typeof c.name === "string").map((c) => ({name: c.name as string, ...more}));
+  const {containers, initContainers, ephemeralContainers} = pod?.spec ?? {};
+  return [...named(containers, {init: false}), ...named(initContainers, {init: true}), ...named(ephemeralContainers, {init: false, ephemeral: true})];
+}
+
 /**
  * Resolve the container to stream logs for. `selected` is "" when the user
  * picked "All" — the backend fans out over every container in that case, so

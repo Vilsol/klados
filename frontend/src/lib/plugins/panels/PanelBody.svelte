@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Part from "$lib/components/Part.svelte";
   import {APP} from "../template-entry";
   import {Panel} from "../ui";
   import BlockState from "../ui/blocks/BlockState.svelte";
@@ -11,15 +12,9 @@
 </script>
 
 {#if store.model?.blocks || store.model?.dialog}
-  <svelte:boundary>
+  <Part name={plugin === APP ? "this view" : `this view of the plugin ${plugin}`} line class="border">
     <Panel model={store.model} {plugin} {level} scope={panel.scope} place={panel.place} {...panel.handlers} {onclose} />
-    {#snippet failed(_error, reset)}
-      <p role="alert" class="text-sm text-destructive">
-        {plugin === APP ? "This view" : `This view of the plugin ${plugin}`} could not be drawn.
-        <button type="button" class="underline" onclick={reset}>Try again</button>
-      </p>
-    {/snippet}
-  </svelte:boundary>
+  </Part>
 {:else if panel.loading}
   <div role="status" aria-label="Loading" class="plugin-ui"><BlockState type="fields" state="pending" /></div>
 {/if}

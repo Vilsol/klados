@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Broken from "$lib/components/Broken.svelte";
   import {renderer} from "$lib/plugins/panels/renderer.svelte";
   import {windowAt} from "$lib/plugins/panels/window-at";
   import PluginCards from "$lib/plugins/PluginCards.svelte";
@@ -24,8 +25,6 @@
       <r.PagePanel entry={ownPage("cluster", clusterStore.label(ctx))} at={windowAt(ctx)} params={{}}><PluginCards context={ctx} /></r.PagePanel>
     {/key}
   {:else if renderer.failed}
-    <p role="alert" class="p-6 text-sm text-destructive">
-      The page could not be loaded. <button type="button" class="underline" onclick={() => renderer.retry()}>Try again</button>
-    </p>
+    <Broken name="this page" error={renderer.failed} again={() => renderer.retry()} />
   {/if}
 {/if}

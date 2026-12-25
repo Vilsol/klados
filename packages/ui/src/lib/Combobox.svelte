@@ -51,11 +51,13 @@
   // items jump mid-interaction.
   let openSelectedSet = $state<Set<string>>(new Set())
 
+  // Two of one value are one option: the list below has each once.
+  const unique = $derived([...new Map(options.map((o) => [o.value, o])).values()])
   const filtered = $derived.by(() => {
     const q = inputValue.toLowerCase()
     const matches = q === ''
-      ? options
-      : options.filter((o) => o.label.toLowerCase().includes(q))
+      ? unique
+      : unique.filter((o) => o.label.toLowerCase().includes(q))
     if (type !== 'multiple' || openSelectedSet.size === 0) return matches
     const sel: BaseOption[] = []
     const rest: BaseOption[] = []

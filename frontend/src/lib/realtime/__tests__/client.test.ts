@@ -63,7 +63,8 @@ describe("RealtimeClient", () => {
 
   it("isolates a throwing callback", async () => {
     const {server, client} = setup();
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const errors = vi.fn((e: ErrorEvent) => e.preventDefault());
+    window.addEventListener("error", errors);
     const s = await server.session(0);
     s.welcome();
     const bad = client.openView(
@@ -85,6 +86,7 @@ describe("RealtimeClient", () => {
     await tick();
     expect(seen).toEqual([3, 3]);
     expect(errors).toHaveBeenCalledTimes(2);
+    window.removeEventListener("error", errors);
     expect(client.state).toBe("live");
     expect(server.sessions).toHaveLength(1);
   });

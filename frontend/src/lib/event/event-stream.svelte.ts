@@ -3,6 +3,7 @@ import {Events} from "@wailsio/runtime";
 import {type EventsAnswer, EventsFrameSchema} from "../../gen/klados/v1/eventspage_pb";
 import type {ConnectionState, ViewHandlers, ViewQueryInit, WindowInit} from "$lib/realtime/client";
 import type {RowsClient, RowsHandle} from "$lib/realtime/view-store.svelte";
+import {keeping} from "$lib/caught";
 import {wsUrl} from "$lib/transport/base";
 
 /** What to see of the events: internal/server/events.go, eventsFilter. */
@@ -163,15 +164,17 @@ export class EventStream implements RowsClient {
         return;
       }
       this.#wait = RETRY_MS;
-      const frame = fromBinary(EventsFrameSchema, new Uint8Array(e.data));
-      this.answer = frame.answer ?? this.answer;
-      // Not the rows of the query before, which were on their way: their anchor would move the list off its top.
-      if (frame.window?.queryRev === this.#rev) {
-        this.#handlers?.window?.(frame.window);
-      }
-      if (frame.status?.queryRev === this.#rev) {
-        this.#handlers?.status?.(frame.status);
-      }
+      keeping("reading what came of the events", () => {
+        const frame = fromBinary(EventsFrameSchema, new Uint8Array(e.data));
+        this.answer = frame.answer ?? this.answer;
+        // Not the rows of the query before, which were on their way: their anchor would move the list off its top.
+        if (frame.window?.queryRev === this.#rev) {
+          this.#handlers?.window?.(frame.window);
+        }
+        if (frame.status?.queryRev === this.#rev) {
+          this.#handlers?.status?.(frame.status);
+        }
+      });
       socket.send('{"type":"taken"}');
       const zone = -new Date().getTimezoneOffset();
       if (zone !== this.#zone) {

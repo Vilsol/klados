@@ -3,7 +3,7 @@
 // in and sandboxes the run (see the task in mise.toml).
 //
 // Usage: node e2e/browser.mjs --bin <headless klados> --wasm <guest.wasm> --annotator <built node-annotator example>
-//   [--group big|config|plugins|slow|drawer|panels|plans|yaml|list|helm|identity|held|outage] [--only <check name regexp>] [--keep] [--artifacts <dir>]
+//   [--group big|config|plugins|slow|drawer|panels|plans|yaml|list|helm|identity|held|outage|broken] [--only <check name regexp>] [--keep] [--artifacts <dir>]
 // --artifacts saves a screenshot of the page for every failed check.
 
 import {execFileSync, spawn} from "node:child_process";
@@ -325,11 +325,12 @@ async function cuttableProxy(addr) {
 const pageContext = new WeakMap();
 
 /** Opens the cluster list and clicks the context (by default the fake cluster's) into its overview. */
-async function newPage(browser, server, {addr, ctx = server.ctx, first = async () => {}} = {}) {
+async function newPage(browser, server, {addr, ctx = server.ctx, before = async () => {}, first = async () => {}} = {}) {
   if (!ctx) {
     throw new Error("no context id to open: pass one when several contexts share the name");
   }
   const context = await browser.newContext({viewport: {width: 1600, height: 1000}, acceptDownloads: true});
+  await before(context);
   const page = await context.newPage();
   currentPage = page;
   pageContext.set(page, ctx);
@@ -498,7 +499,7 @@ const browser = await chromium.launch({
 });
 
 try {
-  for (const [name, run] of [["big", bigClusterChecks], ["config", configChecks], ["plugins", pluginChecks], ["slow", slowChecks], ["drawer", drawerChecks], ["drawer", rightsChecks], ["panels", panelChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks], ["helm", helmChecks], ["helm", releaseChecks], ["identity", identityChecks], ["held", heldChecks], ["outage", outageChecks]]) {
+  for (const [name, run] of [["big", bigClusterChecks], ["config", configChecks], ["plugins", pluginChecks], ["slow", slowChecks], ["drawer", drawerChecks], ["drawer", rightsChecks], ["panels", panelChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks], ["helm", helmChecks], ["helm", releaseChecks], ["identity", identityChecks], ["held", heldChecks], ["outage", outageChecks], ["broken", brokenChecks]]) {
     if (!args.group || args.group === name) {
       await run(browser);
     }
@@ -5177,5 +5178,141 @@ async function outageChecks(browser) {
     await server.stop();
     await silent.close();
     await flaky.close();
+  }
+}
+
+/**
+ * Has every component of klados call window.breaks with its name before it is drawn: a mistake
+ * where the check wants one, which no build of klados has a hook for.
+ */
+async function breakable(context) {
+  await context.route(/\/assets\/[^/]+\.js$/, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace(/^(\s*)function ([A-Z][\w$]*)\(\$\$anchor(, \$\$props)?\) \{$/gm, (all, _, name) => `${all} globalThis.breaks?.(${JSON.stringify(name)});`);
+    await route.fulfill({response, body});
+  });
+}
+
+/** What klados costs when it fails: the part of the page that it fails in ($lib/components/Part.svelte). */
+async function brokenChecks(browser) {
+  const server = await startServer({spec: "pods=6,deployments=1,namespaces=1,churn=0"});
+  const page = await newPage(browser, server, {before: breakable});
+  const shells = [];
+  page.on("websocket", (ws) => /\/ws\/exec\//.test(ws.url()) && shells.push(ws));
+  const asked = [];
+  page.on("dialog", (d) => {
+    asked.push(d.message());
+    void d.dismiss();
+  });
+  const breaks = (name) => page.evaluate((broken) => {
+    globalThis.breaks = (component) => {
+      if (component === broken) {
+        throw new TypeError("on purpose");
+      }
+    };
+  }, name);
+  const drawer = page.locator("[role=dialog][aria-label^='Resource detail']");
+  const panel = page.locator("[data-panel-tab]:visible");
+  const button = (name, at = page) => at.getByRole("button", {name, exact: true});
+  const menu = async (pod, name) => {
+    await (await until(`the row of ${pod}`, () => rowByName(page, pod))).click({button: "right"});
+    await page.getByRole("menuitem", {name, exact: true}).click();
+  };
+  const logged = (where) => server.log().split("\n").filter((l) => l.includes("the page caught an error") && l.includes(`in="${where}"`));
+  try {
+    await openPods(page);
+    await waitTotal(page, 6);
+    await menu(podName(1), "Open terminal");
+    await button("Connect", panel).click({timeout: 20_000});
+    await panel.locator(".xterm-screen").waitFor({timeout: 20_000});
+    await menu(podName(2), "View YAML");
+    await button("Edit", panel).click({timeout: 20_000});
+    await panel.locator(".cm-line").first().click();
+    await page.keyboard.press("Home");
+    await page.keyboard.type("# mine ");
+
+    await check("an object that klados fails to show costs the drawer: the list, unsaved YAML and a shell go on, and the log has the place once", async () => {
+      await breaks("ResourceDetail");
+      await (await rowByName(page, podName(3))).click();
+      const alert = drawer.getByRole("alert");
+      await alert.getByText("Klados failed to show the object").waitFor({timeout: 20_000});
+      assert((await alert.innerText()).includes("That is a mistake in klados itself, and its log says where. The rest goes on."), await alert.innerText());
+      await button("Open it again", drawer).click();
+      await alert.waitFor();
+      assert((await panel.locator(".cm-content").innerText()).startsWith("# mine "), "the YAML of the bottom panel is gone");
+      assert(shells.length === 1 && !shells[0].isClosed(), "the shell ended");
+      const [line] = await until("the place in the log", () => logged("the object").length > 0 && logged("the object"), 10_000);
+      assert(/TypeError: on purpose/.test(line) && /ResourceDetail/.test(line), line);
+      await source(server, "create", 6);
+      await waitTotal(page, 7);
+      await breaks("");
+      await button("Open it again", drawer).click();
+      await button("Events", drawer).waitFor({timeout: 20_000});
+      assert((await drawer.getByRole("alert").count()) === 0, "it stays broken");
+    });
+
+    await check("a tab that klados fails to show costs that tab", async () => {
+      await breaks("LiveEventsPanel");
+      await button("Events", drawer).click();
+      await drawer.getByText("Klados failed to show this tab").waitFor({timeout: 20_000});
+      await button("Overview", drawer).click();
+      await until("the overview", async () => (await drawer.innerText()).includes(podName(3)) && (await drawer.getByRole("alert").count()) === 0);
+      await breaks("");
+      await button("Events", drawer).click();
+      await until("the events", async () => (await drawer.locator("[data-live-events]").count()) === 1);
+      await button("Close", drawer).click();
+    });
+
+    await check("a YAML that breaks has what was typed in it when it is opened again, or gives it to the clipboard", async () => {
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+      await breaks("DiffView");
+      await button("Review Changes", panel).click();
+      await panel.getByText("Klados failed to show the YAML").waitFor({timeout: 20_000});
+      await button("Copy what you typed", panel).click();
+      await button("Copied", panel).waitFor();
+      assert((await page.evaluate(() => navigator.clipboard.readText())).startsWith("# mine "), "it is not in the clipboard");
+      await page.getByLabel("Close tab").last().click();
+      await until("the question", () => asked.length === 1);
+      await breaks("");
+      await button("Open it again", panel).click();
+      await until("what was typed", async () => (await panel.locator(".cm-content").innerText()).startsWith("# mine "));
+      await button("Save", panel).waitFor();
+      assert(!shells[0].isClosed(), "the shell ended");
+    });
+
+    await check("what no part can catch is told once, and what is normal not at all", async () => {
+      await page.evaluate(() => {
+        for (let i = 0; i < 5; i++) {
+          setTimeout(() => {
+            throw new TypeError("on purpose");
+          });
+          void Promise.reject(new DOMException("aborted", "AbortError"));
+        }
+      });
+      const toasts = page.locator("[aria-live=polite]").getByText("Klados failed at");
+      await toasts.first().waitFor();
+      assert((await toasts.count()) === 1, (await toasts.allInnerTexts()).join(" | "));
+    });
+
+    await check("a page whose code does not load says so, and is there after another try or a reload", async () => {
+      const other = await page.context().newPage();
+      currentPage = other;
+      let gone = true;
+      await other.route(/\/assets\/panels-[^/]+\.js$/, (route) => (gone ? route.abort() : route.fallback()));
+      await other.goto(`http://${server.addr}/#/c/${server.ctx}`);
+      await other.getByText("Klados did not load this page").waitFor({timeout: 20_000});
+      gone = false;
+      await button("Try again", other).click();
+      const there = await other.getByRole("heading", {name: CTX}).waitFor({timeout: 5000}).then(() => true, () => false);
+      console.log(`     another try is enough: ${there}`);
+      if (!there) {
+        await button("Load the page again", other).click();
+        await other.getByRole("heading", {name: CTX}).waitFor({timeout: 20_000});
+      }
+      await other.close();
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
   }
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Part from "$lib/components/Part.svelte";
   import type {RealtimeClient} from "$lib/realtime/client";
   import type {PanelAt} from "./panels/handlers";
   import {MENU_ROW} from "./panels/menu-row";
@@ -19,7 +20,7 @@
     {#if group}<div dir="auto" class="px-3 py-0.5 text-xs text-muted">{group}</div>{/if}
     {#each entries.filter((t) => (t.group ?? "") === group) as entry (entry.key)}
       {#if r}
-        <r.MenuPanel {entry} {at} {client} {onclose} />
+        <Part name="what the plugin {entry.plugin} has here" line class="max-w-64 border-b-0"><r.MenuPanel {entry} {at} {client} {onclose} /></Part>
       {:else}
         <div role="menuitem" aria-disabled="true" tabindex="-1" class="{MENU_ROW} text-muted">{entry.label || "…"}{renderer.failed ? ": could not be loaded" : ""}</div>
       {/if}

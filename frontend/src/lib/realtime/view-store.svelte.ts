@@ -598,7 +598,7 @@ export class ViewStore {
     this.#stale = undefined;
     if (result.missing.length > 0) {
       // biome-ignore lint/suspicious/noConsole: main.ts forwards console output to the server log
-      console.error("realtime: window referenced rows the client never received", result.missing);
+      console.error("realtime: window referenced rows the client never received", result.missing.join(" "));
     }
     const query = this.#revQueries.get(state.queryRev);
     if (query) {
@@ -635,8 +635,7 @@ export class ViewStore {
         try {
           listener(shift);
         } catch (err) {
-          // biome-ignore lint/suspicious/noConsole: main.ts forwards console output to the server log
-          console.error("realtime: anchor listener threw", err);
+          reportError(err);
         }
       }
     }

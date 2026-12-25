@@ -34,6 +34,9 @@ export function cellState(cell: Cell | undefined): CellState | undefined {
   return cell?.v.case === "state" ? cell.v.value : undefined;
 }
 
+/** "" for a time that no Date can hold. */
+const iso = (ms: number): string => (Number.isNaN(new Date(ms).getTime()) ? "" : new Date(ms).toISOString());
+
 export function cellText(cell: Cell | undefined): string {
   const v = cell?.v;
   switch (v?.case) {
@@ -46,7 +49,7 @@ export function cellText(cell: Cell | undefined): string {
     case "b":
       return v.value ? "true" : "false";
     case "t":
-      return new Date(timestampMs(v.value)).toISOString();
+      return iso(timestampMs(v.value));
     case "json": {
       const parsed = cellJson(cell);
       if (parsed === undefined || parsed === null) {
@@ -73,7 +76,7 @@ export function cellValue(cell: Cell | undefined): unknown {
     case "i":
       return Number(v.value);
     case "t":
-      return new Date(timestampMs(v.value)).toISOString();
+      return iso(timestampMs(v.value));
     case "json":
       return cellJson(cell);
     default:
@@ -85,7 +88,7 @@ export function cellValue(cell: Cell | undefined): unknown {
 export function cellTimeMs(cell: Cell | undefined): number | undefined {
   const v = cell?.v;
   if (v?.case === "t") {
-    return timestampMs(v.value);
+    return iso(timestampMs(v.value)) ? timestampMs(v.value) : undefined;
   }
   if (v?.case === "s" && v.value) {
     const ms = Date.parse(v.value);

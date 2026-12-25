@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Broken from "$lib/components/Broken.svelte";
   import {type Component, type Snippet, untrack} from "svelte";
   import type {DescriptorDef} from "$lib/registry/index";
   import {slotRegistry} from "$lib/plugins/slots.svelte.js";
@@ -13,6 +14,7 @@
   import {ExternalLink} from "lucide-svelte";
   import {bottomPanelStore, type PanelKind} from "$lib/stores/bottom-panel.svelte";
 
+  import Part from "$lib/components/Part.svelte";
   import LogsPanel from "./panels/LogsPanel.svelte";
   import TerminalPanel from "./panels/TerminalPanel.svelte";
   import AggregateLogsPanel from "./panels/AggregateLogsPanel.svelte";
@@ -83,6 +85,9 @@
     "helm-hooks": "Hooks",
   };
 
+  // What klados calls one when it fails to show it.
+  const partNames: Record<string, string> = {yaml: "the YAML", logs: "the logs", "aggregate-logs": "the logs", terminal: "the terminal", drift: "the changes"};
+
   // The object comes from a live watch (LiveResourceDetail), which also sets
   // the live-detail context OverviewPanel and ActionsToolbar read.
   let {
@@ -111,6 +116,7 @@
     tab?: string;
   } = $props();
 
+  const object = $derived(`${gvr}/${namespace}/${name}`);
   const splittablePanels = new Set<string>(["logs", "terminal", "aggregate-logs", "yaml"]);
 
   function openInBottomPanel(panel: string) {
@@ -236,14 +242,14 @@
       This object no longer exists in the cluster. Actions are disabled.
     </div>
   {:else if descriptor.actions.length > 0 || slotRegistry.getTemplates("objectAction", gvr).length > 0}
-    <ActionsToolbar {obj} {ctxName} {gvr} {namespace} {name} actions={descriptor.actions} {onopenresource} ontab={showTab} />
+    <Part name="the actions" line of={object}><ActionsToolbar {obj} {ctxName} {gvr} {namespace} {name} actions={descriptor.actions} {onopenresource} ontab={showTab} /></Part>
   {/if}
 
   {#if !deleted}
     {@const r = renderer.use()}
     {#if r}
       {#key gvr}
-        <r.ObjectBanner entry={ownBanner(gvr)} at={{context: ctxName, gvr, namespace, name, onopenresource, ontab: (tab) => showTab(APP, tab), oncontainer: openContainer}} />
+        <Part name="the notice" line of={object}><r.ObjectBanner entry={ownBanner(gvr)} at={{context: ctxName, gvr, namespace, name, onopenresource, ontab: (tab) => showTab(APP, tab), oncontainer: openContainer}} /></Part>
       {/key}
     {/if}
   {/if}
@@ -290,18 +296,18 @@
         {@const r = renderer.use()}
         <div class="h-full {active ? '' : 'hidden'}">
           {#if r}
-            <r.TabPanel
-              {entry}
-              at={{context: ctxName, gvr, namespace, name, onopenresource, ontab: (tab) => showTab(entry.plugin, tab), oncontainer: openContainer}}
-              {active}
-              {deleted}
-              waiting={entry.key === "overview" ? waiting : undefined}
-              onheader={(header) => { tabHeaders[entry.key] = header }}
-            />
+            <Part name="this tab" of={object}>
+              <r.TabPanel
+                {entry}
+                at={{context: ctxName, gvr, namespace, name, onopenresource, ontab: (tab) => showTab(entry.plugin, tab), oncontainer: openContainer}}
+                {active}
+                {deleted}
+                waiting={entry.key === "overview" ? waiting : undefined}
+                onheader={(header) => { tabHeaders[entry.key] = header }}
+              />
+            </Part>
           {:else if renderer.failed}
-            <div role="alert" class="p-4 text-sm text-destructive">
-              The view could not be loaded. <button type="button" class="underline" onclick={() => renderer.retry()}>Try again</button>
-            </div>
+            <Broken name="this tab" error={renderer.failed} again={() => renderer.retry()} />
           {:else if entry.key === "overview" && waiting}
             <div class="p-4">{@render waiting()}</div>
           {/if}
@@ -322,24 +328,26 @@
         {#if activePanel === panel || openedKeepAlive.includes(panel)}
           {@const PanelCmp = panelComponents.get(panel) as PanelComponent}
           <div class="h-full {activePanel === panel ? '' : 'hidden'}">
-            <PanelCmp {obj} {ctxName} {namespace} {name} initialContainer={panelContainer} />
+            <Part name={partNames[panel]} of={object}><PanelCmp {obj} {ctxName} {namespace} {name} initialContainer={panelContainer} /></Part>
           </div>
         {/if}
       {:else if activePanel === panel}
         {@const PanelCmp = panelComponents.get(panel) as PanelComponent}
-        {#if panel === 'yaml'}
-          {#key `${ctxName}/${gvr}/${namespace}/${name}`}
-            <PanelCmp {obj} {ctxName} {gvr} {namespace} {name} kind={descriptor.kind ?? ''} />
-          {/key}
-        {:else if panel === 'events'}
-          <PanelCmp {ctxName} {namespace} {uid} {onopenresource} />
-        {:else if panel === 'aggregate-logs'}
-          <PanelCmp {ctxName} {gvr} {namespace} {name} />
-        {:else if panel === 'metrics'}
-          <PanelCmp {obj} {ctxName} {gvr} {namespace} {name} />
-        {:else if panel === 'related'}
-          <div class="overflow-auto h-full"><PanelCmp {obj} contextName={ctxName} {onopenresource} /></div>
-        {/if}
+        <Part name={partNames[panel] ?? "this tab"} of={object}>
+          {#if panel === 'yaml'}
+            {#key `${ctxName}/${gvr}/${namespace}/${name}`}
+              <PanelCmp {obj} {ctxName} {gvr} {namespace} {name} kind={descriptor.kind ?? ''} />
+            {/key}
+          {:else if panel === 'events'}
+            <PanelCmp {ctxName} {namespace} {uid} {onopenresource} />
+          {:else if panel === 'aggregate-logs'}
+            <PanelCmp {ctxName} {gvr} {namespace} {name} />
+          {:else if panel === 'metrics'}
+            <PanelCmp {obj} {ctxName} {gvr} {namespace} {name} />
+          {:else if panel === 'related'}
+            <div class="overflow-auto h-full"><PanelCmp {obj} contextName={ctxName} {onopenresource} /></div>
+          {/if}
+        </Part>
       {/if}
     {/each}
   </div>

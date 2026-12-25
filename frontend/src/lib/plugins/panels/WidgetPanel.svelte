@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {log} from "$lib/caught";
   import PluginMark from "../PluginMark.svelte";
   import type {TemplateEntry} from "../template-entry";
   import {Panel} from "../ui";
@@ -21,7 +22,7 @@
   <div class="plugin-widget flex items-center gap-1.5 h-6 max-w-56 min-w-0 overflow-hidden text-xs text-muted" role="group" aria-label={model?.label || entry.label || entry.id} data-plugin-widget={entry.key}>
     <PluginMark plugin={entry.plugin} />
     {#if model?.value}
-      <svelte:boundary>
+      <svelte:boundary onerror={(e) => void log(`a value of the plugin ${entry.plugin}`, e)}>
         <Panel {model} plugin={entry.plugin} scope={panel.scope} place={panel.place} {...panel.handlers} />
         {#snippet failed()}<StateMark state="error" error="The value could not be drawn" />{/snippet}
       </svelte:boundary>

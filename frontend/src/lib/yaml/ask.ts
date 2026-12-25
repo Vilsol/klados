@@ -1,3 +1,4 @@
+import {log} from "$lib/caught";
 import {wsUrl} from "$lib/transport/base";
 import {openLink} from "$lib/utils/links";
 
@@ -137,7 +138,15 @@ export class YamlSocket implements YamlHelper {
     };
     socket.onmessage = (e) => {
       socket.send('{"type":"taken"}');
-      const {seq, ...answer} = JSON.parse(e.data) as Answer & {seq: number};
+      let got: Answer & {seq: number};
+      try {
+        got = JSON.parse(e.data);
+      } catch (err) {
+        void log("reading the help with a text", err);
+        this.close(); // the next question has a new connection
+        return;
+      }
+      const {seq, ...answer} = got;
       const asked = [this.#lint, this.#place].find((a) => a?.seq === seq);
       if (this.#socket !== socket || !asked) {
         return;
