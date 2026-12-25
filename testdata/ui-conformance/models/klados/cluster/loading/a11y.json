@@ -11,9 +11,9 @@
         {"role":"img","name":"Loading","busy":true},
         {"role":"link","name":"Pods with a problem","description":"Not available now","disabled":true}
       ]},
-      {"role":"group","name":"Deployments not ready Loading","children":[
+      {"role":"group","name":"Deployments with a problem Loading","children":[
         {"role":"img","name":"Loading","busy":true},
-        {"role":"link","name":"Deployments not ready","description":"Deployments that are not ready"}
+        {"role":"link","name":"Deployments with a problem"}
       ]},
       {"role":"group","name":"StatefulSets not ready Loading","children":[
         {"role":"img","name":"Loading","busy":true},

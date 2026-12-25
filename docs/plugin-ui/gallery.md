@@ -5002,8 +5002,8 @@ page "prod"
       button "Nodes that are not ready": navigate
     field "Pods with a problem": 10, error
       button "Pods with a problem": navigate
-    field "Deployments not ready": 2, warn
-      button "Deployments that are not ready": navigate
+    field "Deployments with a problem": 3, 1 stalled rollout, error
+      button "Deployments with a problem": navigate
     field "Jobs that failed": 1, warn
       button "Jobs that failed": navigate
     field "Volume claims not bound": 1, warn
@@ -5013,7 +5013,7 @@ page "prod"
   section "Workloads"
     field "Pods": 1,234, 1,200 running
       button "Pods": navigate
-    field "Deployments": 58, 56 ready
+    field "Deployments": 58, 55 ready
       button "Deployments": navigate
     field "StatefulSets": 7, 7 ready
       button "StatefulSets": navigate
@@ -5092,8 +5092,8 @@ page "dev"
       button "Nodes that are not ready": navigate
     field "Pods with a problem": (loading), error
       button "Pods with a problem": navigate, disabled, loading
-    field "Deployments not ready": (loading), warn
-      button "Deployments that are not ready": navigate
+    field "Deployments with a problem": (loading)
+      button "Deployments with a problem": navigate
     field "StatefulSets not ready": (loading), warn
       button "StatefulSets that are not ready": navigate
     field "DaemonSets not ready": (loading), warn

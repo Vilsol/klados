@@ -8,7 +8,7 @@
     if (["running", "active", "bound", "available", "true", "deployed"].includes(v)) {
       return "info";
     }
-    if (["error", "crashloopbackoff", "imagepullbackoff", "errimagepull", "failed", "oomkilled", "evicted", "missing", "notready"].includes(v)) {
+    if (["error", "crashloopbackoff", "imagepullbackoff", "errimagepull", "failed", "oomkilled", "evicted", "missing", "notready", "stalled"].includes(v)) {
       return "error";
     }
     if (["unknown", "cordoned", "draining"].includes(v)) {

@@ -2347,7 +2347,7 @@ async function bottomPanelChecks(browser) {
 
 async function panelChecks(browser) {
   await bottomPanelChecks(browser);
-  const server = await startServer({spec: "pods=6,nodes=2,churn=0,namespaces=1,configmaps=1,secrets=1,bare_kinds=1"});
+  const server = await startServer({spec: "pods=6,nodes=2,churn=0,namespaces=1,deployments=1,configmaps=1,secrets=1,bare_kinds=1"});
   const page = await newPage(browser, server);
   const patch = async (path, body) => {
     const res = await fetch(`${server.api}${path}`, {method: "PATCH", headers: {"Content-Type": "application/merge-patch+json"}, body: JSON.stringify(body)});
@@ -2484,6 +2484,25 @@ async function panelChecks(browser) {
       await waitTotal(page, 0);
       await page.goBack();
       await until("no cordoned node", async () => !(await view.innerText()).includes("Cordoned"));
+    });
+
+    await check("a rollout that does not get on is red while the old pods run: in the list, on its page and in the numbers", async () => {
+      const path = "/apis/apps/v1/namespaces/ns-000/deployments/app-0000000";
+      const {status} = await (await fetch(`${server.api}${path}`)).json();
+      const message = "ReplicaSet \"web-2\" has timed out progressing.";
+      await patch(path, {status: {readyReplicas: 3, availableReplicas: 3, conditions: [{type: "Available", status: "True", reason: "MinimumReplicasAvailable"}, {type: "Progressing", status: "False", reason: "ProgressDeadlineExceeded", message}]}, spec: {replicas: 3}});
+      await page.getByRole("button", {name: "Overview", exact: true}).first().click();
+      const view = page.locator('[data-plugin-page="cluster"]');
+      await view.getByText("1 stalled rollout").waitFor();
+      await view.getByRole("button", {name: /Deployments with a problem/}).or(view.getByRole("link", {name: /Deployments with a problem/})).first().click();
+      await waitTotal(page, 1);
+      await page.locator('[role=grid] [data-row-index="0"] [aria-label="rollout stalled"]').waitFor();
+      await page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]').click();
+      await page.locator("[data-object-banner]").getByText(`Progressing: ${message}`).waitFor();
+      await page.locator('[data-template-tab="overview"]').getByText("Stalled").waitFor();
+      await page.keyboard.press("Escape");
+      await patch(path, {status});
+      await waitTotal(page, 0);
     });
 
     await check("a quota's Usage tab in the drawer has its content with the click, and follows the quota", async () => {

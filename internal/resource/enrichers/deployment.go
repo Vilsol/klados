@@ -22,16 +22,21 @@ func (e *DeploymentEnricher) Enrich(_ string, obj *unstructured.Unstructured) er
 }
 
 // deploymentStatus: while a rollout is under way, fewer pods than wanted are ready.
-// That is as planned for as long as the Deployment has the minimum that it needs.
+// That is as planned for as long as the Deployment has the minimum that it needs. A
+// rollout that does not get on is told even while the old pods do all the work.
 func deploymentStatus(obj map[string]any, ready, desired int64) string {
 	conditions, _, _ := nestedSlice(obj, "status", "conditions")
-	rolling, available := false, true
+	rolling, stalled, available := false, false, true
 	for _, raw := range conditions {
 		c, _ := raw.(map[string]any)
 		rolling = rolling || tone.Rolling(c)
+		stalled = stalled || tone.Stalled(c)
 		if c["type"] == "Available" {
 			available = c["status"] == "True"
 		}
+	}
+	if stalled && available && desired > 0 {
+		return "Stalled"
 	}
 	if rolling && available {
 		ready = desired

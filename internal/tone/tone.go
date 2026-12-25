@@ -57,3 +57,11 @@ func Rolling(condition map[string]any) bool {
 	}
 	return false
 }
+
+// Stalled says whether a condition is that of a rollout which does not get on: its new
+// pods did not come up in time, or could not be asked for. Of other kinds
+// Progressing=False may say that nothing is left to do, so the reason decides.
+func Stalled(condition map[string]any) bool {
+	return condition["type"] == "Progressing" && condition["status"] == "False" &&
+		(condition["reason"] == "ProgressDeadlineExceeded" || condition["reason"] == "ReplicaSetCreateError")
+}

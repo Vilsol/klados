@@ -21,9 +21,9 @@
         "10",
         {"role":"link","name":"Pods with a problem"}
       ]},
-      {"role":"group","name":"Deployments not ready 2","children":[
-        "2",
-        {"role":"link","name":"Deployments not ready","description":"Deployments that are not ready"}
+      {"role":"group","name":"Deployments with a problem 3 1 stalled rollout","children":[
+        "3 1 stalled rollout",
+        {"role":"link","name":"Deployments with a problem"}
       ]},
       {"role":"group","name":"Jobs that failed 1","children":[
         "1",
@@ -46,8 +46,8 @@
         "1,234 1,200 running",
         {"role":"link","name":"Pods"}
       ]},
-      {"role":"group","name":"Deployments 58 56 ready","children":[
-        "58 56 ready",
+      {"role":"group","name":"Deployments 58 55 ready","children":[
+        "58 55 ready",
         {"role":"link","name":"Deployments"}
       ]},
       {"role":"group","name":"StatefulSets 7 7 ready","children":[
