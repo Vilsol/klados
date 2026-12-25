@@ -88,6 +88,7 @@ func at(t *testing.T, gvr string, writes bool, body fields) (*user, *sent) {
 	u.click("item", "prod")
 	u.until("the kinds", func() bool { u.look(); return u.client.sh.Snapshot().KindsKnown })
 	u.client.sh.OpenObject(u.client.nth(gvr, 0))
+	u.until("the open object", func() bool { return u.client.sh.Object() != nil })
 	u.press("Alt+Enter") // there is room for all of them
 	u.sees("toolbar", "Actions")
 	u.until("the object", func() bool { u.look(); return u.client.page.o.Detail.Record != nil })
