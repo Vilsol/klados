@@ -21,6 +21,8 @@ beforeEach(() => {
   vi.stubGlobal("WebSocket", class {
     static readonly OPEN = 1;
     readyState = 1;
+    onopen?: () => void;
+    onmessage?: (e: {data: ArrayBuffer}) => void;
     constructor() { socket = this; }
     send(data: string) { sent.push(JSON.parse(data)); }
     close() {}
