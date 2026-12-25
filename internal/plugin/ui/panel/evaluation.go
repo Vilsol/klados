@@ -411,11 +411,13 @@ func (e *evaluation) behind() string {
 }
 
 // publish makes s the panel's state and tells the windows, if it is another.
-// An answer to a window's input is, by the inputRev in its model.
+// An answer to a window's input is, by the inputRev in its model. So is the first
+// of a window that adds something, also if that changes nothing: the one before is
+// forgotten with the evaluation that drew it.
 func (e *evaluation) publish(s realtime.PanelState) {
 	old := e.state.Load()
 	same := bytes.Equal(old.Model, s.Model)
-	if same && s.Ended == nil && old.Status == s.Status && old.Message == s.Message && old.TargetUID == s.TargetUID {
+	if same && s.Ended == nil && old.Status == s.Status && old.Message == s.Message && old.TargetUID == s.TargetUID && (e.remembered != nil || !e.toActOn(s)) {
 		return
 	}
 	if same {

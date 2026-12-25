@@ -356,6 +356,7 @@ func TestKeptStatesCountWhatTheWindowContributes(t *testing.T) {
 		w.install("test-plugin", phaseTab)
 		before := w.m.shown.bytes
 		win := w.open(tab("t", "web"))
+		time.Sleep(Interval)
 		win.input(1, typed(big))
 		synctest.Wait()
 		win.Close()

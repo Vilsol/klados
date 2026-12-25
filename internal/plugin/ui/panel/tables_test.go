@@ -114,3 +114,23 @@ func TestPagedTableOfAWindow(t *testing.T) {
 		testza.AssertEqual(t, "380+50 of 1030: 350 to 399", a.page())
 	})
 }
+
+// Sorted as they were, the rows are the same model. What the window shows is known all
+// the same for as long as it does, whoever drew it first.
+func TestShownOutlivesAnAdditionThatChangesNothing(t *testing.T) {
+	scene(t, map[string]string{"t": inventory}, func(t *testing.T, w *world) {
+		w.put(pod("web"), "u1", items(0, 9))
+		a, b := w.open(tab("t", "web")), w.open(tab("t", "web"))
+		time.Sleep(Interval)
+		was := a.Current()
+		for i, win := range []*window{a, b} {
+			win.turn(realtime.PanelTable{Sort: "name", Count: 50 + i})
+			testza.AssertEqual(t, string(was.Model), string(win.Current().Model))
+		}
+		time.Sleep(2 * remembered)
+		for _, win := range []*window{a, b} {
+			_, ok := w.m.Shown(win.Current().Revision)
+			testza.AssertTrue(t, ok)
+		}
+	})
+}
