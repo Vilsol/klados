@@ -1255,7 +1255,7 @@ type discoveryRun struct {
 	// some time away.
 	asked   time.Time
 	resting bool
-	// first is closed when the first round is over.
+	// first is closed when the first round is over, or the run without one.
 	first chan struct{}
 	// next is the context of a trigger that arrived meanwhile, nil for none.
 	next context.Context
@@ -1266,6 +1266,15 @@ type discoveryRun struct {
 
 func newDiscoveryRun(ctx context.Context) *discoveryRun {
 	return &discoveryRun{ctx: ctx, first: make(chan struct{}), again: make(chan struct{}, 1)}
+}
+
+// answered lets go of who waits for the first round. Under Manager.mu.
+func (r *discoveryRun) answered() {
+	select {
+	case <-r.first:
+	default:
+		close(r.first)
+	}
 }
 
 // emitDiscovery discovers the resources of conn's cluster and publishes
@@ -1307,6 +1316,7 @@ func (m *Manager) emitDiscovery(ctx context.Context, conn *Connection, since tim
 		}
 		if run.ctx == nil {
 			delete(m.discovering, conn)
+			run.answered() // it may have ended before it asked anything
 		}
 		m.mu.Unlock()
 	}
@@ -1368,11 +1378,7 @@ func (m *Manager) endRound(run *discoveryRun, conn *Connection, err error) {
 	if run.resting = err != nil; err == nil {
 		conn.discoveredAt = run.asked
 	}
-	select {
-	case <-run.first:
-	default:
-		close(run.first)
-	}
+	run.answered()
 }
 
 func (m *Manager) Disconnect(contextRef string) error {
