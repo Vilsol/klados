@@ -72,6 +72,15 @@ func (t *Table) Picks() []realtime.ObjectKey {
 	return slices.DeleteFunc(keys, func(k realtime.ObjectKey) bool { return !t.IsPicked(k.UID) })
 }
 
+// FewPicks are the picked objects in any order, without a look at the list; none
+// if they are many, or all that the query finds.
+func (t *Table) FewPicks() []realtime.ObjectKey {
+	if t.picks.all || len(t.picks.keys) > manyPicks {
+		return nil
+	}
+	return slices.Collect(maps.Values(t.picks.keys))
+}
+
 // Pick picks row i, or no longer, and selects it.
 func (t *Table) Pick(i int) {
 	if r := t.at(i); r != nil {

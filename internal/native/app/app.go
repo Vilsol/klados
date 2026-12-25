@@ -61,6 +61,14 @@ func Title(writes bool) string {
 
 // App is the client. Its fields belong to the UI goroutine.
 type App struct {
+	// menuRefused is what the open menu of a row does not offer, and why, as it was
+	// known when that menu, by its list and number, was opened.
+	menuRefused struct {
+		of  *list.List
+		n   int
+		why map[string]string
+	}
+
 	svc   *boot.Services
 	title string
 	// locale is what the templates of plugins are asked for.

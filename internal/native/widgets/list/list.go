@@ -141,6 +141,7 @@ type List struct {
 	lastCol      string // whose had it last
 	menuCol      string // whose menu it is
 	menuRow      realtime.ObjectKey
+	menus        int // how many were opened
 	moving       *moving
 	headX, headY float32 // of the header in the window
 

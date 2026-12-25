@@ -373,6 +373,7 @@ func (s *Shells) tab(ctx context.Context, t *Tab) *Tab {
 // until the pod is known.
 func (t *Tab) Containers() []pods.Container { return t.pod.Containers }
 func (t *Tab) Container() string            { return t.container }
+func (t *Tab) Ref() realtime.ObjectRef      { return t.ref }
 
 func (t *Tab) Choose(container string) {
 	t.container = container

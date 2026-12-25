@@ -54,6 +54,7 @@ func (s *Shell) followForwards(id cluster.ContextID) {
 	}
 	ctx, end := context.WithCancel(s.ctx)
 	s.forwards[id], s.unfollow[id] = nil, end
+	s.b.WatchRights(ctx, id, s.opt.Changed)
 	s.b.WatchForwards(ctx, id, func(now []backend.Forward) {
 		before := map[string]backend.Forward{}
 		for _, f := range s.forwards[id] {
