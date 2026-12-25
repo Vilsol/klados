@@ -4,3 +4,5 @@ packages:
   - 'apps/*'
 allowBuilds:
   esbuild: false
+patchedDependencies:
+  '@sudorandom/connect-bidi-web@0.3.0': patches/@sudorandom__connect-bidi-web@0.3.0.patch

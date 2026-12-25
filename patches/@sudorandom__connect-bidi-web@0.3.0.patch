@@ -1,0 +1,38 @@
+diff --git a/dist/webtransport-helper.js b/dist/webtransport-helper.js
+--- a/dist/webtransport-helper.js
++++ b/dist/webtransport-helper.js
+@@ -69,7 +69,12 @@
+             writer.releaseLock();
+         }
+     })();
+-    writePromise.catch(() => { });
++    let failed;
++    let fail;
++    writePromise.catch((err) => {
++        failed = { err };
++        fail === null || fail === void 0 ? void 0 : fail(err);
++    });
+     const envReader = createEnvelopeReadableStream(stream.readable).getReader();
+     const firstResult = await envReader.read();
+     if (firstResult.done) {
+@@ -84,10 +89,16 @@
+         return __asyncGenerator(this, arguments, function* readResponseBody_1() {
+             try {
+                 for (;;) {
+-                    const result = yield __await(Promise.race([
+-                        envReader.read(),
+-                        writePromise.then(() => new Promise(() => { })),
+-                    ]));
++                    // klados: no Promise.race with writePromise. That settles when the call
++                    // ends, and would keep every message that was read until then.
++                    const result = yield __await(new Promise((resolve, reject) => {
++                        if (failed) {
++                            reject(failed.err);
++                            return;
++                        }
++                        fail = reject;
++                        envReader.read().then(resolve, reject);
++                    }));
+                     if (result.done) {
+                         break;
+                     }

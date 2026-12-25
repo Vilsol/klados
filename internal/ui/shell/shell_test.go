@@ -3,6 +3,7 @@ package shell
 import (
 	"context"
 	"fmt"
+	"runtime/pprof"
 	"strings"
 	"testing"
 
@@ -215,6 +216,11 @@ func TestShell_TheActiveContextGoes(t *testing.T) {
 	w.until("the list of clusters", func() bool { return w.Place() == Place{} })
 	testza.AssertContains(t, w.Notice(), "not in your kubeconfigs any more")
 	testza.AssertFalse(t, w.CanGoBack(), "its places are not there")
+	testenv.Eventually(t, "nobody follows its port-forwards", func() bool {
+		var b strings.Builder
+		_ = pprof.Lookup("goroutine").WriteTo(&b, 2)
+		return !strings.Contains(b.String(), "WatchForwards")
+	})
 	w.m.WriteKubeconfig(t, "a", "b")
 	w.until("its context", func() bool { return len(w.Snapshot().Contexts) == 2 })
 	testza.AssertTrue(t, w.CanGoBack())

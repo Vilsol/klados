@@ -3,6 +3,8 @@
 // the gate. vitest.contract.setup.ts builds and starts the server,
 // internal/realtime/transport/contractserver.
 
+import {setFlagsFromString} from "node:v8";
+import {runInNewContext} from "node:vm";
 import {create} from "@bufbuild/protobuf";
 import {Code, ConnectError, createClient} from "@connectrpc/connect";
 import {afterEach, describe, expect, inject, it} from "vitest";
@@ -137,6 +139,37 @@ describe("realtime contract", () => {
     await sleep(1_500);
     expect(states).toEqual(["live"]);
   }, 20_000);
+
+  // patches/@sudorandom__connect-bidi-web@0.3.0.patch
+  it("does not keep what it received for as long as the Session lasts", async () => {
+    const frames = new ManualFrames();
+    const {client} = connect(frames);
+    await until(() => client.state === "live");
+    let subscribed = 0;
+    let received = 0;
+    client.subscribeTopics(["config:updated"], {
+      subscribed: () => subscribed++,
+      events: (e) => {
+        received += e.events.length;
+      },
+    });
+    await until(() => subscribed === 1);
+    setFlagsFromString("--expose-gc");
+    const gc = runInNewContext("gc") as () => void;
+    const held = () => {
+      gc();
+      return process.memoryUsage().arrayBuffers;
+    };
+    const before = held();
+    const payload = "7".repeat(64 << 10);
+    for (let i = 1; i <= 200; i++) {
+      await control(`publish?topic=config:updated&payload=${payload}`);
+      await until(() => received === i);
+      frames.run();
+    }
+    // V8 frees them after the collection, on another thread.
+    await expect.poll(() => held() - before, {timeout: 5_000}).toBeLessThan(20 * payload.length);
+  }, 30_000);
 
   it("reconnects and replays after the connection drops", async () => {
     await control("rows?gvr=nodes&n=3&version=1");
