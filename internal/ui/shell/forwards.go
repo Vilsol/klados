@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"strconv"
@@ -45,13 +46,15 @@ func (s *Shell) NoForwards() string {
 func (s *Shell) Forwards() []backend.Forward { return s.forwards[s.Place().Context] }
 
 // followForwards keeps those of a context, from the first time it is on screen: also
-// while another one is, to tell of one that ends.
+// while another one is, to tell of one that ends. follow ends that once the context
+// is gone.
 func (s *Shell) followForwards(id cluster.ContextID) {
 	if _, ok := s.forwards[id]; ok || id == "" {
 		return
 	}
-	s.forwards[id] = nil
-	s.b.WatchForwards(s.ctx, id, func(now []backend.Forward) {
+	ctx, end := context.WithCancel(s.ctx)
+	s.forwards[id], s.unfollow[id] = nil, end
+	s.b.WatchForwards(ctx, id, func(now []backend.Forward) {
 		before := map[string]backend.Forward{}
 		for _, f := range s.forwards[id] {
 			before[f.ID] = f
