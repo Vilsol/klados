@@ -212,10 +212,10 @@ func (w *walk) get(ref *Ref) (obj map[string]any, why string) {
 	return nil, got.Error
 }
 
-// kind is what the object is called when no template says so.
-func (n *walked) kind() string {
+// nodeKind is what the object is called when no template says so.
+func (ev *ev) nodeKind(n *walked) string {
 	kind, _ := n.obj["kind"].(string)
-	return cmp.Or(kind, n.ref.Kind, resourceOf(n.ref.GVR))
+	return cmp.Or(kind, n.ref.Kind, ev.kindOf(n.ref.GVR), resourceOf(n.ref.GVR))
 }
 
 func resourceOf(gvr string) string { return gvr[strings.LastIndexByte(gvr, '.')+1:] }
@@ -273,7 +273,7 @@ func (ev *ev) walkTree(b *Block, t *pnode, s *bind, budget int) *Block {
 	draw = func(n *walked) *TreeNode {
 		tn := &TreeNode{K: n.key, Ref: n.ref, Icon: nodeN.litString("icon")}
 		if nodeN == nil || n.obj == nil {
-			tn.Label = ev.out(strings.TrimSpace(n.kind() + " " + n.ref.Name))
+			tn.Label = ev.out(strings.TrimSpace(ev.nodeKind(n) + " " + n.ref.Name))
 		} else {
 			is := s.withItem(nItem, n.obj, w.index[n.key])
 			var ref *Ref

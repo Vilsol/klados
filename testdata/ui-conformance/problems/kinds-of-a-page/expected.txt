@@ -1,0 +1,1 @@
+ui/tab.yaml:4:1: /kinds: `kinds` does not belong in a page template; a page template holds blocks

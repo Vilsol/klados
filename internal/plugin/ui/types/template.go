@@ -64,6 +64,10 @@ type Action struct {
 	// Default: danger for delete, else default.
 	Intent *Intent `json:"intent,omitempty"`
 
+	// patch and delete: the kinds that target may be of, where its kind is not a
+	// constant.
+	Kinds []Gvr `json:"kinds,omitempty"`
+
 	// The button or menu text.
 	Label *Text `json:"label,omitempty"`
 
@@ -230,6 +234,12 @@ func (j *Action) UnmarshalJSON(value []byte) error {
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if plain.Kinds != nil && len(plain.Kinds) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "kinds", 1)
+	}
+	if len(plain.Kinds) > 16 {
+		return fmt.Errorf("field %s length: must be <= %d", "kinds", 16)
 	}
 	if plain.SaveSettings != nil && *plain.SaveSettings != true {
 		return fmt.Errorf("field %s: must be equal to %t", "saveSettings", true)
@@ -3348,26 +3358,39 @@ func (j *LogsSpec) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// One object by name.
+// One object: of one kind by its name, or the one that a reference names.
 type Lookup struct {
 	// Its kind; needs get on it.
-	Gvr Gvr `json:"gvr"`
+	Gvr *Gvr `json:"gvr,omitempty"`
+
+	// ref: the kinds that it may be of, each with get. A reference without a group is
+	// to the one of them that has its kind; to any other kind the source is
+	// unavailable.
+	Kinds []Gvr `json:"kinds,omitempty"`
 
 	// Its name.
-	Name CelString `json:"name"`
+	Name *CelString `json:"name,omitempty"`
 
 	// Its namespace; none for cluster-scoped kinds.
 	Namespace *CelString `json:"namespace,omitempty"`
+
+	// Instead of gvr, namespace and name: the object that a reference names, as
+	// refOf(spec.sourceRef, metadata.namespace). Null for an empty one.
+	Ref *CelRef `json:"ref,omitempty"`
 }
 
-// Objects of a kind, filtered; needs list and watch on it.
+// Objects of a kind or of several, filtered; needs list and watch on each.
 type LookupAll struct {
 	// Only objects for which this is true, before max. Reads the object as item, and
 	// args; nothing else.
 	Filter *CelBool `json:"filter,omitempty"`
 
 	// The kind.
-	Gvr Gvr `json:"gvr"`
+	Gvr *Gvr `json:"gvr,omitempty"`
+
+	// Instead of gvr: the objects of all of these, kind after kind. One that the
+	// cluster does not serve has none; one that cannot be read is said to be missing.
+	Kinds []Gvr `json:"kinds,omitempty"`
 
 	// A label selector string or map.
 	LabelSelector *Cel `json:"labelSelector,omitempty"`
@@ -3381,17 +3404,16 @@ type LookupAll struct {
 
 // UnmarshalJSON implements json.Unmarshaler.
 func (j *LookupAll) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["gvr"]; raw != nil && !ok {
-		return fmt.Errorf("field gvr in LookupAll: required")
-	}
 	type Plain LookupAll
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if plain.Kinds != nil && len(plain.Kinds) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "kinds", 1)
+	}
+	if len(plain.Kinds) > 8 {
+		return fmt.Errorf("field %s length: must be <= %d", "kinds", 8)
 	}
 	*j = LookupAll(plain)
 	return nil
@@ -3399,20 +3421,16 @@ func (j *LookupAll) UnmarshalJSON(value []byte) error {
 
 // UnmarshalJSON implements json.Unmarshaler.
 func (j *Lookup) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["gvr"]; raw != nil && !ok {
-		return fmt.Errorf("field gvr in Lookup: required")
-	}
-	if _, ok := raw["name"]; raw != nil && !ok {
-		return fmt.Errorf("field name in Lookup: required")
-	}
 	type Plain Lookup
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if plain.Kinds != nil && len(plain.Kinds) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "kinds", 1)
+	}
+	if len(plain.Kinds) > 16 {
+		return fmt.Errorf("field %s length: must be <= %d", "kinds", 16)
 	}
 	*j = Lookup(plain)
 	return nil
@@ -5249,7 +5267,7 @@ type UiV1Json struct {
 
 	// The kind the contribution attaches to; required for per-object slots,
 	// listBanner and createForm. `*` means every kind and is allowed only with
-	// self-scoped content (decision 5).
+	// self-scoped content (decision 5): the object, and no data or views of others.
 	Gvr *GvrOrAny `json:"gvr,omitempty"`
 
 	// listColumn: hidden until the user shows it.
@@ -5263,6 +5281,11 @@ type UiV1Json struct {
 
 	// command: extra words the palette matches.
 	Keywords []string `json:"keywords,omitempty"`
+
+	// Instead of gvr, in detailTab, overviewField, listColumn, listBanner,
+	// contextMenu and objectAction: the same for each of these kinds, as if the file
+	// stood there once for each.
+	Kinds []Gvr `json:"kinds,omitempty"`
 
 	// Tab title, column header, menu label or page title. Default: per slot.
 	Label *Text `json:"label,omitempty"`
@@ -5402,6 +5425,12 @@ func (j *UiV1Json) UnmarshalJSON(value []byte) error {
 	}
 	if v, ok := raw["hidden"]; !ok || v == nil {
 		plain.Hidden = false
+	}
+	if plain.Kinds != nil && len(plain.Kinds) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "kinds", 1)
+	}
+	if len(plain.Kinds) > 16 {
+		return fmt.Errorf("field %s length: must be <= %d", "kinds", 16)
 	}
 	if v, ok := raw["order"]; !ok || v == nil {
 		plain.Order = 100.0

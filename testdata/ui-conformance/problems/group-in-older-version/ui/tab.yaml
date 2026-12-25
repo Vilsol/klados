@@ -1,0 +1,6 @@
+schema: ui/1.0
+slot: overviewField
+id: a
+label: A
+gvr: core.v1.pods
+value: {ref: "refOf(spec.a, metadata.namespace, 'example.com')"}

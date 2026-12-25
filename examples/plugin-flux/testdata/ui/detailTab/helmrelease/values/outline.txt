@@ -1,0 +1,18 @@
+detailTab "Flux"
+  field "Status": Ready (ok) {Helm upgrade succeeded for release ingress-nginx/ingress-nginx.v3 with chart ingress-nginx@4.12.1}
+  field "Chart": ingress-nginx 4.12.1
+  field "App version": 1.12.1
+  field "Interval": 30m
+  tab "Overview"
+  tab "Values": open
+    table "From": Kind | Name | Key | Optional
+      row: ConfigMap | ingress-defaults | values.yaml | No
+      row: Secret | ingress-secrets | values.yaml | Yes
+    code "In the HelmRelease": yaml
+      | controller:
+      |   replicaCount: 2
+      |   service:
+      |     type: LoadBalancer
+  tab "Inventory": 3
+  tab "Dependencies": 1
+  tab "History"

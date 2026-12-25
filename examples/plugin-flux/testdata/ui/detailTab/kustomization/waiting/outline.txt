@@ -1,0 +1,11 @@
+detailTab "Flux"
+  callout "Waits for another one": warn, dependency 'flux-system/infrastructure' is not ready
+  field "Status": Waiting (warn) {dependency 'flux-system/infrastructure' is not ready}
+  field "Applied": main@sha1:4f3c9d2a {main@sha1:4f3c9d2a7be1f0c65a9b8d7e6f5a4b3c2d1e0f9a}
+  field "Interval": 10m
+  tab "Overview"
+  tab "Inventory": 6
+  tab "Dependencies": 2
+  tab "History": open
+    entry "main@sha1:4f3c9d2a7be1f0c65a9b8d7e6f5a4b3c2d1e0f9a": 2026-12-20T11:52:00Z, ReconciliationSucceeded, 1 time, ok
+    entry "main@sha1:0b0e1a2c3d4e5f60718293a4b5c6d7e8f9001122": 2026-12-18T09:20:00Z, HealthCheckFailed, 7 times, error

@@ -123,6 +123,20 @@ func TestFakeClusterStateDirIsKeptAndKeepsTheConfig(t *testing.T) {
 // twin_kubeconfig=true lists two kubeconfigs that both define the fake
 // context, the second also TwinContext: three contexts, two of one name; the
 // second file's contexts are on their own API server with one pod more.
+// A folder is named from where the user is, and never means the user's own.
+func TestHome_OfARelativePath(t *testing.T) {
+	t.Cleanup(xdg.Reload)
+	for _, key := range []string{"XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"} {
+		t.Setenv(key, os.Getenv(key))
+	}
+	t.Chdir(t.TempDir())
+	here, err := os.Getwd()
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, Home("look"))
+	testza.AssertEqual(t, filepath.Join(here, "look", "data"), xdg.DataHome)
+	testza.AssertEqual(t, filepath.Join(here, "look", "config"), xdg.ConfigHome)
+}
+
 func TestFakeClusterTwinKubeconfig(t *testing.T) {
 	for _, k := range []string{"XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "KUBECONFIG"} {
 		t.Setenv(k, os.Getenv(k))

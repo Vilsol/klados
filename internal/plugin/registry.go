@@ -326,7 +326,7 @@ func (r *Registry) Register(p *LoadedPlugin, descReg *resource.Registry) error {
 // replaced tells whether a template takes the place of the manifest's
 // component for a slot (docs/PLUGIN_UI.md, 9.4): one of the same id and kind.
 func replaced(set *ui.Set, slot, id, gvr string) bool {
-	t := set.Template(slot, id)
+	t := set.TemplateFor(slot, id, gvr)
 	return t != nil && (t.GVR == gvr || t.GVR == "*")
 }
 

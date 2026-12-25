@@ -26,16 +26,14 @@ var goEnv = func() (env []string) {
 	return env
 }()
 
-// annotated is a user with the example examples/plugin-node-annotator, whose
-// program is built, and whose JavaScript is not.
-func annotated(t testing.TB, writes bool) (*user, *uitest.Cluster) {
+// installExample copies an example of the repository, but for its program, into the
+// folder of the plugins, and says where from and where to.
+func installExample(t testing.TB, folder, name string) (from, to string) {
 	t.Helper()
-	from, err := filepath.Abs("../../../examples/plugin-node-annotator")
+	from, err := filepath.Abs("../../../examples/" + folder)
 	testza.AssertNoError(t, err)
-	m := uitest.New(t, map[string]synthetic.Config{"prod": {Count: map[string]int{synthetic.GVRPods: 20, synthetic.GVRNodes: 60}, Namespaces: 1}})
-	m.AllowWrites, m.Plugins = writes, true
-	to := filepath.Join(xdg.DataHome, "klados", "plugins", "node-annotator")
-	for _, pattern := range []string{"manifest.json", "descriptors/*.yaml", "ui/*.yaml"} {
+	to = filepath.Join(xdg.DataHome, "klados", "plugins", name)
+	for _, pattern := range []string{"manifest.json", "descriptors/*.yaml", "ui/*.yaml", "ui/fragments/*.yaml"} {
 		files, err := filepath.Glob(filepath.Join(from, pattern))
 		testza.AssertNoError(t, err)
 		for _, f := range files {
@@ -46,6 +44,16 @@ func annotated(t testing.TB, writes bool) (*user, *uitest.Cluster) {
 			pluginFiles{rel: string(data)}.write(t, to)
 		}
 	}
+	return from, to
+}
+
+// annotated is a user with the example examples/plugin-node-annotator, whose
+// program is built, and whose JavaScript is not.
+func annotated(t testing.TB, writes bool) (*user, *uitest.Cluster) {
+	t.Helper()
+	m := uitest.New(t, map[string]synthetic.Config{"prod": {Count: map[string]int{synthetic.GVRPods: 20, synthetic.GVRNodes: 60}, Namespaces: 1}})
+	m.AllowWrites, m.Plugins = writes, true
+	from, to := installExample(t, "plugin-node-annotator", "node-annotator")
 	build := exec.Command("go", "build", "-buildmode=c-shared", "-o", filepath.Join(to, "dist", "plugin.wasm"), ".")
 	build.Dir = from
 	build.Env = append(append(os.Environ(), goEnv...), "GOOS=wasip1", "GOARCH=wasm", "GOWORK=off", "GOFLAGS=", "GOTOOLCHAIN=local", "CGO_ENABLED=0")

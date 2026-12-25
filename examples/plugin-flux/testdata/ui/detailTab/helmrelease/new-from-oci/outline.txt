@@ -1,0 +1,14 @@
+detailTab "Flux"
+  field "Status": Unknown
+  field "Chart": —
+  field "App version": —
+  field "Interval": 30m
+  tab "Overview": open
+    field "Source": OCIRepository/tenants
+    field "Release": ingress-nginx
+    field "Target namespace": ingress-nginx
+    field "Drift": warn
+  tab "Values"
+  tab "Inventory": 0
+  tab "Dependencies": 1
+  tab "History"

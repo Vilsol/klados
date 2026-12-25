@@ -1,0 +1,2 @@
+object: ../../../../objects/ks-apps.yaml
+patch: {spec: {sourceRef: {kind: ExternalArtifact, name: built}}}

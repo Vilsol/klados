@@ -1,0 +1,36 @@
+- effect:
+    patch:
+      body:
+        metadata:
+          annotations:
+            reconcile.fluxcd.io/requestedAt: "2026-12-20T12:00:00Z"
+      type: merge
+  key: actions:reconcile
+  kind: patch
+  label: Reconcile now
+  mutates: true
+  onSuccess:
+    toast: Asked Flux to reconcile apps
+  target:
+    gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations
+    name: apps
+    namespace: flux-system
+- effect:
+    patch:
+      body:
+        spec:
+          suspend: true
+      type: merge
+      undo:
+        spec:
+          suspend: false
+  key: actions:suspend
+  kind: patch
+  label: Suspend
+  mutates: true
+  onSuccess:
+    toast: Suspended apps
+  target:
+    gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations
+    name: apps
+    namespace: flux-system

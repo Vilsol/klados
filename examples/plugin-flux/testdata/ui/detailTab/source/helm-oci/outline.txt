@@ -1,0 +1,9 @@
+detailTab "Flux"
+  field "Status": No status
+  field "Revision": —
+  field "Fetched": —
+  field "Size": —
+  field "Interval": 5m
+  field "URL": oci://registry.example.com/charts
+  table "Used by": Kind | Name | Namespace | Status
+    row: HelmRelease | podinfo | shop | Failed (error) {Helm upgrade failed for release shop/podinfo with chart podinfo@6.5.4: context deadline exceeded}

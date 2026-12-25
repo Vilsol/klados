@@ -1,0 +1,11 @@
+detailTab "Flux"
+  field "Status": Ready (ok) {stored artifact: revision 'sha256:0b1ce4a5'}
+  field "Revision": sha256:0b1ce4a5 {sha256:0b1ce4a5a5d9ec6e4a3d2f0c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f80}
+  field "Fetched": 2026-12-20T10:00:00Z
+  field "Size": 216 KiB
+  field "Interval": 1h
+  field "URL": https://kubernetes.github.io/ingress-nginx
+  table "Used by": Kind | Name | Namespace | Status
+    row: HelmRelease | ingress-nginx | ingress-nginx | Ready (ok) {Helm upgrade succeeded for release ingress-nginx/ingress-nginx.v3 with chart ingress-nginx@4.12.1}
+    row: HelmChart | ingress-nginx-ingress-nginx | ingress-nginx | Ready (ok) {pulled 'ingress-nginx' chart with version '4.12.1'}
+  condition "Ready": True, Succeeded, stored artifact: revision 'sha256:0b1ce4a5', 2026-12-20T10:00:00Z

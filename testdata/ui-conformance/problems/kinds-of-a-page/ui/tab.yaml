@@ -1,0 +1,5 @@
+schema: ui/1.1
+slot: page
+id: a
+kinds: [apps.v1.deployments]
+blocks: [{text: x}]

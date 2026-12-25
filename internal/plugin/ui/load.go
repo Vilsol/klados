@@ -162,17 +162,27 @@ func (s *Set) Errors() int {
 	return n
 }
 
-// Template finds a loaded template by slot and id.
-func (s *Set) Template(slot, id string) *Template {
+// Template finds a loaded template by slot and id, of one for several kinds
+// that of the first.
+func (s *Set) Template(slot, id string) *Template { return s.TemplateFor(slot, id, "") }
+
+// TemplateFor finds a loaded template by slot and id, of one for several kinds
+// that of gvr.
+func (s *Set) TemplateFor(slot, id, gvr string) (found *Template) {
 	if s == nil {
 		return nil
 	}
 	for _, t := range s.Templates {
 		if t.Slot == slot && t.ID == id {
-			return t
+			if t.GVR == gvr {
+				return t
+			}
+			if found == nil {
+				found = t
+			}
 		}
 	}
-	return nil
+	return found
 }
 
 // pluginLoad is the state of one plugin's load.
@@ -190,6 +200,9 @@ type pluginLoad struct {
 	total    int64
 	// parsed are the expressions that includes were put into (parse).
 	parsed map[string]parsed
+	// repeated counts the expressions of templates for several kinds, but for the
+	// first of these.
+	repeated int
 	// nfiles counts the files read, for MaxTemplateFiles.
 	nfiles  int
 	strings messages
@@ -197,12 +210,14 @@ type pluginLoad struct {
 
 // tfile is a template file after passes 1 and 2.
 type tfile struct {
-	rel     string
-	src     []byte
-	root    *node
-	slot    string
-	id      string
-	gvr     string
+	rel  string
+	src  []byte
+	root *node
+	slot string
+	id   string
+	// gvrs are the kinds it is for, as a template of its own each; one that is ""
+	// for a slot that is about none.
+	gvrs    []string
 	version string
 	fragDir string
 	// broken: pass 1 or 2 found an error; the template is refused but its
@@ -211,6 +226,7 @@ type tfile struct {
 	unparsed         bool
 	skip             bool
 	schemaBad        map[string]bool
+	said             []Problem
 }
 
 // fragFile is a fragment after passes 1 and 2.
@@ -288,9 +304,28 @@ func load(in Input) (*Set, loadStats) {
 			set.Files = append(set.Files, FileStatus{File: rel, Slot: f.slot, ID: f.id, Errors: f.errors, Warnings: f.warnings})
 			continue
 		}
-		t := p.walkTemplate(f)
-		set.Files = append(set.Files, FileStatus{File: rel, Slot: f.slot, ID: f.id, Loaded: t != nil, Errors: f.errors, Warnings: f.warnings})
-		if t != nil {
+		var all []*Template
+		for i, gvr := range f.gvrs {
+			if i > 0 && p.repeated > MaxPluginCompiles {
+				n := f.root.get("kinds")
+				p.add(Problem{File: rel, Line: n.line, Column: n.col, Path: "/kinds", Message: fmt.Sprintf("the plugin's templates for several kinds hold more than %d expressions, counted for each kind", MaxPluginCompiles), Fix: "name fewer kinds", Severity: SeverityError, Pass: 3})
+				f.errors++
+				break
+			}
+			t := p.walkTemplate(f, gvr)
+			if t == nil {
+				continue
+			}
+			if all = append(all, t); i > 0 {
+				p.repeated += len(t.Exprs)
+			}
+		}
+		loaded := f.errors == 0
+		set.Files = append(set.Files, FileStatus{File: rel, Slot: f.slot, ID: f.id, Loaded: loaded, Errors: f.errors, Warnings: f.warnings})
+		if !loaded {
+			continue
+		}
+		for _, t := range all {
 			set.Templates = append(set.Templates, t)
 			set.Slots = append(set.Slots, t.slot())
 		}
@@ -738,7 +773,15 @@ func (p *pluginLoad) passes12(f *tfile) {
 	f.root = root
 	f.slot, _ = root.get("slot").str()
 	f.id, _ = root.get("id").str()
-	f.gvr, _ = root.get("gvr").str()
+	gvr, _ := root.get("gvr").str()
+	f.gvrs = []string{gvr}
+	if kinds := root.get("kinds"); kinds != nil && len(kinds.items) > 0 {
+		f.gvrs = f.gvrs[:0]
+		for _, k := range kinds.items {
+			g, _ := k.str()
+			f.gvrs = append(f.gvrs, g)
+		}
+	}
 	f.version, _ = root.get("schema").str()
 	bad := map[string]bool{}
 	f.errors += p.schemaPass(f.rel, root, p.s.template, f.slot, bad)
@@ -836,11 +879,12 @@ func (p *pluginLoad) plugin() {
 		}
 		seen[k] = rel
 		if objectSlots[f.slot] {
-			perKind[f.gvr]++
-			if perKind[f.gvr] > MaxPerObjectPerKind {
-				p.add(Problem{File: rel, Line: 1, Column: 1, Path: "/", Message: fmt.Sprintf("the plugin has more than %d per-object templates for %s", MaxPerObjectPerKind, f.gvr), Fix: "merge some into one tab", Severity: SeverityError, Pass: 4})
-				f.errors++
-				f.skip = true
+			for _, gvr := range f.gvrs {
+				if perKind[gvr]++; perKind[gvr] > MaxPerObjectPerKind && !f.skip {
+					p.add(Problem{File: rel, Line: 1, Column: 1, Path: "/", Message: fmt.Sprintf("the plugin has more than %d per-object templates for %s", MaxPerObjectPerKind, gvr), Fix: "merge some into one tab", Severity: SeverityError, Pass: 4})
+					f.errors++
+					f.skip = true
+				}
 			}
 		}
 		if max, ok := SlotLimits[f.slot]; ok {
@@ -869,12 +913,12 @@ func (p *pluginLoad) plugin() {
 	}
 }
 
-// walkTemplate runs passes 3 to 5 on one template and returns it when it
-// has no error.
-func (p *pluginLoad) walkTemplate(f *tfile) *Template {
-	t := &Template{File: f.rel, Slot: f.slot, ID: f.id, GVR: f.gvr, Version: f.version, OwnKey: p.ownKey, strings: p.strings,
+// walkTemplate runs passes 3 to 5 on one template, for one of its kinds, and
+// returns it when it has no error.
+func (p *pluginLoad) walkTemplate(f *tfile, gvr string) *Template {
+	t := &Template{File: f.rel, Slot: f.slot, ID: f.id, GVR: gvr, Version: f.version, OwnKey: p.ownKey, strings: p.strings,
 		Exprs: map[string]*Expr{}, Texts: map[string]*Text{}, Queries: map[string]*PromQL{}, Words: map[string]string{}}
-	st := &tstate{p: p, s: p.s, slot: f.slot, gvr: f.gvr, id: f.id, tmpl: t, seen: map[string]bool{}, schemaBad: map[string]bool{},
+	st := &tstate{p: p, s: p.s, slot: f.slot, gvr: gvr, id: f.id, tmpl: t, seen: map[string]bool{}, schemaBad: map[string]bool{},
 		data: map[string]*node{}, views: map[string]string{}, tallies: map[string][]string{}, dialogs: map[string]bool{}, later: map[string]*later{}}
 	for k := range f.schemaBad {
 		st.schemaBad[f.rel+"\x00"+k] = true
@@ -920,11 +964,11 @@ func (p *pluginLoad) walkTemplate(f *tfile) *Template {
 		if l, _ := root.get("label").str(); strings.Contains(l, "${") || strings.HasPrefix(l, "$t:") {
 			w.keyProblem(root, "label", nil, 4, SeverityError, "the label of a listColumn is plain text", "write a word; values go into the cells")
 		}
-		if f.gvr == "*" {
+		if gvr == "*" {
 			w.keyProblem(root, "gvr", nil, 4, SeverityError, "a listColumn is for one kind", "write its GVR")
 		}
 	}
-	if f.gvr == "*" && root.has("views") {
+	if gvr == "*" && root.has("views") {
 		w.keyProblem(root, "views", nil, 5, SeverityError, "a template for every kind (gvr: \"*\") may show only its own object, so it declares no views", "give the template one kind")
 	}
 	w.checkSettings(root)
@@ -936,12 +980,17 @@ func (p *pluginLoad) walkTemplate(f *tfile) *Template {
 	w.sourceOrder()
 	for _, file := range sortedKeys(st.later) {
 		st.problems = append(st.problems, st.later[file].problem(file))
-		st.errors++
 	}
-	f.errors += st.errors
 	for _, pr := range st.problems {
+		// What is wrong for every kind is said once.
+		if slices.Contains(f.said, pr) {
+			continue
+		}
+		f.said = append(f.said, pr)
 		if pr.Severity == SeverityWarning {
 			f.warnings++
+		} else {
+			f.errors++
 		}
 		p.add(pr)
 	}

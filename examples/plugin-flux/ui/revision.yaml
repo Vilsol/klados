@@ -1,0 +1,17 @@
+schema: ui/1.1
+slot: listColumn
+id: revision
+kinds:
+  - kustomize.toolkit.fluxcd.io.v1.kustomizations
+  - helm.toolkit.fluxcd.io.v2.helmreleases
+  - source.toolkit.fluxcd.io.v1.gitrepositories
+  - source.toolkit.fluxcd.io.v1.ocirepositories
+  - source.toolkit.fluxcd.io.v1.helmrepositories
+  - source.toolkit.fluxcd.io.v1.helmcharts
+label: Revision
+order: 30
+width: m
+value:
+  include: revision
+  params:
+    of: "status.?lastAppliedRevision.or(status.?history[?0].?chartVersion).or(status.?artifact.?revision).orValue('')"

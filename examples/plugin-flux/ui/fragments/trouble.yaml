@@ -1,0 +1,7 @@
+schema: ui/1.0
+description: What stands above everything else when it is suspended or waits. That it failed, klados says itself above the tabs.
+blocks:
+  - when: "spec.?suspend.orValue(false)"
+    callout: {tone: warn, icon: pause, title: Suspended, body: Flux leaves it as it is until it is resumed.}
+  - when: "condition(self, 'Ready').?reason.orValue('') == 'DependencyNotReady'"
+    callout: {tone: warn, icon: hourglass, title: Waits for another one, body: "${condition(self, 'Ready').?message.orValue('')}"}

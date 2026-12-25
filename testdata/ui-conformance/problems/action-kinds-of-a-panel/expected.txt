@@ -1,0 +1,1 @@
+ui/tab.yaml:8:34: /blocks/0/actions/0/kinds: `kinds` is not a field of a openPanel action; remove it, or write x-kinds for a note of your own

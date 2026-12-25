@@ -1,0 +1,1 @@
+ui/tab.yaml:1:1: /: has both gvr and kinds; write gvr for one kind, or kinds for several

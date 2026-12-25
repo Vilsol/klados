@@ -1,5 +1,7 @@
 {"schemaVersion": 1, "name": "flux-ui", "version": "0.3.0", "displayName": "Flux UI", "minHostVersion": "0.1.0",
   "permissions": {"resources": [
     {"group": "kustomize.toolkit.fluxcd.io", "version": "v1", "resource": "kustomizations", "verbs": ["list", "watch", "get", "patch"]},
-    {"group": "helm.toolkit.fluxcd.io", "version": "v2", "resource": "helmreleases", "verbs": ["patch"]}]},
+    {"group": "helm.toolkit.fluxcd.io", "version": "v2", "resource": "helmreleases", "verbs": ["list", "watch", "patch"]},
+    {"group": "source.toolkit.fluxcd.io", "version": "v1", "resource": "gitrepositories", "verbs": ["get", "patch"]},
+    {"group": "source.toolkit.fluxcd.io", "version": "v1", "resource": "buckets", "verbs": ["get", "list", "watch"]}]},
   "extensions": {"ui": ["ui/"]}}

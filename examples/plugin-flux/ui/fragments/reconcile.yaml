@@ -1,0 +1,19 @@
+schema: ui/1.1
+params:
+  of: {type: map}
+action:
+  id: reconcile
+  label: Reconcile now
+  icon: refresh-cw
+  target: params.of
+  kinds:
+    - kustomize.toolkit.fluxcd.io.v1.kustomizations
+    - helm.toolkit.fluxcd.io.v2.helmreleases
+    - source.toolkit.fluxcd.io.v1.gitrepositories
+    - source.toolkit.fluxcd.io.v1.ocirepositories
+    - source.toolkit.fluxcd.io.v1.helmrepositories
+    - source.toolkit.fluxcd.io.v1.helmcharts
+  disabledWhen: "params.of.?spec.?suspend.orValue(false)"
+  disabledReason: It is suspended
+  patch: {body: "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now)}}}"}
+  onSuccess: {toast: "Asked Flux to reconcile ${params.of.metadata.name}"}

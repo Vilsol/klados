@@ -1,0 +1,47 @@
+schema: ui/1.1
+slot: detailTab
+id: source
+label: Flux
+icon: git-branch
+kinds:
+  - source.toolkit.fluxcd.io.v1.gitrepositories
+  - source.toolkit.fluxcd.io.v1.ocirepositories
+  - source.toolkit.fluxcd.io.v1.helmrepositories
+  - source.toolkit.fluxcd.io.v1.helmcharts
+data:
+  users:
+    lookupAll:
+      kinds: [kustomize.toolkit.fluxcd.io.v1.kustomizations, helm.toolkit.fluxcd.io.v2.helmreleases, source.toolkit.fluxcd.io.v1.helmcharts]
+      filter: >-
+        [item.spec.?sourceRef, item.spec.?chartRef, item.spec.?chart.spec.sourceRef].exists(s, s.hasValue() && s.value().kind == args.kind
+        && s.value().name == args.name && s.value().?namespace.orValue(item.metadata.namespace) == args.namespace)
+        || args.kind == 'HelmChart' && item.?status.?helmChart.orValue('') == args.namespace + '/' + args.name
+    args: {kind: self.kind, name: metadata.name, namespace: metadata.namespace}
+blocks:
+  - include: trouble
+  - fields:
+      layout: inline
+      items:
+        - {label: Status, value: {include: state, params: {of: self}}}
+        - {label: Revision, value: {include: revision, params: {of: "status.?artifact.?revision.orValue('')"}}}
+        - {label: Fetched, value: {time: "status.?artifact.?lastUpdateTime.orValue('')"}}
+        - {label: Size, value: {quantity: "status.?artifact.?size.orValue('')", unit: bytes}}
+        - {label: Interval, value: {duration: "spec.?interval.orValue('')"}}
+  - fields:
+      items:
+        - {label: URL, when: has(spec.url), value: {text: spec.url, mono: true, maxLines: 0}}
+        - {label: Reference, when: has(spec.ref), value: {chips: "spec.ref.map(k, k + ' ' + string(spec.ref[k]))"}}
+        - {label: Chart, when: has(spec.chart), value: {text: "spec.chart + ' ' + spec.?version.orValue('*')", mono: true}}
+        - {label: From, when: has(spec.sourceRef), value: {ref: "refOf(spec.sourceRef, metadata.namespace, 'source.toolkit.fluxcd.io')", showKind: true}}
+        - {label: Credentials, when: has(spec.secretRef), value: {ref: "ref('core.v1.secrets', metadata.namespace, spec.secretRef.name)"}}
+  - table:
+      title: Used by
+      rows: data.users
+      rowKey: row.metadata.uid
+      columns:
+        - {label: Kind, value: row.kind}
+        - {label: Name, value: {ref: row}}
+        - {label: Namespace, value: row.metadata.namespace}
+        - {label: Status, value: {include: state, params: {of: row}}}
+      empty: Nothing uses it
+  - include: conditions

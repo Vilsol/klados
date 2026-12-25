@@ -1,0 +1,7 @@
+schema: ui/1.1
+slot: detailTab
+id: a
+label: A
+gvr: core.v1.pods
+kinds: [apps.v1.deployments]
+blocks: [{text: x}]

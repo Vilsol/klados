@@ -1,0 +1,60 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "source-of",
+  "label": "Source",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Source",
+          "value": {
+            "t": "ref",
+            "text": "Bucket/charts",
+            "ref": {
+              "gvr": "source.toolkit.fluxcd.io.v1.buckets",
+              "group": "source.toolkit.fluxcd.io",
+              "kind": "Bucket",
+              "namespace": "flux-system",
+              "name": "charts",
+              "text": "Bucket/charts",
+              "served": true
+            },
+            "showKind": true,
+            "copy": "Bucket/charts"
+          }
+        },
+        {
+          "label": "State",
+          "value": {
+            "t": "badge",
+            "text": "Failed",
+            "tone": "error",
+            "copy": "Failed"
+          }
+        }
+      ]
+    },
+    {
+      "t": "actions",
+      "k": "1",
+      "align": "start",
+      "actions": [
+        {
+          "t": "action",
+          "k": "1:reconcile-the-source",
+          "id": "reconcile-the-source",
+          "label": "Reconcile the source",
+          "kind": "patch",
+          "intent": "default",
+          "mutates": true,
+          "disabled": true,
+          "disabledReason": "Bucket is not one of the kinds that this is for"
+        }
+      ]
+    }
+  ]
+}

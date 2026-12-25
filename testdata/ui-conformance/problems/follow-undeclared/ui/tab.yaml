@@ -1,0 +1,8 @@
+schema: ui/1.1
+slot: detailTab
+id: a
+label: A
+gvr: core.v1.pods
+blocks:
+  - tree:
+      source: {references: {root: self, follow: "[ref('example.com.v1.widgets', metadata.namespace, spec.a), {'gvr': 'example.com.v1.widgets', 'name': spec.b}]"}}

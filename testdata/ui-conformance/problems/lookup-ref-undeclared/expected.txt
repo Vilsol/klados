@@ -1,0 +1,1 @@
+ui/tab.yaml:7:39: /data/a/lookup/kinds/0: example.com.v1.widgets is not in permissions.resources (a lookup needs get); add {"group": "example.com", "version": "v1", "resource": "widgets", "verbs": ["get"]} to permissions.resources

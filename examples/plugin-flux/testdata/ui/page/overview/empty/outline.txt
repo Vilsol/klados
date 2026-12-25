@@ -1,0 +1,15 @@
+page "Flux"
+  field "Kustomizations": 0, 0 failed, ok
+    button "Show them": navigate
+  field "Helm releases": 0, 0 failed, ok
+    button "Show them": navigate
+  field "Git repositories": 0, 0 failed, ok
+    button "Show them": navigate
+  field "OCI repositories": 0, 0 failed, ok
+    button "Show them": navigate
+  field "Helm repositories": 0, 0 failed, ok
+    button "Show them": navigate
+  field "Helm charts": 0, 0 failed, ok
+    button "Show them": navigate
+  table "Failing or suspended (0)": Kind | Name | Namespace | Status | Message | Since
+  empty "Nothing failed or is suspended"

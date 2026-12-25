@@ -15,7 +15,7 @@ func TestExamples(t *testing.T) {
 	testza.AssertNoError(t, err)
 	examples, err := filepath.Glob("../examples/*/manifest.json")
 	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, 4, len(examples))
+	testza.AssertEqual(t, 5, len(examples))
 	for _, manifest := range examples {
 		t.Run(filepath.Base(filepath.Dir(manifest)), func(t *testing.T) {
 			dir := t.TempDir()

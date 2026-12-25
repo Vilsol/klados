@@ -273,6 +273,11 @@ func (p *Plugin) Evaluate(ctx context.Context, t *ui.Template, dir string, in In
 	} else if aboutObject(t) && in.Dialog == "" {
 		return nil, fmt.Errorf("a template of the slot %s is about an object: add %s", t.Slot, objectFile)
 	}
+	if gvr := in.Host.GVR; about != nil {
+		t = p.of(t, gvrOf(about))
+	} else if gvr != "" {
+		t = p.of(t, gvr)
+	}
 	b, err := p.bindings(t, in, about)
 	if err != nil {
 		return nil, err

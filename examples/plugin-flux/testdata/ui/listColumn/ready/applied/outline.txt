@@ -1,0 +1,2 @@
+listColumn "Ready"
+  value: Ready (ok) {Applied revision: main@sha1:4f3c9d2a7be1f0c65a9b8d7e6f5a4b3c2d1e0f9a}

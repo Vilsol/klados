@@ -1,0 +1,28 @@
+# Objects of several kinds in one list, with an action for some of the kinds.
+schema: ui/1.1
+slot: page
+id: attention
+label: Needs attention
+data:
+  wrong:
+    lookupAll:
+      kinds: [kustomize.toolkit.fluxcd.io.v1.kustomizations, helm.toolkit.fluxcd.io.v2.helmreleases, source.toolkit.fluxcd.io.v1.buckets]
+      filter: "readiness(item).state in ['Failed', 'Suspended']"
+blocks:
+  - table:
+      title: "Failing or suspended (${total})"
+      rows: data.wrong
+      rowKey: row.metadata.uid
+      columns:
+        - {label: Kind, value: row.kind}
+        - {label: Name, value: {ref: row}}
+        - {label: State, value: {badge: readiness(row).state, tone: readiness(row).tone}}
+        - {label: Message, value: {text: readiness(row).message, maxLines: 0}}
+      empty: Nothing failed
+      rowActions:
+        - label: Resume
+          target: row
+          kinds: [kustomize.toolkit.fluxcd.io.v1.kustomizations, helm.toolkit.fluxcd.io.v2.helmreleases]
+          disabledWhen: "!row.?spec.?suspend.orValue(false)"
+          disabledReason: It is not suspended
+          patch: {body: "{'spec': {'suspend': false}}"}

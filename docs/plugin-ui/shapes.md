@@ -30,9 +30,11 @@ Another object, stripped, or null.
 | Field | Type | Default | |
 |---|---|---|---|
 | `lookup` | object |  | Which object. |
-| `lookup.gvr` | [Gvr](shapes.md#gvr) |  | Required. Its kind; needs get on it. |
+| `lookup.gvr` | [Gvr](shapes.md#gvr) |  | Its kind; needs get on it. |
 | `lookup.namespace` | CEL → string |  | Its namespace; none for cluster-scoped kinds. |
-| `lookup.name` | CEL → string |  | Required. Its name. |
+| `lookup.name` | CEL → string |  | Its name. |
+| `lookup.ref` | CEL → ref |  | Instead of gvr, namespace and name: the object that a reference names, as refOf(spec.sourceRef, metadata.namespace). Null for an empty one. Since 1.1. |
+| `lookup.kinds` | list of [Gvr](shapes.md#gvr) |  | ref: the kinds that it may be of, each with get. A reference without a group is to the one of them that has its kind; to any other kind the source is unavailable. Since 1.1. |
 
 ```yaml
 lookup:
@@ -41,14 +43,23 @@ lookup:
   name: spec.secretName
 ```
 
+```yaml
+lookup:
+  ref: refOf(spec.sourceRef, metadata.namespace)
+  kinds:
+    - source.toolkit.fluxcd.io.v1.gitrepositories
+    - source.toolkit.fluxcd.io.v1.ocirepositories
+```
+
 ### LookupAll
 
 A list of objects, at most max.
 
 | Field | Type | Default | |
 |---|---|---|---|
-| `lookupAll` | object |  | Which objects. |
-| `lookupAll.gvr` | [Gvr](shapes.md#gvr) |  | Required. The kind. |
+| `lookupAll` | any |  | Which objects. |
+| `lookupAll.gvr` | [Gvr](shapes.md#gvr) |  | The kind. |
+| `lookupAll.kinds` | list of [Gvr](shapes.md#gvr) |  | Instead of gvr: the objects of all of these, kind after kind. One that the cluster does not serve has none; one that cannot be read is said to be missing. Since 1.1. |
 | `lookupAll.namespace` | CEL → string |  | Only this namespace. |
 | `lookupAll.ownerUid` | CEL → string |  | Only objects this UID owns. |
 | `lookupAll.labelSelector` | CEL |  | A label selector string or map. |
@@ -285,7 +296,7 @@ A fragment file, ui/fragments/<name>.yaml (section 3.9): blocks, one value or on
 | `action` | [action](actions.md) |  | Instead of blocks: the action that an include in the place of an action is. Since 1.1. |
 
 ```yaml
-schema: ui/1.0
+schema: ui/1.1
 params:
   ref:
     type: map
@@ -294,7 +305,7 @@ blocks:
       items:
         - label: Source
           value:
-            ref: refOf(params.ref, metadata.namespace)
+            ref: refOf(params.ref, metadata.namespace, 'source.toolkit.fluxcd.io')
 ```
 
 ```yaml

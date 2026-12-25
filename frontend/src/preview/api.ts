@@ -21,6 +21,8 @@ export interface Shown {
   template: string;
   slot: string;
   label?: string;
+  /** The kinds that it is for. */
+  gvrs?: string[];
   subjects: string[];
 }
 

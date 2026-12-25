@@ -64,8 +64,10 @@ type Shown struct {
 	Template string `json:"template"`
 	Slot     string `json:"slot"`
 	Label    string `json:"label,omitempty"`
-	GVR      string `json:"gvr,omitempty"`
-	// Subjects are its cases, and objects of its kind as "<Kind> <namespace>/<name>".
+	// GVRs are the kinds that it is for.
+	GVRs []string `json:"gvrs,omitempty"`
+	// Subjects are its cases, and objects of its kinds as "<Kind> <namespace>/<name>".
+	// One that has neither is shown for the objects in the cases of the others.
 	Subjects []string `json:"subjects"`
 }
 
@@ -90,7 +92,10 @@ func (v *Preview) Templates() ([]Shown, error) {
 		return out, nil
 	}
 	for i, t := range v.plugin.UI.Templates {
-		s := Shown{Template: templateName(t), Slot: t.Slot, GVR: t.GVR, Label: v.plugin.UI.Slots[i].Label, Subjects: []string{}}
+		if i > 0 && v.plugin.UI.Templates[i-1].File == t.File {
+			continue // the same for another kind
+		}
+		s := Shown{Template: templateName(t), Slot: t.Slot, GVRs: v.plugin.kinds(t), Label: v.plugin.UI.Slots[i].Label, Subjects: []string{}}
 		for _, c := range cases {
 			if c.Template == t {
 				s.Subjects = append(s.Subjects, caseSubject+c.Name)
@@ -99,6 +104,9 @@ func (v *Preview) Templates() ([]Shown, error) {
 		if aboutObject(t) {
 			for _, o := range v.objectsOf(t) {
 				s.Subjects = append(s.Subjects, subject(o))
+			}
+			if len(s.Subjects) == 0 {
+				s.Subjects = append(s.Subjects, v.borrowed(t, cases)...)
 			}
 		} else if len(v.opts.Objects) > 0 || len(s.Subjects) == 0 {
 			s.Subjects = append(s.Subjects, anySubject)
@@ -113,9 +121,33 @@ func aboutObject(t *ui.Template) bool {
 	return t.GVR != "" && !slices.Contains(globalSlots, t.Slot)
 }
 
+// takes tells whether t is for objects like o.
+func (v *Preview) takes(t *ui.Template, o map[string]any) bool {
+	return t.GVR == "*" || slices.Contains(v.plugin.kinds(t), gvrOf(o))
+}
+
+// borrowed are the cases of other templates that are about an object of a kind of
+// t, one for each object.
+func (v *Preview) borrowed(t *ui.Template, cases []Case) (out []string) {
+	seen := map[string]bool{}
+	for _, c := range cases {
+		in, err := v.plugin.inputs(c.Dir)
+		if err != nil || in.Object == "" || in.Dialog != "" {
+			continue
+		}
+		about, err := v.plugin.objects(c.Dir, in.Object)
+		if err != nil || len(about) != 1 || !v.takes(t, about[0]) || seen[subject(about[0])] {
+			continue
+		}
+		seen[subject(about[0])] = true
+		out = append(out, caseSubject+templateName(c.Template)+"/"+c.Name)
+	}
+	return out
+}
+
 func (v *Preview) objectsOf(t *ui.Template) (out []map[string]any) {
 	for _, o := range v.opts.Objects {
-		if t.GVR != "*" && gvrOf(o) != t.GVR {
+		if !v.takes(t, o) {
 			continue
 		}
 		if out = append(out, o); len(out) == maxSubjects {
@@ -223,11 +255,12 @@ func (v *Preview) look(ctx context.Context, l Look) (*Panel, error) {
 	}
 	about := map[string]any(nil)
 	if aboutObject(t) {
-		i := slices.IndexFunc(objects, func(o map[string]any) bool { return subject(o) == l.Subject && (t.GVR == "*" || gvrOf(o) == t.GVR) })
+		i := slices.IndexFunc(objects, func(o map[string]any) bool { return subject(o) == l.Subject && v.takes(t, o) })
 		if i < 0 {
-			return nil, fmt.Errorf("there is no %s to show %s for: give an object of %s, or write a case", orElse(l.Subject, "object"), l.Template, t.GVR)
+			return nil, fmt.Errorf("there is no %s to show %s for: give an object of %s, or write a case", orElse(l.Subject, "object"), l.Template, strings.Join(v.plugin.kinds(t), " or "))
 		}
 		about = objects[i]
+		t = v.plugin.of(t, gvrOf(about))
 	}
 	b, err := v.plugin.bindings(t, in, about)
 	if err != nil {
@@ -242,9 +275,14 @@ func (v *Preview) caseInputs(t *ui.Template, name string) (Inputs, string, error
 		return Inputs{}, "", err
 	}
 	for _, c := range cases {
-		if c.Template == t && c.Name == name {
+		if c.Template.File == t.File && c.Name == name {
 			in, err := v.plugin.inputs(c.Dir)
 			return in, c.Dir, err
+		}
+		if templateName(c.Template)+"/"+c.Name == name {
+			in, err := v.plugin.inputs(c.Dir)
+			// The rest is about the other template.
+			return Inputs{Object: in.Object, Patch: in.Patch, Objects: in.Objects, Kinds: in.Kinds, Host: in.Host, Wasm: in.Wasm}, c.Dir, err
 		}
 	}
 	return Inputs{}, "", fmt.Errorf("%s has no case %s", templateName(t), name)

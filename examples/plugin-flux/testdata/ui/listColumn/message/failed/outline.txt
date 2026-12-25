@@ -1,0 +1,2 @@
+listColumn "Message"
+  value: failed to determine artifact digest: GET https://registry.example.com/v2/platform/tenants: UNAUTHORIZED

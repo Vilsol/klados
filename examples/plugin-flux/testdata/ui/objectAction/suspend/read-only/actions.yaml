@@ -1,0 +1,11 @@
+- disabled: Read-only mode is on for test
+  key: action:suspend
+  kind: patch
+  label: Suspend
+  mutates: true
+  onSuccess:
+    toast: Suspended apps
+  target:
+    gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations
+    name: apps
+    namespace: flux-system

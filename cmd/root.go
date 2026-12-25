@@ -49,7 +49,7 @@ func newRoot(assets embed.FS) *cobra.Command {
 		},
 	}
 
-	root.PersistentFlags().StringVar(&fakeClusterSpec, "fake-cluster", "", fakecluster.Usage)
+	root.PersistentFlags().StringVar(&fakeClusterSpec, "fake-cluster", "", fakecluster.Brief)
 	root.PersistentFlags().StringVar(&fakeClusterState, "fake-cluster-state", "", fakecluster.StateUsage)
 	webAssets, _ = fs.Sub(assets, "frontend/dist")
 	root.AddCommand(pluginCmd)

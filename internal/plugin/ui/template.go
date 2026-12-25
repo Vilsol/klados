@@ -35,6 +35,8 @@ type tstate struct {
 	overCompiles bool
 	// targets are the kinds checked for the expressions at these pointers.
 	targets map[string]string
+	// among are the kinds checked for references that may be to any of several.
+	among map[string][]string
 	// schemaBad holds the places pass 2 refused, by file and pointer: pass 3
 	// does not compile them again.
 	schemaBad map[string]bool

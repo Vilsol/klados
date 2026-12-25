@@ -1,0 +1,15 @@
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: tenants, namespace: flux-system, uid: ks-tenants, creationTimestamp: "2026-06-01T08:00:00Z", generation: 2}
+spec:
+  interval: 10m0s
+  path: ./tenants
+  prune: true
+  suspend: true
+  sourceRef: {kind: OCIRepository, name: tenants}
+  dependsOn: [{name: apps}, {name: policies, namespace: security}]
+status:
+  observedGeneration: 1
+  lastAppliedRevision: latest@sha256:3b6cdcc7adcc9a84d3214ee1c029543789d90b5ae69debe9efa3f66e982875de
+  conditions:
+    - {type: Ready, status: "True", reason: ReconciliationSucceeded, message: Applied revision, lastTransitionTime: "2026-12-01T11:50:00Z", observedGeneration: 1}

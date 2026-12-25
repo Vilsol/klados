@@ -733,6 +733,9 @@ func (w *tw) compileSite(n *node, path []string, src, want string, sc scope, o s
 	if slices.Contains(c.free, nTime) {
 		w.needs(n, "time()", "ui/1.1")
 	}
+	if strings.Contains(src, "refOf(") && namesGroup(c.parsed.Ast) {
+		w.needs(n, "refOf() with a group", "ui/1.1")
+	}
 	if o.checked {
 		return nil
 	}
@@ -741,7 +744,7 @@ func (w *tw) compileSite(n *node, path []string, src, want string, sc scope, o s
 		Data: rd[nData], Sources: rd[nSources], Failed: rd[nFailed], Lets: rd[nLet], Views: rd[nViews], Tallies: rd[nTallies], Host: rd[nHost],
 		Inputs: rd[nInput], Secret: slices.ContainsFunc(rd[nInput], sc.secret), Blind: !sc.secrets}
 	key := w.ptr(path)
-	e.Target = w.targets[key]
+	e.Target, e.Among = w.targets[key], w.among[key]
 	if o.text {
 		key = fmt.Sprintf("%s#%d", key, o.offset)
 	}

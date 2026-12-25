@@ -9,6 +9,9 @@ import (
 	"github.com/google/cel-go/common/operators"
 )
 
+// AnyKind is the GVR of a Use of objects whose kinds only their references tell.
+const AnyKind = "*"
+
 // Use is what a template does with a permission of its plugin.
 type Use struct {
 	// GVR and Verb, or Permission: logs, exec or metrics.

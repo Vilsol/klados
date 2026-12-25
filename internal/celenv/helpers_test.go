@@ -344,6 +344,8 @@ func TestKubernetesHelpers(t *testing.T) {
 		{"ref('core.v1.secrets', metadata.namespace, 'tls')", map[string]any{"gvr": "core.v1.secrets", "namespace": "web", "name": "tls"}, ""},
 		{"refOf(spec.issuerRef, metadata.namespace)", map[string]any{"group": "cert-manager.io", "kind": "ClusterIssuer", "name": "le", "namespace": "web", "text": "ClusterIssuer/le"}, ""},
 		{"refOf(spec.sourceRef, metadata.namespace).namespace", "flux-system", ""},
+		{"refOf(spec.sourceRef, metadata.namespace, 'source.toolkit.fluxcd.io')", map[string]any{"group": "source.toolkit.fluxcd.io", "kind": "GitRepository", "name": "repo", "namespace": "flux-system", "text": "GitRepository/repo"}, ""},
+		{"refOf(spec.issuerRef, metadata.namespace, 'other.io').group", "cert-manager.io", ""},
 		{"refOf({'apiVersion': 'apps/v1', 'kind': 'ReplicaSet', 'name': 'r', 'uid': 'u'})", map[string]any{"apiVersion": "apps/v1", "kind": "ReplicaSet", "name": "r", "text": "ReplicaSet/r"}, ""},
 		{"refOf({'apiGroup': 'rbac.authorization.k8s.io', 'kind': 'Role', 'name': 'r'}).group", "rbac.authorization.k8s.io", ""},
 		{"refOf(controllerRef({'ownerReferences': [{'apiVersion': 'v1', 'kind': 'Node', 'name': 'n', 'controller': true}]})).text", "Node/n", ""},

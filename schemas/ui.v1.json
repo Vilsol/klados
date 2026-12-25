@@ -17,7 +17,8 @@
     "id": { "$ref": "#/$defs/TemplateId", "description": "Unique per plugin and slot." },
     "label": { "$ref": "#/$defs/Text", "description": "Tab title, column header, menu label or page title. Default: per slot." },
     "icon": { "$ref": "#/$defs/Icon", "description": "Shown where the slot shows icons." },
-    "gvr": { "$ref": "#/$defs/GvrOrAny", "description": "The kind the contribution attaches to; required for per-object slots, listBanner and createForm. `*` means every kind and is allowed only with self-scoped content (decision 5)." },
+    "gvr": { "$ref": "#/$defs/GvrOrAny", "description": "The kind the contribution attaches to; required for per-object slots, listBanner and createForm. `*` means every kind and is allowed only with self-scoped content (decision 5): the object, and no data or views of others." },
+    "kinds": { "x-since": "1.1", "type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": { "$ref": "#/$defs/Gvr" }, "description": "Instead of gvr, in detailTab, overviewField, listColumn, listBanner, contextMenu and objectAction: the same for each of these kinds, as if the file stood there once for each." },
     "when": { "$ref": "#/$defs/CelBool", "description": "Whether the contribution appears at all, for this object or page.", "default": "true" },
     "order": { "type": "integer", "default": 100, "description": "Position among contributions to the slot; built-ins use multiples of 100." },
     "let": { "$ref": "#/$defs/Let", "description": "Named values, evaluated once per update, readable everywhere below as let.<name>." },
@@ -112,7 +113,7 @@
     "CelRef": {
       "type": "string", "minLength": 1, "maxLength": 4096, "x-cel": "ref",
       "description": "One CEL expression yielding a ref: a map {gvr | group+kind | apiVersion+kind, namespace?, name, text?}. The host resolves group+kind through discovery.",
-      "examples": ["refOf(spec.sourceRef, metadata.namespace)", "{'gvr': 'core.v1.secrets', 'namespace': metadata.namespace, 'name': spec.secretName}"]
+      "examples": ["refOf(spec.sourceRef, metadata.namespace, 'source.toolkit.fluxcd.io')", "{'gvr': 'core.v1.secrets', 'namespace': metadata.namespace, 'name': spec.secretName}"]
     },
     "Text": { "type": "string", "x-text": true, "description": "Prose with ${expr} interpolation; $${ writes a literal ${.", "examples": ["Reconcile requested for ${metadata.name}"] },
     "Tone": {
@@ -175,16 +176,16 @@
     "SlotRules": {
       "description": "Which content keys each slot takes (section 4.11). Applied to the template through dependentSchemas on slot.",
       "allOf": [
-        { "if": { "properties": { "slot": { "type": "string", "const": "sidebarEntry" } } }, "then": { "required": ["entry"], "properties": { "gvr": false, "blocks": false, "value": false, "action": false, "actions": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "keywords": false, "target": false, "onClick": false } } },
-        { "if": { "properties": { "slot": { "enum": ["page", "overviewCard", "settings"] } } }, "then": { "required": ["blocks"], "properties": { "gvr": false, "value": false, "action": false, "actions": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "keywords": false, "target": false, "onClick": false } } },
-        { "if": { "properties": { "slot": { "enum": ["detailTab", "detailBanner", "listBanner"] } } }, "then": { "required": ["gvr", "blocks"], "properties": { "value": false, "action": false, "actions": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "keywords": false, "target": false, "onClick": false } } },
-        { "if": { "properties": { "slot": { "type": "string", "const": "overviewField" } } }, "then": { "required": ["gvr", "value"], "properties": { "blocks": false, "action": false, "actions": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "keywords": false, "target": false, "onClick": false } } },
-        { "if": { "properties": { "slot": { "type": "string", "const": "listColumn" } } }, "then": { "required": ["gvr", "value"], "properties": { "blocks": false, "action": false, "actions": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "group": false, "keywords": false, "target": false, "onClick": false } } },
-        { "if": { "properties": { "slot": { "type": "string", "const": "contextMenu" } } }, "then": { "required": ["gvr"], "oneOf": [{ "required": ["action"] }, { "required": ["actions"] }], "properties": { "blocks": false, "value": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "keywords": false, "target": false, "onClick": false } } },
-        { "if": { "properties": { "slot": { "type": "string", "const": "objectAction" } } }, "then": { "required": ["gvr", "action"], "properties": { "blocks": false, "value": false, "actions": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "keywords": false, "target": false, "onClick": false } } },
-        { "if": { "properties": { "slot": { "type": "string", "const": "command" } } }, "then": { "required": ["action"], "properties": { "blocks": false, "value": false, "actions": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "onClick": false }, "if": { "required": ["target"] }, "then": { "required": ["gvr"] }, "else": { "properties": { "gvr": false } } } },
-        { "if": { "properties": { "slot": { "enum": ["statusBar", "headerWidget"] } } }, "then": { "required": ["value"], "properties": { "gvr": false, "blocks": false, "action": false, "actions": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "keywords": false, "target": false } } },
-        { "if": { "properties": { "slot": { "type": "string", "const": "createForm" } } }, "then": { "required": ["gvr"], "properties": { "value": false, "action": false, "actions": false, "entry": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "keywords": false, "target": false, "onClick": false }, "if": { "required": ["steps"] }, "then": { "required": ["submit"], "properties": { "blocks": false } }, "else": { "required": ["blocks"], "properties": { "submit": false, "submitLabel": false } } } }
+        { "if": { "properties": { "slot": { "type": "string", "const": "sidebarEntry" } } }, "then": { "required": ["entry"], "properties": { "kinds": false, "gvr": false, "blocks": false, "value": false, "action": false, "actions": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "keywords": false, "target": false, "onClick": false } } },
+        { "if": { "properties": { "slot": { "enum": ["page", "overviewCard", "settings"] } } }, "then": { "required": ["blocks"], "properties": { "kinds": false, "gvr": false, "value": false, "action": false, "actions": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "keywords": false, "target": false, "onClick": false } } },
+        { "if": { "properties": { "slot": { "enum": ["detailTab", "detailBanner", "listBanner"] } } }, "then": { "required": ["blocks"], "oneOf": [{ "required": ["gvr"] }, { "required": ["kinds"] }], "properties": { "value": false, "action": false, "actions": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "keywords": false, "target": false, "onClick": false } } },
+        { "if": { "properties": { "slot": { "type": "string", "const": "overviewField" } } }, "then": { "required": ["value"], "oneOf": [{ "required": ["gvr"] }, { "required": ["kinds"] }], "properties": { "blocks": false, "action": false, "actions": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "keywords": false, "target": false, "onClick": false } } },
+        { "if": { "properties": { "slot": { "type": "string", "const": "listColumn" } } }, "then": { "required": ["value"], "oneOf": [{ "required": ["gvr"] }, { "required": ["kinds"] }], "properties": { "blocks": false, "action": false, "actions": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "group": false, "keywords": false, "target": false, "onClick": false } } },
+        { "if": { "properties": { "slot": { "type": "string", "const": "contextMenu" } } }, "then": { "allOf": [{ "oneOf": [{ "required": ["gvr"] }, { "required": ["kinds"] }] }], "oneOf": [{ "required": ["action"] }, { "required": ["actions"] }], "properties": { "blocks": false, "value": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "keywords": false, "target": false, "onClick": false } } },
+        { "if": { "properties": { "slot": { "type": "string", "const": "objectAction" } } }, "then": { "required": ["action"], "oneOf": [{ "required": ["gvr"] }, { "required": ["kinds"] }], "properties": { "blocks": false, "value": false, "actions": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "keywords": false, "target": false, "onClick": false } } },
+        { "if": { "properties": { "slot": { "type": "string", "const": "command" } } }, "then": { "required": ["action"], "properties": { "kinds": false, "blocks": false, "value": false, "actions": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "onClick": false }, "if": { "required": ["target"] }, "then": { "required": ["gvr"] }, "else": { "properties": { "gvr": false } } } },
+        { "if": { "properties": { "slot": { "enum": ["statusBar", "headerWidget"] } } }, "then": { "required": ["value"], "properties": { "kinds": false, "gvr": false, "blocks": false, "action": false, "actions": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "keywords": false, "target": false } } },
+        { "if": { "properties": { "slot": { "type": "string", "const": "createForm" } } }, "then": { "required": ["gvr"], "properties": { "kinds": false, "value": false, "action": false, "actions": false, "entry": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "keywords": false, "target": false, "onClick": false }, "if": { "required": ["steps"] }, "then": { "required": ["submit"], "properties": { "blocks": false } }, "else": { "required": ["blocks"], "properties": { "submit": false, "submitLabel": false } } } }
       ]
     },
     "SidebarEntry": {
@@ -230,7 +231,7 @@
       },
       "oneOf": [{ "required": ["blocks"] }, { "required": ["value"] }, { "required": ["action"] }],
       "examples": [
-        { "schema": "ui/1.0", "params": { "ref": { "type": "map" } }, "blocks": [{ "fields": { "items": [{ "label": "Source", "value": { "ref": "refOf(params.ref, metadata.namespace)" } }] } }] },
+        { "schema": "ui/1.1", "params": { "ref": { "type": "map" } }, "blocks": [{ "fields": { "items": [{ "label": "Source", "value": { "ref": "refOf(params.ref, metadata.namespace, 'source.toolkit.fluxcd.io')" } }] } }] },
         { "schema": "ui/1.1", "params": { "word": { "type": "string" } }, "value": { "badge": "params.word", "tone": "params.word == 'Degraded' ? 'error' : toneOf(params.word)" } },
         { "schema": "ui/1.1", "params": { "of": { "type": "map" } }, "action": { "label": "Suspend", "target": "params.of", "patch": { "body": "{'spec': {'suspend': true}}" } } }
       ]
@@ -275,22 +276,25 @@
     },
     "DataShared": { "type": "object", "patternProperties": { "^x-": {} }, "properties": { "when": { "$ref": "#/$defs/CelBool", "description": "When false the source is not fetched." } } },
     "DataFn": { "$ref": "#/$defs/DataShared", "description": "A Wasm data function's JSON result (section 6.1).", "required": ["fn"], "properties": { "fn": { "$ref": "#/$defs/Ident", "description": "The function, declared in extensions.data." }, "args": { "$ref": "#/$defs/CelArgs", "description": "Its arguments." } }, "unevaluatedProperties": false, "examples": [{ "fn": "clusterHealth", "args": { "ns": "metadata.namespace" } }] },
-    "DataLookup": { "$ref": "#/$defs/DataShared", "description": "Another object, stripped, or null.", "required": ["lookup"], "properties": { "lookup": { "$ref": "#/$defs/Lookup", "description": "Which object." } }, "unevaluatedProperties": false, "examples": [{ "lookup": { "gvr": "core.v1.secrets", "namespace": "metadata.namespace", "name": "spec.secretName" } }] },
+    "DataLookup": { "$ref": "#/$defs/DataShared", "description": "Another object, stripped, or null.", "required": ["lookup"], "properties": { "lookup": { "$ref": "#/$defs/Lookup", "description": "Which object." } }, "unevaluatedProperties": false, "examples": [{ "lookup": { "gvr": "core.v1.secrets", "namespace": "metadata.namespace", "name": "spec.secretName" } }, { "lookup": { "ref": "refOf(spec.sourceRef, metadata.namespace)", "kinds": ["source.toolkit.fluxcd.io.v1.gitrepositories", "source.toolkit.fluxcd.io.v1.ocirepositories"] } }] },
     "DataLookupAll": { "$ref": "#/$defs/DataShared", "description": "A list of objects, at most max.", "required": ["lookupAll"], "properties": { "lookupAll": { "$ref": "#/$defs/LookupAll", "description": "Which objects." }, "args": { "$ref": "#/$defs/CelArgs", "description": "What its filter reads as args." }, "max": { "type": "integer", "minimum": 1, "maximum": 500, "default": 500, "description": "At most this many." } }, "unevaluatedProperties": false, "examples": [{ "lookupAll": { "gvr": "apps.v1.replicasets", "namespace": "metadata.namespace", "ownerUid": "metadata.uid" }, "max": 100 }] },
     "DataMetric": { "$ref": "#/$defs/DataShared", "description": "A Prometheus instant or range result, or metrics-server usage. Needs permissions.metrics for queries.", "required": ["metric"], "properties": { "metric": { "$ref": "#/$defs/Metric", "description": "What to query." }, "refresh": { "$ref": "#/$defs/Duration", "default": "30s", "description": "Re-query period, at least 10s." } }, "unevaluatedProperties": false, "examples": [{ "metric": { "query": "ALERTS{alertname=\"${spec.alert}\"}", "type": "instant" } }] },
     "DataConst": { "$ref": "#/$defs/DataShared", "description": "A literal.", "required": ["const"], "properties": { "const": { "description": "The value." } }, "unevaluatedProperties": false, "examples": [{ "const": { "docs": "https://fluxcd.io" } }] },
     "Lookup": {
-      "type": "object", "description": "One object by name.", "required": ["gvr", "name"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "type": "object", "description": "One object: of one kind by its name, or the one that a reference names.", "if": { "anyOf": [{ "required": ["ref"] }, { "required": ["kinds"] }] }, "then": { "required": ["ref", "kinds"], "properties": { "gvr": false, "namespace": false, "name": false } }, "else": { "required": ["gvr", "name"] }, "additionalProperties": false, "patternProperties": { "^x-": {} },
       "properties": {
         "gvr": { "$ref": "#/$defs/Gvr", "description": "Its kind; needs get on it." },
         "namespace": { "$ref": "#/$defs/CelString", "description": "Its namespace; none for cluster-scoped kinds." },
-        "name": { "$ref": "#/$defs/CelString", "description": "Its name." }
+        "name": { "$ref": "#/$defs/CelString", "description": "Its name." },
+        "ref": { "x-since": "1.1", "$ref": "#/$defs/CelRef", "description": "Instead of gvr, namespace and name: the object that a reference names, as refOf(spec.sourceRef, metadata.namespace). Null for an empty one." },
+        "kinds": { "x-since": "1.1", "type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": { "$ref": "#/$defs/Gvr" }, "description": "ref: the kinds that it may be of, each with get. A reference without a group is to the one of them that has its kind; to any other kind the source is unavailable." }
       }
     },
     "LookupAll": {
-      "type": "object", "description": "Objects of a kind, filtered; needs list and watch on it.", "required": ["gvr"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "type": "object", "description": "Objects of a kind or of several, filtered; needs list and watch on each.", "oneOf": [{ "required": ["gvr"] }, { "required": ["kinds"] }], "additionalProperties": false, "patternProperties": { "^x-": {} },
       "properties": {
         "gvr": { "$ref": "#/$defs/Gvr", "description": "The kind." },
+        "kinds": { "x-since": "1.1", "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true, "items": { "$ref": "#/$defs/Gvr" }, "description": "Instead of gvr: the objects of all of these, kind after kind. One that the cluster does not serve has none; one that cannot be read is said to be missing." },
         "namespace": { "$ref": "#/$defs/CelString", "description": "Only this namespace." },
         "ownerUid": { "$ref": "#/$defs/CelString", "description": "Only objects this UID owns." },
         "labelSelector": { "$ref": "#/$defs/Cel", "description": "A label selector string or map." },
@@ -605,7 +609,7 @@
         "ref": { "$ref": "#/$defs/CelRef", "description": "The object." },
         "showKind": { "type": "boolean", "default": false, "description": "Prefix with the kind." }
       },
-      "examples": [{ "ref": "refOf(spec.sourceRef, metadata.namespace)", "showKind": true }]
+      "examples": [{ "ref": "refOf(spec.sourceRef, metadata.namespace, 'source.toolkit.fluxcd.io')", "showKind": true }]
     },
     "ValueLink": {
       "x-element": "link", "x-since": "1.0",
@@ -1240,7 +1244,7 @@
       "$ref": "#/$defs/BlockShared", "required": ["conditions"], "unevaluatedProperties": false,
       "properties": {
         "conditions": { "description": "The conditions; null (an empty value) means status.?conditions.orValue([]).", "default": "status.?conditions.orValue([])", "anyOf": [{ "$ref": "#/$defs/CelList" }, { "type": "null" }] },
-        "polarity": { "$ref": "#/$defs/Polarity", "description": "Polarity by condition type, on top of the host's maps (Ready, Synced, Healthy positive; Stalled, Drifted negative)." },
+        "polarity": { "$ref": "#/$defs/Polarity", "description": "positive, negative or neutral by condition type, on top of the host's maps (Ready, Synced, Healthy positive; Stalled, Drifted negative): a negative one is bad when it is True, as FetchFailed." },
         "show": { "enum": ["all", "problems"], "default": "all", "description": "Show only conditions that are not in their good state." },
         "columns": { "type": "array", "uniqueItems": true, "minItems": 1, "items": { "enum": ["type", "status", "reason", "message", "lastTransitionTime", "lastUpdateTime", "observedGeneration"] }, "default": ["type", "status", "reason", "message", "lastTransitionTime"], "description": "The columns shown." }
       },
@@ -1506,7 +1510,7 @@
         "actions": { "type": "array", "minItems": 1, "maxItems": 12, "items": { "$ref": "#/$defs/Action" }, "description": "At most 12." },
         "align": { "enum": ["start", "end"], "default": "start", "description": "Where the row sits." }
       },
-      "examples": [{ "actions": [{ "label": "Open source", "open": "refOf(spec.sourceRef, metadata.namespace)" }] }]
+      "examples": [{ "actions": [{ "label": "Open source", "open": "refOf(spec.sourceRef, metadata.namespace, 'source.toolkit.fluxcd.io')" }] }]
     },
     "Include": {
       "description": "A fragment used as a block (section 3.9); expands at load. Sibling form.",
@@ -1525,7 +1529,7 @@
       "if": { "required": ["include"] }, "else": { "required": ["label"] },
       "additionalProperties": false,
       "patternProperties": { "^x-": {} },
-      "dependentRequired": { "disabledWhen": ["disabledReason"], "disabledReason": ["disabledWhen"] },
+      "dependentRequired": { "disabledWhen": ["disabledReason"], "disabledReason": ["disabledWhen"], "kinds": ["target"] },
       "properties": {
         "id": { "$ref": "#/$defs/Id", "description": "Default: the label, slugged." },
         "label": { "$ref": "#/$defs/Text", "description": "The button or menu text." },
@@ -1536,6 +1540,7 @@
         "disabledReason": { "$ref": "#/$defs/Text", "description": "Why it is disabled." },
         "confirm": { "$ref": "#/$defs/Confirm", "description": "Ask first. delete always confirms." },
         "target": { "$ref": "#/$defs/CelRef", "description": "Default: the panel's object; row in row actions." },
+        "kinds": { "x-since": "1.1", "type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": { "$ref": "#/$defs/Gvr" }, "description": "patch and delete: the kinds that target may be of, where its kind is not a constant." },
         "mutates": { "type": "boolean", "description": "Required on command; true for patch, apply and delete." },
         "onSuccess": { "$ref": "#/$defs/OnSuccess", "description": "What happens on success; result bound." },
         "open": { "$ref": "#/$defs/CelRef", "description": "open: the object." },
@@ -1707,7 +1712,7 @@
         "in": { "enum": ["drawer", "page"], "default": "drawer", "description": "Where." },
         "mutates": { "type": "boolean", "const": false, "description": "Never mutates." }
       },
-      "examples": [{ "label": "Open source", "open": "refOf(spec.sourceRef, metadata.namespace)" }]
+      "examples": [{ "label": "Open source", "open": "refOf(spec.sourceRef, metadata.namespace, 'source.toolkit.fluxcd.io')" }]
     },
     "ActionNavigate": {
       "x-element": "navigate", "x-since": "1.0",
@@ -1799,9 +1804,10 @@
       "$ref": "#/$defs/ActionShared", "required": ["patch"], "unevaluatedProperties": false,
       "properties": {
         "patch": { "$ref": "#/$defs/PatchSpec", "description": "The change." },
+        "kinds": { "x-since": "1.1", "type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": { "$ref": "#/$defs/Gvr" }, "description": "The kinds that target may be of, each with the verb, where its kind is not a constant: a reference from the object, a row of a list with several kinds. The button is off for a target of another kind." },
         "mutates": { "type": "boolean", "const": true, "description": "Always mutates." }
       },
-      "examples": [{ "label": "Suspend", "patch": { "body": "{'spec': {'suspend': true}}", "undo": { "body": "{'spec': {'suspend': false}}" } }, "confirm": { "title": "Suspend ${metadata.name}?", "preview": true } }]
+      "examples": [{ "label": "Suspend", "patch": { "body": "{'spec': {'suspend': true}}", "undo": { "body": "{'spec': {'suspend': false}}" } }, "confirm": { "title": "Suspend ${metadata.name}?", "preview": true } }, { "label": "Reconcile the source", "target": "refOf(spec.sourceRef, metadata.namespace)", "kinds": ["source.toolkit.fluxcd.io.v1.gitrepositories", "source.toolkit.fluxcd.io.v1.ocirepositories"], "patch": { "body": "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now)}}}" } }]
     },
     "ActionApply": {
       "x-element": "apply", "x-since": "1.0",
@@ -1819,6 +1825,7 @@
       "$ref": "#/$defs/ActionShared", "required": ["delete"], "unevaluatedProperties": false,
       "properties": {
         "delete": { "$ref": "#/$defs/DeleteSpec", "description": "How." },
+        "kinds": { "x-since": "1.1", "type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": { "$ref": "#/$defs/Gvr" }, "description": "The kinds that target may be of, each with the verb, where its kind is not a constant: a reference from the object, a row of a list with several kinds. The button is off for a target of another kind." },
         "mutates": { "type": "boolean", "const": true, "description": "Always mutates." }
       },
       "examples": [{ "label": "Delete", "delete": {} }]

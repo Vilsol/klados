@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "name": "flux",
+  "version": "0.1.0",
+  "displayName": "Flux CD",
+  "description": "What Flux applies, from where, and what is in its way.",
+  "minHostVersion": "2.0.0",
+  "permissions": {
+    "resources": [
+      {"group": "kustomize.toolkit.fluxcd.io", "version": "v1", "resource": "kustomizations", "verbs": ["get", "list", "watch", "patch"]},
+      {"group": "helm.toolkit.fluxcd.io", "version": "v2", "resource": "helmreleases", "verbs": ["get", "list", "watch", "patch"]},
+      {"group": "source.toolkit.fluxcd.io", "version": "v1", "resource": "gitrepositories", "verbs": ["get", "list", "watch", "patch"]},
+      {"group": "source.toolkit.fluxcd.io", "version": "v1", "resource": "ocirepositories", "verbs": ["get", "list", "watch", "patch"]},
+      {"group": "source.toolkit.fluxcd.io", "version": "v1", "resource": "helmrepositories", "verbs": ["list", "watch", "patch"]},
+      {"group": "source.toolkit.fluxcd.io", "version": "v1", "resource": "helmcharts", "verbs": ["list", "watch", "patch"]},
+      {"group": "source.toolkit.fluxcd.io", "version": "v1", "resource": "buckets", "verbs": ["get", "patch"]}
+    ]
+  },
+  "extensions": {
+    "descriptors": [
+      "descriptors/kustomizations.yaml",
+      "descriptors/helmreleases.yaml",
+      "descriptors/gitrepositories.yaml",
+      "descriptors/ocirepositories.yaml",
+      "descriptors/helmrepositories.yaml",
+      "descriptors/helmcharts.yaml"
+    ],
+    "sidebar": [
+      {"category": "Flux", "label": "Kustomizations", "gvr": "kustomize.toolkit.fluxcd.io.v1.kustomizations", "icon": "layers"},
+      {"category": "Flux", "label": "Helm releases", "gvr": "helm.toolkit.fluxcd.io.v2.helmreleases", "icon": "package"},
+      {"category": "Flux", "label": "Git repositories", "gvr": "source.toolkit.fluxcd.io.v1.gitrepositories", "icon": "git-branch"},
+      {"category": "Flux", "label": "OCI repositories", "gvr": "source.toolkit.fluxcd.io.v1.ocirepositories", "icon": "container"},
+      {"category": "Flux", "label": "Helm repositories", "gvr": "source.toolkit.fluxcd.io.v1.helmrepositories", "icon": "archive"},
+      {"category": "Flux", "label": "Helm charts", "gvr": "source.toolkit.fluxcd.io.v1.helmcharts", "icon": "box"}
+    ],
+    "ui": ["ui/"]
+  }
+}

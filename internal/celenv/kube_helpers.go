@@ -18,11 +18,11 @@ func objectRef(gvr, ns, name ref.Val) ref.Val {
 	return strMapVal(map[string]string{"gvr": string(gvr.(types.String)), "namespace": string(ns.(types.String)), "name": string(name.(types.String))})
 }
 
-// refOf(map, ns = ”) -> map: a ref from an owner reference (apiVersion,
+// refOf(map, ns = ”, group = ”) -> map: a ref from an owner reference (apiVersion,
 // kind, name) or a typed reference (group, kind, name; apiGroup as
 // TypedLocalObjectReference spells it). The reference's own namespace wins
-// over ns. text is kind/name. The host resolves the GVR and the kind's scope.
-func refOf(r, ns ref.Val) ref.Val {
+// over ns, and its own group over group. text is kind/name. The host resolves the GVR and the kind's scope.
+func refOf(r, ns, group ref.Val) ref.Val {
 	m, ok := asMap(unopt(r))
 	if !ok {
 		return errorf("refOf: %s is no reference", describe(r))
@@ -39,6 +39,8 @@ func refOf(r, ns ref.Val) ref.Val {
 		out["group"] = str0(m, "group")
 	case str0(m, "apiGroup") != "":
 		out["group"] = str0(m, "apiGroup")
+	case group != types.String(""):
+		out["group"] = string(group.(types.String))
 	}
 	namespace := str0(m, "namespace")
 	if namespace == "" {

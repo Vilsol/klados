@@ -172,7 +172,7 @@ func (g *PanelGate) checkTemplate(req realtime.PanelRequest) (load uint64, tmpl 
 	}
 	// A template's dialog is a panel of its own, "<template>#<dialog>".
 	id, dialog, isDialog := strings.Cut(req.TemplateID, "#")
-	tmpl = plugins[i].UI.Template(req.Slot, id)
+	tmpl = plugins[i].UI.TemplateFor(req.Slot, id, req.Kind())
 	if tmpl == nil || (isDialog && !hasDialog(tmpl, dialog)) {
 		return 0, nil, realtime.Errorf(realtime.CodeNotFound, "plugin %q has no %s template %q", req.Plugin, req.Slot, req.TemplateID)
 	}

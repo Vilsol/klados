@@ -1,0 +1,12 @@
+schema: ui/1.1
+description: "Ready, Failed, Reconciling, Waiting for a dependency, or Suspended. A HelmRepository of the type oci has no status, as nothing is fetched for it."
+params:
+  of: {type: map}
+value:
+  badge: >-
+    condition(params.of, 'Ready').?reason.orValue('') == 'DependencyNotReady' && !params.of.?spec.?suspend.orValue(false) ? 'Waiting'
+    : params.of.?spec.?type.orValue('') == 'oci' ? '' : readiness(params.of).state
+  tone: >-
+    condition(params.of, 'Ready').?reason.orValue('') == 'DependencyNotReady' ? 'warn' : readiness(params.of).tone
+  tooltip: readiness(params.of).message
+  empty: No status

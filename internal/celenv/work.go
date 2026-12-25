@@ -544,7 +544,7 @@ func refOfBound(c call, _ int64) int64 {
 	for _, k := range []string{"kind", "name", "namespace", "apiVersion", "group", "apiGroup"} {
 		n += len(str0(m, k))
 	}
-	return int64(2 * n)
+	return plus(int64(2*n), length(c.c))
 }
 
 // workLib installs the metering of calls, once, in the core layer, which the

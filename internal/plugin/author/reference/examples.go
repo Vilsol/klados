@@ -38,7 +38,7 @@ spec:
   secretName: web-tls
   strategy: {canary: {steps: [{setWeight: 20}, {pause: {}}, {setWeight: 100}]}}
   selector: {matchLabels: {app: web}}
-  sourceRef: {apiVersion: source.toolkit.fluxcd.io/v1, kind: GitRepository, name: flux-system}
+  sourceRef: {kind: GitRepository, name: flux-system}
   issuerRef: {group: cert-manager.io, kind: Issuer, name: letsencrypt}
   rules: [{host: web.example.com}]
   taints: [{key: dedicated, effect: NoExecute}, {key: spot, effect: NoSchedule}]
@@ -69,6 +69,8 @@ const manifest = `{"schemaVersion": 1, "name": "example", "version": "0.1.0", "d
   {"group": "example.com", "version": "v1", "resource": "widgets", "verbs": ["get", "list", "watch", "patch", "update", "delete"]},
   {"group": "velero.io", "version": "v1", "resource": "backups", "verbs": ["create"]},
   {"group": "cert-manager.io", "version": "v1", "resource": "clusterissuers", "verbs": ["get", "list", "watch"]},
+  {"group": "source.toolkit.fluxcd.io", "version": "v1", "resource": "gitrepositories", "verbs": ["get", "patch"]},
+  {"group": "source.toolkit.fluxcd.io", "version": "v1", "resource": "ocirepositories", "verbs": ["get", "patch"]},
   {"group": "", "version": "v1", "resource": "events", "verbs": ["list", "watch"]},
   {"group": "", "version": "v1", "resource": "pods", "verbs": ["list", "watch"]},
   {"group": "apps", "version": "v1", "resource": "replicasets", "verbs": ["list", "watch"]},

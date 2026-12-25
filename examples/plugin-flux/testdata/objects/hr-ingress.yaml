@@ -1,0 +1,26 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata: {name: ingress-nginx, namespace: ingress-nginx, uid: hr-ingress, creationTimestamp: "2026-06-01T08:00:00Z", generation: 5}
+spec:
+  interval: 30m0s
+  chart: {spec: {chart: ingress-nginx, version: 4.x, sourceRef: {kind: HelmRepository, name: ingress-nginx}}}
+  driftDetection: {mode: warn}
+  valuesFrom: [{kind: ConfigMap, name: ingress-defaults}, {kind: Secret, name: ingress-secrets, valuesKey: values.yaml, optional: true}]
+  values: {controller: {replicaCount: 2, service: {type: LoadBalancer}}}
+status:
+  observedGeneration: 5
+  helmChart: ingress-nginx/ingress-nginx-ingress-nginx
+  lastAttemptedRevision: 4.12.1
+  lastAttemptedReleaseAction: upgrade
+  storageNamespace: ingress-nginx
+  conditions:
+    - {type: Ready, status: "True", reason: UpgradeSucceeded, message: Helm upgrade succeeded for release ingress-nginx/ingress-nginx.v3 with chart ingress-nginx@4.12.1, lastTransitionTime: "2026-12-10T10:05:00Z", observedGeneration: 5}
+    - {type: Released, status: "True", reason: UpgradeSucceeded, message: Helm upgrade succeeded, lastTransitionTime: "2026-12-10T10:05:00Z", observedGeneration: 5}
+  history:
+    - {name: ingress-nginx, namespace: ingress-nginx, version: 3, status: deployed, chartName: ingress-nginx, chartVersion: 4.12.1, appVersion: 1.12.1, configDigest: "sha256:e3b0", digest: "sha256:aa01", firstDeployed: "2026-06-01T08:01:00Z", lastDeployed: "2026-12-10T10:05:00Z"}
+    - {name: ingress-nginx, namespace: ingress-nginx, version: 2, status: superseded, chartName: ingress-nginx, chartVersion: 4.11.3, appVersion: 1.11.3, configDigest: "sha256:e3b0", digest: "sha256:aa02", firstDeployed: "2026-06-01T08:01:00Z", lastDeployed: "2026-09-10T10:05:00Z"}
+  inventory:
+    entries:
+      - {id: ingress-nginx_ingress-nginx-controller_apps_Deployment, v: v1}
+      - {id: ingress-nginx_ingress-nginx-controller__Service, v: v1}
+      - {id: _ingress-nginx_rbac.authorization.k8s.io_ClusterRole, v: v1}

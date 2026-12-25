@@ -1,0 +1,11 @@
+[
+  {"role":"field","name":"Source","children":[
+    {"role":"link","name":"Bucket/charts"},
+    {"role":"button","name":"Copy Bucket/charts"}
+  ]},
+  {"role":"field","name":"State","children":[
+    "Failed",
+    {"role":"button","name":"Copy Failed"}
+  ]},
+  {"role":"button","name":"Reconcile the source","description":"Bucket is not one of the kinds that this is for","disabled":true}
+]
