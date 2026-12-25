@@ -103,3 +103,7 @@ vi.mock("@wailsio/runtime", () => ({
     },
   },
 }));
+
+// jsdom lays out no text, which CodeMirror measures once it has the keyboard.
+Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
+Range.prototype.getBoundingClientRect ??= () => new DOMRect();
