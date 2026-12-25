@@ -140,6 +140,7 @@ object that fills it, the conformance suite compares the models.
 | D15 | Create an object from a template, with the form of a plugin | yes | `draft.go`, `draftform.go` | `TestCreate*` |
 | D16 | Volume browser | yes; the options of one pod from the menu of the claim, the palette, or each time if the settings say to ask | `volume.go`, `ui/volume`, `ui/prefs/once.go` | `TestBrowseAVolume`, `TestAskBeforeAHelperPodIsMade`, `TestBrowseAVolumeWithOtherOptions` |
 | D17 | Buttons, inputs, menus, dialogs | yes | `look`, go-gui | all of them |
+| D17 | Quitting asks while Helm would be left half done, and about text that is not saved | yes, with the same words about Helm; also about bulk changes, forms and shells | `unsaved.go`, `services.LeftHalfDone` | `TestAUserQuitsWhileHelmIsAtWork` |
 | D18 | Light, dark, system, accent | yes | `look` | `TestTheme`, `TestSettings_OfACluster`, contrast tests of `look` |
 
 ### 1.5 Logic (E), and what is not needed (F)

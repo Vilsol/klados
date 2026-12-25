@@ -123,6 +123,8 @@ Serves every list, the detail views and plugin watches (spec: [REALTIME_REDESIGN
 | Port-forwards | yes | no: they would listen on the server |
 | File dialogs, OS windows | native (`server.Desktop`) | file inputs, `window.open` |
 
+Closing the main window ends the desktop app. It asks first while something is at work that would be left half done: a rollback or an uninstall of Helm, which has 10 seconds to finish then (`services.LeftHalfDone`, the words of the native client too). A dialog of the system asks, as the page may hang; on Linux it is the one question for text that is not saved, too, which the page asks about otherwise. On macOS and Windows klados does not ask about text. A signal, as at the end of the session, asks nothing.
+
 ### Linux webview renderer
 
 On Linux the desktop window is a WebKitGTK 4.1 (GTK3) webview. Before the first webview is created, `cmd/webkit_renderer.go` sets WebKit's renderer through environment variables, and WebKit's own processes inherit them. Why the app chooses instead of inheriting: NixOS sessions, and Wails on NVIDIA when the variable is unset, export `WEBKIT_DISABLE_DMABUF_RENDERER=1`. Since WebKitGTK 2.44 that disables accelerated compositing, so every frame is painted on the CPU.
