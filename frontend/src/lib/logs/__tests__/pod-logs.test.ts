@@ -76,4 +76,16 @@ describe("PodLogs", () => {
     expect(LogsSocket.all).toHaveLength(1);
     expect(logs.lines).toEqual([]);
   });
+
+  it("goes on after a message that it cannot read", async () => {
+    vi.stubGlobal("failsOnPurpose", true);
+    const socket = LogsSocket.last;
+    socket.say(written("app", "one"));
+    socket.onmessage?.({data: "{"});
+    socket.say({puts: [{at: "end", lines: null}]});
+    socket.say(written("app", "two"));
+    expect(texts(logs)).toEqual(["one", "two"]);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(socket.sent.filter((m) => m.type === "taken")).toHaveLength(4);
+  });
 });

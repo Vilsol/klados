@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strconv"
 	"time"
 
@@ -24,7 +25,10 @@ import (
 //     it anew and one that copies what was typed in it.
 //   - Of a layout, or a drawing, that panics nobody knows whose it was. So the next
 //     frames find out: the first has no part, and each one after it one more. The one
-//     with which a frame fails again is left out.
+//     with which a frame fails again, twice, is left out; if that does not help, the one
+//     before it, and so on, as one can fail only at the size that it has beside another.
+//     Of one that fails in turns this finds nothing. Then the window is shown whole but
+//     for one part, another one each time that it fails.
 //   - An event, or a queued function, has no further effect, and a toast says so.
 type safety struct {
 	a *App
@@ -38,8 +42,14 @@ type safety struct {
 	// being found out which one it fails with. focus had the keyboard before.
 	trying int
 	focus  string
-	failed bool // the last frame
-	over   bool // it fails without any part
+	// out is what the part shows that is left out to see whether it is that one, nil for
+	// none. once: the frame with one part more failed, and is tried again. found: that
+	// one was found. turns: it was not.
+	out                any
+	once, found, turns bool
+	failed             bool // the last frame, at failedAt
+	failedAt           time.Time
+	over               bool // it fails without any part
 
 	told    any // of what the last toast was, at toldAt
 	toldAt  time.Time
@@ -87,7 +97,7 @@ func (n *safety) view(draw func(*gui.Window) gui.View) func(*gui.Window) gui.Vie
 	return func(w *gui.Window) gui.View {
 		if n.over {
 			return n.words(brokenID+"window", "Klados cannot draw this window", mistake+"What runs goes on.", false, append([]gui.View{
-				n.button("window", "Draw it again", func(*gui.Window) { n.over, n.trying = false, 0 }),
+				n.button("window", "Draw it again", func(*gui.Window) { n.over, n.trying, n.turns = false, 0, false }),
 			}, n.copies()...)...)
 		}
 		n.begin(w)
@@ -97,11 +107,18 @@ func (n *safety) view(draw func(*gui.Window) gui.View) func(*gui.Window) gui.Vie
 
 func (n *safety) begin(w *gui.Window) {
 	if n.trying > 0 {
-		if !n.failed {
-			n.trying++
+		switch {
+		case n.failed:
+		case n.once && n.out == nil:
+			n.trying, n.turns = 0, true
+		default:
+			n.found = n.found || n.out != nil
+			n.trying, n.out, n.once = n.trying+1, nil, false
 		}
 		if n.trying > len(n.drawn)+1 { // the last frame had them all
-			n.trying = 0
+			n.trying, n.turns = 0, !n.found
+		}
+		if n.trying == 0 {
 			if focus := n.focus; focus != "" && w.FocusID() != focus {
 				w.QueueCommand(func(w *gui.Window) { w.SetFocus(focus) })
 			}
@@ -260,17 +277,40 @@ func (n *safety) panicked(w *gui.Window, p gui.Panicked) {
 
 // frameFailed goes on to find out with which part.
 func (n *safety) frameFailed(w *gui.Window) {
-	n.failed = true
-	if n.trying == 0 {
-		n.trying, n.focus = 1, w.FocusID()
-		return
-	}
-	last := n.trying - 2 // of drawn: the one that came with this frame
-	if last < 0 || last >= len(n.drawn) || n.broken[n.drawn[last].of] {
+	now := n.a.now()
+	soon := now.Sub(n.failedAt) < sameToast
+	n.failed, n.failedAt = true, now
+	switch last := n.trying - 2; { // of drawn: the one that came with this frame
+	case n.trying == 0 && n.turns && soon:
+		n.leaveOut(len(n.drawn))
+	case n.trying == 0:
+		n.trying, n.focus, n.out, n.once, n.found, n.turns = 1, w.FocusID(), nil, false, false, false
+	case last < 0 || last >= len(n.drawn):
 		n.over = true
-		return
+	case n.out == nil && !n.once:
+		n.once = true
+	default:
+		n.leaveOut(last + 1)
 	}
-	n.breaks(n.drawn[last])
+}
+
+// leaveOut has the next frames be without one part: the last of the first n that were
+// drawn, or, if the frame was without one, the one before that.
+func (n *safety) leaveOut(of int) {
+	if n.out != nil {
+		delete(n.broken, n.out)
+		if i := slices.IndexFunc(n.drawn, func(p *part) bool { return p.of == n.out }); i >= 0 {
+			of = i
+		}
+	}
+	for of--; of >= 0; of-- {
+		if p := n.drawn[of]; !n.broken[p.of] {
+			n.out = p.of
+			n.breaks(p)
+			return
+		}
+	}
+	n.over, n.out = true, nil
 }
 
 // at is the part that an event was for, nil if it is not known.

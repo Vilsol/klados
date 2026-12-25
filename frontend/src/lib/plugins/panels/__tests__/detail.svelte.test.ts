@@ -163,12 +163,13 @@ describe("template tabs", () => {
   });
 
   it("that cannot be drawn say so in their place, and leave the page alone", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.stubGlobal("failsOnPurpose", true);
     slotRegistry.templates = [entry("detailTab", "one")];
     render(DetailHarness, {client, node: node("a")});
     await fireEvent.click(tab("one"));
     await show("one", {blocks: [null as never]});
-    await screen.findByText(/could not be drawn/);
+    await screen.findByText(/^Klados failed to show this view/);
+    vi.unstubAllGlobals();
     await fireEvent.click(tab("Overview"));
     await show("overview", text("Kernel"));
     expect(screen.getByText("Kernel")).toBeTruthy();

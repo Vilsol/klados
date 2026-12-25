@@ -61,6 +61,7 @@ beforeAll(() => {
 
 const clients: RealtimeClient[] = [];
 afterEach(() => {
+  vi.unstubAllGlobals();
   for (const c of clients.splice(0)) {
     c.close();
   }
@@ -122,6 +123,7 @@ const withPluginCells = (n: number) =>
 
 describe("ViewList plugin columns", () => {
   it("asks for plugin cells and inputs, and a throwing plugin breaks only its own cells", async () => {
+    vi.stubGlobal("failsOnPurpose", true);
     columns.push(column({inputs: {extra: "1"}}), column({pluginName: "bad", columnId: "bad/c", component: "throw.js", label: "Bad"}));
     const env = await mount(withPluginCells(50));
     expect(env.session.of("openView")[0]?.query?.columnIds).toEqual(expect.arrayContaining(["p/c", "p/c:extra", "bad/c"]));

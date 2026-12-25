@@ -2,6 +2,15 @@ import {Stop as StopVolumeBrowser} from "$api/github.com/Vilsol/klados/internal/
 
 export type PanelKind = "logs" | "terminal" | "terminal-pending" | "aggregate-logs" | "yaml";
 
+/** What a panel is called when klados fails to show it. */
+export const PART_NAME: Record<PanelKind, string> = {
+  logs: "the logs",
+  terminal: "the terminal",
+  "terminal-pending": "the terminal",
+  "aggregate-logs": "the logs",
+  yaml: "the YAML",
+};
+
 export interface PanelTab {
   id: string;
   kind: PanelKind;

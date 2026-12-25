@@ -1,6 +1,7 @@
 <script lang="ts">
   import {onDestroy} from "svelte";
   import {OpenExecSession, CloseExecSession} from "$api/github.com/Vilsol/klados/internal/services/execservice.js";
+  import {containersOf} from "$lib/kubernetes/containers";
   import {preferencesStore} from "$lib/stores/preferences.svelte";
   import {Rights} from "$lib/stores/rights.svelte";
   import {streamingStore} from "$lib/stores/streaming.svelte";
@@ -92,9 +93,8 @@
   const firstReady = $derived<boolean>(!!containerStatuses[0]?.ready);
 
   // Until a node has it, a pod has no containers to say what they wait for.
-  const unscheduled = $derived(
-    (obj.status?.conditions ?? []).find((c: KubernetesResource) => c.type === "PodScheduled" && c.status === "False"),
-  );
+  const conditions = $derived<KubernetesResource[]>(Array.isArray(obj.status?.conditions) ? obj.status.conditions : []);
+  const unscheduled = $derived(conditions.find((c) => c?.type === "PodScheduled" && c.status === "False"));
   const waitingReason = $derived<string | undefined>(firstState?.waiting?.reason ?? unscheduled?.reason);
   const waitingMessage = $derived<string | undefined>(firstState?.waiting?.message ?? unscheduled?.message ?? obj.status?.message);
   const containerStateLabel = $derived<string>(
@@ -148,11 +148,7 @@
     closedMessage?: string;
   }
 
-  const containers = $derived<KubernetesResource[]>([
-    ...(obj.spec?.containers ?? []).map((c: KubernetesResource) => ({name: c.name, init: false})),
-    ...(obj.spec?.initContainers ?? []).map((c: KubernetesResource) => ({name: c.name, init: true})),
-    ...(obj.spec?.ephemeralContainers ?? []).map((c: KubernetesResource) => ({name: c.name, init: false, ephemeral: true})),
-  ]);
+  const containers = $derived(containersOf(obj));
 
   const shells = ["bash", "sh", "zsh"];
 

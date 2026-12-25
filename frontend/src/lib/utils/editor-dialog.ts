@@ -1,4 +1,4 @@
-import {trackUnsavedEdits} from "@klados/ui";
+import {trackUnsavedEdits, type Typed} from "@klados/ui";
 import {keymap} from "@codemirror/view";
 import {Prec} from "@codemirror/state";
 
@@ -15,8 +15,8 @@ export function keepEscape(el: HTMLElement) {
 }
 
 /** Has the browser ask before the page goes away with what somebody typed (leave-guard.ts). */
-export function holdsPage(el: HTMLElement, written: () => boolean) {
-  return {destroy: trackUnsavedEdits(el, written)};
+export function holdsPage(el: HTMLElement, {written, typed}: {written: () => boolean; typed: () => Typed}) {
+  return {destroy: trackUnsavedEdits(el, written, typed)};
 }
 
 /** What a dialog may do that was asked to close: written is whether that loses what somebody typed. */

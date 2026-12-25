@@ -209,6 +209,8 @@ func (s *Server) Start(ctx context.Context) error {
 		<-ctx.Done()
 		_ = s.Stop()
 	}()
+	// Not on the goroutine that panicked: that may hold a lock of the hub.
+	caught.OnPanic(func(where string) { go s.hub.Emit("app:failed", where) })
 	return nil
 }
 
@@ -216,6 +218,7 @@ func (s *Server) Stop() error {
 	if s.httpSrv == nil {
 		return nil
 	}
+	caught.OnPanic(nil)
 	s.close()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

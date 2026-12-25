@@ -457,6 +457,7 @@ func (ev *ev) given(name string, src *pnode) (all DataResult, ok bool) {
 		return all, ok
 	}
 	list, most := []any{}, max(src.litInt("max", MaxLookupAll), 1)
+	var lacks []string
 	all = DataResult{State: DataUnavailable}
 	for i, gvr := range kinds {
 		part, ok := ev.in.Data[partName(name, i)]
@@ -470,8 +471,8 @@ func (ev *ev) given(name string, src *pnode) (all DataResult, ok bool) {
 		case part.State == DataError:
 			part.Incomplete = resourceOf(gvr) + " are missing: " + part.Error
 		}
-		if part.Incomplete != "" && all.Incomplete != NotReadYet {
-			all.Incomplete = part.Incomplete
+		if part.Incomplete != "" && !slices.Contains(lacks, part.Incomplete) {
+			lacks = append(lacks, part.Incomplete)
 		}
 		if !part.Since.IsZero() && (all.Since.IsZero() || part.Since.Before(all.Since)) {
 			all.Since = part.Since
@@ -484,7 +485,14 @@ func (ev *ev) given(name string, src *pnode) (all DataResult, ok bool) {
 		return all, true
 	}
 	if len(list) > most {
-		list, all.Incomplete = list[:most], orText(all.Incomplete, fmt.Sprintf("Only the first %d are shown", most))
+		only := "Only"
+		if len(lacks) > 0 {
+			only = "only"
+		}
+		list, lacks = list[:most], append(lacks, fmt.Sprintf("%s the first %d are shown", only, most))
+	}
+	if all.Incomplete = strings.Join(lacks, "; "); slices.Contains(lacks, NotReadYet) {
+		all.Incomplete = NotReadYet
 	}
 	all.Value, all.Error = list, ""
 	return all, true

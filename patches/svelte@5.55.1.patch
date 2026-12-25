@@ -1,0 +1,30 @@
+diff --git a/src/internal/client/error-handling.js b/src/internal/client/error-handling.js
+--- a/src/internal/client/error-handling.js
++++ b/src/internal/client/error-handling.js
+@@ -47,6 +47,12 @@
+ export function invoke_error_boundary(error, effect) {
+ 	while (effect !== null) {
+ 		if ((effect.f & BOUNDARY_EFFECT) !== 0) {
++			if (effect.b === null) {
++				// klados: an error ended this part already. An effect goes on after one in a derived that
++				// it reads, with undefined, and what that ends in would end the part around, too.
++				return;
++			}
++
+ 			if ((effect.f & REACTION_RAN) === 0) {
+ 				// we are still creating the boundary effect
+ 				throw error;
+diff --git a/src/internal/client/reactivity/effects.js b/src/internal/client/reactivity/effects.js
+--- a/src/internal/client/reactivity/effects.js
++++ b/src/internal/client/reactivity/effects.js
+@@ -452,6 +452,10 @@
+ 		set_active_reaction(null);
+ 		try {
+ 			teardown.call(null);
++		} catch (error) {
++			// klados: a cleanup that fails costs nothing else. Thrown on, it ends the flush, and
++			// the effects that were still to run in that never run again, anywhere on the page.
++			reportError(error);
+ 		} finally {
+ 			set_is_destroying_effect(previously_destroying_effect);
+ 			set_active_reaction(previous_reaction);

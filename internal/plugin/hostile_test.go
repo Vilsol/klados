@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -238,4 +239,17 @@ func TestPull_StopsAtItsLimit(t *testing.T) {
 	dest := t.TempDir()
 	testza.AssertErrorIs(t, PullFromRegistry(ref, dest, opts), errUnpacked)
 	testza.AssertEqual(t, []string{"."}, listTree(t, dest))
+}
+
+// klados plugin install . --fake-cluster-state ./look
+func TestCopyPluginDir_NotIntoItself(t *testing.T) {
+	src := t.TempDir()
+	writeFile(t, src, "a", "a")
+	writeFile(t, src, "manifest.json", `{"name":"mine"}`)
+	plugins := filepath.Join(src, "look", "plugins")
+	testza.AssertNoError(t, os.MkdirAll(plugins, 0o750))
+	_, err := CopyPluginDir(src, plugins)
+	testza.AssertContains(t, fmt.Sprint(err), "is inside of the plugin's own folder")
+	_, err = os.Stat(filepath.Join(plugins, "mine"))
+	testza.AssertTrue(t, os.IsNotExist(err))
 }

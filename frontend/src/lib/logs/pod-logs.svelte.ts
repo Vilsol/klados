@@ -1,5 +1,6 @@
 import {MAX_LOG_LINES, putLines, type LogLine, type LogPlace} from "@klados/ui";
 import {Events} from "@wailsio/runtime";
+import {keeping} from "$lib/caught";
 import {wsUrl} from "$lib/transport/base";
 
 /** Whose logs, and what of them: internal/server/podlogs.go, logsRequest. */
@@ -131,7 +132,7 @@ export class PodLogs {
       this.known = true;
       this.lost = false;
       this.#wait = RETRY_MS;
-      this.#take(JSON.parse(e.data), sources);
+      keeping("reading what came of a log", () => this.#take(JSON.parse(e.data), sources));
       setTimeout(() => this.#socket === socket && this.#send({type: "taken"}), TAKE_MS);
     };
     // Also of a connection that failed: a close follows every error.

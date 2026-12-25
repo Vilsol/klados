@@ -80,3 +80,10 @@ func TestAViewOfAStoreThatLacksAnObject(t *testing.T) {
 		return st.State == realtime.StatePartial && st.Message == "one is missing" && slices.Equal(uidsOf(v.Window(realtime.WindowRequest{Limit: 10}).Records), []string{"b", "a"})
 	})
 }
+
+// Whoever reads the rows does not wait for a lock that a panic left.
+func TestSwap_AfterAPanicTheRowsCanBeRead(t *testing.T) {
+	f := &family{}
+	testza.AssertPanics(t, func() { f.swap(func() { panic("on purpose") }) })
+	testza.AssertTrue(t, f.mu.TryLock())
+}

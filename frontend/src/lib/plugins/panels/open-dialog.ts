@@ -1,4 +1,5 @@
 import {mount, unmount} from "svelte";
+import Alone from "$lib/components/Alone.svelte";
 import type {RealtimeClient} from "$lib/realtime/client";
 import type {TemplateEntry} from "../template-entry";
 import type {PanelAt} from "./handlers";
@@ -34,17 +35,24 @@ export async function openDialog(request: DialogRequest): Promise<void> {
     return;
   }
   const {default: PluginDialog} = await import("./PluginDialog.svelte");
-  const dialog: Open & Record<string, unknown> = mount(PluginDialog, {
+  const onclosed = () => {
+    if (current === dialog) {
+      current = undefined;
+    }
+    void unmount(host);
+  };
+  const host = mount(Alone<{request: DialogRequest; onclosed: () => void}, Open>, {
     target: document.body,
-    props: {
-      request,
-      onclosed: () => {
-        if (current === dialog) {
-          current = undefined;
-        }
-        void unmount(dialog);
-      },
-    },
+    props: {name: "this dialog", component: PluginDialog, given: {request, onclosed}, onclose: onclosed},
   });
+  const dialog: Open = {
+    leave: async () => {
+      const open = host.inside();
+      if (!open) {
+        onclosed();
+      }
+      return open?.leave() ?? true;
+    },
+  };
   current = dialog;
 }

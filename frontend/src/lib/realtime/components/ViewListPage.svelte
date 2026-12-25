@@ -8,6 +8,7 @@
   import {descriptorRegistry} from "$lib/registry/index";
   import {registryLoaded} from "$lib/registry/loaded.svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
+  import Part from "$lib/components/Part.svelte";
   import PluginBanners from "$lib/plugins/PluginBanners.svelte";
   import {Pointing} from "$lib/plugins/pointing.svelte";
   import ColumnsOfPlugin from "$lib/plugins/ColumnsOfPlugin.svelte";
@@ -234,29 +235,31 @@
     {/if}
   </div>
 
-  <PluginBanners context={ctxName} {gvr} aimed={pointing.aimed} />
+  <Part name="what plugins say of the list" line of={gvr}><PluginBanners context={ctxName} {gvr} aimed={pointing.aimed} /></Part>
   {#if descriptor}<ColumnsOfPlugin {descriptor} />{/if}
   <div class="flex-1 overflow-hidden relative" bind:this={drawerHost} {@attach pointing.over}>
     {#if descriptor}
       <!-- The list ends where the drawer begins, so that its columns can use what room there is. -->
       <div class="h-full min-w-md" style:width={selected && drawerWidth ? `calc(100% - ${drawerWidth}px)` : undefined}>
-        {#key `${ctxName}/${gvr}`}
-          <ViewList
-            {client}
-            contextName={ctxName}
-            {gvr}
-            namespaces={selectedNamespaces}
-            clusterScoped={descriptor.clusterScoped ?? false}
-            selectedUid={selected?.gvr === gvr ? (objectStore.uid || null) : null}
-            onselect={(_row, _fetchObject, preview) => choose(gvr, preview, "row")}
-            onopenowner={openOwnerDrawer}
-            onopenresource={openResourceDrawer}
-            {sparklineGvrs}
-            {sparklineData}
-            {sparklineColumns}
-            onSparklineToggle={(cols) => { sparklineColumns = cols; if (cols.length === 0) sparklineData = {} }}
-          />
-        {/key}
+        <Part name="the list" of={`${ctxName}/${gvr}`}>
+          {#key `${ctxName}/${gvr}`}
+            <ViewList
+              {client}
+              contextName={ctxName}
+              {gvr}
+              namespaces={selectedNamespaces}
+              clusterScoped={descriptor.clusterScoped ?? false}
+              selectedUid={selected?.gvr === gvr ? (objectStore.uid || null) : null}
+              onselect={(_row, _fetchObject, preview) => choose(gvr, preview, "row")}
+              onopenowner={openOwnerDrawer}
+              onopenresource={openResourceDrawer}
+              {sparklineGvrs}
+              {sparklineData}
+              {sparklineColumns}
+              onSparklineToggle={(cols) => { sparklineColumns = cols; if (cols.length === 0) sparklineData = {} }}
+            />
+          {/key}
+        </Part>
       </div>
 
       {#if selected && placeholder}
@@ -269,20 +272,22 @@
           onFetchResource={async () => shown ?? null}
         >
           {#snippet children()}
-            {#if selected && shown}
-              <LiveResourceDetail
-                store={objectStore}
-                obj={shown}
-                descriptor={selectedDescriptor ?? descriptor}
-                {ctxName}
-                gvr={selected.gvr}
-                onopenresource={openResourceDrawer}
-                preview={selected.preview}
-                bind:tab={() => tabs[selected?.gvr ?? ""], (tab) => { if (selected) tabs[selected.gvr] = tab ?? "" }}
-              />
-            {:else if selected}
-              <LiveDetailPreview kind={selectedDescriptor?.kind ?? ""} preview={selected.preview} elsewhere={(tabs[selected.gvr] ?? "overview") !== "overview"} />
-            {/if}
+            <Part name="the object" of={JSON.stringify([selected?.gvr, selected?.namespace, selected?.name])}>
+              {#if selected && shown}
+                <LiveResourceDetail
+                  store={objectStore}
+                  obj={shown}
+                  descriptor={selectedDescriptor ?? descriptor}
+                  {ctxName}
+                  gvr={selected.gvr}
+                  onopenresource={openResourceDrawer}
+                  preview={selected.preview}
+                  bind:tab={() => tabs[selected?.gvr ?? ""], (tab) => { if (selected) tabs[selected.gvr] = tab ?? "" }}
+                />
+              {:else if selected}
+                <LiveDetailPreview kind={selectedDescriptor?.kind ?? ""} preview={selected.preview} elsewhere={(tabs[selected.gvr] ?? "overview") !== "overview"} />
+              {/if}
+            </Part>
           {/snippet}
         </DetailDrawer>
       {/if}

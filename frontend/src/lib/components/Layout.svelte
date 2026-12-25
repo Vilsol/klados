@@ -7,6 +7,7 @@
   import {slotRegistry} from "$lib/plugins/slots.svelte.js";
   import PluginWidgets from "$lib/plugins/PluginWidgets.svelte";
   import BottomPanel from "./BottomPanel.svelte";
+  import Part from "./Part.svelte";
   import BottomPanelResizeHandle from "./BottomPanelResizeHandle.svelte";
   import {bottomPanelStore} from "$lib/stores/bottom-panel.svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
@@ -21,11 +22,11 @@
   Skip to main content
 </a>
 <div class="flex flex-col h-full" data-contexts-settled={clusterStore.settled} data-contexts-loading={clusterStore.loading}>
-  <Header />
-  <TLSNoticeBar />
-  <ConnectionProblemBar />
+  <Part name="the header" line><Header /></Part>
+  <Part name="a notice" line><TLSNoticeBar /></Part>
+  <Part name="what is wrong with the cluster" line><ConnectionProblemBar /></Part>
   <div class="flex flex-1 overflow-hidden relative">
-    <Sidebar />
+    <Part name="the sidebar" class="w-56 shrink-0 border-r border-border"><Sidebar /></Part>
     <div class="flex flex-col flex-1 overflow-hidden">
       <main id="main-content" class="flex flex-col flex-1 overflow-hidden min-h-[100px]" tabindex="-1">
         <div class="flex-1 overflow-hidden">{@render children()}</div>
@@ -33,7 +34,7 @@
       {#if bottomPanelStore.hasVisibleTabs && !bottomPanelStore.collapsed}
         <BottomPanelResizeHandle />
       {/if}
-      <BottomPanel />
+      <Part name="the bottom panel" line class="border-t"><BottomPanel /></Part>
     </div>
   </div>
   {#if slotRegistry.getStatusBarWidgets().length > 0 || (clusterStore.activeContext && slotRegistry.getTemplates("statusBar").length > 0)}

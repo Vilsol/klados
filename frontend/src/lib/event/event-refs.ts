@@ -16,8 +16,8 @@ const PATTERNS: Array<{re: RegExp; gvr: string; clusterScoped?: boolean}> = [
   {re: /\bSuccessfully assigned [a-z0-9.-]+\/[a-z0-9.-]+ to ([a-z0-9][a-z0-9.-]*)/gd, gvr: "core.v1.nodes", clusterScoped: true},
 ];
 
-export function extractMessageRefs(message: string): MessageRef[] {
-  if (!message) return [];
+export function extractMessageRefs(message: unknown): MessageRef[] {
+  if (!message || typeof message !== "string") return [];
   const refs: MessageRef[] = [];
   for (const {re, gvr, clusterScoped} of PATTERNS) {
     re.lastIndex = 0;

@@ -1,10 +1,8 @@
 <script lang="ts">
   import type {Component} from "svelte";
-  import {getLogger} from "$lib/logger";
+  import {log} from "$lib/caught";
   import {streamingStore} from "$lib/stores/streaming.svelte.js";
   import {loadPluginComponent} from "./loader.js";
-
-  const log = getLogger("plugins");
 
   let {pluginName, component, componentProps, failed = "!"}: {
     pluginName: string;
@@ -42,7 +40,7 @@
   });
 
   function report(error: unknown) {
-    log.warn("Plugin component failed", {plugin: pluginName, component, error: String(error)});
+    void log(`${component} of the plugin ${pluginName}`, error);
   }
 </script>
 

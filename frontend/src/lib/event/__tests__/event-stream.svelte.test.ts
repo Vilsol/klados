@@ -72,3 +72,12 @@ it("tells the server when the clock is put forward", () => {
   frame({answer: {all: 3}});
   expect(sent.filter((m) => m.zone !== undefined).map((m) => m.zone)).toEqual([minutes, minutes + 60]);
 });
+
+it("goes on after a message that it cannot read", () => {
+  vi.stubGlobal("failsOnPurpose", true);
+  const taken = sent.length;
+  socket.onmessage?.({data: new Uint8Array([255, 255, 255]).buffer});
+  expect(sent.slice(taken)).toEqual([{type: "taken"}]);
+  frame({answer: {all: 7}});
+  expect(stream.answer?.all).toBe(7);
+});

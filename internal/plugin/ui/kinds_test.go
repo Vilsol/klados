@@ -180,7 +180,10 @@ blocks:
 	out := text(list("a"), denied, list("c"))
 	testza.AssertContains(t, out, `"a,c false"`)
 	testza.AssertContains(t, out, "pods are missing: forbidden")
+	out = text(denied, denied, list("a", "b", "c", "d"))
+	testza.AssertContains(t, out, "secrets are missing: forbidden; pods are missing: forbidden; only the first 3 are shown", "all that it lacks")
 	testza.AssertContains(t, text(list("a", "b"), list("c", "d"), list()), `"a,b,c false"`)
+	testza.AssertContains(t, text(list("a", "b"), list("c", "d"), list()), "Only the first 3 are shown")
 	testza.AssertContains(t, text(list("a"), list("b"), DataResult{}), `"state":"pending"`)
 	testza.AssertContains(t, text(gone, gone, gone), `"state":"unavailable"`)
 }

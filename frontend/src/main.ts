@@ -1,9 +1,10 @@
 import "./lib/utils/leave-guard";
 import "./lib/utils/webkit-keys";
 import {mount} from "svelte";
-import App from "./App.svelte";
+import Root from "./Root.svelte";
 import "@fontsource/jetbrains-mono";
 import "./app.css";
+import {catchAll, frames, said} from "$lib/caught";
 import {followPlugins} from "$lib/plugins/slots.svelte.js";
 import {streamingStore} from "$lib/stores/streaming.svelte.js";
 
@@ -23,16 +24,13 @@ function send(level: string, args: unknown[]) {
   }
 }
 
-// A console call never throws, whatever it is given (a DOM node, a store).
+// The console has all of it. The log, which users attach to bug reports, has no object
+// (it may be a Secret), and of an error nothing that it quotes.
 function text(a: unknown): string {
-  try {
-    if (a instanceof Error) {
-      return a.stack?.includes(a.message) ? a.stack : `${a}\n${a.stack ?? ""}`;
-    }
-    return typeof a === "object" ? JSON.stringify(a) : String(a);
-  } catch {
-    return Object.prototype.toString.call(a);
+  if (a instanceof Error) {
+    return [said(a), ...frames(a)].join("\n");
   }
+  return typeof a === "object" && a !== null ? Object.prototype.toString.call(a) : String(a);
 }
 
 for (const [name, level] of [["log", "info"], ["warn", "warn"], ["error", "error"], ["debug", "debug"]] as const) {
@@ -81,7 +79,8 @@ new MutationObserver((mutations) => {
   attributeFilter: ["contenteditable"],
 });
 
+catchAll();
 followPlugins();
-const app = mount(App, {target: document.getElementById("app") as HTMLElement});
+const app = mount(Root, {target: document.getElementById("app") as HTMLElement});
 
 export default app;

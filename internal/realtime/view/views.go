@@ -1063,34 +1063,42 @@ func (f *family) rebuild(scoped map[string]*realtime.Record, s sorter, members [
 	}
 	lap(&rs.facetTime)
 
-	f.mu.Lock()
-	oldBase := f.base
-	flipped := provisional != f.provisional
-	f.scoped, f.base, f.sortPending, f.sortDetails = scoped, base, sortPending, sortDetails
-	f.cur, f.provisional = s, provisional
-	f.tallies = scopeTallies
-	f.tallies.expire(time.Now())
-	for _, m := range members {
-		m.tallies = ownTallies[m]
-		switch {
-		case m.reqErr != nil:
-			m.changed = m.changed || !m.built
-		case m.all:
-			m.changed = m.changed || !m.built || flipped || !sameRecords(oldBase, base)
-		default:
-			b := next[m]
-			m.changed = m.changed || !m.built || flipped || !sameRecords(m.idx, b.idx)
-			m.idx, m.pend = b.idx, b.pending
+	f.swap(func() {
+		oldBase := f.base
+		flipped := provisional != f.provisional
+		f.scoped, f.base, f.sortPending, f.sortDetails = scoped, base, sortPending, sortDetails
+		f.cur, f.provisional = s, provisional
+		f.tallies = scopeTallies
+		f.tallies.expire(time.Now())
+		for _, m := range members {
+			m.tallies = ownTallies[m]
+			switch {
+			case m.reqErr != nil:
+				m.changed = m.changed || !m.built
+			case m.all:
+				m.changed = m.changed || !m.built || flipped || !sameRecords(oldBase, base)
+			default:
+				b := next[m]
+				m.changed = m.changed || !m.built || flipped || !sameRecords(m.idx, b.idx)
+				m.idx, m.pend = b.idx, b.pending
+			}
+			m.built = true
 		}
-		m.built = true
-	}
-	f.mu.Unlock()
+	})
 	if f.d != nil {
 		f.logf("rt.view.rebuild", "cause", cause, "rows", len(entries), "members", len(members), "facets", nTallies,
 			"provisional", provisional, "settled", f.settled, "waited_for_details", f.waited,
 			"sort_pending", sortPending, "sort_details", sortDetails, "collect_ms", realtime.Ms(rs.collect), "sort_ms", realtime.Ms(rs.sort),
 			"filter_ms", realtime.Ms(rs.filter), "facets_ms", realtime.Ms(rs.facetTime), "total_ms", realtime.Ms(time.Since(t0)))
 	}
+}
+
+// swap changes what readers see. A panic in fn costs the family (contained), whose
+// readers must not wait for the lock then.
+func (f *family) swap(fn func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	fn()
 }
 
 // bulk applies a burst too large for one-by-one moves: a fresh scoped map
@@ -1362,32 +1370,32 @@ func (f *family) publish(members []*member, cells bool) int {
 	worst.Details = realtime.DetailsProgress(f.stStatus)
 	now := time.Now()
 	var notify []*member
-	f.mu.Lock()
-	for _, m := range members {
-		st := f.statusOf(m, worst)
-		changed := st.State != m.status.State || st.Message != m.status.Message || st.Synced != m.status.Synced ||
-			st.Loaded != m.status.Loaded || st.Expected != m.status.Expected || st.Details != m.status.Details
-		if changed {
-			if st.State != m.status.State || m.status.Since.IsZero() {
-				st.Since = now
-			} else {
-				st.Since = m.status.Since
+	f.swap(func() {
+		for _, m := range members {
+			st := f.statusOf(m, worst)
+			changed := st.State != m.status.State || st.Message != m.status.Message || st.Synced != m.status.Synced ||
+				st.Loaded != m.status.Loaded || st.Expected != m.status.Expected || st.Details != m.status.Details
+			if changed {
+				if st.State != m.status.State || m.status.Since.IsZero() {
+					st.Since = now
+				} else {
+					st.Since = m.status.Since
+				}
+				m.status = st
 			}
-			m.status = st
+			if m.changed {
+				m.tallies.expire(now)
+			}
+			if m.changed || (cells && m.built) {
+				m.version++
+				m.changed = false
+				changed = true
+			}
+			if changed {
+				notify = append(notify, m)
+			}
 		}
-		if m.changed {
-			m.tallies.expire(now)
-		}
-		if m.changed || (cells && m.built) {
-			m.version++
-			m.changed = false
-			changed = true
-		}
-		if changed {
-			notify = append(notify, m)
-		}
-	}
-	f.mu.Unlock()
+	})
 	for _, m := range notify {
 		m.subs.notify()
 	}

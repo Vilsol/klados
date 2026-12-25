@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Broken from "$lib/components/Broken.svelte";
   import {onMount} from "svelte";
   import {
     GetPluginSettingsSchema,
@@ -71,9 +72,7 @@
   {:else if entry}
     {#if SettingsPanel}{#key entry.key}<SettingsPanel {entry} />{/key}
     {:else if renderer.failed}
-      <p role="alert" class="text-sm text-destructive">
-        This page could not be loaded. <button type="button" class="underline" onclick={() => renderer.retry()}>Try again</button>
-      </p>{/if}
+      <Broken name="this page" line error={renderer.failed} again={() => renderer.retry()} />{/if}
   {:else if !schema}
     <p class="text-sm text-muted-foreground">This plugin has no configurable settings.</p>
   {:else}

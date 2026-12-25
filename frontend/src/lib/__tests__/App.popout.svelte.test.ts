@@ -1,5 +1,7 @@
 import {describe, it, expect, vi, beforeEach, afterEach} from "vitest";
 import {render, cleanup} from "@testing-library/svelte";
+import {Code, ConnectError} from "@connectrpc/connect";
+import {Events} from "@wailsio/runtime";
 import {tick} from "svelte";
 
 // A pop-out window shows one panel: it never restores the main window's
@@ -55,6 +57,7 @@ describe("App session restore and save", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     window.history.replaceState(null, "", "/");
     (clusterStore as unknown as {popout: boolean}).popout = false;
   });
@@ -121,6 +124,20 @@ describe("App session restore and save", () => {
       unmount();
       vi.mocked(descriptorRegistry.load).mockClear();
     }
+  });
+
+  it("the main window has the rest when the list of the clusters did not load, and says what failed in klados", async () => {
+    vi.stubGlobal("failsOnPurpose", true);
+    vi.mocked(clusterStore.loadContexts).mockRejectedValue(new ConnectError("not yet", Code.Unavailable));
+    const {unmount} = render(App);
+    await vi.waitFor(() => expect(descriptorRegistry.load).toHaveBeenCalled());
+    const listener = vi.mocked(Events.On).mock.calls.findLast(([topic]) => topic === "app:failed")?.[1];
+    listener?.({data: "checking what plugins show"});
+    listener?.({data: "checking what plugins show"});
+    await settle();
+    expect(document.querySelectorAll("[aria-live=polite] > *")).toHaveLength(1);
+    expect(document.body.textContent).toContain("Klados failed at checking what plugins show");
+    unmount();
   });
 
   it("the main window restores and saves it", async () => {

@@ -186,8 +186,7 @@ function safely<A extends unknown[]>(fn: ((...args: A) => void) | undefined, ...
   try {
     fn(...args);
   } catch (err) {
-    // biome-ignore lint/suspicious/noConsole: main.ts forwards console output to the server log
-    console.error("realtime: subscriber callback threw", err);
+    reportError(err); // of one subscriber: the others go on ($lib/caught)
   }
 }
 

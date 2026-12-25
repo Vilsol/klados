@@ -8,7 +8,7 @@
   import DiffView from './DiffView.svelte'
   import { rainbowIndent, rainbowIndentTheme } from './cm-rainbow-indent'
   import { cmEditorTheme, cmYamlExtensions } from './cm-yaml-setup'
-  import { trackUnsavedEdits } from './unsavedEdits'
+  import { takeTyped, trackUnsavedEdits } from './unsavedEdits'
   import { copyText } from './clipboard'
 
   let {
@@ -149,6 +149,7 @@
       view?.destroy()
       view = newView
     } catch (e) {
+      if (!view) throw e
       console.error('YAMLEditor init failed:', e)
     }
   }
@@ -162,20 +163,33 @@
     }
   }
 
+  // Without a view it has what an editor before it, which broke, was given.
+  let given = ''
+  const typed = () => (view ? view.state.doc.toString() : given)
+
   onMount(() => {
     container.addEventListener('focusin', () => onSetEditorMode?.('editor'))
     container.addEventListener('focusout', (e) => {
       if (!container.contains(e.relatedTarget as Node)) onSetEditorMode?.('normal')
     })
 
-    initEditor(makeYaml(current), true)
+    const of = `${ctxName}/${gvr}/${namespace}/${name}`
+    const before = takeTyped(of)
+    if (before) {
+      given = before.text
+      ;({ editFrom, editBase } = before.state as { editFrom: Record<string, any>; editBase: string })
+      editing = true
+    }
+    untrackEdits = trackUnsavedEdits(
+      container,
+      () => editing && typed() !== editBase,
+      () => ({ of, name: `YAML of ${name}`, text: typed(), state: { editFrom, editBase }, again: !!before })
+    )
+    initEditor(before?.text ?? makeYaml(current), !before)
   })
 
   let untrackEdits: (() => void) | undefined
-  onMount(() => {
-    document.addEventListener('click', handleDocClick)
-    untrackEdits = trackUnsavedEdits(container, () => editing && !!view && view.state.doc.toString() !== editBase)
-  })
+  onMount(() => document.addEventListener('click', handleDocClick))
   onDestroy(() => { view?.destroy(); document.removeEventListener('click', handleDocClick); untrackEdits?.() })
 
   function startEdit() {
