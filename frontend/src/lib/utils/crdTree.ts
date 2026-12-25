@@ -10,6 +10,11 @@ export interface CRDTreeNode {
   children: CRDTreeNode[];
 }
 
+/** The GVRs of a node and of all below it. */
+export function kindsOf(node: CRDTreeNode): string[] {
+  return [...node.directGvrs.map((k) => k.gvr), ...node.children.flatMap(kindsOf)];
+}
+
 interface TrieNode {
   children: Map<string, TrieNode>;
   gvrs: string[];

@@ -43,6 +43,12 @@ function pageQuery(params: Record<string, unknown>): string {
   return query && `?${query}`;
 }
 
+/** Whether a path is the list of a kind, or an object of it. */
+export function isKindAt(path: string, ctx: string, gvr: string): boolean {
+  const list = paths.list(ctx, gvr);
+  return path === list || path.startsWith(`${list}/`);
+}
+
 /** The params in the address of a plugin's page. */
 export function pageParams(query: string | undefined): Record<string, unknown> {
   return Object.fromEntries([...new URLSearchParams(query)].map(([k, v]) => [k, parseParam(v)]));
