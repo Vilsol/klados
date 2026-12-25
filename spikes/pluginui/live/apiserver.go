@@ -136,8 +136,10 @@ func (s *CRDServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		prefix := "/apis/" + k.Group + "/" + k.Version
 		if r.URL.Path == prefix && r.Method == http.MethodGet {
 			writeJSON(w, http.StatusOK, map[string]any{"kind": "APIResourceList", "apiVersion": "v1", "groupVersion": k.Group + "/" + k.Version,
-				"resources": []any{map[string]any{"name": k.Resource, "singularName": strings.ToLower(k.Kind), "kind": k.Kind, "namespaced": true,
-					"verbs": []string{"get", "list", "watch", "update", "patch"}}}})
+				"resources": []any{
+					map[string]any{"name": k.Resource, "singularName": strings.ToLower(k.Kind), "kind": k.Kind, "namespaced": true, "verbs": []string{"get", "list", "watch", "update", "patch"}},
+					map[string]any{"name": k.Resource + "/status", "singularName": "", "kind": k.Kind, "namespaced": true, "verbs": []string{"patch"}},
+				}})
 			return
 		}
 		if rest, ok := strings.CutPrefix(r.URL.Path, prefix+"/"); ok {

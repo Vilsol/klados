@@ -33,11 +33,11 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/schemaservice.js", () =
 }));
 
 // CodeMirror DOM operations don't work in jsdom — skip by mocking YAMLEditor
-// ConfirmDialog and Tooltip are used by ActionsToolbar (child of ResourceDetail)
-vi.mock("@klados/ui", () => ({
+// ConfirmDialog and Tooltip are used by ActionsToolbar (child of ResourceDetail), whose buttons are in tooltips
+vi.mock("@klados/ui", async () => ({
   YAMLEditor: vi.fn(),
   ConfirmDialog: vi.fn(),
-  Tooltip: vi.fn(),
+  Tooltip: (await import("./stubs/TooltipStub.svelte")).default,
   SectionHeader: vi.fn(),
   KeyValueBadge: vi.fn(),
   EmptyState: vi.fn(),

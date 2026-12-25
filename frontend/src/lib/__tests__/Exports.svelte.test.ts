@@ -166,7 +166,8 @@ describe("exports in a browser download as files", () => {
     });
     await fireEvent.click(await screen.findByText("Export"));
 
-    expect(fetchMock).not.toHaveBeenCalled();
+    // The toolbar asks what the user may do, and nothing is saved by the server.
+    expect(fetchMock.mock.calls.map(([url]) => url).filter((url) => !url.endsWith("/GetRefusals"))).toEqual([]);
     expect(clicked.map((c) => c.download)).toEqual(["cm.yaml"]);
   });
 });
