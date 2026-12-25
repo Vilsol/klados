@@ -1069,7 +1069,7 @@ func newConnection(ctx context.Context, restCfg *rest.Config, t monitorTiming, k
 	}
 	link := newLink(kc.ID, name, connCtx, t)
 	if u, _, err := rest.DefaultServerUrlFor(restCfg); err == nil {
-		link.base = strings.TrimSuffix(u.EscapedPath(), "/")
+		link.server, link.base = u.String(), strings.TrimSuffix(u.EscapedPath(), "/")
 	}
 	bare := rest.CopyConfig(restCfg)
 	link.build = func() (*pool, error) { return newPool(connCtx, bare) }
