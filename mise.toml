@@ -152,6 +152,25 @@ env -i PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" HOME="$work/home" TM
   node e2e/browser.mjs --bin "$work/klados" --wasm "$work/guest.wasm" --annotator "$work/annotator" "$@"
 '''
 
+# The desktop app in its own web view, WebKitGTK, where e2e:browser has Chromium
+# (e2e/webview.mjs): keys, clipboard, a web process that dies, closing. On a virtual
+# display and a private bus. `-- --rounds 40` is the long run instead: what the
+# processes hold after each round through all pages.
+[tasks."e2e:webview"]
+description = "The desktop app on WebKitGTK, on a virtual display (Linux, needs nix; not in the gate)"
+depends = ["generate:proto", "install:frontend"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+(cd frontend && pnpm build)
+work="$(mktemp -d /tmp/klados-webview-XXXXXX)"
+trap 'rm -rf "$work"' EXIT
+export TMPDIR="$work"
+nix develop -c env CGO_ENABLED=1 go build -buildvcs=false -o "$work/klados" .
+nix shell --inputs-from . nixpkgs#xorg-server nixpkgs#xdotool nixpkgs#dbus nixpkgs#python3 -c nix develop -c \
+  node e2e/webview.mjs --bin "$work/klados" "$@"
+'''
+
 # The plugin UI conformance models in a real browser: contrast, overflow and
 # target sizes, and screenshots into frontend/gallery/out. ALL_SHOTS=1 takes
 # every width and direction. Same sandbox as e2e:browser.

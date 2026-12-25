@@ -96,7 +96,7 @@ func doRequest(t *testing.T, srv *Server, p probe, header http.Header) *http.Res
 	if h := header.Get("Host"); h != "" {
 		req.Host = h
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := http.DefaultTransport.RoundTrip(req) // follows no redirect
 	testza.AssertNoError(t, err)
 	_ = resp.Body.Close()
 	return resp
@@ -193,13 +193,13 @@ func TestDesktop_DevProxyRejectsForeignHost(t *testing.T) {
 	testza.AssertEqual(t, int32(0), proxied.Load())
 
 	resp = doRequest(t, srv, probe{http.MethodGet, "/?" + TokenParam + "=" + testToken, ""}, nil)
-	testza.AssertEqual(t, http.StatusOK, resp.StatusCode)
-	testza.AssertEqual(t, int32(1), proxied.Load())
+	testza.AssertEqual(t, http.StatusSeeOther, resp.StatusCode)
+	testza.AssertEqual(t, int32(0), proxied.Load())
 	testza.AssertEqual(t, 1, len(resp.Cookies()))
 
 	resp = doRequest(t, srv, probe{http.MethodGet, "/src/main.ts", ""}, http.Header{"Cookie": {tokenCookie(srv)}})
 	testza.AssertEqual(t, http.StatusOK, resp.StatusCode)
-	testza.AssertEqual(t, int32(2), proxied.Load())
+	testza.AssertEqual(t, int32(1), proxied.Load())
 }
 
 // klados serve is reached through arbitrary public hostnames; its Host and
@@ -319,7 +319,8 @@ func TestDesktop_TokenQuerySetsCookie(t *testing.T) {
 	srv := startTestServer(t, desktopOptions())
 
 	resp := doRequest(t, srv, probe{http.MethodGet, "/?panel=p1&" + TokenParam + "=" + testToken, ""}, nil)
-	testza.AssertEqual(t, http.StatusOK, resp.StatusCode)
+	testza.AssertEqual(t, http.StatusSeeOther, resp.StatusCode)
+	testza.AssertEqual(t, "/?panel=p1", resp.Header.Get("Location"))
 	cookies := resp.Cookies()
 	if len(cookies) != 1 {
 		t.Fatalf("want one cookie, got %d", len(cookies))
