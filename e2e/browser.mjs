@@ -3591,7 +3591,7 @@ async function applyChecks(page, server) {
   });
 
   await check("Apply Manifest takes lists apart, sends a namespace before what is in it, and has what failed on top", async () => {
-    await fetch(`${server.api}/api/v1/namespaces`, {method: "POST", body: JSON.stringify({apiVersion: "v1", kind: "Namespace", metadata: {name: "default"}})});
+    // No namespace is chosen: it is the one that the context has in the kubeconfig.
     await open();
     await write(`apiVersion: v1
 kind: List
@@ -3604,10 +3604,10 @@ items:
 {apiVersion: v1, kind: Namespace, metadata: {name: e2e-made}}
 `);
     await button("Check").click();
-    await said("Nothing x is left out: line 7: the cluster has no Nothing in v1", "Namespace e2e-made would be created", "ConfigMap e2e-made/inside not tried: its namespace is made with it", "ConfigMap default/loose would be created");
-    await dialog.getByText("1 object says no namespace, and goes to default.").waitFor();
+    await said("Nothing x is left out: line 7: the cluster has no Nothing in v1", "Namespace e2e-made would be created", "ConfigMap e2e-made/inside not tried: its namespace is made with it", "ConfigMap ns-000/loose would be created");
+    await dialog.getByText("1 object says no namespace, and goes to ns-000.").waitFor();
     await button("Apply 3 objects, 1 untried").click();
-    await said("Nothing x is left out", "Namespace e2e-made created", "ConfigMap e2e-made/inside created", "ConfigMap default/loose created");
+    await said("Nothing x is left out", "Namespace e2e-made created", "ConfigMap e2e-made/inside created", "ConfigMap ns-000/loose created");
     const inside = await fetch(`${server.api}/api/v1/namespaces/e2e-made/configmaps/inside`);
     assert(inside.ok, `inside: ${inside.status}`);
     page.once("dialog", (d) => d.accept());
@@ -3616,10 +3616,10 @@ items:
 
     // One namespace is chosen: it is that one.
     await page.getByLabel("All Namespaces").first().click();
-    await page.getByRole("option", {name: "ns-000", exact: true}).click();
+    await page.getByRole("option", {name: "ns-001", exact: true}).click();
     await page.keyboard.press("Escape");
     await open();
-    await dialog.getByText("Objects without a namespace go to ns-000.").waitFor();
+    await dialog.getByText("Objects without a namespace go to ns-001.").waitFor();
     await page.keyboard.press("Escape");
     await dialog.waitFor({state: "detached"});
   });
@@ -3642,14 +3642,14 @@ items:
   });
 }
 
-/** Create Resource, after applyChecks: one namespace is chosen, ns-000. */
+/** Create Resource, after applyChecks: one namespace is chosen, ns-001. */
 async function createChecks(page, server) {
   const {dialog, editor, objects, button, focused, write, said} = manifestDialog(page, /^Create Resource/);
-  const get = async (name) => (await fetch(`${server.api}/api/v1/namespaces/ns-000/configmaps/${name}`)).json();
+  const get = async (name) => (await fetch(`${server.api}/api/v1/namespaces/ns-001/configmaps/${name}`)).json();
   const text = async () => (await editor.innerText()).replaceAll("\u00a0", " ");
   const map = (name) => `apiVersion: v1\nkind: ConfigMap\nmetadata: {name: ${name}}\ndata: {a: b}\n`;
   const create = page.getByRole("button", {name: "Create", exact: true});
-  const template = () => until("the template", async () => /kind: ConfigMap\s[^]*namespace: ns-000/.test(await text()));
+  const template = () => until("the template", async () => /kind: ConfigMap\s[^]*namespace: ns-001/.test(await text()));
 
   await check("Create Resource begins with a template, shows the object before it is made, and goes to it, by keyboard alone", async () => {
     await openList(page, CONFIGMAPS);
@@ -3657,8 +3657,8 @@ async function createChecks(page, server) {
     await template();
     await write(map("by-hand"));
     await page.keyboard.press("Control+Enter");
-    await said("ConfigMap ns-000/by-hand would be created");
-    await dialog.getByLabel("Changes of ConfigMap ns-000/by-hand").getByText("a: b").waitFor();
+    await said("ConfigMap ns-001/by-hand would be created");
+    await dialog.getByLabel("Changes of ConfigMap ns-001/by-hand").getByText("a: b").waitFor();
     await focused(objects);
     await page.keyboard.press("Control+Enter");
     assert((await get("by-hand")).kind === "Status", "it was made before the user said so");
@@ -3668,8 +3668,8 @@ async function createChecks(page, server) {
     await page.keyboard.press("Control+Enter");
     await button("Create 1 object").click();
     await dialog.waitFor({state: "detached"});
-    await page.getByText("Created ConfigMap ns-000/by-hand").waitFor();
-    await until("the page of the object", async () => (await page.evaluate(() => location.hash)) === `#/c/${server.ctx}/${CONFIGMAPS}/ns-000/by-hand`);
+    await page.getByText("Created ConfigMap ns-001/by-hand").waitFor();
+    await until("the page of the object", async () => (await page.evaluate(() => location.hash)) === `#/c/${server.ctx}/${CONFIGMAPS}/ns-001/by-hand`);
     await page.locator("#main-content [data-live-detail]").waitFor();
     assert((await get("by-hand")).data?.a === "b", JSON.stringify(await get("by-hand")));
   });
@@ -3684,7 +3684,7 @@ async function createChecks(page, server) {
     await template();
     await write(`${map("by-hand")}---\n${map("second")}---\n${map("third")}`);
     await button("Check").click();
-    await said("ConfigMap ns-000/by-hand is left out: configmaps \"by-hand\" already exists", "ConfigMap ns-000/second would be created", "ConfigMap ns-000/third would be created");
+    await said("ConfigMap ns-001/by-hand is left out: configmaps \"by-hand\" already exists", "ConfigMap ns-001/second would be created", "ConfigMap ns-001/third would be created");
     await button("Create 2 objects").click();
     await said("by-hand is left out", "second created", "third created");
     assert((await get("second")).data?.a === "b" && (await get("third")).data?.a === "b", "not all of it was made");
@@ -3704,7 +3704,7 @@ async function createChecks(page, server) {
     await dialog.getByText("Read-only: it can be checked, and nothing is created").waitFor();
     await write(map("never"));
     await button("Check").click();
-    await said("ConfigMap ns-000/never would be created");
+    await said("ConfigMap ns-001/never would be created");
     await dialog.getByText(/^Nothing can be sent: .* is read-only/).waitFor();
     assert(await button("Create 1 object").isDisabled(), "Create is on");
     assert((await get("never")).kind === "Status", "it was made");
