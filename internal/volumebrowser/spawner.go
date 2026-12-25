@@ -124,7 +124,7 @@ func buildPodSpec(podName, pvcName, nodeName, sessionUUID, hostLabel, userLabel 
 	// Resolve effective scalar values with defaults.
 	image := cfg.Image
 	if image == "" {
-		image = "alpine:edge"
+		image = "alpine:3.25"
 	}
 	mountPath := cfg.MountPath
 	if mountPath == "" {
