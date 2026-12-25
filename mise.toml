@@ -481,7 +481,22 @@ go mod tidy -diff || { echo "internal/native/go.mod is behind; run: (cd internal
 description = "Build the native client into bin/klados-native (no cgo, go-gui patches applied)"
 depends = ["generate:proto"]
 dir = "internal/native"
-run = 'CGO_ENABLED=0 go build -modfile "$(./gogui.sh)" -o ../../bin/klados-native .'
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+flags=()
+# go-gui opens its libraries by name, and NixOS has none where the loader looks. A
+# run path finds them however the client is started, and what it starts does not
+# inherit it. The link keeps them from nix-collect-garbage.
+if [ -e /etc/NIXOS ]; then
+  if libs="$(nix build --print-out-paths -o ../../bin/.klados-native-libs "path:$(realpath ../../spikes/nativeui)#gogui-libs")"; then
+    flags=(-ldflags "-r $libs/lib")
+  else
+    echo "native:build: without its libraries the client draws with the CPU, slowly, unless LD_LIBRARY_PATH has them" >&2
+  fi
+fi
+CGO_ENABLED=0 go build "${flags[@]}" -modfile "$(./gogui.sh)" -o ../../bin/klados-native .
+'''
 
 [tasks."native:run"]
 description = "Run the native client beside the desktop app: your clusters, read-only (mise run native:run -- --fake-cluster pods=1000,churn=10 for synthetic ones)"
@@ -489,7 +504,7 @@ depends = ["native:build"]
 raw = true
 run = '''
 #!/usr/bin/env bash
-exec nix develop "path:$PWD/spikes/nativeui#gogui" -c bin/klados-native "$@"
+exec bin/klados-native "$@"
 '''
 
 # The system's GL driver must not need a newer glibc than the package has. If it

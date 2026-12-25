@@ -132,6 +132,7 @@ func (a *App) status(w *gui.Window, c *look.Colors) gui.View {
 	} else {
 		content = append(content, look.Small(counted(len(snap.Contexts), "cluster"), c.Muted))
 	}
+	content = append(content, a.drawingLink(w, c)...)
 	content = append(content, a.openShellsLink(w, c)...)
 	total, _ := w.WindowSize()
 	content = append(content, a.widgets(w, c, &a.added.status, plugins.StatusBar, float32(total)-700)...)

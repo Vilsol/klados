@@ -2,6 +2,7 @@ package app
 
 import (
 	"cmp"
+	"os"
 	"slices"
 	"strings"
 
@@ -363,6 +364,10 @@ func (a *App) aboutPage() string {
 		about := "What you change here holds in this client, over the config.json of the desktop app, which stays as it is."
 		if a.svc.LogFile != "" {
 			about += " The log, for a bug report, is in " + a.svc.LogFile + ". It names your clusters, namespaces and objects."
+		}
+		if why := a.w.CPURenderer(); why != nil {
+			_, err := os.Stat("/etc/NIXOS")
+			about += " " + aboutCPU(*why, err == nil)
 		}
 		return about
 	case a.prefs.Of != "":
