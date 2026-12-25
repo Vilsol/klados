@@ -1,0 +1,6 @@
+schema: ui/1.0
+slot: listColumn
+id: images
+label: Images
+gvr: apps.v1.deployments
+value: {text: "spec.template.spec.containers.map(c, c.image.lowerAscii()).filter(i, i.contains('/')).join(', ')"}

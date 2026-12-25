@@ -225,7 +225,7 @@ func viewQuery(m map[string]any) realtime.Query {
 		term, _ := t.(map[string]any)
 		field := map[string]realtime.FilterField{"FIELD_LABEL": realtime.FilterLabel, "FIELD_OWNER_UID": realtime.FilterOwnerUID, "FIELD_CELL": realtime.FilterCell}[str(term, "field")]
 		values, _ := term["values"].([]string)
-		q.Filter.Terms = append(q.Filter.Terms, realtime.FilterTerm{Field: field, Value: str(term, "value"), Key: str(term, "key"), Values: values})
+		q.Filter.Terms = append(q.Filter.Terms, realtime.FilterTerm{Field: field, Value: str(term, "value"), Key: str(term, "key"), Values: values, Negated: term["negated"] == true})
 	}
 	return q
 }
@@ -261,6 +261,39 @@ func (k *askedKinds) Served(gvr string) bool {
 func (k *askedKinds) Kind(gvr string) string {
 	k.kinds[gvr] = k.Kinds.Kind(gvr)
 	return k.kinds[gvr]
+}
+
+// maxRights is of how many things a template is told whether the user may do
+// them. A table with an action in each row could ask the cluster about each.
+const maxRights = 32
+
+// askedRights is what the user may do, noting what the template asked.
+type askedRights struct {
+	ui.Rights
+	said map[[4]string]string
+}
+
+func (r *askedRights) Refused(action, gvr, namespace, name string) string {
+	q := [4]string{action, gvr, namespace, name}
+	if _, ok := r.said[q]; !ok {
+		if len(r.said) == maxRights {
+			return ""
+		}
+		r.said[q] = r.Rights.Refused(action, gvr, namespace, name)
+	}
+	return r.said[q]
+}
+
+func (r *askedRights) changed() bool {
+	if r == nil {
+		return false
+	}
+	for q, was := range r.said {
+		if r.Rights.Refused(q[0], q[1], q[2], q[3]) != was {
+			return true
+		}
+	}
+	return false
 }
 
 // changed tells whether now answers what was asked differently.

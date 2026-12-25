@@ -458,7 +458,30 @@ The enrichment keeps the **last output of each object per plugin** (`internal/pl
 
 ### Descriptor Registration
 
-Plugin descriptors (YAML files referenced in `extensions.descriptors`) follow the built-in descriptor format (columns with CEL expressions, `id`, `sortExpr`, `inputs`, overview fields, actions). When a plugin has a descriptor for a GVR, its columns **replace** the built-in columns of that GVR, but for Name and Namespace, which are always klados' own and stand first, and its overview fields are **added** after the built-in ones, with klados' mark (on the server, which computes them, and in the frontend, which lists them). A list with the columns of a plugin says so with klados' mark, and "Show klados' own" there leaves them out for that kind (`kladosColumns` in `config.json`; Settings, Columns brings them back).
+A descriptor is a YAML file named in `extensions.descriptors`: what the list and the page of a kind have besides templates.
+
+```yaml
+group: argoproj.io               # "" for the core group
+version: v1alpha1
+resource: applications
+kind: Application
+columns:                         # instead of those that the CRD or klados has
+  - {name: Revision, expr: status.sync.revision, renderType: text, hidden: true}
+  - {name: Age, expr: metadata.creationTimestamp, renderType: age, width: 80}
+overviewFields:
+  - {label: Namespace, expr: metadata.namespace, renderType: text}
+detailPanels: [overview, yaml, events, conditions, metadata, related, drift]
+actions:
+  - {name: delete, label: Delete}
+```
+
+- **When a plugin needs one.** The list of a custom resource has the printer columns of its CRD, and `listColumn` templates come after them. A descriptor with `columns` puts an end to the former; Name and Namespace stay. A plugin whose templates add nothing that the CRD has does without.
+- **All of the page.** For a kind that klados has no descriptor of, the plugin's is the whole of it: name the `detailPanels`, `overviewFields` and `actions` that the page is to have. For one that it has, they are added.
+- **`expr`** is CEL over the object with the [functions](plugin-ui/functions.md) of templates. What reads a field that is not there is an empty cell; of an object without a `status` that is every expression over it, whatever its `orValue` says, unlike in a template. Also: `sortExpr`, `inputs`, `align`, `id` (default: the name), `clusterScoped: true` for the kind.
+- **`renderType`** is `text`, `badge`, `age`, `progress`, `containers` or `controlledBy`.
+- `klados plugin check` says what does not compile, which fields it does not know, and when the page would have no tabs.
+
+When a plugin has a descriptor for a GVR, its columns **replace** the built-in columns of that GVR, but for Name and Namespace, which are always klados' own and stand first, and its overview fields are **added** after the built-in ones, with klados' mark (on the server, which computes them, and in the frontend, which lists them). A list with the columns of a plugin says so with klados' mark, and "Show klados' own" there leaves them out for that kind (`kladosColumns` in `config.json`; Settings, Columns brings them back).
 
 `actions` may name `delete`, `restart` and `scale`. These are klados' own: they have its labels and questions, and the plugin needs no permission for them. Any other is left out with a warning on the plugin's page.
 
@@ -482,7 +505,7 @@ Rules (checked when the kind is first planned; an invalid plan is replaced by on
 
 ### Plugin List Columns
 
-A `listColumn` template (docs/PLUGIN_UI.md, 4.17) is the way to write one: it needs no component. `extensions.listColumns` entries, which have one, are ordinary columns of the realtime Projector's column set, evaluated on the server by cel-go with the same cost limit as every other expression, sorted by the server, and rendered by the plugin's component:
+A `listColumn` template (docs/PLUGIN_UI.md, 4.17) is the way to write one: it needs no component, and stands after the columns that the kind has. `extensions.listColumns` entries, which have one, are ordinary columns of the realtime Projector's column set, evaluated on the server by cel-go with the same cost limit as every other expression, sorted by the server, and rendered by the plugin's component:
 
 ```jsonc
 {
@@ -836,6 +859,7 @@ frontend/src/lib/plugins/
 examples/
 ├── plugin-node-annotator/  # Enricher, descriptor, list column, tabs, commands, metrics
 ├── plugin-cert-manager/    # Descriptors and a detail tab with an action, no program
+├── plugin-argocd/          # A page, tabs, columns, a banner, actions and their cases, no program
 └── hello-plugin/           # A detail tab with a live table, no program
 ```
 
@@ -861,10 +885,11 @@ mise install
 (cd frontend && pnpm install --frozen-lockfile && pnpm build)
 mise exec -- go build -tags headless -o bin/klados .
 (cd examples/plugin-node-annotator && mise trust && mise run build)
-for p in plugin-node-annotator hello-plugin plugin-cert-manager; do bin/klados plugin pack examples/$p; done
+for p in plugin-node-annotator hello-plugin plugin-cert-manager plugin-argocd; do bin/klados plugin pack examples/$p; done
 bin/klados plugin install examples/plugin-node-annotator/node-annotator-0.1.0.oci.tar.gz
 bin/klados plugin install examples/hello-plugin/hello-plugin-0.2.0.oci.tar.gz
 bin/klados plugin install examples/plugin-cert-manager/cert-manager-1.1.0.oci.tar.gz
+bin/klados plugin install examples/plugin-argocd/argocd-0.1.0.oci.tar.gz
 ```
 
 An old copy in a directory not named after its manifest (`plugins/plugin-cert-manager` for `cert-manager`) is replaced where it is; of two copies the second does not load, so remove one.

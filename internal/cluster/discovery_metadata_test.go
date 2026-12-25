@@ -30,6 +30,22 @@ func TestDetectSubresources_FromAPIResourceList(t *testing.T) {
 	testza.AssertFalse(t, subs["statefulsets"].Scale)
 }
 
+func TestPreferredResources(t *testing.T) {
+	v1, beta := metav1.GroupVersionForDiscovery{GroupVersion: "shop/v1", Version: "v1"}, metav1.GroupVersionForDiscovery{GroupVersion: "shop/v1beta1", Version: "v1beta1"}
+	down := metav1.GroupVersionForDiscovery{GroupVersion: "shop/v2", Version: "v2"}
+	got := preferredResources(
+		[]*metav1.APIGroup{{Name: "shop", Versions: []metav1.GroupVersionForDiscovery{down, beta, v1}, PreferredVersion: v1}},
+		[]*metav1.APIResourceList{
+			{GroupVersion: "shop/v1", APIResources: []metav1.APIResource{{Name: "carts"}, {Name: "carts/scale"}}},
+			{GroupVersion: "shop/v1beta1", APIResources: []metav1.APIResource{{Name: "carts"}, {Name: "carts/status"}, {Name: "coupons"}, {Name: "coupons/status"}}},
+		},
+	)
+	testza.AssertEqual(t, []*metav1.APIResourceList{
+		{GroupVersion: "shop/v1beta1", APIResources: []metav1.APIResource{{Name: "coupons"}, {Name: "coupons/status"}}},
+		{GroupVersion: "shop/v1", APIResources: []metav1.APIResource{{Name: "carts"}, {Name: "carts/scale"}}},
+	}, got)
+}
+
 func TestDetectSubresources_Empty(t *testing.T) {
 	subs := DetectSubresources(&metav1.APIResourceList{})
 	testza.AssertEqual(t, 0, len(subs))

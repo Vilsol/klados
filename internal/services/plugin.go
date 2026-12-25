@@ -25,6 +25,7 @@ import (
 	"github.com/Vilsol/klados/internal/plugin/ui/builtin"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
+	"github.com/Vilsol/klados/internal/statefile"
 )
 
 // PluginService owns the plugin lifecycle. Lifecycle operations (load,
@@ -519,8 +520,14 @@ func (s *PluginService) unlist(name string) {
 // open, nothing that both would do. Then this one takes over when that one ends.
 // The caller holds lc.
 func (s *PluginService) own(name string, perms plugin.PermissionSet) plugin.PermissionSet {
-	if !perms.NeedsOwner() || s.owners[name] != nil {
+	if !perms.NeedsOwner() {
 		return perms
+	}
+	if had := s.owners[name]; had != nil {
+		if _, err := had.Check(); !errors.Is(err, statefile.ErrOwned) {
+			return perms
+		}
+		delete(s.owners, name) // lostPlugin
 	}
 	owner, err := plugin.Own(name)
 	if !errors.Is(err, plugin.ErrNotOwner) {
@@ -546,6 +553,20 @@ func (s *PluginService) own(name string, perms plugin.PermissionSet) plugin.Perm
 		}
 	}()
 	return perms.Second()
+}
+
+// lostPlugin is for when a write of the storage found that another klados has the
+// plugin, as its lock file was removed: from now on this one is the second.
+func (s *PluginService) lostPlugin(name string) {
+	slox.Warn(s.ctx, "the lock file of a plugin was removed, and another klados has the plugin now; what it stored last here is not saved", "plugin", name)
+	s.lc.Lock()
+	defer s.lc.Unlock()
+	if s.closed {
+		return
+	}
+	if err := s.reloadLocked(name); err != nil {
+		slox.Warn(s.ctx, "plugin reload failed", "plugin", name, "error", err)
+	}
 }
 
 const (
@@ -760,7 +781,7 @@ func (s *PluginService) startRuntime(p *plugin.LoadedPlugin) *pluginStart {
 	if perms.AllowsStorage() {
 		st, err := plugin.NewSecondStorage(name), error(nil)
 		if !perms.IsSecond() {
-			st, err = plugin.StorageOf(name, p.Dir)
+			st, err = plugin.StorageOf(name, p.Dir, s.owners[name], func() { go s.lostPlugin(name) })
 		}
 		if err != nil {
 			slox.Warn(s.ctx, "plugin storage init failed", "plugin", name, "error", err)

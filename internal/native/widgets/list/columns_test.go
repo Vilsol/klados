@@ -129,3 +129,22 @@ func TestTheKeysReachColumnsOutOfView(t *testing.T) {
 	key(gui.KeyRight, gui.ModCtrl)
 	testza.AssertEqual(t, core.NameID, columnIDs(r.l)[0], "it is pinned")
 }
+
+// While an edge is dragged the columns may change places for want of room: it stays that
+// of the column it was.
+func TestDraggingAnEdgeWithoutRoom(t *testing.T) {
+	r := openList(t, startEngine(t, "pods=30"), synthetic.GVRPods, 900, 400)
+	r.live(30)
+	width := func(id string) float32 { return r.l.T.Spans()[r.l.columnOf(id)].W }
+	was, status := width("Namespace"), width("Status")
+	col := r.shape("list:col:Namespace")
+	x, y := col.X+col.Width-2, col.Y+10
+	r.mouse(gui.EventMouseDown, x, y)
+	for _, by := range []float32{100, 200, 210} {
+		r.mouse(gui.EventMouseMove, x+by, y)
+	}
+	r.mouse(gui.EventMouseUp, x+210, y)
+	testza.AssertEqual(t, []string{"Name", "Status"}, columnIDs(r.l)[:2], "they changed places")
+	testza.AssertEqual(t, was+210, width("Namespace"))
+	testza.AssertEqual(t, status, width("Status"))
+}

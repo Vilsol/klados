@@ -22,15 +22,18 @@ import (
 
 var crdGVR = schema.GroupVersionResource{Group: "apiextensions.k8s.io", Version: "v1", Resource: "customresourcedefinitions"}
 
-// preferredDiscovery answers ServerPreferredResources, which the fake
-// discovery client leaves empty.
+// preferredDiscovery answers ServerGroupsAndResources with lists of one version each.
 type preferredDiscovery struct {
 	*discoveryfake.FakeDiscovery
 	lists []*metav1.APIResourceList
 }
 
-func (d *preferredDiscovery) ServerPreferredResources() ([]*metav1.APIResourceList, error) {
-	return d.lists, nil
+func (d *preferredDiscovery) ServerGroupsAndResources() (groups []*metav1.APIGroup, lists []*metav1.APIResourceList, err error) {
+	for _, l := range d.lists {
+		v := metav1.GroupVersionForDiscovery{GroupVersion: l.GroupVersion}
+		groups = append(groups, &metav1.APIGroup{Versions: []metav1.GroupVersionForDiscovery{v}, PreferredVersion: v})
+	}
+	return groups, d.lists, nil
 }
 
 func widgetCRD(column, jsonPath string) *unstructured.Unstructured {

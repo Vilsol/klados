@@ -1,0 +1,4 @@
+contextMenu "Argo CD"
+  button "Sync": patch, disabled An operation is running, asks Sync search?
+  button "Refresh": patch
+  button "Terminate": patch, asks Terminate the sync of search?

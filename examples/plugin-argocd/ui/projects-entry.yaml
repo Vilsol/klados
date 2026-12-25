@@ -1,0 +1,5 @@
+schema: ui/1.0
+slot: sidebarEntry
+id: projects
+order: 30
+entry: {category: Argo CD, label: Projects, icon: folder, to: {gvr: argoproj.io.v1alpha1.appprojects}}

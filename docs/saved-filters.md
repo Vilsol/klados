@@ -54,11 +54,15 @@ for gvr, filters := range cluster.SavedFilters {
 }
 ```
 
+A filter that is saved alike for this cluster and for all clusters is two filters: the
+list has both, and deleting one leaves the other.
+
 Until 2026-12-24 the web app wrote the merged list into the scope that a filter was
-saved for, so that `config.json` may have a filter twice. `config.Load` drops what is
-in one list twice, and from a cluster's list what all clusters have (`dropFilterCopies`);
-the file loses it with the next save. Filters that spread from one cluster to all stay
-there: nothing tells them from those that were saved for all.
+saved for, so that `config.json` may have a filter twice from then. The first `config.Load`
+of such a file drops what is in one list twice, and from a cluster's list what all
+clusters have (`dropFilterCopies`); the file loses it with the next save, which also
+writes `filterCopiesDropped`, so that this happens once. Filters that spread from one
+cluster to all stay there: nothing tells them from those that were saved for all.
 
 ## Backend RPCs
 

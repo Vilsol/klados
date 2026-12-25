@@ -287,6 +287,10 @@ func toYAML(obj map[string]any, managedFields bool) (backend.YAML, error) {
 	return backend.YAML{Text: text, UID: string(u.GetUID()), ResourceVersion: u.GetResourceVersion()}, nil
 }
 
+func (b *Backend) Server(id cluster.ContextID) string {
+	return b.app.ClusterManager().ServerURL(string(id))
+}
+
 func (b *Backend) WatchNamespaces(ctx context.Context, id cluster.ContextID, fn func(backend.Namespaces)) {
 	b.watch(ctx, func(ctx context.Context) {
 		view, release, err := b.views.Acquire(b.ctx, realtime.Query{Scope: realtime.Scope{Context: string(id), GVR: "core.v1.namespaces"}})

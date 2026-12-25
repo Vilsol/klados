@@ -57,6 +57,7 @@ var builtinDescriptors = []*Descriptor{
 		},
 		OverviewFields: []OverviewField{
 			{Label: "Namespace", Expr: "metadata.namespace", RenderType: RenderText},
+			{Label: "Status", Expr: "status.statusDisplay", RenderType: RenderBadge},
 			{Label: "Ready", Expr: "status.readyDisplay", RenderType: RenderText},
 			{Label: "Replicas", Expr: "status.replicas", RenderType: RenderText},
 			{Label: "Available", Expr: "status.availableReplicas", RenderType: RenderText},

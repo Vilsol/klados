@@ -138,6 +138,7 @@ func TestDrain_RefusedEvictionIsRetriedAsKubectlDoes(t *testing.T) {
 		for i, at := range b.evictions["b"][1:] {
 			testza.AssertEqual(t, 5*time.Second, at.Sub(b.evictions["b"][i]))
 		}
+		testza.AssertContains(t, r.Log, "default/b is evicted now.")
 		waits := slices.DeleteFunc(r.Log, func(l string) bool { return !strings.Contains(l, "budget") })
 		testza.AssertEqual(t, []string{"default/b is not evicted yet, trying again every 5s: Cannot evict pod as it would violate the pod's disruption budget. The disruption budget web needs 1 healthy pods and has 1 currently"}, waits)
 	})
@@ -327,4 +328,55 @@ func TestDrain_GoesOnAfterRefusedConnections(t *testing.T) {
 	r, _ := svc.Report(id, "node1")
 	testza.AssertEqual(t, DrainSucceeded, r.Outcome, log())
 	testza.AssertEqual(t, map[string]int{"a": 1, "b": 1}, api.evictions)
+}
+
+// While a drain runs it says of each pod that stays why, and no longer once it goes.
+func TestDrain_SaysWhyAPodStaysWhileItRuns(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := newDrainBench(func(b *drainBench, e *policyv1.Eviction, n int) error {
+			switch {
+			case e.Name == "b" && n < 4, e.Name == "gone" && n < 3:
+				return budget()
+			case e.Name == "gone":
+				_ = b.remove(e.Name)
+				return apierrors.NewNotFound(corev1.Resource("pods"), e.Name)
+			case e.Name == "no":
+				return apierrors.NewForbidden(corev1.Resource("pods"), "no", errors.New("no"))
+			}
+			return b.remove(e.Name)
+		}, benchPod("a"), benchPod("b"), benchPod("gone"), benchPod("no"))
+		told := map[string]bool{}
+		b.svc.OnReport(func(ctx, node string) {
+			r, _ := b.svc.Report(ctx, node)
+			if !r.Active {
+				return
+			}
+			var names []string
+			for _, p := range r.PodsLeft {
+				names = append(names, p.Name)
+			}
+			b.mu.Lock() // the pods report at the same time
+			defer b.mu.Unlock()
+			told[strings.Join(names, " ")] = true
+		})
+		testza.AssertNoError(t, b.svc.StartDrain("ctx", "node1"))
+		time.Sleep(time.Second)
+		r := b.report(t)
+		testza.AssertTrue(t, r.Active)
+		const why = "Not evicted: Cannot evict pod as it would violate the pod's disruption budget. The disruption budget web needs 1 healthy pods and has 1 currently"
+		testza.AssertEqual(t, []DrainPodLeft{{"default", "b", why}, {"default", "gone", why}, {"default", "no", `Not evicted: pods "no" is forbidden: no`}}, r.PodsLeft)
+		time.Sleep(10 * time.Second)
+		testza.AssertEqual(t, 2, len(b.report(t).PodsLeft))
+		time.Sleep(5 * time.Second)
+		synctest.Wait()
+		b.mu.Lock()
+		for _, at := range []string{"b gone no", "b no", "no"} {
+			testza.AssertTrue(t, told[at], "every window hears it: %s of %v", at, told)
+		}
+		b.mu.Unlock()
+		for b.svc.IsActive("ctx", "node1") {
+			time.Sleep(time.Second)
+		}
+		testza.AssertEqual(t, []DrainPodLeft{{"default", "no", `Not evicted: pods "no" is forbidden: no`}}, b.report(t).PodsLeft)
+	})
 }

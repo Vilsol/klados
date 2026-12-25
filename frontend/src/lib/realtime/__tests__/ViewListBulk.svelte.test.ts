@@ -24,9 +24,10 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () =
   GetResolvedPrefs: vi.fn().mockResolvedValue(null),
 }));
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({DeleteResource: vi.fn()}));
-const access = vi.hoisted(() => ({mutate: true}));
+const access = vi.hoisted(() => ({mutate: true, selected: [] as string[], refusals: vi.fn()}));
+vi.mock("$api/github.com/Vilsol/klados/internal/services/appservice.js", async (original) => ({...(await original<object>()), GetRefusals: access.refusals}));
 vi.mock("$lib/stores/cluster.svelte", () => ({
-  clusterStore: {connectionStatus: {}, canMutate: () => access.mutate, setNamespaces: vi.fn(), resolveOwnerGVR: () => undefined, activeContext: "kind", label: (id: string) => ({kfirst: "kind · home.yaml", kind: "kind · work.yaml"})[id] ?? "Unlisted cluster", contexts: [{id: "kfirst", name: "kind", displayName: "kind · home.yaml"}, {id: "kind", name: "kind", displayName: "kind · work.yaml"}]},
+  clusterStore: {connectionStatus: {}, canMutate: () => access.mutate, getSelectedNamespaces: () => access.selected, setNamespaces: vi.fn(), resolveOwnerGVR: () => undefined, activeContext: "kind", label: (id: string) => ({kfirst: "kind · home.yaml", kind: "kind · work.yaml"})[id] ?? "Unlisted cluster", contexts: [{id: "kfirst", name: "kind", displayName: "kind · home.yaml"}, {id: "kind", name: "kind", displayName: "kind · work.yaml"}]},
 }));
 
 beforeAll(() => {
@@ -44,6 +45,8 @@ afterEach(() => {
     c.close();
   }
   access.mutate = true;
+  access.selected = [];
+  access.refusals.mockReset();
   cleanup();
 });
 
@@ -86,6 +89,50 @@ function answerKeys(session: FakeSession, keys: {uid: string; name: string}[]) {
     value: {requestId: req?.requestId ?? 0, total: keys.length, last: true, keys: keys.map((k) => ({...k, namespace: "default"}))},
   });
 }
+
+describe("ViewList and the rights of the user", () => {
+  const why = "The cluster does not let you delete pods in namespace default";
+
+  it("asks about what is selected, and turns off what the cluster does not let the user do", async () => {
+    access.refusals.mockResolvedValue({delete: why});
+    const {scheduler, container} = await mount(3);
+    expect(access.refusals).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("checkbox", {name: "Select pod-0000001"}));
+    await flush(scheduler);
+    expect(access.refusals).toHaveBeenLastCalledWith("kind", "core.v1.pods", [{namespace: "default", name: "pod-0000001"}], ["delete", "label", "annotate", "bulk-scale"]);
+    const button = (name: string) => [...container.querySelectorAll<HTMLButtonElement>("[data-bulk-bar] button")].find((b) => b.textContent?.trim() === name);
+    expect([button("Delete")?.disabled, button("Delete")?.title, button("Labels")?.disabled]).toEqual([true, why, false]);
+    fireShortcutAction("deleteSelected");
+    await flush(scheduler);
+    expect(document.querySelector("[data-bulk-dialog]")).toBeNull();
+  });
+
+  it("asks about the selected namespaces when all that match are selected", async () => {
+    access.refusals.mockResolvedValue({});
+    access.selected = ["a", "b"];
+    const {scheduler, container} = await mount(3);
+    const selectAll = container.querySelector<HTMLElement>("[data-select-all]");
+    if (!selectAll) throw new Error("no select-all");
+    await fireEvent.click(selectAll);
+    await flush(scheduler);
+    expect(access.refusals.mock.lastCall?.[2]).toEqual([{namespace: "a", name: ""}, {namespace: "b", name: ""}]);
+  });
+
+  it("asks when the menu of a row opens, and leaves its lines where they are", async () => {
+    let answer: (r: Record<string, string>) => void = () => {};
+    access.refusals.mockReturnValue(new Promise((r) => { answer = r; }));
+    const {scheduler} = await mount(3);
+    const row = screen.getByText("pod-0000002");
+    await fireEvent.contextMenu(row);
+    await flush(scheduler);
+    const lines = () => screen.getAllByRole("menuitem").map((b) => [b.textContent?.trim(), (b as HTMLButtonElement).disabled]);
+    const before = lines();
+    expect(before).toContainEqual(["Delete", false]);
+    answer({delete: why, exec: "no shell"});
+    await flush(scheduler);
+    expect(lines()).toEqual(before.map(([name, off]) => [name, off || name === "Delete" || name === "Open terminal"]));
+  });
+});
 
 describe("ViewList bulk actions and export", () => {
   it("freezes 'all matching' at confirmation and sends UIDs, so an object replaced meanwhile is reported, not touched", async () => {

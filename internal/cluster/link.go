@@ -124,6 +124,10 @@ type link struct {
 	quiet, outage time.Duration
 	// readsOnly is Manager.RefuseWrites; set before the connection is used.
 	readsOnly bool
+	// base is the path of the API server's address, without a "/" at its end.
+	base string
+	// forbidden runs after the API server refused what a user did (403).
+	forbidden func()
 
 	mu    sync.Mutex
 	state linkState
@@ -514,7 +518,7 @@ func (t *linkTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 
 	how := mannerOf(ctx)
-	write := isWrite(req) && !(how.dryRuns && isDryRun(req))
+	write := isWrite(req, l.base) && !(how.dryRuns && isDryRun(req))
 	op, changes := how.op, write || opensTunnel(req)
 	if changes && (l.readsOnly || how.reads || !how.writes) {
 		if req.Body != nil {
@@ -547,6 +551,9 @@ func (t *linkTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		if err == nil {
 			op.read(func() { op.answered = true })
+			if resp.StatusCode == http.StatusForbidden && l.forbidden != nil && (changes || readsLog(req)) {
+				l.forbidden()
+			}
 			// client-go sends again whatever is answered with this header. A write
 			// that a server or a proxy failed at may have been done; one that got a
 			// 429 was not begun.
@@ -579,9 +586,12 @@ const maxWhole = 4 << 20
 // endsByItself: a read that is no stream (a watch, a log, or whatever a proxied
 // server answers).
 func endsByItself(req *http.Request) bool {
+	return req.Method == http.MethodGet && !opensTunnel(req) && !req.URL.Query().Has("watch") && !readsLog(req) && !slices.Contains(strings.Split(req.URL.Path, "/"), "proxy")
+}
+
+func readsLog(req *http.Request) bool {
 	s := strings.Split(req.URL.Path, "/")
-	log := len(s) > 3 && s[len(s)-1] == "log" && s[len(s)-3] == "pods"
-	return req.Method == http.MethodGet && !opensTunnel(req) && !req.URL.Query().Has("watch") && !log && !slices.Contains(s, "proxy")
+	return len(s) > 3 && s[len(s)-1] == "log" && s[len(s)-3] == "pods"
 }
 
 // whole reads the body of an answer, so that a connection that breaks in the

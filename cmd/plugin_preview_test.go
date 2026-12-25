@@ -43,6 +43,43 @@ func TestPluginPreview(t *testing.T) {
 	testza.AssertNotEqual(t, 0, status, out)
 }
 
+// A preview has the first tab open and no dialog, but for --tab and --dialog.
+func TestPluginPreview_TabAndDialog(t *testing.T) {
+	files := podPlugin(`"get", "patch"`)
+	files["pod.yaml"] = shopPod
+	files["ui/pod.yaml"] = `schema: ui/1.0
+slot: detailTab
+id: pod
+label: Pod
+gvr: core.v1.pods
+dialogs:
+  mark: {title: Mark, form: {id: m, inputs: [{id: a, label: A, type: text}]}, submit: {label: Set, patch: {body: "{'metadata': {'labels': {'a': input.a}}}"}}}
+blocks:
+  - tabs:
+      - {id: one, label: One, blocks: [{text: First}]}
+      - {id: two, label: Two, blocks: [{text: Second}, {actions: [{label: Mark, dialog: mark}]}]}
+`
+	files["ui/name.yaml"] = "schema: ui/1.0\nslot: listColumn\nid: name\nlabel: Name\ngvr: core.v1.pods\nvalue: {text: metadata.name}\n"
+	dir := folder(t, files)
+	shown := func(args ...string) (string, int) {
+		return run(t, newPluginPreviewCmd(), append([]string{dir, "--object", filepath.Join(dir, "pod.yaml")}, args...)...)
+	}
+	out, status := shown()
+	testza.AssertEqual(t, 0, status, out)
+	testza.AssertContains(t, out, "text: First")
+	out, status = shown("--tab", "two")
+	testza.AssertEqual(t, 0, status, out)
+	testza.AssertContains(t, out, "text: Second")
+	testza.AssertContains(t, out, `"Mark" would open a dialog: {"dialog":"mark"}`)
+	testza.AssertFalse(t, strings.Contains(out, "listColumn"), out)
+	out, status = shown("--dialog", "mark")
+	testza.AssertEqual(t, 0, status, out)
+	testza.AssertContains(t, out, "dialog \"Mark\"\n    input \"A\": text\n    button \"Set\": patch\n")
+	out, status = shown("--template", "detailTab/pod", "--tab", "three")
+	testza.AssertEqual(t, 2, status)
+	testza.AssertContains(t, out, "detailTab/pod has no tab three; it has one, two")
+}
+
 func TestPluginPreview_Serve(t *testing.T) {
 	webAssets = fstest.MapFS{"preview/index.html": {Data: []byte("the page")}}
 	t.Cleanup(func() { webAssets = nil })

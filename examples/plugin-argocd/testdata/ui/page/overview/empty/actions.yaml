@@ -1,0 +1,55 @@
+- effect:
+    navigate:
+      page: overview
+      to: page
+  key: 1.0:0:show-all
+  kind: navigate
+  label: Show all
+- effect:
+    navigate:
+      page: overview
+      params:
+        sync: OutOfSync
+      to: page
+  key: 1.0:1:show-those-out-of-sync
+  kind: navigate
+  label: Show those out of sync
+- effect:
+    navigate:
+      page: overview
+      params:
+        health: Degraded
+      to: page
+  key: 1.0:2:show-the-degraded
+  kind: navigate
+  label: Show the degraded
+- effect:
+    navigate:
+      page: overview
+      params:
+        health: Progressing
+      to: page
+  key: 1.0:3:show-the-progressing
+  kind: navigate
+  label: Show the progressing
+- effect:
+    navigate:
+      page: overview
+      params:
+        trouble: "yes"
+      to: page
+  key: 1.0:4:show-those-in-trouble
+  kind: navigate
+  label: Show those in trouble
+- key: 1.1/applications.1:row:sync
+  kind: patch
+  label: Sync
+  mutates: true
+  onSuccess:
+    toast: 'Asked Argo CD to sync '
+- key: 1.1/applications.1:row:refresh
+  kind: patch
+  label: Refresh
+  mutates: true
+  onSuccess:
+    toast: Asked Argo CD to compare  with its source again

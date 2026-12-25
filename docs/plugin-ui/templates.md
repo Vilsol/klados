@@ -42,7 +42,7 @@ A klados plugin UI template (docs/PLUGIN_UI.md, sections 3 and 4): one contribut
 
 ### sidebarEntry
 
-Sidebar tree. Needs `entry`.
+Sidebar tree. Needs `entry`. Of the values only `number`, `badge`.
 
 ```yaml
 schema: ui/1.0
@@ -64,7 +64,7 @@ entry:
 
 ### page
 
-Route `/c/:ctx/p/<plugin>/<id>`. Needs `blocks`.
+Route `/c/:ctx/p/<plugin>/<id>`. Needs `blocks`. At most 8 in a plugin.
 
 ```yaml
 # A page of its own, at /c/<cluster>/p/node-annotator/nodes. "?checked=never"
@@ -153,7 +153,7 @@ blocks:
 
 ### overviewCard
 
-Cluster overview page. Needs `blocks`.
+Cluster overview page. Needs `blocks`. Of the blocks only `text`, `callout`, `fields`, `stats`, `chart`, `list`, `table`, `actions`. At most 4 in a plugin.
 
 ```yaml
 schema: ui/1.0
@@ -263,6 +263,10 @@ blocks:
               empty: No nodes found
 ```
 
+### detailBanner
+
+klados' own: `check` refuses it in a plugin. What there is to say of an object goes into a `detailTab`, an `overviewField` or, for the whole kind, a `listBanner`.
+
 ### overviewField
 
 Overview panel of the kind. Needs `gvr`, `value`.
@@ -281,7 +285,7 @@ value:
 
 ### listColumn
 
-Lists of the kind. Needs `gvr`, `value`. Also takes `sortBy`, `width`, `align`, `hidden`.
+Lists of the kind. Needs `gvr`, `value`. Also takes `sortBy`, `width`, `align`, `hidden`. Of the values only `text`, `badge`, `time`, `duration`, `number`, `quantity`, `bool`, `progress`, `meter`, `ref`, `chips`, `labels`, `icon`, `sparkline`.
 
 ```yaml
 # Takes the place of the manifest's listColumns entry of the same id.
@@ -313,7 +317,7 @@ dialogs:
 
 ### listBanner
 
-Above the list of the kind. Needs `gvr`, `blocks`.
+Above the list of the kind. Needs `gvr`, `blocks`. Of the blocks only `text`, `callout`, `actions`.
 
 ```yaml
 # Above the list of nodes, as long as one is cordoned.
@@ -386,7 +390,7 @@ action:
 
 ### statusBar
 
-Bottom status bar. Needs `value`. Also takes `onClick`.
+Bottom status bar. Needs `value`. Also takes `onClick`. Of the values only `text`, `badge`, `number`, `icon`, `time`. At most 2 in a plugin.
 
 ```yaml
 # Takes the place of the manifest's statusBar entry of the same id.
@@ -399,7 +403,7 @@ value: {text: "'Node Annotator v' + host.plugin.version"}
 
 ### headerWidget
 
-Header bar. Needs `value`. Also takes `onClick`.
+Header bar. Needs `value`. Also takes `onClick`. Of the values only `text`, `badge`, `number`, `icon`, `time`. At most 1 in a plugin.
 
 ```yaml
 # Takes the place of the manifest's headerWidgets entry of the same id.
@@ -421,7 +425,7 @@ onClick:
 
 ### settings
 
-The plugin's settings page. Needs `blocks`.
+The plugin's settings page. Needs `blocks`. Of the blocks only `form`, `text`, `callout`. At most 1 in a plugin.
 
 ```yaml
 # The plugin's settings page. Values, defaults and rules are those of
@@ -450,7 +454,7 @@ blocks:
 
 ### createForm
 
-The app's Create dialog for the kind, next to YAML ("Form / YAML"). Needs `gvr`. Also takes `steps`.
+The app's Create dialog for the kind, next to YAML ("Form / YAML"). Needs `gvr`. Also takes `steps`. Of the blocks only `form`, `text`, `callout`, `fields`, `code`.
 
 ```yaml
 # A form in klados' create dialog, for ConfigMaps. The plugin proposes the object;

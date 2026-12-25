@@ -1,0 +1,2 @@
+listColumn "Last sync"
+  value: Succeeded (ok) {successfully synced (all tasks run)}

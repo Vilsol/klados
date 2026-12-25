@@ -151,6 +151,44 @@ func TestWriteTarget_SendsWhatWasSaid(t *testing.T) {
 	}
 }
 
+// The status of a kind that the cluster has without a status subresource is written
+// with the object, and nothing else is: Argo CD's Applications are such a kind.
+func TestWriteTarget_StatusOfAKindWithoutTheSubresource(t *testing.T) {
+	served := func(names ...string) map[string]any {
+		var list []any
+		for _, name := range names {
+			list = append(list, map[string]any{"name": name, "kind": "Pod", "namespaced": true})
+		}
+		return map[string]any{"kind": "APIResourceList", "apiVersion": "v1", "groupVersion": "v1", "resources": list}
+	}
+	const sent = `{"metadata":{"resourceVersion":"7","uid":"u1"},"status":{"abort":true}}`
+	for _, tc := range []struct {
+		name  string
+		api   map[string]any
+		empty bool // the object has no status
+		want  string
+	}{
+		{"none", served("pods", "pods/log"), false, podPath("web")},
+		{"one", served("pods", "pods/status"), false, podPath("web") + "/status"},
+		{"not known", nil, false, podPath("web") + "/status"},
+		{"another kind", served("nodes"), false, podPath("web") + "/status"},
+		{"no status yet", served("pods"), true, podPath("web") + "/status"},
+	} {
+		d := newWriter(t, "pods:"+allVerbs, `- {label: A, patch: {subresource: status, body: "{'status': {'abort': true}}"}}`)
+		d.api.put("/api/v1", tc.api)
+		obj := pod("web", "u1", map[string]any{"a": 1})
+		if !tc.empty {
+			obj["status"] = map[string]any{"phase": "Running"}
+		}
+		res := d.click("0:a", obj)
+		testza.AssertEqual(t, ActionDone, res.Status, "%s: %s", tc.name, res.Message)
+		all := d.api.allSent()
+		testza.AssertEqual(t, 1, len(all), tc.name)
+		testza.AssertEqual(t, tc.want, all[0].path, tc.name)
+		testza.AssertEqual(t, sent, all[0].json(), tc.name)
+	}
+}
+
 // The toast of what changed the cluster begins with klados' own words, whatever
 // the plugin says of it.
 func TestWriteTarget_ToastSaysWhatWasDone(t *testing.T) {

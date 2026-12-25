@@ -5,6 +5,7 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/podshell"
 	"github.com/Vilsol/klados/internal/realtime"
@@ -30,11 +31,19 @@ func (a *App) newShells(w *gui.Window) {
 	size := 0
 	a.svc.Session.Read(func(s *session.Session) { size = s.TerminalFontSize })
 	a.term.shells = podshell.New(a.ctx, w, a.b, podshell.Options{
-		ID: "object:terminal", Refused: a.sh.ReadOnly, OnLink: a.openLink, FontSize: size,
+		ID: "object:terminal", Refused: a.noShell, OnLink: a.openLink, FontSize: size,
 		Changed:    a.redraw,
 		OnGo:       a.goToShell,
 		OnFontSize: func(px int) { a.svc.Session.Update(func(s *session.Session) { s.TerminalFontSize = px }) },
 	})
+}
+
+// noShell is why no shell may be opened in a pod, "" if one may.
+func (a *App) noShell(pod realtime.ObjectRef) string {
+	if why := a.sh.ReadOnly(); why != "" {
+		return why
+	}
+	return a.sh.Refused(cluster.ContextID(pod.Context), "exec", pod.GVR, realtime.ObjectKey{Namespace: pod.Namespace, Name: pod.Name})
 }
 
 // openLink opens a page in the user's browser.

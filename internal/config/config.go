@@ -195,8 +195,13 @@ type SavedFilter struct {
 // dropFilterCopies removes what the web app did until December 2026: saving a
 // filter wrote those of all clusters and those of the cluster into the chosen
 // one of the two lists, so that a list showed them twice. Which of the two a
-// copy was saved for is not known, so that of all clusters stays.
+// copy was saved for is not known, so that of all clusters stays. It is done once
+// (FilterCopiesDropped): what is in both lists later, the user saved for both.
 func (c *Config) dropFilterCopies() {
+	if c.FilterCopiesDropped {
+		return
+	}
+	c.FilterCopiesDropped = true
 	without := func(lists map[string][]SavedFilter, all map[string][]SavedFilter) {
 		for gvr, filters := range lists {
 			var kept []SavedFilter
@@ -328,6 +333,7 @@ type Config struct {
 	Clusters              map[string]*ClusterPrefs      `json:"clusters,omitempty"`
 	Keybindings           map[string]string             `json:"keybindings,omitempty"`
 	SavedFilters          map[string][]SavedFilter      `json:"savedFilters,omitempty"`
+	FilterCopiesDropped   bool                          `json:"filterCopiesDropped,omitempty"`
 	StartupBehavior       string                        `json:"startupBehavior,omitempty"`
 	StartupCluster        string                        `json:"startupCluster,omitempty"`
 	AccentColor           string                        `json:"accentColor,omitempty"`
@@ -380,10 +386,11 @@ type Config struct {
 
 func DefaultConfig() *Config {
 	return &Config{
-		SchemaVersion:   CurrentSchemaVersion,
-		Theme:           "system",
-		KubeconfigPaths: []string{},
-		VolumeBrowser:   defaultVolumeBrowser(),
+		SchemaVersion:       CurrentSchemaVersion,
+		Theme:               "system",
+		KubeconfigPaths:     []string{},
+		VolumeBrowser:       defaultVolumeBrowser(),
+		FilterCopiesDropped: true,
 	}
 }
 

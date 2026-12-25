@@ -6,10 +6,34 @@
 > - Read-only can be set for one cluster, too, and its own setting wins. The server enforces it (`docs/KUBECONFIG_IDENTITY.md`, "Read-only on the server"), not the buttons alone.
 > - Plugin commands run on a read-only cluster, and each of their writes is refused.
 > - There is no WatchManager any more.
+> - What the cluster lets the user do (RBAC) no longer makes klados read-only: it turns single actions off. The next section is what is built; what this design said of permissions is gone from the rest.
+
+## What the user may do
+
+`cluster.Manager.May` (`internal/cluster/rights.go`) is the one place that says whether the user may do a verb on a kind, or a subresource of it, in a namespace, to an object: **yes, no, or not known**. `services.AppService.Refusal` (`internal/services/rights.go`) is over it, for both frontends: it knows which requests klados makes for each action, and gives the reason in plain words ("The cluster does not let you delete pods in namespace team-a"), or nothing.
+
+**It is help, and no protection.** The API server judges every call by itself. So only a proven "no" turns an action off. What is not known leaves it on: an API server that refuses reviews, an outage, an answer that takes longer than 3 s, "anywhere" where some namespace may allow it, more than 10 namespaces at once, a right to some objects by name when no name is known.
+
+**Which requests.**
+
+- The rules of a namespace (`SelfSubjectRulesReview`): one request answers every action on every object in it. For a kind without namespaces the rules of `kube-system` do, which klados reads for the lists anyway; a Role there that names such a kind can make a wrong "yes", never a wrong "no".
+- Of an API server that cannot name all its rules (`incomplete`: it also asks a webhook, as EKS, GKE and AKS do) a missing rule proves nothing. Then the action is asked about (`SelfSubjectAccessReview`): once for all objects of the kind in the namespace, and only after a "no" for the one object, as a rule may name it.
+- Nothing is asked before somebody opens an object, a menu or a dialog, or picks rows; only "Create" above a list asks for the namespaces that are selected, if they are few. Nothing is asked for each row. With 1,000 namespaces, only the ones worked in are asked about.
+- An answer is good for a minute, and at most 256 are kept for each connection. They go when the connection is made anew (other credentials, another kubeconfig), when the cluster is back after an outage or a refused login, and when the API server refuses a write, a shell, a port-forward or a log with 403 (at most every 10 s, however many are refused). The topic `cluster:<id>:permissions` tells the frontends to ask again.
+
+**The gate.** A review is a POST. The gate of the connection (`link.go`, `isReview`) lets exactly `POST <server>/apis/authorization.k8s.io/v1/selfsubjectaccessreviews` and `…/selfsubjectrulesreviews` pass as reads, on read-only clusters too, and nothing that only looks like them (another method or path, the same path behind a proxied service): `TestGate_OnlyReviewsPassAsReads`.
+
+**Where it shows.** Where read-only says so, after read-only: the toolbar of an object, the bar and the menu of a list, the dialog that deletes, editing the YAML, "Create" above a list, shells (native), and the templates (`patch`, `delete`, a dialog whose form submits a patch, editable YAML, a terminal, and the commands of klados' own). A button stays the same button in the same place when the answer comes; the row menu of the native client stays as it was when it was opened, and says why when the line is chosen. An action on many objects is off only if the user may do it to none of them.
+
+**What scaling needs** is what is sent: a patch of `<kind>/scale` where the cluster has that subresource, else of the object (`ResourceService.ScaleResource`, the button of the web app). Everything that goes through `Bulk` (the native client, and a selection in the web app) patches the kinds of `apps` themselves, because it names the object by its UID, and the subresource of any other.
+
+**What is left to the cluster.** A drain is off without the right to patch nodes; whether each pod may be evicted is said by the drain. A Helm rollback, uninstall or test is off without the right to the Secrets (a test: the pods) that it needs in the release's namespace; the rights to what the release consists of are not looked at. Apply has its answer for each object from the dry run. Commands and `apply` of plugins stay on: nobody knows beforehand what they send.
+
+A list that the user may not read says so by itself (`docs/REALTIME_REDESIGN.md`, "RBAC fallback").
 
 ## Context
 
-Two related features: a cluster-level health dashboard showing infrastructure signals that aren't tied to any specific resource, and a read-only mode that can be toggled globally or inferred from detected RBAC permissions. Both inform the same underlying question — "what can this user do in this cluster?" — so they share data flow and UI conventions.
+Two related features: a cluster-level health dashboard showing infrastructure signals that aren't tied to any specific resource, and a read-only mode that can be toggled globally. Both inform the same underlying question — "what can this user do in this cluster?" — so they share data flow and UI conventions.
 
 ## Decisions
 
@@ -19,14 +43,8 @@ Most health signals (`/healthz`, `/readyz`, componentstatuses, node count) are e
 **Cluster health emitted as Wails events**
 Rather than a pull RPC, the backend emits `cluster:{ctx}:health` every 10 seconds (and immediately on connect). The frontend subscribes and updates a reactive store. This keeps the health page live without the frontend managing its own polling timer.
 
-**`SelfSubjectRulesReview` on connect, fallback to full access**
-Called once per cluster connect against namespace `kube-system` (covers both namespaced and cluster-scoped verbs). If the call fails (403, or distro doesn't support it), `Inferred: true` is set and the frontend assumes full access — no partial lockout from false negatives.
-
 **Read-only is a global config flag, not per-cluster**
 It's a deliberate user choice ("I'm browsing production clusters, lock me out of writes"). Stored in `config.json`, loaded on startup, toggled from the header. It applies to the entire app regardless of which cluster is active.
-
-**Layered read-only: config OR detected permissions → same gate**
-`isReadOnly := configReadOnly || !permissionSet.CanMutate`. A single computed property drives the UI. The manual toggle overrides; detected permissions add an additional layer when the toggle is off.
 
 **API group unavailability → whole sidebar section grayed out**
 If a GVR's API group is not in `DiscoveredResources`, the sidebar entry is rendered but non-interactive with a tooltip: "API group `autoscaling/v2` not available on this cluster." The list page itself shouldn't be navigable — querying an unavailable API would return 404. This signal already exists in `DiscoverResources()` output; it just needs to be surfaced in the sidebar and descriptor registry.
@@ -42,9 +60,6 @@ It's a local tunnel, not a mutating API call. Blocking it in read-only would be 
 **Per-cluster read-only setting**
 Would require UI to configure per-cluster and complicate the config schema. The global flag covers the primary use case (cautious browsing of production) without that complexity.
 
-**`SelfSubjectAccessReview` per-verb-per-resource**
-Requires N calls to check N resources. `SelfSubjectRulesReview` returns all rules in one call. The tradeoff is that rules-review is namespace-scoped and some distros don't support it — handled by the fallback.
-
 **Health dashboard as part of ClusterOverview**
 The signal count is large enough to warrant its own page. ClusterOverview can show a summary badge/widget that links to it.
 
@@ -52,16 +67,15 @@ The signal count is large enough to warrant its own page. ClusterOverview can sh
 
 | Library | Purpose | Why chosen | Alternatives considered |
 |---------|---------|------------|------------------------|
-| `k8s.io/client-go/kubernetes` (already present) | `SelfSubjectRulesReview`, componentstatuses, node list | Already in go.mod; typed client for core APIs | dynamic client (would need manual unstructured parsing) |
+| `k8s.io/client-go/kubernetes` (already present) | componentstatuses, node list | Already in go.mod; typed client for core APIs | dynamic client (would need manual unstructured parsing) |
 | `net/http` via REST client | `/healthz`, `/readyz`, `/livez` | Already accessible via `client.Discovery().RESTClient()` | Separate HTTP client (unnecessary) |
 
 ## Priorities & Tradeoffs
 
-Optimizing for **correctness over comprehensiveness** — only emit health signals we can reliably interpret. A false "healthy" is better than a false "unhealthy" (hence the componentstatuses fallback). Optimizing for **simplicity of the permission model** — one computed boolean rather than fine-grained verb checks per action. Deprioritizing cert expiry detection (requires cluster-admin access to `secrets` in `kube-system`, too privileged to assume).
+Optimizing for **correctness over comprehensiveness** — only emit health signals we can reliably interpret. A false "healthy" is better than a false "unhealthy" (hence the componentstatuses fallback). Deprioritizing cert expiry detection (requires cluster-admin access to `secrets` in `kube-system`, too privileged to assume).
 
 ## Potential Gotchas
 
-- `SelfSubjectRulesReview` is namespace-scoped. Checking `kube-system` covers most verbs but misses namespace-specific grants. Acceptable for the current use case (coarse read/write detection), but document this limitation.
 - `/healthz` etc. must be called via `client.Discovery().RESTClient().Get().AbsPath("/healthz").DoRaw(ctx)` — not via the typed or dynamic client. The response is plain text `ok`, not JSON.
 - Node list to count Ready/NotReady nodes requires a `LIST nodes` permission. If the user lacks it, the node gauge should show "Insufficient permissions" rather than failing silently or crashing.
 - The 10s ticker goroutine must be started after the metrics-server / API server is confirmed reachable, or the first N ticks will all fail and produce noisy logs. Gate start behind the existing `DiscoverResources` completion.
@@ -112,38 +126,12 @@ type ClusterHealth struct {
 func CheckHealth(ctx context.Context, conn *Connection) ClusterHealth
 ```
 
-### New types — `internal/cluster/permissions.go`
-
-```go
-type PermissionSet struct {
-    Rules    []authv1.ResourceRule
-    Inferred bool // true = SelfSubjectRulesReview failed, assume full access
-}
-
-func (p PermissionSet) CanMutate() bool {
-    if p.Inferred {
-        return true
-    }
-    for _, rule := range p.Rules {
-        for _, verb := range rule.Verbs {
-            if verb == "*" || verb == "delete" || verb == "patch" || verb == "update" || verb == "create" {
-                return true
-            }
-        }
-    }
-    return false
-}
-
-func FetchPermissions(ctx context.Context, client kubernetes.Interface) PermissionSet
-```
-
 ### Changes to `internal/cluster/manager.go`
 
 ```go
 // Added to Connection:
 type Connection struct {
     // ... existing fields ...
-    Permissions PermissionSet
     healthStop  context.CancelFunc
 }
 
@@ -175,16 +163,14 @@ func (s *AppService) GetClusterHealth(ctx context.Context, connCtx string) (clus
 
 ```
 cluster connect
-  → FetchPermissions()          → stored in Connection.Permissions
   → startHealthPoller()         → emits cluster:{ctx}:health every 10s
   → DiscoverResources()         → emits discovery:{ctx}:resources (existing)
 
 clusterStore.svelte.ts additions:
-  permissions: Record<string, PermissionSet>   // keyed by ctx
   isReadOnly: boolean                          // from config (loaded on init)
 
 computed (per active context):
-  canMutate = !isReadOnly && permissions[activeCtx]?.canMutate ?? true
+  canMutate = !isReadOnly
 ```
 
 ### New route
@@ -217,7 +203,7 @@ Single utility used everywhere a mutating action is rendered:
 
 ```typescript
 // lib/stores/cluster.svelte.ts
-canMutate(): boolean  // !isReadOnly && permissions[activeCtx].canMutate
+canMutate(): boolean  // !isReadOnly
 
 // Usage in any action button:
 <Button disabled={!clusterStore.canMutate()} title={!clusterStore.canMutate() ? "Read-only mode" : undefined}>
@@ -229,7 +215,6 @@ canMutate(): boolean  // !isReadOnly && permissions[activeCtx].canMutate
 
 - Health page at `/c/:ctx/health` shows API server (livez/readyz/healthz), component statuses, and node gauge; auto-refreshes every 10s
 - componentstatuses showing 404/empty renders "not exposed by this cluster" — no error state
-- `SelfSubjectRulesReview` called on connect; failure silently falls back to full-access assumption
 - Header toggle persists to `config.json`; survives app restart
 - `canMutate()` gates all delete/scale/edit/apply actions across the UI
 - Plugin `CallCommand` checks `isReadOnly` and returns an error without invoking Wasm

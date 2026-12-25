@@ -1,0 +1,2 @@
+sidebarEntry
+  entry "Overview": in Argo CD, opens overview

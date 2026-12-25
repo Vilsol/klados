@@ -165,6 +165,7 @@ object that fills it, the conformance suite compares the models.
 | Clipboard | yes; the primary selection is missing in go-gui | `TestCopyAndPasteInAShell` |
 | File dialogs | yes: portal, then zenity or kdialog, then the downloads folder | `TestExport_WithThePortal`, `TestApply_AFile` |
 | Links in the browser | yes | `TestCopyAndLinks` |
+| What the cluster does not let the user do (RBAC) is off, with the reason | yes; the menu of a row stays as it was opened, and an unknown answer comes with the click | `TestRights_OfAnObject`, `TestRights_InAList`, `TestRights_OfAShell` |
 | Read-only clusters, while something runs too | yes; a change made in the desktop app counts after a restart | `TestAClusterThatIsReadOnly`, `TestReadOnlyEndsAShell`, `TestSettings_OfACluster` |
 | Twins: contexts of one name | yes | `TestChecks47To60`, `TestCheck54`, `TestCheck56` |
 | Settings kept for a held name | yes: they protect, and the page says why | `TestSettings_ReadOnlyForAHeldName` |

@@ -1,0 +1,4 @@
+{
+  "yaml.schemas": {"../../schemas/ui.v1.json": ["ui/*.yaml"]},
+  "json.schemas": [{"fileMatch": ["/manifest.json"], "url": "../../schemas/manifest.v1.json"}]
+}

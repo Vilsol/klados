@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strconv"
+	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/yaml"
@@ -105,7 +106,10 @@ func (s *Shell) Actions(o *Object) []Action {
 	var out []Action
 	if o.ID.GVR == Claims {
 		a := Action{Name: Browse, Label: "Browse Volume", Off: off}
-		if off == "" && bodyOf(o).Status.Phase != "Bound" {
+		if off == "" {
+			a.Off = s.refusedHere(Browse, o.ID)
+		}
+		if a.Off == "" && bodyOf(o).Status.Phase != "Bound" {
 			a.Off = "the claim is not bound to a volume"
 		}
 		out = append(out, a)
@@ -116,7 +120,10 @@ func (s *Shell) Actions(o *Object) []Action {
 			continue
 		}
 		a := Action{Name: d.Name, Label: d.Label, Off: off, Deletes: act.op == services.BulkDelete, uid: uid}
-		if off == "" && d.DisabledWhen != "" {
+		if off == "" {
+			a.Off = s.refusedHere(d.Name, o.ID)
+		}
+		if a.Off == "" && d.DisabledWhen != "" {
 			if cell, _ := o.Detail.Record.Cell(backend.ActionCell(d)); cell.Kind() == realtime.CellBool && cell.Bool() {
 				a.Off = d.DisabledReason
 			}
@@ -124,7 +131,11 @@ func (s *Shell) Actions(o *Object) []Action {
 		out = append(out, a)
 	}
 	if CanForward(o.ID.GVR) {
-		out = append(out, Action{Name: Forward, Label: "Forward Port", Off: cmp.Or(s.NoForwards(), s.away(o))})
+		a := Action{Name: Forward, Label: "Forward Port", Off: cmp.Or(s.NoForwards(), s.away(o))}
+		if a.Off == "" {
+			a.Off = s.refusedHere(Forward, o.ID)
+		}
+		out = append(out, a)
 	}
 	slices.SortStableFunc(out, func(a, b Action) int {
 		switch {
@@ -196,7 +207,15 @@ func (c *Change) Of(o *Object) bool {
 }
 
 // Wrong is why it cannot be done, as was found out for the question.
-func (c *Change) Wrong() string { return c.wrong }
+func (c *Change) Wrong() string {
+	if c.wrong != "" || c.Running || c.Finished {
+		return c.wrong
+	}
+	if why := c.s.Refused(c.id, string(c.Op), c.gvr, c.Objects...); why != "" {
+		return strings.ToUpper(why[:1]) + why[1:]
+	}
+	return ""
+}
 
 // Meanwhile says that the replicas were changed since the question.
 func (c *Change) Meanwhile() string {

@@ -1,0 +1,33 @@
+# In the middle of a sync, and being deleted meanwhile.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: search
+  namespace: argocd
+  uid: 5b0b1c1e-1111-4c2b-9d5e-000000000004
+  resourceVersion: "482301"
+  creationTimestamp: "2026-12-20T11:00:00Z"
+  deletionTimestamp: "2026-12-20T11:59:50Z"
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  project: team-shop
+  source: {repoURL: https://charts.example.com, chart: search, targetRevision: 1.2.3, helm: {values: "replicas: 2\n"}}
+  destination: {server: https://kubernetes.default.svc, namespace: search}
+operation:
+  initiatedBy: {username: ada}
+  sync: {revision: 1.2.3, syncStrategy: {hook: {}}}
+status:
+  controllerNamespace: argocd
+  sync: {status: OutOfSync, revision: 1.2.3}
+  health: {status: Progressing}
+  resources:
+    - {group: apps, version: v1, kind: Deployment, namespace: search, name: search, status: OutOfSync, health: {status: Progressing}}
+  operationState:
+    phase: Running
+    message: waiting for completion of hook batch/Job/search-migrate
+    startedAt: "2026-12-20T11:59:00Z"
+    operation: {initiatedBy: {username: ada}, sync: {revision: 1.2.3}}
+    syncResult:
+      revision: 1.2.3
+      resources:
+        - {group: batch, version: v1, kind: Job, namespace: search, name: search-migrate, hookType: PreSync, hookPhase: Running, syncPhase: PreSync, message: job.batch/search-migrate created}

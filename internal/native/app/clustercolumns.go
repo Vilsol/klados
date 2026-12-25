@@ -114,10 +114,7 @@ func (a *App) sortClusters(column string) {
 }
 
 func (a *App) sizeClusters(column string, width float32) {
-	t := a.clusterTable()
-	if i := slices.IndexFunc(t.Columns(), func(c list.Column) bool { return c.ID == column }); i >= 0 {
-		t.Resize(i, width/(look.Room(100)/100))
-	}
+	a.clusterTable().Resize(column, width/(look.Room(100)/100))
 }
 
 func (a *App) onClusterTitle(ctx gui.EventCtx, cols []list.Column, i int, width float32) {

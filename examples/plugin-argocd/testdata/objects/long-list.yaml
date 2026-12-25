@@ -1,0 +1,614 @@
+# 600 objects on another cluster, whose health Argo CD keeps to itself.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: platform, namespace: argocd, uid: 5b0b1c1e-1111-4c2b-9d5e-000000000008, creationTimestamp: "2026-01-20T11:00:00Z"}
+spec:
+  project: default
+  source: {repoURL: https://git.example.com/platform/all.git, path: ., targetRevision: main}
+  destination: {name: edge-7, namespace: ""}
+status:
+  controllerNamespace: argocd
+  resourceHealthSource: appTree
+  sync: {status: OutOfSync, revision: a96b3d2e1f0a9b8c7d6e5f44f2a9c1d0b7e4c5f8}
+  health: {status: Healthy}
+  resources:
+    - {version: v1, kind: Namespace, name: tenant-000, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-000, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-000, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-000, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-001, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-001, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-001, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-001, name: admins, status: OutOfSync}
+    - {version: v1, kind: Namespace, name: tenant-002, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-002, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-002, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-002, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-003, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-003, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-003, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-003, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-004, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-004, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-004, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-004, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-005, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-005, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-005, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-005, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-006, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-006, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-006, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-006, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-007, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-007, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-007, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-007, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-008, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-008, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-008, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-008, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-009, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-009, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-009, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-009, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-010, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-010, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-010, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-010, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-011, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-011, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-011, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-011, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-012, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-012, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-012, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-012, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-013, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-013, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-013, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-013, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-014, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-014, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-014, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-014, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-015, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-015, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-015, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-015, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-016, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-016, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-016, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-016, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-017, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-017, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-017, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-017, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-018, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-018, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-018, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-018, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-019, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-019, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-019, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-019, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-020, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-020, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-020, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-020, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-021, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-021, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-021, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-021, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-022, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-022, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-022, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-022, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-023, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-023, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-023, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-023, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-024, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-024, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-024, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-024, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-025, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-025, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-025, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-025, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-026, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-026, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-026, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-026, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-027, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-027, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-027, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-027, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-028, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-028, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-028, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-028, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-029, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-029, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-029, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-029, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-030, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-030, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-030, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-030, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-031, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-031, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-031, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-031, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-032, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-032, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-032, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-032, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-033, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-033, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-033, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-033, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-034, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-034, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-034, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-034, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-035, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-035, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-035, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-035, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-036, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-036, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-036, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-036, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-037, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-037, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-037, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-037, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-038, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-038, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-038, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-038, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-039, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-039, name: settings, status: OutOfSync}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-039, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-039, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-040, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-040, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-040, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-040, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-041, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-041, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-041, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-041, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-042, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-042, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-042, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-042, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-043, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-043, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-043, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-043, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-044, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-044, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-044, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-044, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-045, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-045, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-045, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-045, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-046, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-046, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-046, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-046, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-047, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-047, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-047, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-047, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-048, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-048, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-048, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-048, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-049, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-049, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-049, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-049, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-050, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-050, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-050, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-050, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-051, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-051, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-051, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-051, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-052, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-052, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-052, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-052, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-053, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-053, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-053, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-053, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-054, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-054, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-054, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-054, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-055, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-055, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-055, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-055, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-056, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-056, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-056, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-056, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-057, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-057, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-057, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-057, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-058, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-058, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-058, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-058, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-059, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-059, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-059, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-059, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-060, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-060, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-060, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-060, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-061, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-061, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-061, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-061, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-062, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-062, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-062, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-062, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-063, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-063, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-063, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-063, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-064, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-064, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-064, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-064, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-065, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-065, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-065, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-065, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-066, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-066, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-066, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-066, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-067, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-067, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-067, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-067, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-068, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-068, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-068, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-068, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-069, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-069, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-069, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-069, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-070, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-070, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-070, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-070, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-071, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-071, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-071, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-071, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-072, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-072, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-072, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-072, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-073, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-073, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-073, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-073, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-074, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-074, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-074, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-074, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-075, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-075, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-075, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-075, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-076, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-076, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-076, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-076, name: admins, status: OutOfSync}
+    - {version: v1, kind: Namespace, name: tenant-077, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-077, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-077, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-077, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-078, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-078, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-078, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-078, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-079, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-079, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-079, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-079, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-080, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-080, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-080, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-080, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-081, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-081, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-081, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-081, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-082, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-082, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-082, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-082, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-083, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-083, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-083, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-083, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-084, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-084, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-084, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-084, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-085, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-085, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-085, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-085, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-086, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-086, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-086, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-086, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-087, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-087, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-087, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-087, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-088, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-088, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-088, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-088, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-089, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-089, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-089, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-089, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-090, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-090, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-090, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-090, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-091, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-091, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-091, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-091, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-092, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-092, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-092, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-092, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-093, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-093, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-093, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-093, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-094, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-094, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-094, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-094, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-095, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-095, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-095, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-095, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-096, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-096, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-096, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-096, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-097, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-097, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-097, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-097, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-098, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-098, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-098, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-098, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-099, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-099, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-099, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-099, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-100, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-100, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-100, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-100, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-101, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-101, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-101, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-101, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-102, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-102, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-102, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-102, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-103, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-103, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-103, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-103, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-104, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-104, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-104, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-104, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-105, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-105, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-105, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-105, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-106, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-106, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-106, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-106, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-107, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-107, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-107, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-107, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-108, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-108, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-108, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-108, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-109, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-109, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-109, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-109, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-110, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-110, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-110, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-110, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-111, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-111, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-111, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-111, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-112, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-112, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-112, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-112, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-113, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-113, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-113, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-113, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-114, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-114, name: settings, status: OutOfSync}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-114, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-114, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-115, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-115, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-115, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-115, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-116, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-116, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-116, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-116, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-117, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-117, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-117, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-117, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-118, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-118, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-118, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-118, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-119, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-119, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-119, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-119, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-120, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-120, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-120, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-120, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-121, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-121, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-121, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-121, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-122, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-122, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-122, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-122, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-123, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-123, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-123, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-123, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-124, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-124, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-124, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-124, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-125, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-125, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-125, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-125, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-126, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-126, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-126, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-126, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-127, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-127, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-127, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-127, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-128, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-128, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-128, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-128, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-129, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-129, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-129, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-129, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-130, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-130, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-130, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-130, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-131, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-131, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-131, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-131, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-132, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-132, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-132, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-132, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-133, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-133, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-133, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-133, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-134, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-134, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-134, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-134, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-135, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-135, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-135, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-135, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-136, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-136, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-136, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-136, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-137, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-137, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-137, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-137, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-138, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-138, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-138, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-138, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-139, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-139, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-139, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-139, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-140, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-140, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-140, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-140, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-141, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-141, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-141, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-141, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-142, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-142, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-142, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-142, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-143, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-143, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-143, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-143, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-144, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-144, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-144, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-144, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-145, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-145, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-145, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-145, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-146, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-146, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-146, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-146, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-147, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-147, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-147, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-147, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-148, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-148, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-148, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-148, name: admins, status: Synced}
+    - {version: v1, kind: Namespace, name: tenant-149, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: tenant-149, name: settings, status: Synced}
+    - {group: apps, version: v1, kind: Deployment, namespace: tenant-149, name: web, status: Synced}
+    - {group: rbac.authorization.k8s.io, version: v1, kind: RoleBinding, namespace: tenant-149, name: admins, status: Synced}

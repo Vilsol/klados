@@ -1,0 +1,24 @@
+# Above the list of Applications, as long as one of them needs somebody.
+schema: ui/1.0
+slot: listBanner
+id: troubled
+gvr: argoproj.io.v1alpha1.applications
+label: Applications in trouble
+views:
+  apps:
+    gvr: argoproj.io.v1alpha1.applications
+    facets:
+      health: "status.?health.status.orValue('') == '' ? 'Unknown' : status.health.status"
+      phase: "status.?operationState.phase.orValue('')"
+let:
+  degraded: "views.apps.facets.health[?'Degraded'].orValue(0)"
+  failed: "views.apps.facets.phase[?'Failed'].orValue(0) + views.apps.facets.phase[?'Error'].orValue(0)"
+blocks:
+  - when: let.degraded + let.failed > 0
+    callout:
+      tone: error
+      title: >-
+        ${[let.degraded > 0 ? plural(let.degraded, 'application') + ' degraded' : '',
+           let.failed > 0 ? plural(let.failed, 'sync', 'syncs') + ' failed' : ''].filter(s, s != '').join(', ')}
+      actions:
+        - {label: Show them, navigate: {to: page, page: overview, params: {only: "'trouble'"}}}

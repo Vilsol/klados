@@ -13,7 +13,6 @@ describe("resolved prefs of the viewed context", () => {
   beforeEach(() => {
     answers.clear();
     clusterStore.isReadOnly = false;
-    clusterStore.permissions = {};
   });
 
   it("drops a late answer for the context viewed before", async () => {

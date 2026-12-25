@@ -1,0 +1,26 @@
+page "Argo CD"
+  field "Applications": 7
+    button "Show all": navigate
+  field "Out of sync": 3, warn
+    button "Show those out of sync": navigate
+  field "Degraded": 1, error
+    button "Show the degraded": navigate
+  field "Progressing": 1, info
+    button "Show the progressing": navigate
+  field "Failed syncs": 2, error
+    button "Show those in trouble": navigate
+  tab "Applications": 7, open
+    table "Applications (7)": Name | Namespace | Project | Sync | Health | Last sync | Finished | Destination
+      rows: of argoproj.io.v1alpha1.applications
+      row: billing | argocd | team-shop | OutOfSync (warn) | Missing (warn) | Failed (error) | 2026-12-20T11:32:00Z | in-cluster
+      row: guestbook | argocd | default | Synced (ok) | Healthy (ok) | Succeeded (ok) | 2026-12-20T11:40:12Z | in-cluster
+      row: hollow | argocd | default | Unknown (warn) | Unknown | Error (error) | — | —
+      row: new | argocd | default | Unknown (warn) | Unknown | never | — | —
+      row: search | argocd | team-shop | OutOfSync (warn) | Progressing (info) | Running (info) | — | in-cluster
+      row: shop | argocd | team-shop | Synced (ok) | Degraded (error) | Succeeded (ok) | 2026-12-20T11:41:30Z | in-cluster
+      row: 0.team-a.shop-frontend.production.eu-central-1.with-a-name-that-goes-on-for-longer-than-any-column-is-wide | team-a | Team_A.1 | OutOfSync (warn) | Healthy (ok) | never | — | in-cluster
+      button "Sync": patch
+      button "Refresh": patch
+      button "Open": open
+    when empty: No applications
+  tab "Projects": 2

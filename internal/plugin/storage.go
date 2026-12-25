@@ -20,12 +20,20 @@ import (
 // PluginStorage is a thread-safe, debounced key-value store backed by a JSON file.
 // Each plugin gets its own isolated storage at $XDG_DATA_HOME/klados/plugins/{name}/storage.json.
 type PluginStorage struct {
+	mu   deadlock.RWMutex
+	data map[string]string
+	size int
 	// second: another klados owns the plugin (Owner). What that one stores is
 	// read (Reread), and nothing is changed.
-	second   bool
-	mu       deadlock.RWMutex
-	data     map[string]string
-	size     int
+	second bool
+	// unwritten are the keys that were changed since the last write.
+	unwritten map[string]bool
+	// owner says before each write whether the plugin is still this klados', and mark
+	// whether it was since the file was read. nil where nobody can tell.
+	owner *Owner
+	mark  string
+	// onLost is told once that another klados has the plugin now.
+	onLost   func()
 	path     string
 	dmu      deadlock.Mutex
 	debounce *time.Timer
@@ -43,13 +51,17 @@ type PluginStorage struct {
 func (s *PluginStorage) OnSet(fn func(key string)) { s.onSet = fn }
 
 func NewPluginStorage(pluginName string) (*PluginStorage, error) {
-	return StorageOf(pluginName, "")
+	return StorageOf(pluginName, "", nil, nil)
 }
 
 // StorageOf is the storage of the plugin that is installed in dir. Is that where
 // it is kept, the folder is not made: when it is gone, another klados has
 // uninstalled the plugin, and nothing of it is to come back.
-func StorageOf(pluginName, installed string) (*PluginStorage, error) {
+//
+// Each write asks owner first, as the lock file may have been removed or let go of
+// (statefile.Owner). When another klados has the plugin by then, the storage is a
+// second one from then on, and lost is called.
+func StorageOf(pluginName, installed string, owner *Owner, lost func()) (*PluginStorage, error) {
 	p := storagePath(pluginName)
 	dir := filepath.Dir(p)
 	if installed != dir {
@@ -58,11 +70,8 @@ func StorageOf(pluginName, installed string) (*PluginStorage, error) {
 		}
 	}
 
-	s := &PluginStorage{
-		data: make(map[string]string),
-		path: p,
-	}
-
+	s := &PluginStorage{path: p, owner: owner, onLost: lost, unwritten: map[string]bool{}}
+	s.mark, _ = owner.Check()
 	s.data, s.size = s.read()
 	_, err := os.Lstat(p)
 	s.saved.Store(err == nil)
@@ -97,12 +106,35 @@ func (s *PluginStorage) read() (data map[string]string, size int) {
 
 // Reread takes over what the klados that owns the plugin stored since.
 func (s *PluginStorage) Reread() {
-	if !s.second {
-		return
+	if s.isSecond() {
+		s.take(false)
 	}
+}
+
+func (s *PluginStorage) isSecond() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.second
+}
+
+// take reads what another klados stored, and with own has what this one did not
+// write yet stay over it.
+func (s *PluginStorage) take(own bool) {
 	data, size := s.read()
 	s.mu.Lock()
 	was := s.data
+	if own {
+		for k := range s.unwritten {
+			if v, had := data[k]; had {
+				size -= len(k) + len(v)
+				delete(data, k)
+			}
+			if v, has := was[k]; has {
+				size += len(k) + len(v)
+				data[k] = v
+			}
+		}
+	}
 	s.data, s.size = data, size
 	s.mu.Unlock()
 	if s.onSet == nil {
@@ -113,10 +145,35 @@ func (s *PluginStorage) Reread() {
 			s.onSet(k)
 		}
 	}
-	maps.DeleteFunc(was, func(k, _ string) bool { _, still := data[k]; return still })
 	for k := range was {
-		s.onSet(k)
+		if _, still := data[k]; !still {
+			s.onSet(k)
+		}
 	}
+}
+
+// ask makes sure that the file is this klados' to write. If it was not all the time,
+// it takes in what another one stored in between; if that one still has it, this is a
+// second klados from now on, and what it did not write yet is lost, as it would be
+// with the next write of the other one. The caller holds flushing.
+func (s *PluginStorage) ask() (ours bool) {
+	mark, err := s.owner.Check()
+	if err == nil && mark == s.mark {
+		return true
+	}
+	s.mark = mark
+	if !errors.Is(err, statefile.ErrOwned) {
+		s.take(true)
+		return true
+	}
+	s.mu.Lock()
+	s.second = true
+	s.mu.Unlock()
+	s.take(false)
+	if s.onLost != nil {
+		s.onLost()
+	}
+	return false
 }
 
 func (s *PluginStorage) Get(key string) (string, bool) {
@@ -133,10 +190,11 @@ const maxStorage = 16 << 20
 // Set fails when the storage is full and this does not make it smaller, or when
 // another klados owns the plugin.
 func (s *PluginStorage) Set(key, value string) error {
+	s.mu.Lock()
 	if s.second {
+		s.mu.Unlock()
 		return ErrNotOwner
 	}
-	s.mu.Lock()
 	was, had := s.data[key]
 	grows := len(value) - len(was)
 	if !had {
@@ -147,6 +205,7 @@ func (s *PluginStorage) Set(key, value string) error {
 		return fmt.Errorf("the plugin's storage is full: at most %d MiB", maxStorage>>20)
 	}
 	s.data[key] = value
+	s.unwritten[key] = true
 	s.size += grows
 	s.mu.Unlock()
 	s.changed(key)
@@ -154,13 +213,15 @@ func (s *PluginStorage) Set(key, value string) error {
 }
 
 func (s *PluginStorage) Delete(key string) error {
+	s.mu.Lock()
 	if s.second {
+		s.mu.Unlock()
 		return ErrNotOwner
 	}
-	s.mu.Lock()
 	if was, had := s.data[key]; had {
 		s.size -= len(key) + len(was)
 		delete(s.data, key)
+		s.unwritten[key] = true
 	}
 	s.mu.Unlock()
 	s.changed(key)
@@ -187,9 +248,6 @@ func (s *PluginStorage) List() []string {
 // Flush writes it out now, and no change waits to be written any more. When the
 // plugin's folder is gone, or what was saved in it, so is what it stored.
 func (s *PluginStorage) Flush() error {
-	if s.second {
-		return nil
-	}
 	s.dmu.Lock()
 	if s.debounce != nil {
 		s.debounce.Stop()
@@ -197,18 +255,30 @@ func (s *PluginStorage) Flush() error {
 	s.dmu.Unlock()
 	s.flushing.Lock()
 	defer s.flushing.Unlock()
-	s.mu.RLock()
-	data, err := json.MarshalIndent(s.data, "", "  ")
-	s.mu.RUnlock()
-	if err != nil {
-		return err
+	if s.isSecond() {
+		return nil
 	}
 	if _, gone := os.Lstat(s.path); s.saved.Load() && errors.Is(gone, fs.ErrNotExist) {
 		return nil
 	}
+	if !s.ask() {
+		return nil
+	}
+	s.mu.Lock()
+	data, err := json.MarshalIndent(s.data, "", "  ")
+	writing := s.unwritten
+	s.unwritten = map[string]bool{}
+	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
 	err = statefile.Write(s.path, data, 0o644)
 	if err == nil {
 		s.saved.Store(true)
+	} else {
+		s.mu.Lock()
+		maps.Copy(s.unwritten, writing)
+		s.mu.Unlock()
 	}
 	if !errors.Is(err, fs.ErrNotExist) {
 		return err

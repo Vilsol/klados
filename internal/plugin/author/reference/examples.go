@@ -234,6 +234,10 @@ var stands = []struct{ name, is string }{
 
 // evaluate gives the value of an expression for the widget, as JSON.
 func (e *examples) evaluate(expr string) (string, error) {
+	if strings.HasPrefix(expr, `"`) && strings.Contains(expr, "${") {
+		// It is prose with an expression in it.
+		return e.first("  - text: " + expr + "\n")
+	}
 	expr = strings.ReplaceAll(expr, "data['status']", "'{a: 1}'")
 	for _, s := range stands {
 		if regexp.MustCompile(`(^|[^\w.'])` + s.name + `[.,)]`).MatchString(expr) {
@@ -244,18 +248,28 @@ func (e *examples) evaluate(expr string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	panel, err := e.panel("detailTab", "blocks:\n  - fields:\n      items:\n        - {label: Value, value: {text: "+string(q)+", maxLines: 0}}\n")
+	return e.first("  - fields:\n      items:\n        - {label: Value, value: {text: " + string(q) + ", maxLines: 0}}\n")
+}
+
+// first is the text of the first block, or of its first value.
+func (e *examples) first(block string) (string, error) {
+	panel, err := e.panel("detailTab", "blocks:\n"+block)
 	if err != nil {
 		return "", err
 	}
 	defer panel.Close()
 	var m struct {
 		Blocks []struct {
+			Text  string
 			Items []struct{ Value struct{ Text string } }
 		}
 	}
 	if err := json.Unmarshal(panel.JSON, &m); err != nil {
 		return "", err
 	}
-	return "`" + strings.ReplaceAll(m.Blocks[0].Items[0].Value.Text, "|", "\\|") + "`", nil
+	text := m.Blocks[0].Text
+	if len(m.Blocks[0].Items) > 0 {
+		text = m.Blocks[0].Items[0].Value.Text
+	}
+	return "`" + strings.ReplaceAll(text, "|", "\\|") + "`", nil
 }

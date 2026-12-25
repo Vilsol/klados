@@ -1,0 +1,3 @@
+listBanner "Applications in trouble"
+  callout "1 application degraded, 2 syncs failed": error
+    button "Show them": navigate

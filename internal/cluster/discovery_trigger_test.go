@@ -34,10 +34,10 @@ type steppedDiscovery struct {
 	passes chan chan error
 }
 
-func (d steppedDiscovery) ServerPreferredResources() ([]*metav1.APIResourceList, error) {
+func (d steppedDiscovery) ServerGroupsAndResources() ([]*metav1.APIGroup, []*metav1.APIResourceList, error) {
 	end := make(chan error)
 	d.passes <- end
-	return nil, <-end
+	return nil, nil, <-end
 }
 
 func steppedManager() (*Manager, *Connection, steppedDiscovery, *eventLog) {
@@ -362,4 +362,36 @@ func TestDetectMetrics_LatestStartedWins(t *testing.T) {
 	close(releaseLatest)
 	<-latest
 	testza.AssertTrue(t, m.GetMetricsCapability("c").HasPrometheus)
+}
+
+// Who waits for the first run of a discovery does not wait for ever if that ends before
+// it asked anything: the user left the cluster while it did not answer yet.
+func TestResources_OfARunThatNeverAsked(t *testing.T) {
+	api, answer := syntheticAPI(), make(chan struct{})
+	f := connectThrough(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-answer
+		api.ServeHTTP(w, r)
+	}), "{}", nil)
+	running := func() int {
+		f.m.mu.RLock()
+		defer f.m.mu.RUnlock()
+		return len(f.m.discovering)
+	}
+	testza.AssertNoError(t, f.m.Activate(context.Background(), f.id))
+	eventually(t, "the run", func() bool { return running() == 1 })
+	kinds := make(chan int, 1)
+	go func() {
+		known, _ := f.m.Resources(f.id)
+		kinds <- len(known)
+	}()
+	time.Sleep(50 * time.Millisecond) // it waits for the run
+	f.m.Deactivate(f.id)
+	eventually(t, "the end of the run", func() bool { return running() == 0 })
+	close(answer)
+	select {
+	case n := <-kinds:
+		testza.AssertGreater(t, n, 5)
+	case <-time.After(10 * time.Second):
+		t.Fatal("it waits for a run that is over")
+	}
 }

@@ -1,0 +1,123 @@
+# The page, at /c/<cluster>/p/argocd/overview. A tile narrows the table by the
+# params of the address: "?health=Degraded", "?trouble=yes".
+schema: ui/1.1
+slot: page
+id: overview
+label: Argo CD
+icon: git-branch
+views:
+  apps:
+    gvr: argoproj.io.v1alpha1.applications
+    namespaces: "[]"
+    facets:
+      sync: "status.?sync.status.orValue('') == '' ? 'Unknown' : status.sync.status"
+      health: "status.?health.status.orValue('') == '' ? 'Unknown' : status.health.status"
+      phase: "status.?operationState.phase.orValue('')"
+  shown:
+    gvr: argoproj.io.v1alpha1.applications
+    namespaces: "[]"
+    filter: >-
+      (status.?sync.status.orValue('') == '' ? 'Unknown' : status.sync.status) in args.sync
+      && (status.?health.status.orValue('') == '' ? 'Unknown' : status.health.status) in args.health
+      && (status.?health.status.orValue('') == 'Degraded' || status.?operationState.phase.orValue('') in ['Failed', 'Error'] ? 'yes' : 'no') in args.trouble
+    args:
+      sync: "has(params.sync) ? [params.sync] : ['Synced', 'OutOfSync', 'Unknown']"
+      health: "has(params.health) ? [params.health] : ['Healthy', 'Progressing', 'Degraded', 'Suspended', 'Missing', 'Unknown']"
+      trouble: "has(params.trouble) ? [params.trouble] : ['yes', 'no']"
+  projects:
+    gvr: argoproj.io.v1alpha1.appprojects
+    namespaces: "[]"
+let:
+  outOfSync: "views.apps.facets.sync[?'OutOfSync'].orValue(0)"
+  degraded: "views.apps.facets.health[?'Degraded'].orValue(0)"
+  progressing: "views.apps.facets.health[?'Progressing'].orValue(0)"
+  failed: "views.apps.facets.phase[?'Failed'].orValue(0) + views.apps.facets.phase[?'Error'].orValue(0)"
+  narrowed: "has(params.sync) || has(params.health) || has(params.trouble)"
+blocks:
+  - when: "views.apps.state == 'unsupported'"
+    emptyState:
+      icon: git-branch
+      title: Argo CD is not on this cluster
+      body: It has no Applications (argoproj.io/v1alpha1).
+  - when: "views.apps.state != 'unsupported'"
+    group:
+      blocks:
+        - stats:
+            items:
+              - label: Applications
+                value: {number: views.apps.count}
+                onClick: {label: Show all, navigate: {to: page, page: overview}}
+              - label: Out of sync
+                value: {number: let.outOfSync}
+                tone: "let.outOfSync > 0 ? 'warn' : 'neutral'"
+                onClick: {label: Show those out of sync, navigate: {to: page, page: overview, params: {sync: "'OutOfSync'"}}}
+              - label: Degraded
+                value: {number: let.degraded}
+                tone: "let.degraded > 0 ? 'error' : 'neutral'"
+                onClick: {label: Show the degraded, navigate: {to: page, page: overview, params: {health: "'Degraded'"}}}
+              - label: Progressing
+                value: {number: let.progressing}
+                tone: "let.progressing > 0 ? 'info' : 'neutral'"
+                onClick: {label: Show the progressing, navigate: {to: page, page: overview, params: {health: "'Progressing'"}}}
+              - label: Failed syncs
+                value: {number: let.failed}
+                tone: "let.failed > 0 ? 'error' : 'neutral'"
+                onClick: {label: Show those in trouble, navigate: {to: page, page: overview, params: {trouble: "'yes'"}}}
+        - tabs:
+            - id: applications
+              label: Applications
+              badge: {number: views.apps.count}
+              blocks:
+                - when: let.narrowed
+                  actions:
+                    - {label: Show all applications, icon: x, navigate: {to: page, page: overview}}
+                - table:
+                    view: shown
+                    title: "Applications (${total})"
+                    empty: "${let.narrowed ? 'No application is like that' : 'No applications'}"
+                    columns:
+                      - {label: Name, value: {text: metadata.name}}
+                      - {label: Namespace, value: {text: metadata.namespace}, hidden: true}
+                      - {label: Project, value: {text: "spec.?project.orValue('') == '' ? 'default' : spec.project"}}
+                      - {label: Sync, value: {badge: "status.?sync.status.orValue('') == '' ? 'Unknown' : status.sync.status"}}
+                      - label: Health
+                        value:
+                          badge: "status.?health.status.orValue('') == '' ? 'Unknown' : status.health.status"
+                          tone: "{'Healthy': 'ok', 'Progressing': 'info', 'Degraded': 'error', 'Missing': 'warn'}[?status.?health.status.orValue('')].orValue('neutral')"
+                          tooltip: "status.?health.message.orValue('')"
+                      - label: Last sync
+                        value:
+                          badge: "status.?operationState.phase.orValue('')"
+                          tone: "status.?operationState.phase.orValue('') == 'Running' ? 'info' : toneOf(status.?operationState.phase.orValue(''))"
+                          tooltip: "status.?operationState.message.orValue('')"
+                          empty: never
+                      - {label: Finished, width: s, value: {time: "status.?operationState.finishedAt.orValue('')"}}
+                      - {label: Destination, width: s, value: {text: "spec.?destination.server.orValue('') == 'https://kubernetes.default.svc' ? 'in-cluster' : spec.?destination.name.orValue(spec.?destination.server.orValue(''))"}}
+                    rowActions:
+                      - label: Sync
+                        icon: refresh-cw
+                        patch:
+                          body: >-
+                            {'operation': {'initiatedBy': {'username': 'klados'},
+                             'sync': {'syncStrategy': {'hook': {}}, 'syncOptions': row.spec.?syncPolicy.syncOptions.orValue([])}}}
+                        disabledWhen: "has(row.operation) || row.?status.operationState.phase.orValue('') in ['Running', 'Terminating']"
+                        disabledReason: An operation is running
+                        confirm: {title: "Sync ${row.metadata.name}?", confirmLabel: Sync}
+                        onSuccess: {toast: "Asked Argo CD to sync ${row.metadata.name}"}
+                      - label: Refresh
+                        icon: rotate-ccw
+                        patch: {body: "{'metadata': {'annotations': {'argocd.argoproj.io/refresh': 'normal'}}}"}
+                        onSuccess: {toast: "Asked Argo CD to compare ${row.metadata.name} with its source again"}
+            - id: projects
+              label: Projects
+              badge: {number: views.projects.count}
+              blocks:
+                - table:
+                    view: projects
+                    title: "Projects (${total})"
+                    empty: No projects
+                    columns:
+                      - {label: Name, value: {text: metadata.name}}
+                      - {label: Description, value: {text: "spec.?description.orValue('')"}}
+                      - {label: Repositories, value: {number: "size(spec.?sourceRepos.orValue([]))"}}
+                      - {label: Destinations, value: {number: "size(spec.?destinations.orValue([]))"}}

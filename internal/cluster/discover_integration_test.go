@@ -23,7 +23,7 @@ type stubDiscovery struct {
 }
 
 func (s *stubDiscovery) ServerPreferredResources() ([]*metav1.APIResourceList, error) {
-	return s.resources, nil
+	return nil, nil
 }
 
 func (s *stubDiscovery) ServerPreferredNamespacedResources() ([]*metav1.APIResourceList, error) {
@@ -43,7 +43,16 @@ func (s *stubDiscovery) ServerGroups() (*metav1.APIGroupList, error) {
 	return &metav1.APIGroupList{}, nil
 }
 func (s *stubDiscovery) ServerGroupsAndResources() ([]*metav1.APIGroup, []*metav1.APIResourceList, error) {
-	return nil, s.resources, nil
+	return groupsOf(s.resources), s.resources, nil
+}
+
+// groupsOf are the groups of lists that have one version each.
+func groupsOf(lists []*metav1.APIResourceList) (out []*metav1.APIGroup) {
+	for _, l := range lists {
+		v := metav1.GroupVersionForDiscovery{GroupVersion: l.GroupVersion}
+		out = append(out, &metav1.APIGroup{Versions: []metav1.GroupVersionForDiscovery{v}, PreferredVersion: v})
+	}
+	return out
 }
 func (s *stubDiscovery) ServerVersion() (*version.Info, error)        { return &version.Info{}, nil }
 func (s *stubDiscovery) OpenAPISchema() (*openapi_v2.Document, error) { return nil, nil }

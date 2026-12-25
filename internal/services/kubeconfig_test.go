@@ -475,3 +475,49 @@ func TestRemoveKubeconfigPath_NotRehomedLater(t *testing.T) {
 	testza.AssertNoError(t, err)
 	testza.AssertNotEqual(t, removed, string(contextID(t, svc, "prod")))
 }
+
+// config.json cannot be saved: nothing is imported, listed or forgotten, and no file
+// with credentials is left that nothing names.
+func TestKubeconfigs_WhatCannotBeSavedIsNotSo(t *testing.T) {
+	svc, cfg, importDir := setupImports(t)
+	kubeconfig := func(server, token string) string {
+		return importableKubeconfigFor("prod", "default", "https://"+server+".invalid:6443", "admin", token)
+	}
+	_, err := svc.ImportKubeconfigContent(kubeconfig("a", "token-a"))
+	testza.AssertNoError(t, err)
+	state := func() (out []string) {
+		cfg.Read(func(c *config.Config) { out = slices.Clone(c.KubeconfigPaths) })
+		entries, err := os.ReadDir(importDir)
+		testza.AssertNoError(t, err)
+		for _, e := range entries {
+			out = append(out, e.Name())
+		}
+		for _, kc := range svc.ListContexts() {
+			out = append(out, string(kc.ID))
+		}
+		return out
+	}
+	was := state()
+	var listed string
+	cfg.Read(func(c *config.Config) { listed = c.KubeconfigPaths[len(c.KubeconfigPaths)-1] })
+	own := writeFile(t, t.TempDir(), "own.yaml", kubeconfig("c", "token-c"))
+
+	folder := filepath.Join(xdg.ConfigHome, "klados")
+	testza.AssertNoError(t, os.Chmod(folder, 0o500))
+	defer func() { _ = os.Chmod(folder, 0o700) }()
+	testza.AssertNotNil(t, cfg.Save(), "the test needs a folder that nobody writes")
+	_, err = svc.ImportKubeconfigContent(kubeconfig("b", "token-b"))
+	testza.AssertNotNil(t, err)
+	testza.AssertEqual(t, was, state(), "after an import")
+	_, err = svc.AddKubeconfigPath(own)
+	testza.AssertNotNil(t, err)
+	testza.AssertEqual(t, was, state(), "after a file")
+	_, err = svc.RemoveKubeconfigPath(listed)
+	testza.AssertNotNil(t, err)
+	testza.AssertEqual(t, was, state(), "after a removal")
+
+	testza.AssertNoError(t, os.Chmod(folder, 0o700))
+	_, err = svc.ImportKubeconfigContent(kubeconfig("b", "token-b"))
+	testza.AssertNoError(t, err)
+	testza.AssertLen(t, state(), len(was)+3, "a file, its place in the list, and its context")
+}

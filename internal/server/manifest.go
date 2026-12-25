@@ -284,6 +284,10 @@ func (b draftBackend) WatchKinds(ctx context.Context, id cluster.ContextID, fn f
 	}, func() { fn(backend.KindsOf(info.Resources(string(id)))) })
 }
 
+func (b draftBackend) Server(id cluster.ContextID) string {
+	return b.s.deps.App.ClusterManager().ServerURL(string(id))
+}
+
 func (b draftBackend) WatchNamespaces(ctx context.Context, id cluster.ContextID, fn func(backend.Namespaces)) {
 	view, release, err := b.s.deps.Realtime.Views.Acquire(b.s.ctx, realtime.Query{Scope: realtime.Scope{Context: string(id), GVR: "core.v1.namespaces"}})
 	if err != nil {

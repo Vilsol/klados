@@ -1,0 +1,28 @@
+detailTab "Argo CD"
+  field "Sync": Synced (ok)
+  field "Health": Healthy (ok)
+  field "Project": default
+  field "Cluster": in-cluster
+  field "Namespace": guestbook
+  field "Syncs by itself": Yes, prunes, undoes changes made here
+  field "Compared": 2026-12-20T11:58:12Z
+  button "Sync with options": dialog
+  button "Refresh past the cache": patch
+  section "Last sync": collapsed
+    field "State": Succeeded (ok)
+    field "Started": 2026-12-20T11:40:00Z
+    field "Took": 12s
+    field "By": Argo CD itself
+    text: successfully synced (all tasks run)
+    table "What it did (4)": Kind | Name | Result | Phase | Message
+      row: Job | migrate-7f3 | Succeeded (ok) | PreSync | job.batch/migrate-7f3 created
+      row: ConfigMap | guestbook-config | Synced (ok) | Sync | configmap/guestbook-config configured
+      row: Deployment | guestbook-ui | Synced (ok) | Sync | deployment.apps/guestbook-ui configured
+      row: ConfigMap | guestbook-config-old | Pruned (ok) | Sync | pruned
+  tab "Resources": 8
+  tab "History": 3, open
+    entry "4f2a9c1": 2026-12-20T11:40:12Z, #43, by Argo CD itself
+    entry "9b01c77": 2026-12-19T09:12:09Z, #42, by Argo CD itself
+    entry "v1.7.0": 2026-11-02T09:00:20Z, #41, by ada
+  tab "Sources": 1
+  tab "Events"

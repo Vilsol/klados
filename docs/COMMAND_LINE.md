@@ -38,7 +38,7 @@ A server build (`-tags headless`, the Docker image) has no desktop app.
 | `install` | Installs a plugin from a file, a folder or a registry (`oci://…`), after it asked what the plugin may do | `--allow`, `--username`, `--password`, `--token`, `--insecure` |
 | `init` | Writes a new plugin | `--name`, `--display-name`, `--ui`, `--wasm`, `--sdk` |
 | `check` | Says what is wrong with a plugin | `--watch`, `--strict`, `--json` |
-| `preview` | Shows its templates without a cluster | `--serve`, `--template`, `--for`, `--object`, `--data`, `--settings`, `--read-only`, `--state`, `--no-wasm`, `--logs`, `--json` |
+| `preview` | Shows its templates without a cluster | `--serve`, `--template`, `--for`, `--tab`, `--dialog`, `--object`, `--data`, `--settings`, `--read-only`, `--state`, `--no-wasm`, `--logs`, `--json` |
 | `test` | Runs its test cases | `--run`, `--update`, `--logs`, `--json` |
 | `pack` | Packs a folder into a file | `--no-compress` |
 | `push` | Puts that file into a registry | `--username`, `--password`, `--token`, `--insecure` |

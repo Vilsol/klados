@@ -18,12 +18,14 @@
         {@render trigger(props)}
       {/snippet}
     </Tooltip.Trigger>
-    <Tooltip.Portal>
-      <Tooltip.Content
-        class="bg-surface border border-border text-fg text-xs px-2 py-1 rounded shadow-lg z-50"
-      >
-        {content}
-      </Tooltip.Content>
-    </Tooltip.Portal>
+    {#if content}
+      <Tooltip.Portal>
+        <Tooltip.Content
+          class="bg-surface border border-border text-fg text-xs px-2 py-1 rounded shadow-lg z-50"
+        >
+          {content}
+        </Tooltip.Content>
+      </Tooltip.Portal>
+    {/if}
   </Tooltip.Root>
 </Tooltip.Provider>

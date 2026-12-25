@@ -1,0 +1,13 @@
+# Takes the place of the columns that the CRD names ("Sync Status", "Health Status"),
+# which the templates have with a tone, a tooltip and an order.
+group: argoproj.io
+version: v1alpha1
+resource: applications
+kind: Application
+columns:
+  - {name: Age, expr: metadata.creationTimestamp, renderType: age}
+overviewFields:
+  - {label: Age, expr: metadata.creationTimestamp, renderType: age}
+detailPanels: [overview, yaml, events, metadata, related, drift]
+actions:
+  - {name: delete, label: Delete}

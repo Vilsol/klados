@@ -70,15 +70,15 @@ func TestRealtimeInfoNamespaced(t *testing.T) {
 	testza.AssertFalse(t, known)
 }
 
-// preferredDiscovery answers ServerPreferredResources with lists and err.
+// preferredDiscovery answers ServerGroupsAndResources with lists and err.
 type preferredDiscovery struct {
 	*discoveryfake.FakeDiscovery
 	lists []*metav1.APIResourceList
 	err   error
 }
 
-func (d *preferredDiscovery) ServerPreferredResources() ([]*metav1.APIResourceList, error) {
-	return d.lists, d.err
+func (d *preferredDiscovery) ServerGroupsAndResources() ([]*metav1.APIGroup, []*metav1.APIResourceList, error) {
+	return groupsOf(d.lists), d.lists, d.err
 }
 
 // A kind discovery does not list is "not served" only once a discovery round

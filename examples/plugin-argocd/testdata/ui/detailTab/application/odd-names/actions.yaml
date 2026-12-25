@@ -1,0 +1,30 @@
+- effect:
+    dialog: sync
+    hasInput: true
+    input:
+      trouble: false
+  key: 4:sync-with-options
+  kind: dialog
+  label: Sync with options
+- effect:
+    hasInput: true
+    input:
+      trouble: false
+    patch:
+      body:
+        metadata:
+          annotations:
+            argocd.argoproj.io/refresh: hard
+      type: merge
+  key: 4:refresh-past-the-cache
+  kind: patch
+  label: Refresh past the cache
+  mutates: true
+  onSuccess:
+    toast: Asked Argo CD to render 0.team-a.shop-frontend.production.eu-central-1.with-a-name-that-goes-on-for-longer-than-any-column-is-wide
+      anew
+  target:
+    gvr: argoproj.io.v1alpha1.applications
+    kind: Application
+    name: 0.team-a.shop-frontend.production.eu-central-1.with-a-name-that-goes-on-for-longer-than-any-column-is-wide
+    namespace: team-a

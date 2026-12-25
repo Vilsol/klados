@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"time"
 
 	"connectrpc.com/connect/v2"
 
@@ -77,6 +78,19 @@ func (h *AppHandler) GetClusterHealth(ctx context.Context, req *kladosv1.Context
 		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
 	}
 	return jsonResponse(health)
+}
+
+// refusalPatience is how long an answer is waited for: a button is on until then.
+const refusalPatience = 3 * time.Second
+
+func (h *AppHandler) GetRefusals(ctx context.Context, req *kladosv1.GetRefusalsRequest) (*kladosv1.GetRefusalsResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, refusalPatience)
+	defer cancel()
+	objects := make([]services.ObjectName, len(req.GetObjects()))
+	for i, o := range req.GetObjects() {
+		objects[i] = services.ObjectName{Namespace: o.GetNamespace(), Name: o.GetName()}
+	}
+	return &kladosv1.GetRefusalsResponse{Refusals: h.svc.Refusals(ctx, req.GetContext(), req.GetGvr(), objects, req.GetActions())}, nil
 }
 
 func (h *AppHandler) GetCapabilities(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.GetCapabilitiesResponse, error) {

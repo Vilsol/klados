@@ -182,6 +182,9 @@ func (ev *ev) runForm(inputs, steps []*pnode, id, submit string, s *bind) *formR
 	if ev.in.Input != nil && (!known || ev.wants(submit)) {
 		values = ev.in.Input
 	}
+	if ev.untouched {
+		values = nil
+	}
 	c := *s
 	c.input, c.has = maps.Clone(s.input), s.has|hasInput
 	if c.input == nil {
@@ -331,7 +334,7 @@ func (ev *ev) bindLive(forms []*pnode, let *pnode, s *bind) *bind {
 			id := n.litString("id")
 			c.keep(n)
 			c.input[id] = zeroValue(n)
-			if v, ok := typedValue(n, ev.in.Forms[f.litString("id")].Values[id]); ok {
+			if v, ok := typedValue(n, ev.in.Forms[f.litString("id")].Values[id]); ok && !ev.untouched {
 				c.input[id] = v
 			}
 		}
@@ -352,6 +355,35 @@ func (ev *ev) bindLive(forms []*pnode, let *pnode, s *bind) *bind {
 		return ev.lets(let, &c)
 	}
 	return &out
+}
+
+// bindDialog is bindLive for a dialog. The template's let may read the live forms of
+// the panel, too: it finds them as they are at first, and nothing else sees them.
+func (ev *ev) bindDialog(dialog string, let *pnode, s *bind) *bind {
+	panel, own := ev.p.live[""], ev.p.live[dialog]
+	if len(panel) == 0 {
+		return ev.bindLive(own, let, s)
+	}
+	ev.untouched = true
+	s = ev.bindLive(panel, let, s)
+	ev.untouched, ev.live = false, nil
+	if len(own) > 0 {
+		s = ev.bindLive(own, let, s)
+	}
+	s.input = maps.Clone(s.input)
+	for _, n := range inputsOfForms(panel) {
+		if id := n.litString("id"); !slices.ContainsFunc(inputsOfForms(own), func(n *pnode) bool { return n.litString("id") == id }) {
+			delete(s.input, id)
+		}
+	}
+	return s
+}
+
+func inputsOfForms(forms []*pnode) (out []*pnode) {
+	for _, f := range forms {
+		out = append(out, f.list("inputs")...)
+	}
+	return out
 }
 
 // form resolves a form (4.8.1): its inputs with their current values and what

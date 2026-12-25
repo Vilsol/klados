@@ -7,6 +7,7 @@ package transport
 
 import (
 	"compress/gzip"
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -46,15 +47,35 @@ func Mount(mux *http.ServeMux, server *connect.Server, allowedOrigins []string) 
 	} else {
 		accept.OriginPatterns = slices.Clone(allowedOrigins)
 	}
-	handler := connectwebsocket.NewHandler(server,
+	handler := connectwebsocket.NewHandler(watched(server),
 		connectwebsocket.WithReadMaxBytes(realtime.MaxClientMessageBytes),
 		connectwebsocket.WithCompressors(boundedGzip{limit: realtime.MaxClientMessageBytes}),
 		connectwebsocket.WithAcceptOptions(accept),
 	)
 	limit := int64(realtime.MaxClientMessageBytes + frameGuardSlack)
 	mux.Handle("GET "+Path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		handler.ServeHTTP(&guardedWriter{ResponseWriter: w, limit: limit}, r)
+		socket := &guardedWriter{ResponseWriter: w, limit: limit}
+		handler.ServeHTTP(socket, r.WithContext(context.WithValue(r.Context(), socketKey{}, socket)))
 	}))
+}
+
+type socketKey struct{}
+
+// watched is server, whose RPCs say to the socket they are on when they begin
+// and end. The library tells nobody: it does not even send the end of an RPC
+// that the client reset or whose time was up.
+func watched(server *connect.Server) *connect.Server {
+	w := connect.NewServer()
+	w.SetUnknownHandler(func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+		socket := ctx.Value(socketKey{}).(*guardedWriter)
+		if !socket.begin() {
+			return connect.Errorf(connect.CodeFailedPrecondition, "a websocket carries one RPC")
+		}
+		defer socket.idle()
+		info, _ := connect.CallInfoForServerContext(ctx)
+		return server.Call(ctx, spec.Procedure, info, stream)
+	})
+	return w
 }
 
 // WithoutRealtime wraps mux for connecthttp.Mount so the RealtimeService is

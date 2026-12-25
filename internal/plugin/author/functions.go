@@ -13,7 +13,6 @@ import (
 	jsonpatch "gopkg.in/evanphx/json-patch.v4"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	utiljson "k8s.io/apimachinery/pkg/util/json"
-	k8syaml "sigs.k8s.io/yaml"
 
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/plugin/types"
@@ -387,7 +386,7 @@ func (p *Plugin) Call(ctx context.Context, c Call) (any, error) {
 		return nil, err
 	}
 	var in CallInputs
-	if err := k8syaml.UnmarshalStrict(src, &in); err != nil {
+	if err := strictly(src, &in); err != nil {
 		return nil, fmt.Errorf("%s: %w", path.Join(c.Dir, inputsFile), err)
 	}
 	if _, err := fs.Stat(p.files, path.Join(c.Dir, objectFile)); err == nil && in.Object == "" {

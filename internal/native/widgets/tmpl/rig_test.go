@@ -134,7 +134,7 @@ func (r *rig) tools() Tools {
 			return stub(ctx, id, locked)
 		},
 		Shell: func(ctx context.Context, w *gui.Window, id string, of realtime.ObjectRef, d *model.BlockTerminal) Tool {
-			tab := podshell.New(ctx, w, pods{c: r.cluster}, podshell.Options{ID: "shells", Refused: func() string { return "" }, Changed: w.InvalidateLayout}).Tab(ctx, of)
+			tab := podshell.New(ctx, w, pods{c: r.cluster}, podshell.Options{ID: "shells", Refused: func(realtime.ObjectRef) string { return "" }, Changed: w.InvalidateLayout}).Tab(ctx, of)
 			tab.ID, tab.Fits = id, true
 			if len(d.Command) > 0 {
 				tab.Model.Command = d.Command[0]

@@ -233,7 +233,7 @@ What klados has (`[x]`) and what is planned (`[ ]`), for the web UI: the desktop
 - [ ] `Plugin` Prometheus: ServiceMonitor, PodMonitor, PrometheusRule
 - [x] `Plugin` Cert-Manager: Certificate, Issuer, ClusterIssuer (`examples/plugin-cert-manager`)
 - [ ] `Plugin` Istio: VirtualService, DestinationRule, Gateway
-- [ ] `Plugin` ArgoCD: Application, AppProject
+- [x] `Plugin` ArgoCD: Application, AppProject (`examples/plugin-argocd`)
 - [ ] `Plugin` Flux: Kustomization, HelmRelease, GitRepository
 - [ ] `Plugin` Knative: Service, Revision, Route
 - [ ] `Plugin` Crossplane: Composite resources

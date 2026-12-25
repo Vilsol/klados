@@ -2,6 +2,7 @@ package services
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -53,8 +54,9 @@ type DrainPodLeft struct {
 
 // DrainResult is how a drain ended, for the user.
 type DrainResult struct {
-	Outcome  DrainOutcome
-	Message  string
+	Outcome DrainOutcome
+	Message string
+	// PodsLeft of a drain that runs are those whose eviction was refused so far.
 	PodsLeft []DrainPodLeft
 }
 
@@ -85,8 +87,9 @@ type DrainPlan struct {
 	// Evict are the pods that would have to leave, with EmptyDir among them:
 	// those whose emptyDir data would be deleted.
 	Evict, EmptyDir []DrainPod
-	// Refuses is why it would stop before it evicts any.
+	// Refuses is why it would stop before it evicts any, Refused for which pods.
 	Refuses string
+	Refused []DrainPodLeft
 }
 
 // DrainPod names a pod.
@@ -134,6 +137,8 @@ type DrainSession struct {
 	log         []string
 	logBytes    int
 	dropped     int
+	// guard knows the evictions, nil until the drain begins.
+	guard *drainGuard
 	// result is nil while the drain runs.
 	result *DrainResult
 }
@@ -304,6 +309,8 @@ func (s *DrainService) Report(contextName, nodeName string) (DrainReport, bool) 
 	r := DrainReport{Active: sess.result == nil, DrainOptions: sess.opts, Pods: sess.pods, Gone: sess.gone, Log: slices.Clone(sess.log), Dropped: sess.dropped}
 	if sess.result != nil {
 		r.DrainResult = *sess.result
+	} else if sess.guard != nil {
+		r.PodsLeft = sess.guard.held()
 	}
 	return r, true
 }
@@ -334,6 +341,9 @@ func (s *DrainService) drain(ctx context.Context, sess *DrainSession) DrainResul
 		}
 		return s.appService.readOnlyError(contextName, "draining")
 	}, cancel: sess.cancel, log: log, accepted: map[string]bool{}, refused: map[string]string{}, sent: map[string]bool{}}
+	s.mu.Lock()
+	sess.guard = guard
+	s.mu.Unlock()
 	go guard.poll(ctx, conn.Usable, s.timeout)
 
 	// One list of the node's pods, bounded as a whole: the result must come
@@ -456,6 +466,7 @@ func (s *DrainService) Plan(ctx context.Context, contextName, nodeName string) (
 	plan := DrainPlan{}
 	if len(errs) > 0 {
 		plan.Refuses = sentence(utilerrors.NewAggregate(errs).Error())
+		plan.Refused = refusedPods(errs)
 	}
 	for _, p := range list.Pods() {
 		at := DrainPod{p.Namespace, p.Name}
@@ -464,6 +475,32 @@ func (s *DrainService) Plan(ctx context.Context, contextName, nodeName string) (
 		}
 	}
 	return plan, nil
+}
+
+// refusedPods has a line for each pod of what kubectl says of all that have one reason:
+// "cannot delete <reason>: ns/a, ns/b".
+func refusedPods(errs []error) (out []DrainPodLeft) {
+	for _, err := range errs {
+		text := err.Error()
+		at := strings.LastIndex(text, ": ") // no name of a pod has one
+		if at < 0 {
+			continue
+		}
+		why := sentence(text[:at])
+		if strings.Contains(why, "no controller") {
+			why = "It has no controller: nothing would start it again on another node."
+		}
+		for pod := range strings.SplitSeq(text[at+2:], ", ") {
+			ns, name, _ := strings.Cut(pod, "/")
+			out = append(out, DrainPodLeft{ns, name, why})
+		}
+	}
+	slices.SortFunc(out, byPod)
+	return out
+}
+
+func byPod(a, b DrainPodLeft) int {
+	return cmp.Or(cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.Name, b.Name))
 }
 
 func succeeded(pods int) DrainResult {
@@ -576,6 +613,20 @@ func (g *drainGuard) refuse(pod, why string) {
 	g.refused[pod] = why
 }
 
+// held are the pods whose last eviction was refused, and why.
+func (g *drainGuard) held() (out []DrainPodLeft) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for key, why := range g.refused {
+		if why != "" {
+			ns, name, _ := strings.Cut(key, "/")
+			out = append(out, DrainPodLeft{ns, name, "Not evicted: " + why})
+		}
+	}
+	slices.SortFunc(out, byPod)
+	return out
+}
+
 // result says how the drain ended and which pods are left. pods are those it
 // had to evict, nil when it ended before sending an eviction.
 func (g *drainGuard) result(outcome DrainOutcome, cause error, cordon string, pods []corev1.Pod, listNode func() ([]corev1.Pod, error)) DrainResult {
@@ -653,11 +704,26 @@ func (g *drainGuard) evict(ctx context.Context, client kubernetes.Interface, ns,
 	uid := g.uids[key]
 	g.mu.Unlock()
 	told := ""
+	// noLonger is for a pod of which the log says that it waits.
+	noLonger := func(now string) {
+		if told != "" {
+			g.log(key + " is " + now + " now.")
+		}
+	}
+	accepted := func() error {
+		g.accept(key)
+		noLonger("evicted")
+		return nil
+	}
+	gone := func() error {
+		g.refuse(key, "")
+		noLonger("gone")
+		return apierrors.NewNotFound(corev1.Resource("pods"), name)
+	}
 	for {
 		err := send(whenSent(ctx, func() { g.maybe(key, true) }), &metav1.Preconditions{UID: &uid})
 		if err == nil {
-			g.accept(key)
-			return nil
+			return accepted()
 		}
 		if answered(err) {
 			g.maybe(key, false)
@@ -666,18 +732,21 @@ func (g *drainGuard) evict(ctx context.Context, client kubernetes.Interface, ns,
 		if lost || apierrors.IsConflict(err) {
 			switch p, getErr := readPod(ctx, client, ns, name); {
 			case apierrors.IsNotFound(getErr), getErr == nil && p.UID != uid:
-				return apierrors.NewNotFound(corev1.Resource("pods"), name)
+				return gone()
 			case getErr == nil && p.DeletionTimestamp != nil:
-				g.accept(key)
-				return nil
+				return accepted()
 			}
 		}
 		if ctx.Err() != nil {
 			return err
 		}
+		if apierrors.IsNotFound(err) {
+			return gone()
+		}
 		why := refusalText(err)
 		g.refuse(key, why)
 		if !apierrors.IsTooManyRequests(err) && !lost {
+			g.log(key + " is not evicted: " + why)
 			return err
 		}
 		if why != told {

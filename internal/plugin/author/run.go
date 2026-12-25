@@ -31,6 +31,16 @@ type Outcome struct {
 	Failed []ui.Diagnostic `json:"failed,omitempty"`
 }
 
+// Causes are the failures but for those of expressions that only read what had
+// failed before them.
+func Causes(failed []ui.Diagnostic) []ui.Diagnostic {
+	return slices.DeleteFunc(slices.Clone(failed), func(d ui.Diagnostic) bool {
+		return d.Kind == "input" && slices.ContainsFunc(failed, func(o ui.Diagnostic) bool {
+			return o.Kind != "input" && strings.Contains(d.Message, fmt.Sprintf("%s:%d:%d: ", o.File, o.Line, o.Column))
+		})
+	})
+}
+
 // The files that say what is expected of a case. One that is not there is not
 // compared; a case has at least one.
 const (
@@ -148,7 +158,7 @@ func (p *Panel) rowTexts(ctx context.Context, view node, columns []node) []strin
 		ids = append(ids, str(obj(cell, "parts"), str(cell, "main")), str(obj(cell, "parts"), "tone"))
 	}
 	asked := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return id == "" })
-	rows, err := p.world.rows(ctx, namespaced(obj(view, "query")), asked)
+	rows, err := p.world.rows(ctx, asWritten(obj(view, "query")), asked)
 	if err != nil {
 		return []string{"(error: " + err.Error() + ")"}
 	}

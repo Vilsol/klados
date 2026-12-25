@@ -1,0 +1,17 @@
+detailTab "Argo CD"
+  field "Sync": Unknown (warn)
+  field "Health": Unknown
+  field "Project": default
+  field "Cluster": —
+  field "Namespace": —
+  field "Syncs by itself": No
+  field "Compared": never
+  button "Sync with options": dialog
+  button "Refresh past the cache": patch
+  tab "Resources": 0, open
+    form "filter"
+      input "Only what is out of sync or not healthy": toggle
+    empty: Argo CD has not said yet what it manages
+  tab "History": 0
+  tab "Sources": 0
+  tab "Events"

@@ -54,6 +54,7 @@ func (s *Shell) followForwards(id cluster.ContextID) {
 	}
 	ctx, end := context.WithCancel(s.ctx)
 	s.forwards[id], s.unfollow[id] = nil, end
+	s.b.WatchRights(ctx, id, s.opt.Changed)
 	s.b.WatchForwards(ctx, id, func(now []backend.Forward) {
 		before := map[string]backend.Forward{}
 		for _, f := range s.forwards[id] {
@@ -88,6 +89,10 @@ func (s *Shell) toldForward(f, before backend.Forward) {
 		return
 	case portforward.StatusFailed, portforward.StatusTargetGone:
 		if before.Status != f.Status && s.opt.ForwardEnded != nil {
+			s.opt.ForwardEnded(f)
+		}
+	case portforward.StatusStopped: // by the user, unless it says why
+		if f.Error != "" && f.Error != before.Error && before.ID != "" && s.opt.ForwardEnded != nil {
 			s.opt.ForwardEnded(f)
 		}
 	default:

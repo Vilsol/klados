@@ -32,6 +32,7 @@ type draftItem struct {
 type applier struct {
 	*testing.T
 	svc  *boot.Services
+	m    *uitest.Machine
 	c    *uitest.Cluster
 	port int
 
@@ -51,7 +52,8 @@ type applier struct {
 }
 
 func newApplier(t *testing.T) *applier {
-	m := uitest.New(t, map[string]synthetic.Config{"prod": {Namespaces: 1}})
+	m := uitest.New(t, map[string]synthetic.Config{"prod": {Namespaces: 1}, "other": {Namespaces: 1}})
+	m.WriteKubeconfig(t, "prod")
 	m.AllowWrites = true
 	svc := m.Boot(t)
 	t.Cleanup(svc.Close)
@@ -59,7 +61,7 @@ func newApplier(t *testing.T) *applier {
 	srv := server.New(svc.App.Ctx(), svc.Hub, svc.Deps, server.Options{})
 	testza.AssertNoError(t, srv.Start(t.Context()))
 	t.Cleanup(func() { _ = srv.Stop() })
-	a := &applier{T: t, svc: svc, c: m.Clusters["prod"], port: srv.Port()}
+	a := &applier{T: t, svc: svc, m: m, c: m.Clusters["prod"], port: srv.Port()}
 	testza.AssertNoError(t, svc.Cluster.Connect(string(a.c.ID)))
 	testza.AssertNoError(t, svc.Cluster.Activate(string(a.c.ID)))
 	testenv.Eventually(t, "the connection", func() bool {
@@ -266,4 +268,35 @@ func TestManifest_NotConnected(t *testing.T) {
 	a.check(twoMaps)
 	testza.AssertEqual(t, "writing", a.page.Stage)
 	testza.AssertContains(t, a.page.Trouble, "The cluster could not be asked: ")
+}
+
+// A namespace that is there already is no reason to send something untried, and one that
+// is not there is said before anything is sent.
+func TestManifest_NamespacesOfTheCluster(t *testing.T) {
+	a := newApplier(t)
+	a.check("{apiVersion: v1, kind: Namespace, metadata: {name: ns-000}}\n---\n" + twoMaps + "---\n{apiVersion: v1, kind: ConfigMap, metadata: {name: three, namespace: nowhere}}\n")
+	testza.AssertEqual(t, "2 new, 1 as they are, 1 refused", a.page.Summary)
+	testza.AssertEqual(t, "", a.page.Untried)
+	testza.AssertEqual(t, "× ConfigMap nowhere/three is left out: line 7: there is no namespace nowhere in the cluster", a.says()[0])
+}
+
+// What was shown is about the cluster that was asked. Once the kubeconfig has another
+// one in its place, nothing goes there.
+func TestManifest_AnotherClusterInItsPlace(t *testing.T) {
+	a := newApplier(t)
+	a.check(twoMaps)
+	other := a.m.Clusters["other"]
+	a.m.Clusters["prod"] = other
+	a.m.WriteKubeconfig(t, "prod")
+	mgr := a.svc.App.ClusterManager()
+	testenv.Eventually(t, "the connection to the other one", func() bool {
+		conn, err := mgr.GetConnection(string(a.c.ID))
+		status, _ := mgr.ConnectionState(string(a.c.ID))
+		return err == nil && conn.Config.Host == other.Net.URL() && status == cluster.StatusConnected
+	})
+	a.say(map[string]any{"type": "send", "seq": a.seq})
+	a.until(func() bool { return a.page.Off != "" || a.page.Stage == "done" })
+	testza.AssertEqual(t, "asking", a.page.Stage)
+	testza.AssertContains(t, a.page.Off, "another address")
+	testza.AssertLen(t, other.Writes(), 0)
 }

@@ -643,7 +643,7 @@ func slotContent(slot string) string {
 	case "createForm":
 		return "a createForm template holds gvr, and blocks with a form or steps with submit"
 	}
-	return "see the slot table in docs/PLUGIN_UI.md, section 4.11"
+	return "docs/plugin-ui/templates.md has what each slot takes"
 }
 
 func (h *humanizer) required(loc []string, missing, frag string) {

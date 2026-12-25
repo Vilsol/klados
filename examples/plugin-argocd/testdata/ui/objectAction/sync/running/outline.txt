@@ -1,0 +1,2 @@
+objectAction
+  button "Sync": patch, disabled An operation is running, asks Sync search?

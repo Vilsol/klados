@@ -5,6 +5,7 @@
   // ask for the name to be typed; others get a plain confirmation.
   import {Dialog} from "bits-ui";
   import {deleteConsequence} from "$lib/utils/delete-impact";
+  import {Rights} from "$lib/stores/rights.svelte";
   import {visibleName} from "$lib/utils/visible";
   import TypedConfirm from "./TypedConfirm.svelte";
 
@@ -26,7 +27,9 @@
 
   const consequence = $derived(deleteConsequence(gvr, name));
   let typed = $state("");
-  const canConfirm = $derived(consequence === null || typed === name);
+  const rights = new Rights(() => (open ? {context: contextName, gvr, objects: [{namespace, name}], actions: ["delete"]} : null));
+  const refused = $derived(rights.why("delete"));
+  const canConfirm = $derived(!refused && (consequence === null || typed === name));
 
   $effect(() => {
     if (!open) {
@@ -64,7 +67,8 @@
         {#if consequence}
           <TypedConfirm expected={name} bind:value={typed} />
         {/if}
-        <div class="flex justify-end gap-2">
+        <div class="flex justify-end items-center gap-2">
+          {#if refused}<p role="status" class="mr-auto text-xs text-muted" data-refused>{refused}</p>{/if}
           <Dialog.Close
             type="button"
             class="px-3 py-1.5 text-sm rounded border border-border hover:bg-surface-hover transition-colors"
@@ -74,6 +78,7 @@
           <button
             type="submit"
             disabled={!canConfirm}
+            title={refused}
             class="px-3 py-1.5 text-sm rounded bg-destructive text-destructive-fg hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Delete

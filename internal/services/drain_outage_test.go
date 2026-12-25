@@ -26,6 +26,8 @@ type drainAPI struct {
 	gone      bool
 	// emptyDir is the pod that has such a volume.
 	emptyDir string
+	// bare is the pod that has no controller.
+	bare string
 }
 
 func (a *drainAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -44,8 +46,11 @@ func (a *drainAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if name == a.emptyDir {
 			volumes = []any{map[string]any{"name": "scratch", "emptyDir": map[string]any{}}}
 		}
-		return map[string]any{"kind": "Pod", "apiVersion": "v1", "metadata": map[string]any{"name": name, "namespace": "default", "uid": "uid-" + name,
-			"ownerReferences": []any{map[string]any{"apiVersion": "apps/v1", "kind": "ReplicaSet", "name": "rs", "uid": "rs", "controller": true}}},
+		owners := []any{map[string]any{"apiVersion": "apps/v1", "kind": "ReplicaSet", "name": "rs", "uid": "rs", "controller": true}}
+		if name == a.bare {
+			owners = nil
+		}
+		return map[string]any{"kind": "Pod", "apiVersion": "v1", "metadata": map[string]any{"name": name, "namespace": "default", "uid": "uid-" + name, "ownerReferences": owners},
 			"spec": map[string]any{"nodeName": "node1", "volumes": volumes}}
 	}
 	name, isPod := strings.CutPrefix(r.URL.Path, "/api/v1/namespaces/default/pods/")

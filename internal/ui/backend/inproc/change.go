@@ -15,6 +15,18 @@ func (b *Backend) AllowsWrites() bool { return b.writes }
 
 func (b *Backend) ReadOnly(id cluster.ContextID) bool { return b.app.ReadOnly(string(id)) }
 
+func (b *Backend) Refused(id cluster.ContextID, action, gvr string, objects ...services.ObjectName) string {
+	return b.app.RefusalNow(string(id), action, gvr, objects...)
+}
+
+func (b *Backend) WatchRights(ctx context.Context, id cluster.ContextID, fn func()) {
+	b.watch(ctx, func(ctx context.Context) {
+		p := newPoker()
+		defer b.hub.On("cluster:"+string(id)+":permissions", func([]byte) { p.poke() })()
+		follow(ctx, b, p, func() struct{} { return struct{}{} }, func(_, _ struct{}) bool { return false }, func(struct{}) { fn() })
+	})
+}
+
 func (b *Backend) Dependents(ctx context.Context, id cluster.ContextID, gvr string, targets []services.BulkTarget, fn func([]services.Dependents, error)) {
 	targets = slices.Clone(targets)
 	read(ctx, b, string(id), func(ctx context.Context, id string) ([]services.Dependents, error) {

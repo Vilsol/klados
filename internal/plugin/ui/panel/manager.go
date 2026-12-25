@@ -65,6 +65,10 @@ type Config struct {
 	Metrics Metrics
 	// Descriptors has the overview fields; nil for none.
 	Descriptors Descriptors
+	// Rights says what the user may do on a context's cluster, as far as it is
+	// known without waiting, and Clusters.Watch when that may be another; nil for
+	// anything.
+	Rights func(context string) ui.Rights
 }
 
 // Descriptors is what klados and the plugins say of each kind.
@@ -117,7 +121,7 @@ type Clusters interface {
 	Facts(context string) Facts
 	// Kinds is what discovery found; nil until then.
 	Kinds(context string) ui.Kinds
-	// Watch calls fn after Facts or Kinds may have changed.
+	// Watch calls fn after Facts, Kinds or Config.Rights may have changed.
 	Watch(context string, fn func()) (cancel func())
 }
 

@@ -136,8 +136,8 @@ func (l *List) onTitleKey(id string, ctx gui.EventCtx) {
 		l.T.MoveColumn(id, i-l.T.Layout().Pinned()+by)
 		l.T.RevealColumn(l.columnOf(id))
 	case by != 0 && mods == gui.ModShift:
-		l.T.Resize(i, l.T.Spans()[i].W+float32(by*step))
-		l.T.RevealColumn(i)
+		l.T.Resize(id, l.T.Spans()[i].W+float32(by*step))
+		l.T.RevealColumn(l.columnOf(id))
 	case e.KeyCode == gui.KeyMenu, e.KeyCode == gui.KeyF10 && mods == gui.ModShift:
 		l.T.RevealColumn(i)
 		w.QueueCommand(func(w *gui.Window) { l.openMenu(id, w) })
@@ -217,7 +217,7 @@ func (l *List) onMenu(what, id string, w *gui.Window) {
 	case "asc", "desc":
 		l.T.SortBy(id, what == "desc")
 	case "fit":
-		l.T.Resize(i, l.natural(i))
+		l.T.Resize(id, l.natural(i))
 	case "pin", "unpin":
 		l.T.PinColumn(id, what == "pin")
 		l.T.RevealColumn(l.columnOf(id))

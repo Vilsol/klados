@@ -4,6 +4,9 @@ import DeleteConfirmDialog from "$lib/components/DeleteConfirmDialog.svelte";
 import {bulkDeleteNeedsTyping, deleteConsequence} from "$lib/utils/delete-impact";
 import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
 
+const refusals = vi.hoisted(() => vi.fn());
+vi.mock("$api/github.com/Vilsol/klados/internal/services/appservice.js", async (original) => ({...(await original<object>()), GetRefusals: refusals}));
+
 clusterStore.contexts = [
   {id: "ka", name: "prod", displayName: "prod · a.yaml"},
   {id: "kb", name: "prod", displayName: "prod · b.yaml"},
@@ -31,6 +34,16 @@ function formOf(el: HTMLElement): HTMLFormElement {
 const deleteButton = () => screen.getByRole("button", {name: "Delete"}) as HTMLButtonElement;
 
 describe("DeleteConfirmDialog", () => {
+  it("says why the cluster would not let the user do it, and does nothing", async () => {
+    refusals.mockResolvedValueOnce({delete: "The cluster does not let you delete pods in namespace shop"});
+    const onconfirm = open("core.v1.pods", "web-1", "shop");
+    expect((await screen.findByRole("status")).textContent).toBe("The cluster does not let you delete pods in namespace shop");
+    expect(refusals).toHaveBeenCalledWith("kb", "core.v1.pods", [{namespace: "shop", name: "web-1"}], ["delete"]);
+    expect(deleteButton().disabled).toBe(true);
+    await fireEvent.submit(formOf(deleteButton()));
+    expect(onconfirm).not.toHaveBeenCalled();
+  });
+
   it("is a plain confirmation for a pod", async () => {
     const onconfirm = open("core.v1.pods", "web-1", "shop");
     const dialog = await screen.findByRole("dialog");

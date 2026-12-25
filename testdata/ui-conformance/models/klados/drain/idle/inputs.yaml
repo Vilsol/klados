@@ -1,4 +1,4 @@
 object: klados/node.json
 data:
   drain:
-    value: {"known": false, "active": false, "keepEmptyDir": false, "pods": 0, "gone": 0, "outcome": "", "message": "", "left": [], "log": "", "dropped": 0, "plan": {"evict": 12, "emptyDir": [], "refuses": "", "problem": ""}}
+    value: {"known": false, "active": false, "keepEmptyDir": false, "pods": 0, "gone": 0, "outcome": "", "message": "", "left": [], "log": "", "dropped": 0, "plan": {"evict": 12, "emptyDir": [], "refuses": "", "refused": [], "problem": ""}}

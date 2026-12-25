@@ -1,0 +1,19 @@
+page "Argo CD"
+  field "Applications": 0
+    button "Show all": navigate
+  field "Out of sync": 0
+    button "Show those out of sync": navigate
+  field "Degraded": 0
+    button "Show the degraded": navigate
+  field "Progressing": 0
+    button "Show the progressing": navigate
+  field "Failed syncs": 0
+    button "Show those in trouble": navigate
+  tab "Applications": 0, open
+    table "Applications (0)": Name | Namespace | Project | Sync | Health | Last sync | Finished | Destination
+      rows: of argoproj.io.v1alpha1.applications
+      button "Sync": patch
+      button "Refresh": patch
+      button "Open": open
+    when empty: No applications
+  tab "Projects": 0

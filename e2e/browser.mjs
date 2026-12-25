@@ -498,7 +498,7 @@ const browser = await chromium.launch({
 });
 
 try {
-  for (const [name, run] of [["big", bigClusterChecks], ["config", configChecks], ["plugins", pluginChecks], ["slow", slowChecks], ["drawer", drawerChecks], ["panels", panelChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks], ["helm", helmChecks], ["helm", releaseChecks], ["identity", identityChecks], ["held", heldChecks], ["outage", outageChecks]]) {
+  for (const [name, run] of [["big", bigClusterChecks], ["config", configChecks], ["plugins", pluginChecks], ["slow", slowChecks], ["drawer", drawerChecks], ["drawer", rightsChecks], ["panels", panelChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks], ["helm", helmChecks], ["helm", releaseChecks], ["identity", identityChecks], ["held", heldChecks], ["outage", outageChecks]]) {
     if (!args.group || args.group === name) {
       await run(browser);
     }
@@ -2228,6 +2228,70 @@ async function drawerChecks(browser) {
   }
 }
 
+/** The buttons of a user who may read everything and patch deployments (RBAC). */
+async function rightsChecks(browser) {
+  const names = ["what the cluster does not let the user do is off, with the reason, and no button moves when that is known", "the menu and the selection of a list say it too"];
+  if (args.only && !names.some((name) => new RegExp(args.only).test(name))) {
+    return;
+  }
+  const server = await startServer({spec: "pods=40,churn=0"});
+  const may = (verbs, resource) => ({verbs, apiGroups: ["*"], resources: [resource]});
+  await fetch(`${server.api}/klados-fake/rights`, {method: "POST", body: JSON.stringify({everywhere: [may(["get", "list", "watch"], "*"), may(["patch"], "deployments")]})});
+  const page = await newPage(browser, server);
+  try {
+    await check(names[0], async () => {
+      let answer;
+      const held = new Promise((resolve) => {
+        answer = resolve;
+      });
+      await page.route("**/klados.v1.AppService/GetRefusals", async (route) => {
+        await held;
+        await route.continue();
+      });
+      await openList(page, "apps.v1.deployments");
+      await page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]').click();
+      const drawer = page.locator("[role=dialog] [data-live-detail]");
+      const button = (name) => drawer.getByRole("button", {name, exact: true});
+      const labels = ["Scale", "Restart", "Delete"];
+      await button("Delete").waitFor();
+      const places = () => Promise.all(labels.map((l) => button(l).boundingBox()));
+      const states = () => Promise.all(labels.map((l) => button(l).isEnabled()));
+      // The drawer slides in.
+      let before;
+      await until("the drawer to rest", async () => {
+        const was = before;
+        before = await places();
+        return isDeepStrictEqual(was, before);
+      });
+      assert(isDeepStrictEqual(await states(), [true, true, true]), `off before the cluster answered: ${await states()}`);
+      answer();
+      await until("Delete to be off", () => button("Delete").isDisabled());
+      assert(isDeepStrictEqual(await states(), [true, true, false]), `on: ${await states()}`);
+      assert(isDeepStrictEqual(await places(), before), `the buttons moved: ${JSON.stringify([before, await places()])}`);
+      await button("Delete").hover({force: true});
+      await page.getByText("The cluster does not let you delete deployments in namespace").first().waitFor({timeout: 5000});
+      await page.unroute("**/klados.v1.AppService/GetRefusals");
+      await page.keyboard.press("Escape");
+    });
+    await check(names[1], async () => {
+      await openPods(page);
+      await page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]').click({button: "right"});
+      const line = (name) => page.getByRole("menuitem", {name, exact: true});
+      await until("Delete to be off", () => line("Delete").isDisabled());
+      const why = await line("Delete").getAttribute("title");
+      assert(why?.startsWith("The cluster does not let you delete pods in namespace "), `the reason in the menu: ${why}`);
+      assert(await line("Open terminal").isDisabled(), "a shell is offered");
+      assert(await line("View YAML").isEnabled(), "the YAML is not offered");
+      await page.keyboard.press("Escape");
+      await page.getByRole("checkbox", {name: /^Select pod-/}).first().click();
+      await until("the bar to be off", () => page.locator("[data-bulk-bar]").getByRole("button", {name: "Delete"}).isDisabled());
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+}
+
 // klados' own panels that are templates (docs/BUILTIN_PANELS.md), with the
 // objects of the conformance suite: at once, live, and after a delete.
 /** Logs in the bottom panel: of a pod whose container restarts, and of a workload whose pods come and go. */
@@ -2347,7 +2411,7 @@ async function bottomPanelChecks(browser) {
 
 async function panelChecks(browser) {
   await bottomPanelChecks(browser);
-  const server = await startServer({spec: "pods=6,nodes=2,churn=0,namespaces=1,configmaps=1,secrets=1,bare_kinds=1"});
+  const server = await startServer({spec: "pods=6,nodes=2,churn=0,namespaces=1,deployments=1,configmaps=1,secrets=1,bare_kinds=1"});
   const page = await newPage(browser, server);
   const patch = async (path, body) => {
     const res = await fetch(`${server.api}${path}`, {method: "PATCH", headers: {"Content-Type": "application/merge-patch+json"}, body: JSON.stringify(body)});
@@ -2380,6 +2444,28 @@ async function panelChecks(browser) {
   try {
     await patch(QUOTA, fixture("resourcequota"));
     await patch(WIDGET, fixture("widget"));
+
+    await check("a key works as soon as there is a page, while it still asks for what it shows", async () => {
+      await openPods(page);
+      for (const [key, field] of [["Control+k", page.getByLabel("Command palette search")], ["/", page.locator("input:focus")]]) {
+        // Nothing is answered until the key was pressed.
+        let answer;
+        const pressed = new Promise((ok) => (answer = ok));
+        await page.route("**/klados.v1.AppService/GetSession", async (route) => {
+          await pressed;
+          await route.continue();
+        });
+        await page.reload({waitUntil: "commit"});
+        await page.locator("#app > *").first().waitFor({state: "attached"});
+        await page.keyboard.press(key);
+        answer();
+        await field.waitFor();
+        await page.unroute("**/klados.v1.AppService/GetSession");
+      }
+      await page.keyboard.type("nothing-has-this");
+      await waitTotal(page, 0);
+      await page.reload();
+    });
 
     await check("a pod's overview is in the first frame that shows its drawer, and leads to the logs of a container", async () => {
       const pod = JSON.parse(readFileSync(join(repo, "testdata/ui-conformance/fixtures/klados/pod.json"), "utf8"));
@@ -2486,6 +2572,25 @@ async function panelChecks(browser) {
       await until("no cordoned node", async () => !(await view.innerText()).includes("Cordoned"));
     });
 
+    await check("a rollout that does not get on is red while the old pods run: in the list, on its page and in the numbers", async () => {
+      const path = "/apis/apps/v1/namespaces/ns-000/deployments/app-0000000";
+      const {status} = await (await fetch(`${server.api}${path}`)).json();
+      const message = "ReplicaSet \"web-2\" has timed out progressing.";
+      await patch(path, {status: {readyReplicas: 3, availableReplicas: 3, conditions: [{type: "Available", status: "True", reason: "MinimumReplicasAvailable"}, {type: "Progressing", status: "False", reason: "ProgressDeadlineExceeded", message}]}, spec: {replicas: 3}});
+      await page.getByRole("button", {name: "Overview", exact: true}).first().click();
+      const view = page.locator('[data-plugin-page="cluster"]');
+      await view.getByText("1 stalled rollout").waitFor();
+      await view.getByRole("button", {name: /Deployments with a problem/}).or(view.getByRole("link", {name: /Deployments with a problem/})).first().click();
+      await waitTotal(page, 1);
+      await page.locator('[role=grid] [data-row-index="0"] [aria-label="rollout stalled"]').waitFor();
+      await page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]').click();
+      await page.locator("[data-object-banner]").getByText(`Progressing: ${message}`).waitFor();
+      await page.locator('[data-template-tab="overview"]').getByText("Stalled").waitFor();
+      await page.keyboard.press("Escape");
+      await patch(path, {status});
+      await waitTotal(page, 0);
+    });
+
     await check("a quota's Usage tab in the drawer has its content with the click, and follows the quota", async () => {
       await openList(page, "core.v1.resourcequotas");
       await page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]').click();
@@ -2583,7 +2688,20 @@ async function panelChecks(browser) {
       };
       await page.evaluate(([ctx]) => { location.hash = `#/c/${ctx}/core.v1.nodes/_/node-0000000`; }, [server.ctx]);
       await tab("Drain").last().click();
+      // The tab is in the address: a reload comes back to it, and back goes to the page before.
+      await until("the tab in the address", () => page.evaluate(() => location.hash.endsWith("/node-0000000?tab=drain")));
+      await page.reload();
       await page.getByText("1 pod has data in emptyDir volumes").waitFor();
+      await page.evaluate(([ctx]) => { location.hash = `#/c/${ctx}/core.v1.nodes/_/node-0000001`; }, [server.ctx]);
+      await page.locator('[data-template-tab="overview"]').waitFor();
+      await page.goBack();
+      await page.getByText("1 pod has data in emptyDir volumes").waitFor();
+      const {metadata} = await (await fetch(`${server.api}/api/v1/namespaces/ns-000/pods/${keeps}`)).json();
+      await patch(`/api/v1/namespaces/ns-000/pods/${keeps}`, {metadata: {ownerReferences: null}});
+      await page.reload();
+      await until("the pod that stops it", async () => (await row(keeps)) === `${keeps}|ns-000|It has no controller: nothing would start it again on another node.`);
+      await patch(`/api/v1/namespaces/ns-000/pods/${keeps}`, {metadata: {ownerReferences: metadata.ownerReferences}});
+      await page.reload();
       await page.getByRole("checkbox", {name: "Leave pods with emptyDir data on the node"}).click();
       const kept = await drain();
       assert(kept.includes(`1 pod with emptyDir data stay there: ns-000/${keeps}`), kept);
@@ -3328,7 +3446,7 @@ async function yamlChecks(browser) {
       for (const [i, leave] of leaves.entries()) {
         await leave();
         await until(`question ${i + 1}`, () => asked === i + 1, 5000);
-        assert((await hash()) === detail, `at ${await hash()} after way ${i + 1}`);
+        assert((await hash()) === `${detail}?tab=yaml`, `at ${await hash()} after way ${i + 1}`);
         assert((await main.locator(".cm-content").innerText()).includes("-typed"), `the edit is gone after way ${i + 1}`);
       }
       page.off("dialog", refuse);

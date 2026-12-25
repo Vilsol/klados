@@ -215,6 +215,26 @@ func checkKubeconfig(name string, cfg *clientcmdapi.Config) error {
 	return nil
 }
 
+// listKubeconfigs changes which kubeconfigs are listed. What could not be saved is not
+// changed: the user is told so, and a later save of something else would list it.
+func (c *ClusterService) listKubeconfigs(change func(paths []string) []string) ([]string, error) {
+	var was, now []string
+	err := c.appService.Config().Update(func(cfg *config.Config) {
+		was = cfg.KubeconfigPaths
+		cfg.KubeconfigPaths = change(slices.Clone(was))
+		now = slices.Clone(cfg.KubeconfigPaths)
+	})
+	if err != nil {
+		c.appService.Config().Read(func(cfg *config.Config) {
+			if slices.Equal(cfg.KubeconfigPaths, now) {
+				cfg.KubeconfigPaths = was
+			}
+		})
+		return nil, err
+	}
+	return now, nil
+}
+
 func (c *ClusterService) AddKubeconfigPath(path string) ([]cluster.KubeContext, error) {
 	parsed, err := cluster.ReadKubeconfigFile(path)
 	if err != nil {
@@ -223,13 +243,13 @@ func (c *ClusterService) AddKubeconfigPath(path string) ([]cluster.KubeContext, 
 	if err := checkKubeconfig(path, parsed); err != nil {
 		return nil, err
 	}
-	var paths []string
-	if err := c.appService.Config().Update(func(cfg *config.Config) {
-		if !slices.Contains(cfg.KubeconfigPaths, path) {
-			cfg.KubeconfigPaths = append(cfg.KubeconfigPaths, path)
+	paths, err := c.listKubeconfigs(func(paths []string) []string {
+		if slices.Contains(paths, path) {
+			return paths
 		}
-		paths = slices.Clone(cfg.KubeconfigPaths)
-	}); err != nil {
+		return append(paths, path)
+	})
+	if err != nil {
 		return nil, err
 	}
 	// A new file can make a borrowed cluster or user ambiguous; contexts
@@ -412,13 +432,14 @@ func (c *ClusterService) ImportKubeconfigContent(content string) ([]cluster.Kube
 		}
 	}
 
+	_, missing := os.Lstat(path)
 	if err := writeFileAtomic(path, []byte(content)); err != nil {
 		return nil, err
 	}
 
 	if removed := stalePaths[min(1, len(stalePaths)):]; len(removed) > 0 {
-		if err := cfg.Update(func(cfg *config.Config) {
-			cfg.KubeconfigPaths = slices.DeleteFunc(slices.Clone(cfg.KubeconfigPaths), func(p string) bool { return slices.Contains(removed, p) })
+		if _, err := c.listKubeconfigs(func(paths []string) []string {
+			return slices.DeleteFunc(paths, func(p string) bool { return slices.Contains(removed, p) })
 		}); err != nil {
 			return nil, err
 		}
@@ -434,6 +455,9 @@ func (c *ClusterService) ImportKubeconfigContent(content string) ([]cluster.Kube
 
 	contexts, err := c.AddKubeconfigPath(path)
 	if err != nil {
+		if missing != nil { // nothing would name the new file, which has credentials
+			err = errors.Join(err, os.Remove(path))
+		}
 		return nil, err
 	}
 
@@ -446,6 +470,7 @@ func (c *ClusterService) ImportKubeconfigContent(content string) ([]cluster.Kube
 			continue
 		}
 		ref := string(id)
+		c.appService.endForwards(ref, kubeconfigChanged)
 		if err := c.manager().Disconnect(ref); err != nil {
 			slox.Warn(c.ctx, "import: reconnect disconnect failed", "id", id, "error", err)
 			continue
@@ -516,17 +541,10 @@ func (c *ClusterService) RemoveKubeconfigPath(path string) ([]cluster.KubeContex
 		}
 	}
 
-	var paths []string
-	if err := c.appService.Config().Update(func(cfg *config.Config) {
-		filtered := cfg.KubeconfigPaths[:0]
-		for _, p := range cfg.KubeconfigPaths {
-			if p != path {
-				filtered = append(filtered, p)
-			}
-		}
-		cfg.KubeconfigPaths = append([]string(nil), filtered...)
-		paths = slices.Clone(cfg.KubeconfigPaths)
-	}); err != nil {
+	paths, err := c.listKubeconfigs(func(paths []string) []string {
+		return slices.DeleteFunc(paths, func(p string) bool { return p == path })
+	})
+	if err != nil {
 		return nil, err
 	}
 

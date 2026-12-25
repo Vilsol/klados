@@ -1,0 +1,9 @@
+schema: ui/1.0
+slot: listColumn
+id: destinations
+label: Destinations
+gvr: argoproj.io.v1alpha1.appprojects
+width: l
+value:
+  chips: "spec.?destinations.orValue([]).map(d, d.?name.orValue(d.?server.orValue('*')) + ' / ' + d.?namespace.orValue('*'))"
+  max: 3

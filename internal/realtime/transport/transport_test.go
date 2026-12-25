@@ -2,7 +2,9 @@ package transport
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +17,7 @@ import (
 	"github.com/MarvinJWendt/testza"
 	"github.com/coder/websocket"
 	"github.com/sudorandom/connect-bidi-web/connectwebsocket"
+	"google.golang.org/protobuf/proto"
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
@@ -269,4 +272,121 @@ func TestSessionCapUsesTheRemoteAddress(t *testing.T) {
 	second := open(t, NewClientTransport(f.url, nil, nil))
 	_ = second.Send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_Hello{Hello: &kladosv1.Hello{ProtocolVersion: 1}}})
 	testza.AssertEqual(t, connect.CodeResourceExhausted, codeOf(receiveError(second)))
+}
+
+// pipes is a listener whose connections never leave the process, so that a
+// server and its clients run on fake time.
+type pipes struct {
+	conns chan net.Conn
+	done  chan struct{}
+}
+
+func (p *pipes) Accept() (net.Conn, error) {
+	select {
+	case c := <-p.conns:
+		return c, nil
+	case <-p.done:
+		return nil, net.ErrClosed
+	}
+}
+func (p *pipes) Close() error   { close(p.done); return nil }
+func (p *pipes) Addr() net.Addr { return &net.TCPAddr{} }
+
+func (p *pipes) dial(context.Context, string, string) (net.Conn, error) {
+	server, client := net.Pipe()
+	p.conns <- server
+	return client, nil
+}
+
+// A client that does not close its socket cannot make the server hold it: not
+// before a Session, not after one, however that ended.
+func TestASocketIsNotHeldWithoutASession(t *testing.T) {
+	const flagHeaders, flagReset = 0x06, 0x07
+	headers := `{"metadata":{":path":["` + kladosv1connect.RealtimeServiceSessionProcedure + `"],"Content-Type":["application/connect+proto"]%s}}`
+	message := func(msg *kladosv1.ClientMessage) []byte {
+		b, err := proto.Marshal(msg)
+		testza.AssertNoError(t, err)
+		return b
+	}
+	greeting := message(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_Hello{Hello: &kladosv1.Hello{ProtocolVersion: 1}}})
+	pong := message(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_Pong{Pong: &kladosv1.Pong{}}})
+
+	for name, use := range map[string]func(send func(flag byte, payload []byte)){
+		"none begins": func(func(byte, []byte)) {},
+		"it is refused": func(send func(byte, []byte)) {
+			send(flagHeaders, fmt.Appendf(nil, headers, ""))
+			send(0, pong)
+		},
+		"the client resets it": func(send func(byte, []byte)) {
+			send(flagHeaders, fmt.Appendf(nil, headers, ""))
+			send(0, greeting)
+			send(flagReset, nil)
+		},
+		"its time is up": func(send func(byte, []byte)) {
+			send(flagHeaders, fmt.Appendf(nil, headers, `,"Connect-Timeout-Ms":["50"]`))
+			send(0, greeting)
+		},
+		"another one after it": func(send func(byte, []byte)) {
+			send(flagHeaders, fmt.Appendf(nil, headers, ""))
+			send(0, pong)
+			for range 20 {
+				time.Sleep(5 * time.Second)
+				send(flagHeaders, fmt.Appendf(nil, headers, ""))
+				send(0, greeting)
+			}
+		},
+		"it runs for long": func(send func(byte, []byte)) {
+			send(flagHeaders, fmt.Appendf(nil, headers, ""))
+			send(0, greeting)
+			for range 20 {
+				time.Sleep(10 * time.Second)
+				send(0, pong)
+			}
+			send(flagReset, nil)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				server := connect.NewServer()
+				kladosv1connect.RegisterRealtimeServiceHandler(server, session.NewHandler(t.Context(), realtime.Backend{Views: realtimetest.NewViews()}, session.DefaultConfig()))
+				mux := http.NewServeMux()
+				Mount(mux, server, nil)
+				left := make(chan time.Time, 1)
+				ln := &pipes{conns: make(chan net.Conn), done: make(chan struct{})}
+				srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					mux.ServeHTTP(w, r)
+					left <- time.Now()
+				})}
+				go func() { _ = srv.Serve(ln) }()
+				defer srv.Close()
+
+				client := &http.Client{Transport: &http.Transport{DialContext: ln.dial}}
+				conn, _, err := websocket.Dial(t.Context(), "ws://klados"+Path, &websocket.DialOptions{HTTPClient: client})
+				testza.AssertNoError(t, err)
+				defer conn.CloseNow()
+				go func() {
+					// Whatever it is told, it does not close its end.
+					for err := error(nil); err == nil; {
+						_, _, err = conn.Read(context.Background())
+					}
+				}()
+				use(func(flag byte, payload []byte) {
+					frame := append([]byte{0, 0, 0, 1, flag}, binary.BigEndian.AppendUint32(nil, uint32(len(payload)))...)
+					_ = conn.Write(context.Background(), websocket.MessageBinary, append(frame, payload...))
+				})
+				used := time.Now()
+				select {
+				case at := <-left:
+					switch name {
+					case "it runs for long":
+						testza.AssertTrue(t, at.After(used), "it was closed while its Session ran")
+					case "another one after it":
+						testza.AssertTrue(t, at.Before(used), "another Session kept it")
+					}
+				case <-time.After(time.Hour):
+					t.Error("the server still has the socket after an hour")
+				}
+			})
+		})
+	}
 }

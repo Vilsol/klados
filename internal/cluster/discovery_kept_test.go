@@ -29,7 +29,7 @@ type roundsDiscovery struct {
 	rounds [][]string
 }
 
-func (d roundsDiscovery) ServerPreferredResources() ([]*metav1.APIResourceList, error) {
+func (d roundsDiscovery) ServerGroupsAndResources() ([]*metav1.APIGroup, []*metav1.APIResourceList, error) {
 	all := map[string]*metav1.APIResourceList{
 		"apps/v1":   {GroupVersion: "apps/v1", APIResources: []metav1.APIResource{{Name: "deployments", Kind: "Deployment", Namespaced: true}}},
 		"xyz.io/v1": {GroupVersion: "xyz.io/v1", APIResources: []metav1.APIResource{{Name: "things", Kind: "Thing"}, {Name: "things/scale", Kind: "Scale"}}},
@@ -41,14 +41,14 @@ func (d roundsDiscovery) ServerPreferredResources() ([]*metav1.APIResourceList, 
 		delete(all, gv)
 	}
 	if len(all) == 0 {
-		return lists, nil
+		return groupsOf(lists), lists, nil
 	}
 	failed := &discovery.ErrGroupDiscoveryFailed{Groups: map[schema.GroupVersion]error{}}
 	for gv := range all {
 		parsed, _ := schema.ParseGroupVersion(gv)
 		failed.Groups[parsed] = errors.New("down")
 	}
-	return lists, failed
+	return groupsOf(lists), lists, failed
 }
 
 func thingsCRD() *unstructured.Unstructured {

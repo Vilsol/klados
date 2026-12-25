@@ -27,6 +27,12 @@ export function GetClusterHealth(connCtx) {
     return app.getClusterHealth({ context: connCtx }).then((r) => fromJsonBytes(r.resultJson));
 }
 
+// Why the cluster does not let the user do each of actions to any of objects
+// ({namespace, name}), by action. What is not in it may be done, or is not known.
+export function GetRefusals(contextName, gvr, objects, actions) {
+    return app.getRefusals({ context: contextName, gvr, objects, actions }).then((r) => r.refusals);
+}
+
 export function GetCapabilities() {
     return app.getCapabilities({});
 }

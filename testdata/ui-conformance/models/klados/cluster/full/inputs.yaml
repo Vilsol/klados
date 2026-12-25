@@ -42,8 +42,9 @@
    "state": "live",
    "facets": {
     "status": {
-     "Ready": 56,
-     "NotReady": 2
+     "Ready": 55,
+     "NotReady": 2,
+     "Stalled": 1
     }
    }
   },

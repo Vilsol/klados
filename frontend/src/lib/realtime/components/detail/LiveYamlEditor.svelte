@@ -12,6 +12,7 @@
   import {GetSchema} from "$api/github.com/Vilsol/klados/internal/services/schemaservice.js";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
+  import {Rights} from "$lib/stores/rights.svelte";
   import {shortcutStore} from "$lib/stores/shortcuts.svelte";
   import {isConflict} from "$lib/transport/errors";
   import {unwrapError} from "$lib/utils/async";
@@ -41,6 +42,8 @@
     /** Why saves are refused now. */
     saveDisabledReason?: string;
   } = $props();
+
+  const rights = new Rights(() => ({context: ctxName, gvr, objects: [{namespace, name}], actions: ["edit"]}));
 
   let full = $state.raw<Obj | undefined>(undefined);
   let failure = $state<string | undefined>(undefined);
@@ -126,7 +129,7 @@
         onGetSchema={(c: string, g: string, k: string) => GetSchema(c, g, k)}
         onSetEditorMode={(mode: string) => shortcutStore.setMode(mode as "normal" | "editor")}
         onExport={exportText}
-        saveDisabledReason={clusterGone ? `${CONTEXT_GONE_MESSAGE}: changes cannot be saved` : saveDisabledReason}
+        saveDisabledReason={clusterGone ? `${CONTEXT_GONE_MESSAGE}: changes cannot be saved` : saveDisabledReason || (rights.why("edit") ?? "")}
         onNotify={(msg: string, type: "info" | "success" | "error") => {
           if (type === "success") {
             notificationStore.success(msg);

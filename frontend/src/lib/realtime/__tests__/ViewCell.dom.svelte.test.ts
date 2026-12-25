@@ -84,7 +84,7 @@ describe("ViewCell and the plugin UI values draw the same element", () => {
   const element = (c: HTMLElement) => c.querySelector("span, time")?.outerHTML;
 
   it("badge", () => {
-    for (const [text, tone] of [["Running", "info"], ["Failed", "error"], ["Pending", "neutral"], ["BestEffort", undefined], ["ImagePullBackOff", "error"], ["Init:CrashLoopBackOff", "error"], ["NotReady", "error"], ["Cordoned", "warn"]] as const) {
+    for (const [text, tone] of [["Running", "info"], ["Failed", "error"], ["Pending", "neutral"], ["BestEffort", undefined], ["ImagePullBackOff", "error"], ["Init:CrashLoopBackOff", "error"], ["NotReady", "error"], ["Stalled", "error"], ["Cordoned", "warn"]] as const) {
       const list = render(ViewCell, {cell: str(text), column: col({renderType: "badge"}), now: NOW});
       const value = render(BadgeValue, {value: {t: "badge", text, tone, tooltip: text}});
       expect(element(list.container)).toBe(element(value.container));

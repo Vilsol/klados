@@ -1,0 +1,3 @@
+objectAction
+  read-only: Read-only mode is on for test
+  button "Sync": patch, disabled Read-only mode is on for test, asks Sync guestbook?

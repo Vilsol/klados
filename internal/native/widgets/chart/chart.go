@@ -252,7 +252,14 @@ func (v *View) legend(w *gui.Window, c *look.Colors) gui.View {
 		}
 		return v.c.Unit.Format(values[i])
 	}
-	room := min(v.width-120, 200)
+	// room is for a name, beside its line and what is read there.
+	room := func(now string, gap float32) float32 {
+		beside := readingW
+		if tm := w.TextMeasurer(); tm != nil {
+			beside = max(beside, tm.TextWidth(now, look.StrongStyle(c.Fg, 12)))
+		}
+		return min(v.width-keyW-2*gap-12-beside, 200)
+	}
 	var items []gui.View
 	keys := len(v.c.Series)
 	if keys > mostKeys+1 && !v.allKeys {
@@ -274,7 +281,7 @@ func (v *View) legend(w *gui.Window, c *look.Colors) gui.View {
 				v.off[s.Name], v.look = !v.off[s.Name], nil
 				ctx.Window.InvalidateLayout()
 			},
-			Content: []gui.View{v.key(fmt.Sprint(":key-", i), color, dash, 2), look.Small(look.Cut(w, s.Name, 12, false, room), ink), reading(now, ink)},
+			Content: []gui.View{v.key(fmt.Sprint(":key-", i), color, dash, 2), look.Small(look.Cut(w, s.Name, 12, false, room(now, gui.CurrentTheme().SpacingMedium)), ink), reading(now, ink)},
 		}))
 	}
 	if left := len(v.c.Series) - keys; left > 0 {
@@ -287,20 +294,23 @@ func (v *View) legend(w *gui.Window, c *look.Colors) gui.View {
 		now := value(at.Limits, i)
 		items = append(items, gui.Row(gui.ContainerCfg{
 			ID: fmt.Sprint(v.ID, ":limit-", i), Sizing: gui.FitFit, Padding: gui.NewPadding(3, 7, 3, 5), Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle,
-			Content: []gui.View{v.key(fmt.Sprint(":limit-key-", i), inkOf(l.Tone, c), [2]float32{4, 3}, 1), look.Small(look.Cut(w, l.Label, 12, false, room), c.Muted), reading(now, c.Muted)},
+			Content: []gui.View{v.key(fmt.Sprint(":limit-key-", i), inkOf(l.Tone, c), [2]float32{4, 3}, 1), look.Small(look.Cut(w, l.Label, 12, false, room(now, 6)), c.Muted), reading(now, c.Muted)},
 		}))
 	}
 	return gui.Wrap(gui.ContainerCfg{Sizing: gui.FixedFit, Width: v.width, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(2), SizeBorder: gui.NoBorder, Content: items})
 }
 
+// readingW is room for most values, and keyW that of the line before a name.
+const readingW, keyW = float32(62), float32(22)
+
 // reading is as wide whatever the value, so that nothing moves with the cursor.
 func reading(value string, ink gui.Color) gui.View {
-	return gui.Row(gui.ContainerCfg{Sizing: gui.FitFit, MinWidth: 62, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: []gui.View{look.Strong(value, ink, 12)}})
+	return gui.Row(gui.ContainerCfg{Sizing: gui.FitFit, MinWidth: readingW, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: []gui.View{look.Strong(value, ink, 12)}})
 }
 
 func (v *View) key(id string, color gui.Color, dash [2]float32, width float32) gui.View {
 	return gui.DrawCanvas(gui.DrawCanvasCfg{
-		ID: v.ID + id, Sizing: gui.FixedFixed, Width: 22, Height: 14, Version: v.is.Version(v.version), OnDraw: func(dc *gui.DrawContext) {
+		ID: v.ID + id, Sizing: gui.FixedFixed, Width: keyW, Height: 14, Version: v.is.Version(v.version), OnDraw: func(dc *gui.DrawContext) {
 			y := look.Snap(dc, dc.Height/2) + width/2
 			dc.DashedLine(0, y, dc.Width, y, color, width, dash[0], dash[1])
 		},

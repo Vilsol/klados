@@ -1,0 +1,41 @@
+detailTab "Argo CD"
+  field "Sync": Synced (ok)
+  field "Health": Degraded (error) {Deployment "checkout" exceeded its progress deadline}
+  field "Project": team-shop
+  field "Cluster": in-cluster
+  field "Namespace": shop
+  field "Syncs by itself": Yes, undoes changes made here
+  field "Compared": 2026-12-20T11:59:40Z
+  button "Sync with options": dialog
+  button "Refresh past the cache": patch
+  section "Last sync": collapsed
+    field "State": Succeeded (ok)
+    field "Started": 2026-12-20T11:40:00Z
+    field "Took": 1m30s
+    field "By": ada
+    field "Retries": 1
+    text: successfully synced (all tasks run)
+    table "What it did (1)": Kind | Name | Result | Phase | Message
+      row: Deployment | checkout | Synced (ok) | Sync | deployment.apps/checkout configured
+  tab "Resources": 7
+  tab "History": 2
+  tab "Sources": 2, open
+    card "shop"
+      field "Repository": registry.example.com/charts
+      field "Chart": shop
+      field "Wanted": 3.*
+      field "Found": 3.4.1
+      code "Parameters": yaml
+        | helm:
+        |   parameters:
+        |   - name: replicas
+        |     value: "3"
+        |   releaseName: shop
+        |   valueFiles:
+        |   - $values/shop/prod.yaml
+    card "values"
+      field "Repository": git@git.example.com:team-shop/config.git
+      field "Named": $values
+      field "Wanted": main
+      field "Found": 1c9e0b7e4c5f8a96b3d2e1f0a9b8c7d6e5f4a3b2
+  tab "Events"

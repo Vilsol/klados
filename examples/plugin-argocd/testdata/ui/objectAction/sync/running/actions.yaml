@@ -1,0 +1,12 @@
+- disabled: An operation is running
+  key: action:sync
+  kind: patch
+  label: Sync
+  mutates: true
+  onSuccess:
+    toast: Asked Argo CD to sync search
+  target:
+    gvr: argoproj.io.v1alpha1.applications
+    kind: Application
+    name: search
+    namespace: argocd

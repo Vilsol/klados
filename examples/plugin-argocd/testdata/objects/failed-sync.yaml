@@ -1,0 +1,40 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: billing
+  namespace: argocd
+  uid: 5b0b1c1e-1111-4c2b-9d5e-000000000003
+  resourceVersion: "482201"
+  creationTimestamp: "2026-10-11T08:00:00Z"
+  annotations: {argocd.argoproj.io/refresh: normal}
+spec:
+  project: team-shop
+  source: {repoURL: "https://git.example.com/team-billing/deploy.git", path: ., targetRevision: main, directory: {recurse: true}}
+  destination: {server: https://kubernetes.default.svc, namespace: billing}
+status:
+  controllerNamespace: argocd
+  reconciledAt: "2026-12-20T11:59:00Z"
+  sync: {status: OutOfSync, revision: 0b7e4c5f8a96b3d2e1f0a9b8c7d6e5f44f2a9c1d}
+  health: {status: Missing}
+  conditions:
+    - {type: SyncError, message: "Failed sync attempt to 0b7e4c5f8a96b3d2e1f0a9b8c7d6e5f44f2a9c1d: one or more objects failed to apply (retried 5 times).", lastTransitionTime: "2026-12-20T11:32:00Z"}
+    - {type: OrphanedResourceWarning, message: Application has 2 orphaned resources, lastTransitionTime: "2026-12-20T10:00:00Z"}
+  resources:
+    - {version: v1, kind: Service, namespace: billing, name: billing, status: Synced, health: {status: Healthy}}
+    - {group: apps, version: v1, kind: Deployment, namespace: billing, name: billing, status: OutOfSync, health: {status: Missing}}
+    - {group: networking.k8s.io, version: v1, kind: NetworkPolicy, namespace: billing, name: default-deny, status: OutOfSync, requiresPruning: true}
+  operationState:
+    phase: Failed
+    message: "one or more objects failed to apply, reason: Deployment.apps \"billing\" is invalid: spec.template.spec.containers[0].image: Required value (retried 5 times)."
+    startedAt: "2026-12-20T11:30:00Z"
+    finishedAt: "2026-12-20T11:32:00Z"
+    retryCount: 5
+    operation: {initiatedBy: {username: grace}, sync: {revision: 0b7e4c5f8a96b3d2e1f0a9b8c7d6e5f44f2a9c1d}}
+    syncResult:
+      revision: 0b7e4c5f8a96b3d2e1f0a9b8c7d6e5f44f2a9c1d
+      resources:
+        - {group: "", version: v1, kind: Service, namespace: billing, name: billing, status: Synced, hookPhase: Running, syncPhase: Sync, message: service/billing unchanged}
+        - {group: apps, version: v1, kind: Deployment, namespace: billing, name: billing, status: SyncFailed, hookPhase: Failed, syncPhase: Sync, message: "Deployment.apps \"billing\" is invalid: spec.template.spec.containers[0].image: Required value"}
+        - {group: networking.k8s.io, version: v1, kind: NetworkPolicy, namespace: billing, name: default-deny, status: PruneSkipped, syncPhase: Sync, message: ignored (requires pruning)}
+  history:
+    - {id: 7, revision: 96b3d2e1f0a9b8c7d6e5f44f2a9c1d0b7e4c5f8a, deployedAt: "2026-12-10T10:00:00Z", initiatedBy: {username: grace}}

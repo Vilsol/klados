@@ -13,23 +13,77 @@
           "t": "callout",
           "k": "3.1",
           "title": "The drain would stop before it evicts a pod",
-          "body": "Cannot delete Pods that declare no controller: shop/debug.",
+          "body": "Klados leaves the pods below alone. Delete those that you do not need, then drain the node.",
           "tone": "warn"
         },
         {
-          "t": "text",
+          "t": "table",
           "k": "3.2",
-          "text": "Lets no new pods onto the node, and evicts 11 pods. Pods of DaemonSets stay, and disruption budgets are kept. It gives up after 5 minutes."
+          "source": "rows",
+          "title": "Pods that stop it (1)",
+          "total": 1,
+          "columns": [
+            {
+              "id": "pod",
+              "label": "Pod",
+              "align": "start",
+              "width": "auto"
+            },
+            {
+              "id": "namespace",
+              "label": "Namespace",
+              "align": "start",
+              "width": "auto"
+            },
+            {
+              "id": "why",
+              "label": "Why",
+              "align": "start",
+              "width": "auto"
+            }
+          ],
+          "rows": [
+            {
+              "k": "0",
+              "cells": [
+                {
+                  "t": "ref",
+                  "text": "debug",
+                  "ref": {
+                    "gvr": "core.v1.pods",
+                    "namespace": "shop",
+                    "name": "debug",
+                    "text": "debug"
+                  },
+                  "sort": "debug"
+                },
+                {
+                  "t": "text",
+                  "text": "shop",
+                  "sort": "shop"
+                },
+                {
+                  "t": "text",
+                  "text": "It has no controller: nothing would start it again on another node.",
+                  "maxLines": 0,
+                  "sort": "It has no controller: nothing would start it again on another node."
+                }
+              ]
+            }
+          ],
+          "search": false,
+          "select": "none",
+          "empty": "Nothing to show"
         },
         {
           "t": "form",
-          "k": "3.5",
+          "k": "3.6",
           "id": "options",
           "layout": "stack",
           "inputs": [
             {
               "t": "input",
-              "k": "3.5:keepEmptyDir",
+              "k": "3.6:keepEmptyDir",
               "id": "keepEmptyDir",
               "type": "toggle",
               "label": "Leave pods with emptyDir data on the node",
@@ -39,7 +93,7 @@
           ],
           "submit": {
             "t": "action",
-            "k": "3.5:submit:drain",
+            "k": "3.6:submit:drain",
             "id": "drain",
             "label": "Drain worker-1",
             "kind": "command",

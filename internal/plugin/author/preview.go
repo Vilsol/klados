@@ -139,7 +139,9 @@ type Look struct {
 	Dialog string            `json:"dialog,omitempty"`
 	Params map[string]any    `json:"params,omitempty"`
 	Tabs   map[string]string `json:"tabs,omitempty"`
-	Forms  map[string]struct {
+	// Tab is a tab to open by its id alone.
+	Tab   string `json:"tab,omitempty"`
+	Forms map[string]struct {
 		Rev    uint32         `json:"rev"`
 		Values map[string]any `json:"values"`
 	} `json:"forms,omitempty"`
@@ -186,6 +188,9 @@ func (v *Preview) look(ctx context.Context, l Look) (*Panel, error) {
 	}
 	if l.Tabs != nil {
 		in.Tabs = l.Tabs
+	}
+	if l.Tab != "" {
+		in.Tab = l.Tab
 	}
 	if l.Forms != nil {
 		in.Forms = l.Forms
@@ -313,18 +318,30 @@ type Row struct {
 	Cells     []json.RawMessage `json:"cells"`
 }
 
-// namespaced is the query of a model that was JSON, as the evaluator writes it.
-func namespaced(query map[string]any) map[string]any {
-	names, ok := query["namespaces"].([]any)
-	if !ok {
-		return query
-	}
+// asWritten is the query of a model that was JSON, as the evaluator writes it: with
+// its lists of texts as []string.
+func asWritten(query map[string]any) map[string]any {
 	out := maps.Clone(query)
-	list := make([]string, len(names))
-	for i, n := range names {
-		list[i] = fmt.Sprint(n)
+	for key, v := range out {
+		switch v := v.(type) {
+		case map[string]any:
+			out[key] = asWritten(v)
+		case []any:
+			texts := make([]string, 0, len(v))
+			items := slices.Clone(v)
+			for i, item := range v {
+				switch item := item.(type) {
+				case string:
+					texts = append(texts, item)
+				case map[string]any:
+					items[i] = asWritten(item)
+				}
+			}
+			if out[key] = items; len(texts) == len(v) {
+				out[key] = texts
+			}
+		}
 	}
-	out["namespaces"] = list
 	return out
 }
 
@@ -335,7 +352,7 @@ func (p *Panel) Rows(ctx context.Context, query map[string]any, ids []string) ([
 	if p.world.absent {
 		return out, nil
 	}
-	rows, err := p.world.rows(ctx, namespaced(query), ids)
+	rows, err := p.world.rows(ctx, asWritten(query), ids)
 	if err != nil {
 		return nil, err
 	}

@@ -1,0 +1,23 @@
+page "Argo CD"
+  field "Applications": 7
+    button "Show all": navigate
+  field "Out of sync": 3, warn
+    button "Show those out of sync": navigate
+  field "Degraded": 1, error
+    button "Show the degraded": navigate
+  field "Progressing": 1, info
+    button "Show the progressing": navigate
+  field "Failed syncs": 2, error
+    button "Show those in trouble": navigate
+  tab "Applications": 7, open
+    button "Show all applications": navigate
+    table "Applications (3)": Name | Namespace | Project | Sync | Health | Last sync | Finished | Destination
+      rows: of argoproj.io.v1alpha1.applications
+      row: billing | argocd | team-shop | OutOfSync (warn) | Missing (warn) | Failed (error) | 2026-12-20T11:32:00Z | in-cluster
+      row: hollow | argocd | default | Unknown (warn) | Unknown | Error (error) | — | —
+      row: shop | argocd | team-shop | Synced (ok) | Degraded (error) | Succeeded (ok) | 2026-12-20T11:41:30Z | in-cluster
+      button "Sync": patch
+      button "Refresh": patch
+      button "Open": open
+    when empty: No application is like that
+  tab "Projects": 2
