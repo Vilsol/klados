@@ -1,4 +1,4 @@
-import {describe, it, expect, beforeEach, vi} from "vitest";
+import {afterEach, describe, it, expect, beforeEach, vi} from "vitest";
 import {render, screen, fireEvent, waitFor} from "@testing-library/svelte";
 
 const rpc = vi.hoisted(() => ({
@@ -35,9 +35,11 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/drainservice.js", () =>
   UncordonNode: rpc.UncordonNode,
 }));
 
+const access = vi.hoisted(() => ({mutate: true, refusals: vi.fn()}));
 vi.mock("$lib/stores/cluster.svelte", () => ({
-  clusterStore: {canMutate: () => true, label: () => "kind"},
+  clusterStore: {canMutate: () => access.mutate, label: () => "kind"},
 }));
+vi.mock("$api/github.com/Vilsol/klados/internal/services/appservice.js", () => ({GetRefusals: access.refusals}));
 
 vi.mock("$lib/stores/notification.svelte", () => ({
   notificationStore: {push: vi.fn()},
@@ -45,6 +47,7 @@ vi.mock("$lib/stores/notification.svelte", () => ({
 
 vi.mock("svelte-spa-router", () => ({push: vi.fn()}));
 
+import {Events} from "@wailsio/runtime";
 import {push} from "svelte-spa-router";
 import {notificationStore} from "$lib/stores/notification.svelte";
 import ActionsToolbar from "$lib/components/panels/ActionsToolbar.svelte";
@@ -68,6 +71,57 @@ describe("ActionsToolbar availability", () => {
     ], ["resume"]);
     expect((screen.getByRole("button", {name: "Pause"}) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", {name: "Resume"}) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("ActionsToolbar and the rights of the user", () => {
+  const actions = [{name: "scale", label: "Scale"}, {name: "restart", label: "Restart"}, {name: "delete", label: "Delete"}];
+  const button = (name: string) => screen.getByRole("button", {name}) as HTMLButtonElement;
+  const settled = () => new Promise((r) => setTimeout(r, 0));
+
+  beforeEach(() => access.refusals.mockReset());
+  afterEach(() => {
+    access.mutate = true;
+    vi.mocked(Events.On).mockReset().mockReturnValue(() => {});
+  });
+
+  it("turns off what the cluster does not let the user do, in the same button", async () => {
+    let answer: (r: Record<string, string>) => void = () => {};
+    access.refusals.mockReturnValueOnce(new Promise((r) => { answer = r; }));
+    renderToolbar("apps.v1.deployments", "ns", actions);
+    const before = ["Scale", "Restart", "Delete"].map(button);
+    expect(before.map((b) => b.disabled)).toEqual([false, false, false]);
+    expect(access.refusals).toHaveBeenCalledExactlyOnceWith("ctx", "apps.v1.deployments", [{namespace: "ns", name: "target"}], ["scale", "restart", "delete", "browse-volume"]);
+    answer({delete: "The cluster does not let you delete deployments in namespace ns"});
+    await settled();
+    expect(["Scale", "Restart", "Delete"].map(button)).toEqual(before);
+    expect(before.map((b) => b.disabled)).toEqual([false, false, true]);
+  });
+
+  it("asks again when the rights may have changed, and leaves all on when the question fails", async () => {
+    let told: () => void = () => {};
+    vi.mocked(Events.On).mockImplementation((topic, fn) => {
+      if (topic === "cluster:ctx:permissions") {
+        told = fn as () => void;
+      }
+      return () => {};
+    });
+    access.refusals.mockResolvedValueOnce({delete: "no"});
+    renderToolbar("apps.v1.deployments", "ns", actions);
+    await settled();
+    expect(button("Delete").disabled).toBe(true);
+    access.refusals.mockRejectedValueOnce(new Error("unreachable"));
+    told();
+    await settled();
+    expect(button("Delete").disabled).toBe(false);
+  });
+
+  it("does not ask on a read-only cluster", async () => {
+    access.mutate = false;
+    renderToolbar("apps.v1.deployments", "ns", actions);
+    await settled();
+    expect(button("Delete").disabled).toBe(true);
+    expect(access.refusals).not.toHaveBeenCalled();
   });
 });
 

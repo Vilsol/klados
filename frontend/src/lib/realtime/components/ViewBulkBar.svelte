@@ -1,6 +1,7 @@
 <script lang="ts">
   import {onMount} from "svelte";
   import {Scale, StickyNote, Tag, Trash2, X} from "lucide-svelte";
+  import {inSelected, Rights} from "$lib/stores/rights.svelte";
   import {onShortcutAction} from "$lib/stores/shortcutActions";
   import type {BulkOp, Post} from "../bulk";
   import type {ViewSelection} from "../view-selection.svelte";
@@ -22,10 +23,28 @@
 
   const SCALABLE_GVRS = new Set(["apps.v1.deployments", "apps.v1.statefulsets"]);
 
+  // services.AppService.Refusal has another name for how Bulk scales.
+  const SCALE = "bulk-scale";
+  const ACTIONS = ["delete", "label", "annotate", SCALE];
+  const BUTTON = "flex items-center gap-1.5 rounded px-2 py-1 hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed";
+
   let op = $state<BulkOp>("delete");
   let open = $state(false);
 
+  // Of all that match only their namespaces are known, if some are selected.
+  const rights = new Rights(() => {
+    if (!canMutate || selection.empty) {
+      return null;
+    }
+    const s = selection.state;
+    const objects = s.mode === "explicit" ? [...s.keys.values()].map(({namespace, name}) => ({namespace, name})) : inSelected(contextName);
+    return {context: contextName, gvr, objects, actions: ACTIONS};
+  });
+
   function start(next: BulkOp) {
+    if (rights.why(next === "scale" ? SCALE : next)) {
+      return;
+    }
     op = next;
     open = true;
   }
@@ -56,17 +75,17 @@
     </button>
     {#if canMutate}
       <div class="w-px h-5 bg-border mx-1"></div>
-      <button type="button" class="flex items-center gap-1.5 rounded px-2 py-1 hover:bg-surface-hover text-destructive" onclick={() => start("delete")}>
+      <button type="button" class="{BUTTON} text-destructive" disabled={!!rights.why("delete")} title={rights.why("delete")} onclick={() => start("delete")}>
         <Trash2 size={14} />Delete
       </button>
-      <button type="button" class="flex items-center gap-1.5 rounded px-2 py-1 hover:bg-surface-hover" onclick={() => start("label")}>
+      <button type="button" class={BUTTON} disabled={!!rights.why("label")} title={rights.why("label")} onclick={() => start("label")}>
         <Tag size={14} />Labels
       </button>
-      <button type="button" class="flex items-center gap-1.5 rounded px-2 py-1 hover:bg-surface-hover" onclick={() => start("annotate")}>
+      <button type="button" class={BUTTON} disabled={!!rights.why("annotate")} title={rights.why("annotate")} onclick={() => start("annotate")}>
         <StickyNote size={14} />Annotations
       </button>
       {#if SCALABLE_GVRS.has(gvr)}
-        <button type="button" class="flex items-center gap-1.5 rounded px-2 py-1 hover:bg-surface-hover" onclick={() => start("scale")}>
+        <button type="button" class={BUTTON} disabled={!!rights.why(SCALE)} title={rights.why(SCALE)} onclick={() => start("scale")}>
           <Scale size={14} />Scale
         </button>
       {/if}

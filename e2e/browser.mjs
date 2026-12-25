@@ -498,7 +498,7 @@ const browser = await chromium.launch({
 });
 
 try {
-  for (const [name, run] of [["big", bigClusterChecks], ["config", configChecks], ["plugins", pluginChecks], ["slow", slowChecks], ["drawer", drawerChecks], ["panels", panelChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks], ["helm", helmChecks], ["helm", releaseChecks], ["identity", identityChecks], ["held", heldChecks], ["outage", outageChecks]]) {
+  for (const [name, run] of [["big", bigClusterChecks], ["config", configChecks], ["plugins", pluginChecks], ["slow", slowChecks], ["drawer", drawerChecks], ["drawer", rightsChecks], ["panels", panelChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks], ["helm", helmChecks], ["helm", releaseChecks], ["identity", identityChecks], ["held", heldChecks], ["outage", outageChecks]]) {
     if (!args.group || args.group === name) {
       await run(browser);
     }
@@ -2221,6 +2221,70 @@ async function drawerChecks(browser) {
       await source(server, "update", index);
       await until("the drawer follows the change", async () => (await drawerText()).includes(image(1)), 180_000);
       assert((await drawerText()).includes(pod), "the drawer no longer shows the clicked pod");
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+}
+
+/** The buttons of a user who may read everything and patch deployments (RBAC). */
+async function rightsChecks(browser) {
+  const names = ["what the cluster does not let the user do is off, with the reason, and no button moves when that is known", "the menu and the selection of a list say it too"];
+  if (args.only && !names.some((name) => new RegExp(args.only).test(name))) {
+    return;
+  }
+  const server = await startServer({spec: "pods=40,churn=0"});
+  const may = (verbs, resource) => ({verbs, apiGroups: ["*"], resources: [resource]});
+  await fetch(`${server.api}/klados-fake/rights`, {method: "POST", body: JSON.stringify({everywhere: [may(["get", "list", "watch"], "*"), may(["patch"], "deployments")]})});
+  const page = await newPage(browser, server);
+  try {
+    await check(names[0], async () => {
+      let answer;
+      const held = new Promise((resolve) => {
+        answer = resolve;
+      });
+      await page.route("**/klados.v1.AppService/GetRefusals", async (route) => {
+        await held;
+        await route.continue();
+      });
+      await openList(page, "apps.v1.deployments");
+      await page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]').click();
+      const drawer = page.locator("[role=dialog] [data-live-detail]");
+      const button = (name) => drawer.getByRole("button", {name, exact: true});
+      const labels = ["Scale", "Restart", "Delete"];
+      await button("Delete").waitFor();
+      const places = () => Promise.all(labels.map((l) => button(l).boundingBox()));
+      const states = () => Promise.all(labels.map((l) => button(l).isEnabled()));
+      // The drawer slides in.
+      let before;
+      await until("the drawer to rest", async () => {
+        const was = before;
+        before = await places();
+        return isDeepStrictEqual(was, before);
+      });
+      assert(isDeepStrictEqual(await states(), [true, true, true]), `off before the cluster answered: ${await states()}`);
+      answer();
+      await until("Delete to be off", () => button("Delete").isDisabled());
+      assert(isDeepStrictEqual(await states(), [true, true, false]), `on: ${await states()}`);
+      assert(isDeepStrictEqual(await places(), before), `the buttons moved: ${JSON.stringify([before, await places()])}`);
+      await button("Delete").hover({force: true});
+      await page.getByText("The cluster does not let you delete deployments in namespace").first().waitFor({timeout: 5000});
+      await page.unroute("**/klados.v1.AppService/GetRefusals");
+      await page.keyboard.press("Escape");
+    });
+    await check(names[1], async () => {
+      await openPods(page);
+      await page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]').click({button: "right"});
+      const line = (name) => page.getByRole("menuitem", {name, exact: true});
+      await until("Delete to be off", () => line("Delete").isDisabled());
+      const why = await line("Delete").getAttribute("title");
+      assert(why?.startsWith("The cluster does not let you delete pods in namespace "), `the reason in the menu: ${why}`);
+      assert(await line("Open terminal").isDisabled(), "a shell is offered");
+      assert(await line("View YAML").isEnabled(), "the YAML is not offered");
+      await page.keyboard.press("Escape");
+      await page.getByRole("checkbox", {name: /^Select pod-/}).first().click();
+      await until("the bar to be off", () => page.locator("[data-bulk-bar]").getByRole("button", {name: "Delete"}).isDisabled());
     });
   } finally {
     await page.context().close();

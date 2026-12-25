@@ -1,0 +1,80 @@
+import {Events} from "@wailsio/runtime";
+import {GetRefusals} from "$api/github.com/Vilsol/klados/internal/services/appservice.js";
+import {clusterStore} from "$lib/stores/cluster.svelte";
+import {Order} from "$lib/utils/order";
+
+export interface RightsQuery {
+  context: string;
+  gvr: string;
+  /** Without a name it is any object of the namespace. */
+  objects: {namespace: string; name: string}[];
+  /** services.AppService.Refusal has their names. */
+  actions: string[];
+}
+
+/** Any object, or a new one, of the namespaces that are selected. */
+export function inSelected(context: string): RightsQuery["objects"] {
+  const selected = clusterStore.getSelectedNamespaces(context);
+  return (selected.length > 0 ? selected : [""]).map((namespace) => ({namespace, name: ""}));
+}
+
+/** Of more objects nobody asks. */
+const MANY = 1000;
+
+/**
+ * Why the cluster does not let the user do something to what a component shows
+ * (RBAC), for its buttons. Nothing is refused until the cluster said so, and
+ * what it cannot say stays allowed. Read-only is another reason, which comes
+ * first. Ask for what the user opened, not for every row.
+ */
+export class Rights {
+  #refusals = $state.raw<Record<string, string>>({});
+
+  /** To be made while a component is. query is what it shows, null for nothing. */
+  constructor(query: () => RightsQuery | null) {
+    // The same question twice is one.
+    const asked = $derived.by(() => {
+      const q = query();
+      return q && q.objects.length > 0 && q.objects.length <= MANY ? JSON.stringify(q) : "";
+    });
+    let place = "";
+    $effect(() => {
+      const q: RightsQuery | null = asked ? JSON.parse(asked) : null;
+      // From object to object of a namespace what was known stays until the
+      // answer is there: it is nearly always the same.
+      const at = q ? [q.context, q.gvr, ...new Set(q.objects.map((o) => o.namespace))].join("/") : "";
+      if (at !== place) {
+        place = at;
+        this.#refusals = {};
+      }
+      if (!q) {
+        return;
+      }
+      const order = new Order();
+      let gone = false;
+      const ask = async () => {
+        const isNext = order.ask();
+        let refusals: Record<string, string> = {};
+        try {
+          refusals = (await GetRefusals(q.context, q.gvr, q.objects, q.actions)) ?? {};
+        } catch {
+          // Not known.
+        }
+        if (!gone && isNext()) {
+          this.#refusals = refusals;
+        }
+      };
+      void ask();
+      const off = Events.On(`cluster:${q.context}:permissions`, () => void ask());
+      return () => {
+        gone = true;
+        off();
+      };
+    });
+  }
+
+  /** Why the user may not do it, undefined if they may or it is not known. */
+  why(action: string): string | undefined {
+    return this.#refusals[action];
+  }
+}

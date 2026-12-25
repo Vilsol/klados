@@ -110,7 +110,7 @@ describe("clusterStore", () => {
     expect(clusterStore.contexts).toHaveLength(2);
     expect(clusterStore.connectionStatus).toEqual({k1: "connected", k2: "disconnected"});
     const topics = mockedEventsOn.mock.calls.map((c) => c[0]);
-    for (const t of ["status:k1:connection", "status:k2:connection", "metadata:k2:cluster", "cluster:k2:permissions"]) {
+    for (const t of ["status:k1:connection", "status:k2:connection", "metadata:k2:cluster"]) {
       expect(topics).toContain(t);
     }
     expect(topics).not.toContain("status:prod:connection");

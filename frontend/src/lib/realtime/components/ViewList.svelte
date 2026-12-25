@@ -29,6 +29,7 @@
   import {bottomPanelStore} from "$lib/stores/bottom-panel.svelte";
   import {capabilitiesStore} from "$lib/stores/capabilities.svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
+  import {Rights} from "$lib/stores/rights.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {portForwardDialogStore} from "$lib/stores/portForwardDialog.svelte";
   import {fireShortcutAction} from "$lib/stores/shortcutActions";
@@ -135,6 +136,17 @@
   const canForward = $derived(capabilitiesStore.portForwarding && FORWARD_GVRS.has(gvr));
   const canViewLogs = $derived(isPod || POD_OWNER_GVRS.has(gvr));
   const canOpenTerminal = $derived(isPod && canMutate);
+  // Of the row whose menu is open.
+  const rights = new Rights(() =>
+    ctxMenu
+      ? {
+          context: contextName,
+          gvr,
+          objects: [{namespace: ctxMenu.row.namespace, name: ctxMenu.row.name}],
+          actions: ["delete", "exec", "logs", "forward-port", "browse-volume"],
+        }
+      : null,
+  );
   const status = $derived({...store.shownStatus, ...outage(clusterStore.connectionStatus[contextName], store.shownStatus.phase, "rows")});
   const details = $derived(store.details);
   // For metadata-only rows only (Row.fidelity): a server that does not send
@@ -752,13 +764,13 @@
     <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={fromMenu((row) => void openPanel(row, "yaml"))}>View YAML</button>
     {#if canViewLogs}
       <div class="border-t border-border my-1"></div>
-      <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={fromMenu((row) => void openPanel(row, isPod ? "logs" : "aggregate-logs"))}>View logs</button>
+      <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed" disabled={!!rights.why("logs")} title={rights.why("logs")} onclick={fromMenu((row) => void openPanel(row, isPod ? "logs" : "aggregate-logs"))}>View logs</button>
     {/if}
     {#if canOpenTerminal}
-      <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={fromMenu((row) => void openPanel(row, "terminal"))}>Open terminal</button>
+      <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed" disabled={!!rights.why("exec")} title={rights.why("exec")} onclick={fromMenu((row) => void openPanel(row, "terminal"))}>Open terminal</button>
     {/if}
     {#if canForward}
-      <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={fromMenu((row) => forwardPort(row))}>Forward a port…</button>
+      <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed" disabled={!!rights.why("forward-port")} title={rights.why("forward-port")} onclick={fromMenu((row) => forwardPort(row))}>Forward a port…</button>
     {/if}
     <PluginMenuItems
       {gvr}
@@ -772,13 +784,13 @@
       <button
         type="button"
         role="menuitem"
-        class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover"
+        class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed" disabled={!!rights.why("browse-volume")} title={rights.why("browse-volume")}
         onclick={fromMenu((row, e) => void volumeBrowserStore.spawn(contextName, row.namespace, row.name, {shiftHeld: e.shiftKey}))}
       >Browse Volume</button>
     {/if}
     {#if canMutate}
       <div class="border-t border-border my-1"></div>
-      <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm text-destructive hover:bg-surface-hover" onclick={fromMenu((row) => requestDelete(row))}>Delete</button>
+      <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm text-destructive hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed" disabled={!!rights.why("delete")} title={rights.why("delete")} onclick={fromMenu((row) => requestDelete(row))}>Delete</button>
     {/if}
     <PluginMenuTemplates at={objectOf(menuRow)} {client} onclose={() => { ctxMenu = null }} />
   </div>
