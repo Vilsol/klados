@@ -164,5 +164,6 @@ func decode(doc []byte) (map[string]any, error) {
 		return nil, err
 	}
 	var v map[string]any
-	return v, utiljson.Unmarshal(js, &v)
+	err = utiljson.Unmarshal(js, &v)
+	return v, err
 }

@@ -113,7 +113,8 @@ func validatorSchema(engine jsonschema.RegexpEngine) (*jsonschema.Compiler, erro
 	if engine != nil {
 		c.UseRegexpEngine(engine)
 	}
-	return c, c.AddResource(schema.UIName, doc)
+	err = c.AddResource(schema.UIName, doc)
+	return c, err
 }
 
 // nesting tells whether a schema can hold a union's element, at any depth.
