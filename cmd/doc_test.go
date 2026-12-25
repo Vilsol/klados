@@ -100,9 +100,9 @@ func TestCommandLineDoc_Environment(t *testing.T) {
 	text, err := os.ReadFile(commandLine)
 	testza.AssertNoError(t, err)
 	said := spans(string(text))
-	read := regexp.MustCompile(`(?:Getenv|LookupEnv|\benv)\("([A-Z_]+)"\)|import\.meta\.env\.([A-Z_]+)`)
+	read := regexp.MustCompile(`(?:Getenv|LookupEnv|\benv)\("([A-Z_]+)"\)|import\.meta\.env\.(VITE_[A-Z_]+)`)
 	// Helpers of tests, what builds plugins for them, and a plugin that is one.
-	helpers := regexp.MustCompile(`_test\.go$|/(testdata|node_modules|dist|gen|uitest\.go|testenv|readertest|portaltest|budget)(/|$)`)
+	helpers := regexp.MustCompile(`_test\.go$|\.test\.ts$|/(testdata|node_modules|dist|gen|uitest\.go|testenv|readertest|portaltest|budget)(/|$)`)
 	found := 0
 	for _, dir := range []string{"../main.go", ".", "../internal", "../sdk/go", "../frontend/src"} {
 		testza.AssertNoError(t, filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
