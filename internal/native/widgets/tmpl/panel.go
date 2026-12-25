@@ -383,7 +383,7 @@ func (at Place) panel() (out []gui.View) {
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			out = []gui.View{at.failure(p.log("panel", "", r))}
+			out = []gui.View{at.failed(p.log("panel", "", r))}
 		}
 	}()
 	m := p.model
@@ -424,7 +424,7 @@ func (c contained) GenerateLayout(w *gui.Window) (out gui.Layout) {
 	defer func() {
 		if r := recover(); r != nil {
 			at := Place{Window: w, Colors: look.Current(), Width: max(c.p.width, 200), Panel: c.p}
-			out = at.failure(c.p.log("panel", "", r)).GenerateLayout(w)
+			out = at.failed(c.p.log("panel", "", r)).GenerateLayout(w)
 		}
 	}()
 	return c.view.GenerateLayout(w)
@@ -648,13 +648,13 @@ func (at Place) Block(b *panelview.Block) (view gui.View) {
 	broken := memoKey{b, "broken"}
 	if m := p.memo[broken]; m != nil { // until it is another block
 		m.frame = p.frame
-		return at.failure(m.v.(error))
+		return at.broken(b.Key, m.v.(error))
 	}
 	defer func() {
 		if r := recover(); r != nil {
 			err := p.log(b.Type, b.Key, r)
 			p.memo[broken] = &memoized{v: err, frame: p.frame}
-			view = at.failure(err)
+			view = at.broken(b.Key, err)
 		}
 	}()
 	if v, ok := b.V.(*model.BlockForm); ok && p.forms[b.Key] != nil {
@@ -699,8 +699,37 @@ func because(what, why string) string {
 	return what + ": " + panelview.Plain(why)
 }
 
-// failure is what stands for a block that could not be shown.
-func (at Place) failure(err error) gui.View {
+// broken stands for a block that klados panicked at. Its form stays, with what the user
+// typed, for when it is another block.
+func (at Place) broken(key string, err error) gui.View {
+	v := at.Panel.forms[key]
+	if v == nil {
+		return at.failure(err)
+	}
+	v.frame = at.Panel.frame
+	if !v.unsent() {
+		return at.failure(err)
+	}
+	return at.failure(err, at.copyTyped(v.id, v.form.Text()))
+}
+
+// failed stands for all of the panel.
+func (at Place) failed(err error) gui.View {
+	for _, v := range at.Panel.forms {
+		v.frame = at.Panel.frame
+	}
+	if text := at.Panel.Entered(); text != "" {
+		return at.failure(err, at.copyTyped(at.ID("panel"), text))
+	}
+	return at.failure(err)
+}
+
+func (at Place) copyTyped(id, text string) gui.View {
+	return at.formButton(id+":copy-typed", "Copy what you typed", "", false, false, false, "", func(w *gui.Window) { at.Panel.opt.Handlers.copy(w, text) })
+}
+
+// failure is what stands for a block that could not be shown, with buttons.
+func (at Place) failure(err error, buttons ...gui.View) gui.View {
 	c := at.Colors
 	why := panelview.Plain(err.Error())
 	if why == "" {
@@ -716,7 +745,7 @@ func (at Place) failure(err error) gui.View {
 	}
 	return at.box(toneError, gui.ContainerCfg{
 		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "This part could not be shown", A11YDescription: why},
-	}, at.Icon("circle-x", "", 16, c.Tones[toneError].Text), in.column(2, content...))
+	}, at.Icon("circle-x", "", 16, c.Tones[toneError].Text), in.column(2, append(content, buttons...)...))
 }
 
 // unknown is what stands for a type that this renderer cannot draw. The host

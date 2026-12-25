@@ -1,8 +1,11 @@
 package app
 
 import (
+	"cmp"
+	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-gui-org/go-gui/gui"
@@ -199,7 +202,7 @@ func (n *safety) instead(p *part) gui.View {
 			p.again(w)
 		}
 	})}
-	if p.typed != nil && p.typed() != "" {
+	if p.typed != nil && n.read(p.typed) != "" {
 		do = append(do, n.copy(id, "Copy what you typed", p.typed))
 	}
 	title := "Klados failed to show " + p.name
@@ -231,15 +234,34 @@ func (n *safety) copy(id, label string, text func() string) gui.View {
 	return look.Button{ID: brokenID + id + "-copy", Label: label, Do: func(w *gui.Window) { w.SetClipboard(text()) }}.View(look.Current())
 }
 
+// read is what was typed, or "" if klados fails at that, too.
+func (n *safety) read(typed func() string) string {
+	text, _ := caught.Do(n.a.svc.App.Ctx(), "reading what was typed", func() (string, error) { return typed(), nil })
+	return text
+}
+
 // copies are for all that was typed and is not saved.
 func (n *safety) copies() (out []gui.View) {
 	for i, v := range n.a.yamls() {
-		if text := typedIn(v); text() != "" {
+		if text := typedIn(v); n.read(text) != "" {
 			out = append(out, n.copy("window-"+strconv.Itoa(i), "Copy your YAML of "+v.Model.Ref().Name, text))
 		}
 	}
-	if f := n.a.draft; f != nil && f.typed() != "" {
+	if f := n.a.draft; f != nil && n.read(f.typed) != "" {
 		out = append(out, n.copy("window-draft", "Copy your manifest", f.typed))
+	}
+	if d := n.a.dialog; d != nil && n.read(d.p.Entered) != "" {
+		out = append(out, n.copy("window-dialog", "Copy what you entered in "+cmp.Or(d.p.DialogTitle(), d.name), d.p.Entered))
+	}
+	if p := n.a.page; p != nil {
+		for i, t := range slices.Sorted(maps.Keys(p.open)) {
+			if t, ok := p.open[t].(*panelTab); ok && n.read(t.p.Entered) != "" {
+				out = append(out, n.copy("window-form-"+strconv.Itoa(i), "Copy what you entered in "+t.tab.Label, t.p.Entered))
+			}
+		}
+	}
+	if text := entered(n.a.added.page, n.a.added.settings); n.read(text) != "" {
+		out = append(out, n.copy("window-forms", "Copy what you entered", text))
 	}
 	return out
 }
@@ -411,10 +433,33 @@ func nameOfTab(t tab) string {
 // window.
 func (a *App) partOf(t tab) *part {
 	p := &part{of: t, name: nameOfTab(t), again: func(w *gui.Window) { a.anew(w, t) }}
-	if v, ok := t.(*yamlview.View); ok {
+	switch v := t.(type) {
+	case *yamlview.View:
 		p.typed = typedIn(v)
+	case *panelTab:
+		p.typed = func() string {
+			if edit, ok := v.p.Unsaved().(yamlTool); ok {
+				return typedIn(edit.View)()
+			}
+			return v.p.Entered()
+		}
 	}
 	return p
+}
+
+// entered is what was typed into the forms of these, and not sent.
+func entered(lists ...slots) func() string {
+	return func() string {
+		var out []string
+		for _, l := range lists {
+			for _, p := range l.list {
+				if text := p.p.Entered(); text != "" {
+					out = append(out, text)
+				}
+			}
+		}
+		return strings.Join(out, "\n\n")
+	}
 }
 
 func typedIn(v *yamlview.View) func() string {

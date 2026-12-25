@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -115,7 +116,7 @@ type Store struct {
 	singleRefused bool
 	begun         bool
 	statusDirty   atomic.Bool
-	lacks         atomic.Bool // an object, which could not be read
+	lacks         map[string]lack // by UID
 	stepsStarted  time.Time
 	frozenWM      uint64
 	tombWM        uint64
@@ -162,15 +163,17 @@ const (
 )
 
 type job struct {
-	seq    uint64
-	kind   jobKind
-	step   *step
-	obj    *unstructured.Unstructured
-	uid    string
-	rv     string
-	base   *realtime.Record
-	full   bool
-	rec    *realtime.Record
+	seq  uint64
+	kind jobKind
+	step *step
+	obj  *unstructured.Unstructured
+	uid  string
+	rv   string
+	base *realtime.Record
+	full bool
+	rec  *realtime.Record
+	// failed: klados panicked at the cells.
+	failed bool
 	marker *marker
 }
 
@@ -396,7 +399,7 @@ func (st *Store) worker(in chan job, ws *workerStats) {
 				failed = false
 				return rec
 			})
-			if failed {
+			if j.failed = failed; failed {
 				j.rec = failedCells(j.base, j.full, cols, plans)
 				j.rec.Epoch = epoch
 			}
@@ -413,7 +416,7 @@ func (st *Store) worker(in chan job, ws *workerStats) {
 // others go on, and the status says that one is missing. What the committer does to
 // the index has no such net: half a change of that would show and count wrong rows.
 func (st *Store) contained(fn func() *realtime.Record) (rec *realtime.Record) {
-	defer caught.Panic(st.parent.ctx, "reading an object of a list", st.lacking)
+	defer caught.Panic(st.parent.ctx, "reading an object of a list", func(error) {}) // the committer says so
 	return fn()
 }
 
@@ -429,17 +432,61 @@ func failedCells(base *realtime.Record, full bool, cols *realtime.ColumnSet, pla
 	return withCells(base, cols, cells)
 }
 
-// honest is s with a word about that, which a View shows as StatePartial.
+// lack is an object that klados panicked at: it is missing, or here as it was before.
+// cells: only some of its cells are, and say so themselves.
+type lack struct {
+	step  *step
+	cells bool
+}
+
+const notAll = "Not every object is here as it is now: "
+
+// honest is s with a word about what st lacks, which a View shows as StatePartial.
 func (st *Store) honest(s realtime.Status) realtime.Status {
-	if st.lacks.Load() && s.State == realtime.StateLive {
-		s.Message = "Not every object is here as it is now: " + caught.Err.Error()
+	switch {
+	case s.State != realtime.StateLive:
+	case len(st.lacks) > 0:
+		s.Message = notAll + caught.Err.Error()
+	case strings.HasPrefix(s.Message, notAll):
+		s.Message = ""
 	}
 	return s
 }
 
-func (st *Store) lacking(error) {
-	if !st.lacks.Swap(true) {
-		go st.barrier(func(t *tx) { t.setStatus(st.status) })
+func (t *tx) lacking(uid string, l lack) {
+	st := t.st
+	whole := len(st.lacks) == 0
+	if st.lacks == nil {
+		st.lacks = map[string]lack{}
+	}
+	if st.lacks[uid] = l; whole {
+		t.setStatus(st.status)
+	}
+}
+
+// hasAgain: the object could be read, or is gone.
+func (t *tx) hasAgain(uid string) {
+	st := t.st
+	if _, ok := st.lacks[uid]; !ok {
+		return
+	}
+	if delete(st.lacks, uid); len(st.lacks) == 0 {
+		t.setStatus(st.status)
+	}
+}
+
+// readAgain lists once more if an object is missing: it may be one of the columns that
+// klados panicked at, and these are other ones now. What else helps is that the object
+// changes.
+func (st *Store) readAgain() {
+	st.mu.RLock()
+	missing := false
+	for _, l := range st.lacks {
+		missing = missing || !l.cells
+	}
+	st.mu.RUnlock()
+	if missing {
+		st.relistAll()
 	}
 }
 
@@ -769,9 +816,14 @@ func (st *Store) commitLoop() {
 func (st *Store) apply(t *tx, j *job) {
 	switch j.kind {
 	case jobUpsert:
-		if j.step.dead.Load() || j.rec == nil {
+		if j.step.dead.Load() {
 			return
 		}
+		if j.rec == nil {
+			t.lacking(j.uid, lack{step: j.step})
+			return
+		}
+		defer t.hasAgain(j.uid)
 		if st.multi {
 			t.upsert(j.step, j.rec)
 			return
@@ -797,6 +849,7 @@ func (st *Store) apply(t *tx, j *job) {
 			}
 			held := st.heldVisible(uid)
 			t.putEntry(j.step, j.base, j.rec)
+			t.reprojected(j)
 			if j.full {
 				delete(j.step.redo, uid)
 			}
@@ -808,6 +861,7 @@ func (st *Store) apply(t *tx, j *job) {
 			return
 		}
 		t.install(cur, j.rec)
+		t.reprojected(j)
 		if j.full {
 			delete(j.step.redo, j.rec.UID)
 		}
@@ -815,6 +869,7 @@ func (st *Store) apply(t *tx, j *job) {
 		if j.step.dead.Load() {
 			return
 		}
+		defer t.hasAgain(j.uid)
 		if st.multi {
 			t.delete(j.step, j.uid, j.rv)
 			return
@@ -828,6 +883,18 @@ func (st *Store) apply(t *tx, j *job) {
 			m.op(t)
 		}
 		t.after = append(t.after, func() { close(m.done) })
+	}
+}
+
+// reprojected keeps whether the cells of j could be computed.
+func (t *tx) reprojected(j *job) {
+	l, ok := t.st.lacks[j.base.UID]
+	switch {
+	case ok && !l.cells:
+	case j.failed:
+		t.lacking(j.base.UID, lack{step: j.step, cells: true})
+	default:
+		t.hasAgain(j.base.UID)
 	}
 }
 

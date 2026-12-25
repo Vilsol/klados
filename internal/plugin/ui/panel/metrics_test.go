@@ -8,12 +8,14 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/MarvinJWendt/testza"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/metrics"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
@@ -552,4 +554,53 @@ func TestAnswersAreBounded(t *testing.T) {
 	m.asked["next"] = next
 	testza.AssertNotNil(t, m.store(next, []metrics.TimeSeries{{Points: big}}))
 	testza.AssertEqual(t, read.bytes, m.bytes)
+}
+
+// What klados panics at when no panel waits for it, with an answer or a change of the
+// cluster, is told on the panels, and tried again.
+func TestMetrics_APanic(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		count := caught.Expect(t)
+		w := newWorld(t)
+		w.install("test-plugin", map[string]string{"a": alertsTab})
+		prom := w.withMetrics()
+		defer w.m.Close()
+		w.put(pod("a"), "u1", phase("Running"))
+		win := w.open(tab("a", "a"))
+		time.Sleep(time.Second)
+		win.expect("live: 1 a")
+
+		// Whoever hears of an answer first fails, once each time that this is set.
+		var falls atomic.Bool
+		q := ui.MetricQuery{Context: "k1", Query: "other", Refresh: 10 * time.Second}
+		h := w.m.meters.hold("test-plugin", q, func() {
+			if falls.Swap(false) {
+				panic("on purpose")
+			}
+		})
+		time.Sleep(time.Second)
+		h.look()
+		testza.AssertEqual(t, "", h.got.Error)
+
+		for what, cause := range map[string]func(){
+			"an answer":           func() { time.Sleep(11 * time.Second) },
+			"a change of cluster": func() { w.setFacts(func(f *Facts) { f.Trouble = "away" }); time.Sleep(time.Second) },
+		} {
+			before := count()
+			falls.Store(true)
+			cause()
+			testza.AssertEqual(t, before+1, count(), what)
+			testza.AssertTrue(t, h.look(), what)
+			testza.AssertTrue(t, h.got.Known, what)
+			testza.AssertEqual(t, caught.Err.Error(), h.got.Error, what)
+			w.setFacts(func(f *Facts) { f.Trouble = "" })
+			prom.take()
+			time.Sleep(time.Minute)
+			testza.AssertTrue(t, len(prom.take()) > 5, what)
+			h.look()
+			testza.AssertEqual(t, "", h.got.Error, what)
+		}
+		h.close()
+		win.Close()
+	})
 }

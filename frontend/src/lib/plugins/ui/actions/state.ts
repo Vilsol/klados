@@ -34,15 +34,15 @@ export function whyOff(action: Action): string | undefined {
   return action.state === "error" || action.state === "unavailable" ? action.error || "Not available now" : undefined;
 }
 
-/** klados' word on an action that changes the cluster and has no question of its own; undefined for the others. */
+/** klados' word on an action that changes the cluster and is not asked about first; undefined for the others. */
 export function changesAtOnce(action: Action): string | undefined {
   let what = "";
   for (let step: Action | undefined = action; step; step = step.then) {
-    if (!step.mutates || step.confirm || whyOff(step)) {
+    if (!step.mutates || step.confirm || step.asks || whyOff(step)) {
       return undefined;
     }
     const {target} = step;
     what += `${what && " and then "}${target?.name ? [target.gvr?.split(".").at(-1), target.name].filter(Boolean).join(" ") : "the cluster"}`;
   }
-  return action.kind === "command" ? `The plugin's program may change ${what} at once` : `Changes ${what} at once`;
+  return `Changes ${what} at once`;
 }

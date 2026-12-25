@@ -104,9 +104,14 @@ export class Field {
     return p && (this.#left || this.#form.attempted || p.gone) ? p : undefined;
   }
 
+  /** What the user had put in, also while the host has the field disabled. */
+  get mine(): Draft {
+    return this.#own?.draft ?? this.draft;
+  }
+
   /** The value for the host: what came, as it came, until the user changes it; null when the draft does not read. */
   get value(): unknown {
-    return this.edited ? (toValue(this.input, this.#own?.draft ?? this.draft) ?? null) : this.#initial;
+    return this.edited ? (toValue(this.input, this.mine) ?? null) : this.#initial;
   }
 
   /** The user changed the draft. Refused while disabled. */
@@ -179,6 +184,13 @@ export class Field {
   }
 }
 
+/** What the user had put into a field of a form that broke. */
+interface Kept {
+  id: string;
+  type: Input["type"];
+  draft: Draft;
+}
+
 export class FormState {
   readonly id: string | undefined;
   /** The inputs shown now, in order. */
@@ -194,6 +206,7 @@ export class FormState {
   #refusal = $state.raw<string[]>([]);
 
   readonly #all = new Map<string, Field>();
+  readonly #kept = new Map<string, Kept>();
   readonly #send: FormHost["send"];
   #rev: number;
   /** The fields changed since the last update, which its answer does not judge. */
@@ -202,8 +215,11 @@ export class FormState {
   #timer: ReturnType<typeof setTimeout> | undefined;
   #closed = false;
 
-  constructor(model: FormModel, opts: {id?: string; send?: FormHost["send"]} = {}) {
+  constructor(model: FormModel, opts: {id?: string; send?: FormHost["send"]; kept?: unknown} = {}) {
     this.id = opts.id;
+    for (const k of (opts.kept as Kept[] | undefined) ?? []) {
+      this.#kept.set(k.id, k);
+    }
     this.#send = opts.send;
     // A form drawn again continues the server's count.
     this.#rev = model.inputRev ?? 0;
@@ -249,6 +265,11 @@ export class FormState {
           this.#all.set(input.id, field);
         }
         field.apply(input, !this.#unsent.has(field));
+        const kept = this.#kept.get(input.id);
+        if (kept?.type === input.type && !field.disabled) {
+          this.#kept.delete(input.id);
+          field.edit(kept.draft, "typing");
+        }
         return field;
       });
       if (fields.length !== this.fields.length || fields.some((f, i) => f !== this.fields[i])) {
@@ -319,6 +340,23 @@ export class FormState {
     }
     this.settled = this.#unsent.size === 0;
     this.flush();
+  }
+
+  /** What the user has put in, for a form that is made anew. */
+  kept(): unknown {
+    return [...this.#all.values()].filter((f) => f.edited).map((f): Kept => ({id: f.id, type: f.input.type, draft: f.mine}));
+  }
+
+  /** The same to copy it: Form.Text of internal/ui/panelview. */
+  text(): string {
+    return [...this.#all.values()]
+      .filter((f) => f.edited)
+      .map((f) => {
+        const v = f.input.sensitive ? "(not copied)" : (f.value ?? f.mine);
+        const text = typeof v === "string" ? v : JSON.stringify(v);
+        return `${f.input.label || f.id}: ${text.includes("\n") ? "\n" : ""}${text}`.trim();
+      })
+      .join("\n");
   }
 
   /** The values of every field the form has shown. */

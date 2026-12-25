@@ -7,5 +7,5 @@
     "Ready",
     {"role":"button","name":"Copy Ready"}
   ]},
-  {"role":"button","name":"Reconcile the source","description":"Changes gitrepositories flux-system at once"}
+  {"role":"button","name":"Reconcile the source"}
 ]

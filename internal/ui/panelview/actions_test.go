@@ -366,7 +366,9 @@ func TestActions_WhatFollows(t *testing.T) {
 	both.Target = &model.Ref{Name: "infra", Gvr: new("source.toolkit.fluxcd.io.v1.gitrepositories")}
 	both.Then = &model.Action{K: "0:suspend:then:own", Label: "Own", Kind: model.ActionKindPatch, Mutates: true, Target: &model.Ref{Name: "apps", Gvr: new("x.v1.kustomizations")}}
 	testza.AssertEqual(t, "Changes gitrepositories infra and then kustomizations apps at once", ChangesAtOnce(&both))
-	both.Then.Confirm = &model.Confirm{Title: "Sure?"}
+	both.Then.Asks = new(true)
+	testza.AssertEqual(t, "", ChangesAtOnce(&both))
+	both.Then.Asks, both.Then.Confirm = nil, &model.Confirm{Title: "Sure?"}
 	testza.AssertEqual(t, "", ChangesAtOnce(&both))
 
 	b.Actions.Run(&both)

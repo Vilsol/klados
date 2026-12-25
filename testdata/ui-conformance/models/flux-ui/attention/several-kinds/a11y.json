@@ -58,7 +58,7 @@
         "—"
       ]},
       {"role":"gridcell","children":[
-        {"role":"button","name":"Resume","description":"Changes helmreleases podinfo at once"}
+        {"role":"button","name":"Resume"}
       ]}
     ]},
     {"role":"row","selected":false,"children":[

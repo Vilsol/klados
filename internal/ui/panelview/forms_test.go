@@ -294,3 +294,21 @@ func TestTheSubmitOfADialog(t *testing.T) {
 	d.Fields()[0].Edit(Draft{Text: "z"}, false)
 	testza.AssertTrue(t, d.Result() == nil && d.Dirty())
 }
+
+// What the user put in can be copied, as they wrote it, but for what is sensitive.
+func TestTheTextOfAForm(t *testing.T) {
+	u := typing(t, `{"inputs": [
+		{"t":"input","k":"a","id":"name","type":"text","label":"Name"},
+		{"t":"input","k":"b","id":"count","type":"number","label":"Count"},
+		{"t":"input","k":"c","id":"token","type":"text","label":"Token","sensitive":true},
+		{"t":"input","k":"d","id":"days","type":"multiSelect","label":"Days","options":[{"value":"mon"},{"value":"<tue>"}]},
+		{"t":"input","k":"e","id":"spec","type":"code","label":"Spec"},
+		{"t":"input","k":"f","id":"rest","type":"text","label":"Rest","value":"as it came"}]}`)
+	testza.AssertEqual(t, "", u.f.Text())
+	u.types("name", "a \"b\"")
+	u.types("count", "12x")
+	u.types("token", "hidden")
+	u.f.Field("days").Choose([]string{"mon", "<tue>"})
+	u.types("spec", "a: 1\nb: 2")
+	testza.AssertEqual(t, "Name: a \"b\"\nCount: 12x\nToken: (not copied)\nDays: [\"mon\",\"<tue>\"]\nSpec: \na: 1\nb: 2", u.f.Text())
+}

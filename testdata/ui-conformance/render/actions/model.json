@@ -109,7 +109,8 @@
           "id": "long",
           "label": "Rotate the credentials of every database that this application has ever connected to",
           "kind": "command",
-          "mutates": true
+          "mutates": true,
+          "asks": true
         }
       ]
     }

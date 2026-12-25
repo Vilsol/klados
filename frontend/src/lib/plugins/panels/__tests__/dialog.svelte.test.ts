@@ -153,6 +153,24 @@ describe("a template's dialog", () => {
     await waitFor(() => expect(dialog()).toBeNull());
   });
 
+  it("that breaks has what was typed, to copy it and when it is opened again", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", {...navigator, clipboard: {writeText}});
+    vi.stubGlobal("failsOnPurpose", true);
+    const ask = vi.spyOn(window, "confirm");
+    await open();
+    await say(simple());
+    await user.type(box("name"), "x");
+    await say(simple({inputs: 5 as unknown as Input[]}));
+    await user.click(await screen.findByRole("button", {name: "Copy what you typed"}));
+    expect(writeText).toHaveBeenCalledWith("name: x");
+    await say(simple());
+    await user.click(button("Open it again"));
+    await waitFor(() => expect((box("name") as HTMLInputElement).value).toBe("x"));
+    expect(ask).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
   it("is the only one: another takes its place, unless the user keeps it", async () => {
     await open();
     await say(simple());

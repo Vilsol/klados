@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -110,7 +111,7 @@ func (a *App) forwardView(w *gui.Window, c *look.Colors, d *shell.ForwardDraft, 
 		if name := strings.TrimSpace(p.Name + " " + p.Container); name != "" {
 			label += " " + name
 		}
-		ports = append(ports, look.Button{ID: sheetID + "port-" + strconv.Itoa(i), Label: label, Says: "Port " + label, On: d.Remote == strconv.Itoa(p.Port), Do: func(*gui.Window) { d.Remote = strconv.Itoa(p.Port) }}.View(c))
+		ports = append(ports, look.Button{ID: sheetID + "port-" + strconv.Itoa(i), Label: label, Says: "Port " + label, On: d.Port() == strconv.Itoa(p.Port), Do: func(*gui.Window) { d.Remote = strconv.Itoa(p.Port) }}.View(c))
 	}
 	switch {
 	case d.Trouble != "":
@@ -123,7 +124,7 @@ func (a *App) forwardView(w *gui.Window, c *look.Colors, d *shell.ForwardDraft, 
 		out = append(out, choices(ports...))
 	}
 	out = append(out,
-		a.fieldOf(w, "remote", "Its port", "80", d.Remote, remote, d.SetRemote),
+		a.fieldOf(w, "remote", "Its port", cmp.Or(d.Port(), "80"), d.Remote, remote, func(t string) { d.Remote = strings.TrimSpace(t) }),
 		a.fieldOf(w, "local", "Port on this computer", "Any that is free", d.Local, local, func(t string) { d.Local = t }),
 		a.fieldOf(w, "address", "Listens on", "localhost: only this computer reaches it", d.Address, address, func(t string) { d.Address = t }),
 	)

@@ -16,6 +16,7 @@ export interface Action {
   disabledReason?: string;
   readOnly?: boolean;
   confirm?: Confirm;
+  asks?: boolean;
   undo?: boolean;
   then?: Action;
   target?: Ref;

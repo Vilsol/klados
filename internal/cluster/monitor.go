@@ -187,6 +187,10 @@ func newMonitor(conn *Connection, t monitorTiming) (*monitor, error) {
 	return mo, nil
 }
 
+// run has no net (internal/caught): a panic ends klados. Everything goes by the state
+// that it keeps. Without it, a cluster that has gone would stay connected and its lists
+// live, or one that is back be refused for ever, and nobody would say so. Nor could it
+// begin anew: it may have panicked in report, under the locks of the Manager.
 func (mo *monitor) run(ctx context.Context) {
 	for {
 		waiting := mo.link.takeWaiting()
@@ -364,6 +368,8 @@ func (mo *monitor) askTwice(conn context.Context, fine, fresh bool) (_ answer, a
 	ask := func(p *pool) {
 		q, anonymous := mo.question(p), mo.anonymous
 		asked, open = append(asked, q), append(open, q)
+		// Without a net, like run: a question that ends without a reply is one that the
+		// cluster did not answer, and every call to it would be refused.
 		go func() { replies <- reply{q, mo.ask(ctx, q, anonymous)} }()
 	}
 	pool := func(fresh bool) *pool {
@@ -564,6 +570,7 @@ func (mo *monitor) askWithCredentials(ctx context.Context, first *question, sent
 		answer
 	}
 	replies := make(chan reply, 2)
+	// Without a net, as in askTwice: calls would wait for this reply, and then be refused.
 	ask := func(q *question) { go func() { replies <- reply{q, mo.get(ctx, mo.client, q.mark)} }() }
 	ask(first)
 	var second *question

@@ -179,11 +179,29 @@ func (p *Panel) AtForm(w *gui.Window) func(*gui.Window) {
 // submitted and was not.
 func (p *Panel) Typed() bool {
 	for _, v := range p.forms {
-		if (v.enter != nil || p.opt.Bare) && v.form.ReadOnly == "" && v.form.Dirty() && v.form.Edits != v.sent {
+		if v.unsent() {
 			return true
 		}
 	}
 	return p.Unsaved() != nil
+}
+
+func (v *formView) unsent() bool {
+	return (v.enter != nil || v.p.opt.Bare) && v.form.ReadOnly == "" && v.form.Dirty() && v.form.Edits != v.sent
+}
+
+// Entered is that as a text to copy, "" for nothing.
+func (p *Panel) Entered() string {
+	var out []string
+	for _, id := range slices.Sorted(maps.Keys(p.forms)) {
+		if v := p.forms[id]; v.unsent() {
+			out = append(out, v.form.Text())
+		}
+	}
+	if d := p.dialog; d != nil && d.Dirty() {
+		out = append(out, d.Form.Text())
+	}
+	return strings.Join(out, "\n\n")
 }
 
 // Draft is the object that a createForm comes to, nil for none.

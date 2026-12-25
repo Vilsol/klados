@@ -2,6 +2,7 @@ package panelview
 
 import (
 	"cmp"
+	"encoding/json"
 	"maps"
 	"slices"
 	"strings"
@@ -308,6 +309,38 @@ func (f *Form) Dirty() bool {
 		}
 	}
 	return false
+}
+
+// Text is what the user has put in, to copy it: a line for each field, and more for a
+// text of several. What is sensitive is only named, so that no clipboard has it.
+func (f *Form) Text() string {
+	var out []string
+	for _, id := range f.order {
+		field := f.all[id]
+		if !field.Edited {
+			continue
+		}
+		text := "(not copied)"
+		if !Or(field.Input.Sensitive, false) {
+			switch v := field.Value().(type) {
+			case nil:
+				text = strings.TrimSpace(field.Draft.Text + " " + field.Draft.Part)
+			case string:
+				text = v
+			default:
+				var b strings.Builder
+				enc := json.NewEncoder(&b)
+				enc.SetEscapeHTML(false)
+				_ = enc.Encode(v)
+				text = strings.TrimSpace(b.String())
+			}
+		}
+		if strings.Contains(text, "\n") {
+			text = "\n" + text
+		}
+		out = append(out, strings.TrimSpace(Plain(cmp.Or(field.Input.Label, id))+": "+text))
+	}
+	return strings.Join(out, "\n")
 }
 
 // Field is the one shown with that ID, nil for none.

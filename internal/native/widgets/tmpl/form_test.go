@@ -12,6 +12,7 @@ import (
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/services"
+	"github.com/Vilsol/klados/internal/ui/panelview"
 )
 
 func formOf(k string, more string, inputs ...string) string {
@@ -181,4 +182,29 @@ func TestGalleryOfForms(t *testing.T) {
 			shoot(r, "refused")
 		}
 	}
+}
+
+// A form that klados fails at keeps what was typed, which can be copied meanwhile.
+func TestAFormThatFailsKeepsWhatWasTyped(t *testing.T) {
+	r := newRig(t, 600, 700, page(""))
+	form := func(help string) string {
+		return page(formOf("0", "", input("a", "text", `"help":"`+help+`"`), input("b", "text", "")))
+	}
+	r.set(form("one"))
+	r.frames(2)
+	v := r.p.forms["0"]
+	v.form.Field("a").Edit(panelview.Draft{Text: "abc"}, true)
+	first := v.first
+	v.first = nil
+	r.w.InvalidateLayout()
+	r.frames(3)
+	testza.AssertNotNil(t, r.hears(gui.AccessRoleGroup, "This part could not be shown"))
+	testza.AssertTrue(t, r.p.Typed(), "nobody leaves it unasked")
+	r.click("panel:0:copy-typed")
+	testza.AssertContains(t, r.done, "copy The a: abc")
+	v.first = first
+	r.set(form("two"))
+	r.frames(2)
+	testza.AssertNil(t, r.hears(gui.AccessRoleGroup, "This part could not be shown"))
+	testza.AssertTrue(t, r.reads("abc"))
 }

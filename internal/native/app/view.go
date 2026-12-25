@@ -181,7 +181,7 @@ func (a *App) body(w *gui.Window, c *look.Colors) gui.View {
 // placePart is a page that has the place of the list.
 func (a *App) placePart(page func(*gui.Window, *look.Colors) gui.View) func(*gui.Window, *look.Colors) gui.View {
 	return func(w *gui.Window, c *look.Colors) gui.View {
-		return a.net.part(&part{of: a.sh.Place(), name: "this page"}, func() gui.View { return page(w, c) })
+		return a.net.part(&part{of: a.sh.Place(), name: "this page", typed: entered(a.added.page, a.added.settings)}, func() gui.View { return page(w, c) })
 	}
 }
 

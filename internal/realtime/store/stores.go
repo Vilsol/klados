@@ -123,6 +123,7 @@ func New(ctx context.Context, cfg Config) *Stores {
 		cfg.Projector.OnColumnsChanged(func(gvr string) {
 			for _, st := range s.storesOf(func(k realtime.SourceKey) bool { return k.GVR == gvr }) {
 				st.requestBackfill(false, nil)
+				st.readAgain()
 			}
 		}),
 		cfg.Projector.OnReproject(func(contextName, gvr string, keys []realtime.ObjectKey) {

@@ -290,6 +290,11 @@ refused, for both (`internal/podstream`).
   makes that try by itself after its backoff. With `client-go`'s own fallback
   (`NewFallbackDialer`, `NewFallbackExecutor`) the other protocol follows a bare 502
   at once, and never a connection that ends.
+- **What turns it back.** The last way to fail may have been an accident, as the network
+  that went away. So 5 minutes later the next shell or forward tries SPDY first once more
+  (`Connection.SPDYBroke`). Behind a proxy that fails at SPDY each time this is one more
+  error for the user, or one more wait, and no other for that connection. Where SPDY is
+  refused, nothing is tried again: a WebSocket stays first.
 - **Rights.** SPDY's `POST` needs `create` on `pods/portforward` or `pods/exec`, which is
   what klados' buttons go by. A WebSocket is a `GET` and needs `get`; since Kubernetes
   1.35 it needs `create` besides. So behind a proxy without SPDY the user needs both, and

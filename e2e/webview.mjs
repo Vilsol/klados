@@ -242,8 +242,18 @@ x = c.CDLL(sys.argv[1]); x.XOpenDisplay.restype = c.c_void_p; x.XInternAtom.rest
 d = c.c_void_p(x.XOpenDisplay(None)); w = c.c_ulong(int(sys.argv[2]))
 ${code}
 x.XCloseDisplay(d)`;
-  execFileSync("python3", ["-c", all, lib, app.window], {env: {PATH: process.env.PATH, DISPLAY: app.display}});
+  return execFileSync("python3", ["-c", all, lib, app.window], {env: {PATH: process.env.PATH, DISPLAY: app.display}, encoding: "utf8"}).trim();
 }
+
+/** How large a window manager lets a window be. */
+const limitOf = (app) =>
+  onDisplay(
+    app,
+    `
+hints = (c.c_int * 64)()
+x.XGetWMNormalHints(d, w, hints, c.byref(c.c_long()))
+print(*hints[8:10])`,
+  );
 
 /** Asks a window to close as a window manager does, which xdotool cannot. */
 function closeWindow(app) {
@@ -505,6 +515,8 @@ async function checks(display) {
   const {home} = app;
   const again = await startApp(display, {spec: "pods=500,churn=0", home});
   await check("the window opens where it was", () => until("321 77 900 650", () => placeOf(again) === "321 77 900 650" || Promise.reject(new Error(placeOf(again))), 3000));
+
+  await check("the window can fill a screen that is larger than the first", () => until("no limit", () => limitOf(again) === "16384 16384" || Promise.reject(new Error(limitOf(again))), 3000));
 
   await check("closing the main window ends klados with its other windows, and asks for what is unsaved in them", async () => {
     await again.open(ctx);

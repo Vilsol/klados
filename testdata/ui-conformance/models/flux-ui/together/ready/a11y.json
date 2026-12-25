@@ -1,5 +1,5 @@
 [
-  {"role":"button","name":"Reconcile with source","description":"Changes gitrepositories flux-system and then kustomizations apps at once"},
+  {"role":"button","name":"Reconcile with source"},
   {"role":"field","name":"Source","children":[
     {"role":"img","name":"healthy: positive conditions met"},
     {"role":"link","name":"GitRepository/flux-system"},

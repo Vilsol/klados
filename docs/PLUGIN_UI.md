@@ -668,7 +668,7 @@ The renderer receives a tree of nodes. It evaluates nothing.
   the message.
 - Elements whose `when` is false are absent.
 - Actions carry `id`, `label`, `kind`, `intent`, `disabled`,
-  `disabledReason`, `confirm` (resolved text) and `mutates`. They never
+  `disabledReason`, `confirm` (resolved text), `asks` (4.10.5) and `mutates`. They never
   carry the patch or the command arguments: those stay on the server. A
   renderer performs none of them by itself: every click goes through
   RunAction (4.10.5), whose answer says what to ask and what to do.
@@ -2642,7 +2642,11 @@ open menu.
    busy, and takes no change. Nothing is judged against options that are
    loading. A field that was never resolved draws a skeleton and stops the
    submit.
-5. **Closed.** All values are dropped. Leaving nothing behind is what a
+5. **In a state of its own** (4.2), or when a renderer fails at it, the form keeps
+   what was typed, and has it again with the next model. A failed one offers to
+   copy it, as text and without what is `sensitive`. If it fails again with that
+   in it, the user says when it goes.
+6. **Closed.** All values are dropped. Leaving nothing behind is what a
    `sensitive` input needs; it holds for all.
 
 **Telling the host.** One function, `FormHost.send({form, rev, values})`,
@@ -3171,10 +3175,12 @@ asked:
   does, unless it is the panel's own object;
 - when the request confirms something and no such question stands.
 
-An action that changes the cluster and has no `confirm` says so in its hint, in
-klados' words, as a palette command, a menu entry and a button: "Changes nodes
-worker-1 at once", or of a command "The plugin's program may change pods web at
-once".
+An action that changes the cluster and is not asked about first says so in its hint,
+in klados' words, as a palette command, a menu entry and a button: "Changes nodes
+worker-1 at once". The model has `asks` on an action without a `confirm` that klados
+asks about all the same: a command, which runs the plugin's code, an `apply`, whose
+object is known at the click only, and what goes to another object than the one the
+user sees.
 
 The question (`services.ActionConfirmation`):
 

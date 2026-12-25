@@ -64,8 +64,7 @@ func TestForwards_FromAPodWithTheKeyboard(t *testing.T) {
 	u.press("Enter")
 	u.sees("dialog", "Forward a port of Pod pod-0000029")
 	u.isAt("textbox", "Its port")
-	u.sees("button", "Port 8080 http app") // which it suggests
-	u.press("Ctrl+A", "Backspace")
+	u.sees("button", "Port 8080 http app") // which it suggests, and does not write where somebody types
 	u.types("99999")
 	u.sees("group", "A port is a number from 1 to 65535")
 	u.press("Ctrl+A", "Backspace")

@@ -142,7 +142,8 @@
           "intent": "default",
           "mutates": true,
           "disabled": true,
-          "disabledReason": "The log is there when the backup ended"
+          "disabledReason": "The log is there when the backup ended",
+          "asks": true
         }
       ]
     },
