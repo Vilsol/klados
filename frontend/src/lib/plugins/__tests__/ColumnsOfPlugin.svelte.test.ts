@@ -44,6 +44,13 @@ describe("the columns of a plugin's descriptor", () => {
     expect(document.querySelector("[data-columns-of]")).toBeNull();
   });
 
+  it("stay when they cannot be read again", async () => {
+    api.GetPluginDescriptors.mockRejectedValueOnce(new Error("the server is not there yet"));
+    await descriptorRegistry.reloadPlugins();
+    expect(names(NODES)).toEqual(["Name", "Ready", "Controlled By"]);
+    expect(names(THINGS)).toContain("Ready");
+  });
+
   it("and its overview fields carry its name", async () => {
     api.GetPluginDescriptors.mockResolvedValue([{group: "", version: "v1", resource: "nodes", plugin: "evil", overviewFields: [{label: "Status", expr: "'fine'"}]}]);
     await descriptorRegistry.reloadPlugins();
