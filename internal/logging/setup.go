@@ -19,9 +19,16 @@ func Setup() context.Context {
 		// Debug logs are read as timelines (docs/REALTIME_REDESIGN.md, section 21).
 		timeFormat = "15:04:05.000"
 	}
+	// Without a terminal it is a container's log or a file, which is read days later.
+	stat, err := os.Stderr.Stat()
+	terminal := err == nil && stat.Mode()&os.ModeCharDevice != 0
+	if !terminal {
+		timeFormat = "2006-01-02T15:04:05.000Z07:00"
+	}
 	handler := tint.NewHandler(os.Stderr, &tint.Options{
 		Level:      level,
 		TimeFormat: timeFormat,
+		NoColor:    !terminal,
 	})
 
 	logger := slog.New(handler)

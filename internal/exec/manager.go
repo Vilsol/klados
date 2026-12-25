@@ -277,7 +277,7 @@ func (m *Manager) newSession(ctx context.Context, ctxName, ns, podName, containe
 	m.sessions[id] = session
 	m.mu.Unlock()
 
-	slox.Info(m.ctx, "exec session opened", "id", id, "pod", podName, "container", container)
+	slox.Info(m.ctx, "exec session opened", "pod", podName, "container", container)
 	return session, nil
 }
 
