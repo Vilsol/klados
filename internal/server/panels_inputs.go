@@ -32,6 +32,7 @@ func newPanelManager(ctx context.Context, hub *Hub, deps Deps, caps Capabilities
 		Metrics:   deps.Metrics,
 
 		Descriptors: panelDescriptors{deps.Realtime},
+		Rights:      func(id string) ui.Rights { return deps.App.Rights(id) },
 	})
 }
 
@@ -208,7 +209,7 @@ func (c *panelClusters) Watch(id string, fn func()) func() {
 	})}
 	for _, topic := range []string{
 		"status:" + id + ":connection", "status:" + id + ":problem", "metadata:" + id + ":cluster", "metrics:" + id + ":capabilities",
-		"config:updated", "kubeconfigs:updated",
+		"config:updated", "kubeconfigs:updated", "cluster:" + id + ":permissions",
 	} {
 		cancels = append(cancels, c.hub.On(topic, poke))
 	}

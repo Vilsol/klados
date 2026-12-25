@@ -108,9 +108,7 @@ func (ev *ev) hostBlock(t string, n *pnode, s *bind, k string) *Block {
 		b.Pod = refOf("pod", false)
 		b.Container = str("container")
 		b.Command = append(b.Command, spec.get("command").strsOrNil()...)
-		if ev.in.Host.ReadOnly {
-			b.ReadOnly = ev.readOnly()
-		}
+		b.ReadOnly = ev.locked("exec", b.Pod)
 	case "related", "metadata":
 		b.For = ev.selfRef(s)
 		if b.For == nil {
@@ -125,8 +123,8 @@ func (ev *ev) hostBlock(t string, n *pnode, s *bind, k string) *Block {
 	case "yaml":
 		b.For = refOf("for", true)
 		b.Editable = spec.litBool("editable", false)
-		if b.Editable && ev.in.Host.ReadOnly {
-			b.ReadOnly = ev.readOnly()
+		if b.Editable {
+			b.ReadOnly = ev.locked("edit", b.For)
 		}
 	}
 	return ev.failed(b, &e)

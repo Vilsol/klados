@@ -15,6 +15,10 @@ service AppService {
   rpc SetReadOnly(SetReadOnlyRequest) returns (EmptyResponse);
   rpc SetLastActiveContext(ContextRequest) returns (EmptyResponse);
   rpc GetClusterHealth(ContextRequest) returns (JsonResponse);
+  // Why the cluster does not let the user do each of some actions to any of the
+  // objects. What they may do is not in the answer, nor what is not known (yet:
+  // the topic cluster:<id>:permissions says when to ask again).
+  rpc GetRefusals(GetRefusalsRequest) returns (GetRefusalsResponse);
   // Reports what this deployment supports so the frontend can hide
   // desktop-only features (port-forwarding, pop-out OS windows, ...).
   rpc GetCapabilities(EmptyRequest) returns (GetCapabilitiesResponse);
@@ -32,6 +36,25 @@ service AppService {
 
 message AppBrowseFileResponse {
   string value = 1;
+}
+
+message ObjectName {
+  string namespace = 1;
+  // Empty for any of the namespace.
+  string name = 2;
+}
+
+message GetRefusalsRequest {
+  string context = 1;
+  string gvr = 2;
+  repeated ObjectName objects = 3;
+  // services.AppService.Refusal has their names.
+  repeated string actions = 4;
+}
+
+message GetRefusalsResponse {
+  // By action, for the user.
+  map<string, string> refusals = 1;
 }
 
 message AppOpenURLRequest {

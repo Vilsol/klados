@@ -69,6 +69,9 @@ type Bindings struct {
 	// Kinds resolves group and kind to a GVR and tells whether the cluster
 	// serves a GVR (discovery); nil leaves refs as the template wrote them.
 	Kinds Kinds
+	// Rights says what the user may do on the cluster; nil if nobody asks. It
+	// turns actions off for the eye: what an action does is judged by the cluster.
+	Rights Rights
 	// Spent is what the panel has cost before: Sources and Views add to it,
 	// and an evaluation has what is left of the budget.
 	Spent uint64
@@ -157,6 +160,14 @@ type TableState struct {
 	Keys          []string
 	// Expanded holds the keys of the rows whose expand blocks are open.
 	Expanded []string
+}
+
+// Rights is services.Rights.
+type Rights interface {
+	// Refused is why the user may not do action ("patch", "patch:<subresource>",
+	// "delete", "edit", "exec" or a command of klados' own templates) to an
+	// object, "" if they may or it is not known.
+	Refused(action, gvr, namespace, name string) string
 }
 
 // Kinds is the cluster's discovery, as far as refs need it.
@@ -576,6 +587,25 @@ func (ev *ev) readOnly() *ReadOnly {
 	h := ev.in.Host
 	name := orText(h.ClusterName, h.ClusterID)
 	return &ReadOnly{Cluster: name, Reason: "Read-only mode is on for " + name}
+}
+
+// refused is why the user may not do action to an object, "" if they may.
+func (ev *ev) refused(action string, of *Ref) string {
+	if action == "" || ev.in.Rights == nil || of == nil || of.GVR == "" || of.Name == "" {
+		return ""
+	}
+	return ev.in.Rights.Refused(action, of.GVR, of.Namespace, of.Name)
+}
+
+// locked is why nothing can be done here by action, nil if it can.
+func (ev *ev) locked(action string, of *Ref) *ReadOnly {
+	if ev.in.Host.ReadOnly {
+		return ev.readOnly()
+	}
+	if why := ev.refused(action, of); why != "" {
+		return &ReadOnly{Cluster: ev.readOnly().Cluster, Reason: ev.out(why)}
+	}
+	return nil
 }
 
 // lets evaluates a let map in order: each name reads the names before it.
