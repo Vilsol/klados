@@ -5353,7 +5353,8 @@ async function outageChecks(browser) {
     await check("the events page keeps what it has while the cluster is gone, says so, and goes on after it", async () => {
       await go(`/c/${id.flaky}/events`);
       const count = () => page.getByTestId("events-count").textContent({timeout: 1000});
-      await until("events", async () => /^[1-9]/.test(await count()));
+      const {items} = await (await fetch(`${server.api}/api/v1/events`)).json();
+      await until("all events", async () => (await count()).startsWith(`${items.length} events`));
       const before = await count();
       const gone = page.getByText("Cluster unreachable");
       flaky.silence();
@@ -5432,8 +5433,9 @@ async function brokenChecks(browser) {
       await alert.waitFor();
       assert((await panel.locator(".cm-content").innerText()).startsWith("# mine "), "the YAML of the bottom panel is gone");
       assert(shells.length === 1 && !shells[0].isClosed(), "the shell ended");
-      const [line] = await until("the place in the log", () => logged("the object").length > 0 && logged("the object"), 10_000);
-      assert(/TypeError: on purpose/.test(line) && /ResourceDetail/.test(line), line);
+      // That it was caught again may come before the place.
+      const line = await until("the place in the log", () => logged("the object").find((l) => l.includes("ResourceDetail")), 10_000);
+      assert(/TypeError: on purpose/.test(line), line);
       await source(server, "create", 6);
       await waitTotal(page, 7);
       await breaks("");
