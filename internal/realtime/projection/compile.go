@@ -208,8 +208,7 @@ func (a *selfActivation) ResolveName(name string) (any, bool) {
 	if name == "self" || name == "row" {
 		return a.self, true
 	}
-	v, ok := a.obj[name]
-	return v, ok
+	return celenv.Field(a.obj, name)
 }
 
 func (a *selfActivation) Parent() interpreter.Activation { return nil }
