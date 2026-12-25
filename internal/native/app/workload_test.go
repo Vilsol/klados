@@ -92,7 +92,6 @@ func TestLogsOfAWorkload(t *testing.T) {
 
 // A CronJob has the logs of what its jobs run, and a job those of its own pods.
 func TestLogsOfACronJob(t *testing.T) {
-	const cronJobs, jobs = "batch.v1.cronjobs", "batch.v1.jobs"
 	m := uitest.New(t, map[string]synthetic.Config{"prod": {Count: map[string]int{synthetic.GVRPods: 2}, BareKinds: 1, Namespaces: 1}})
 	prod := m.Clusters["prod"]
 	namespace, name := prod.Pod(0)

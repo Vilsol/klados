@@ -401,6 +401,10 @@ func (l *List) toolbar() gui.View {
 	}
 	order = fits(order)
 	total = fits(total)
+	label := st.Label
+	if room < leastBox {
+		label = look.Cut(l.window, label, smallSize, false, max(look.Width(l.window, label)-leastBox+room, 40))
+	}
 	box := room
 	if l.explains() {
 		box -= explainWidth
@@ -420,7 +424,7 @@ func (l *List) toolbar() gui.View {
 			SizeBorder: gui.NoBorder,
 			Padding:    gui.NewPadding(2, statusPad, 2, statusPad),
 			A11YCfg:    gui.A11YCfg{A11YLabel: st.Label, A11YDescription: st.Message},
-			Content:    []gui.View{l.text(st.Label, l.small, tone.Text)},
+			Content:    []gui.View{l.text(label, l.small, tone.Text)},
 		})),
 	)
 	if left := room - box - barGap; l.explains() && left > 60 {

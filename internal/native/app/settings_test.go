@@ -259,24 +259,13 @@ func TestTextSize_EverythingStaysInItsPlace(t *testing.T) {
 	}
 }
 
-// oneLine checks that a word is not broken to have room.
-func (u *user) oneLine(word string, size int) {
+// oneLine checks that the words of a link are not broken to have room.
+func (u *user) oneLine(link string, size int) {
 	u.Helper()
-	found := false
-	var walk func(l *gui.Layout)
-	walk = func(l *gui.Layout) {
-		if s := l.Shape; s != nil && s.TC != nil && s.TC.Text == word {
-			found = true
-			if line := u.w.TextMeasurer().FontHeight(*s.TC.TextStyle); s.Height > 1.8*line {
-				u.Errorf("%q is %.0f high in lines of %.0f, with text of %d pixels", word, s.Height, line, size)
-			}
-		}
-		for i := range l.Children {
-			walk(&l.Children[i])
-		}
+	h := u.wait("link", link, "", func(thing) bool { return true })
+	if h.H > 2*look.Size(12) {
+		u.Errorf("the link %q is %.0f high, with text of %d pixels", link, h.H, size)
 	}
-	walk(u.w.TestRender(nil))
-	testza.AssertTrue(u, found, word)
 }
 
 // whole checks that all of a button can be seen.

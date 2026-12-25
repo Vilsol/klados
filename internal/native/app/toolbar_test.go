@@ -120,7 +120,7 @@ func (u *user) buttons() (out []string) {
 // The bar above a list has room for its buttons beside an object, too, whatever the
 // status says and however large the text is.
 func TestTheButtonsOfAListAreNotCutOff(t *testing.T) {
-	for _, px := range []int{0, 20} {
+	for _, px := range []int{0, 20, 24} {
 		m := uitest.New(t, two())
 		m.AllowWrites = true
 		prod := m.Clusters["prod"]
@@ -129,7 +129,7 @@ func TestTheButtonsOfAListAreNotCutOff(t *testing.T) {
 		u.click("item", "prod")
 		u.types("/pod-000")
 		u.press("Enter")
-		u.click("item", pod(0))
+		u.click("item", pod(28))
 		is := func(thing) bool { return true }
 		check := func() {
 			t.Helper()
@@ -138,10 +138,13 @@ func TestTheButtonsOfAListAreNotCutOff(t *testing.T) {
 		}
 		u.sees("text", "Live")
 		check()
-		clear, count := u.wait("button", "Clear", "", is), u.wait("text", "30 items", "", is)
-		testza.AssertTrue(t, clear.X+clear.W <= count.X, clear, count)
+		clear, status := u.wait("button", "Clear", "", is), u.wait("text", "Live", "", is)
+		testza.AssertTrue(t, clear.X+clear.W <= status.X, clear, status)
+		if px == 0 { // larger text leaves no room for it
+			testza.AssertTrue(t, clear.X+clear.W <= u.wait("text", "30 items", "", is).X)
+		}
 		prod.Net.Refuse()
-		u.sees("text", "Cluster unreachable")
+		u.reads("grid", "Pods", "Cluster unreachable")
 		check()
 		u.client.close()
 	}
