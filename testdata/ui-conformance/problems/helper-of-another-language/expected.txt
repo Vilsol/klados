@@ -1,0 +1,1 @@
+ui/tab.yaml:8:55: /blocks/0/fields/items/0/value/chips: unknown function concat; lists and texts are joined with +

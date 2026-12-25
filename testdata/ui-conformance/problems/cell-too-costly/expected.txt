@@ -1,0 +1,1 @@
+ui/column.yaml:6:16: warning: /value/text: its worst case may cost 13126, over the limit of 1000 for this place, with 100-item lists; at run time it fails when it really does; it is computed for each object of the kind, so show less of it there, and the whole of it in a tab

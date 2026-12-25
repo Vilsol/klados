@@ -326,7 +326,9 @@ type ev struct {
 	missing  map[string]bool
 	live     map[*pnode]*formRun // the live forms, evaluated before the rest
 	drawn    []string            // the ids of the forms drawn
-	secrets  []SecretKey
+	// untouched: forms are evaluated as if nobody had put anything in.
+	untouched bool
+	secrets   []SecretKey
 
 	// For ResolveAction: the action looked for, and the view table row it
 	// runs on, whose metadata tells it from other objects.
@@ -531,7 +533,12 @@ func (ev *ev) template(dialog string) *Result {
 		}
 	}
 	ev.bindData(root, base)
-	sc := ev.bindLive(ev.p.live[dialog], root.child("let"), base)
+	var sc *bind
+	if dialog == "" {
+		sc = ev.bindLive(ev.p.live[""], root.child("let"), base)
+	} else {
+		sc = ev.bindDialog(dialog, root.child("let"), base)
+	}
 	m := &Model{Model: ModelVersion, Slot: ev.t.Slot, Template: ev.t.ID}
 	if r := ev.text(root.get("label"), base); r.ok() {
 		m.Label = ev.out(r.str())

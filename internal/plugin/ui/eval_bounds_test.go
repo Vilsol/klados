@@ -56,6 +56,24 @@ func TestValuesThatShareTheirPartsAreBounded(t *testing.T) {
 
 // Expressions whose calls handle too much, one after the other: the panel
 // stops at its budget, whatever each cost cel-go.
+// A let of the template may be a list, with the limit that a place for one has: it is
+// where check says to put what many places read.
+func TestLetOfATemplateMayBeAList(t *testing.T) {
+	tmpl := resolveTemplate(t, `let:
+  all: "spec.kinds.map(k, {'name': k, 'long': size(k) > 3})"
+  byLength: "let.all.groupBy(k, string(k.long))"
+blocks:
+  - text: "${size(let.byLength['false'])} of ${size(let.all)}"
+`)
+	kinds := make([]any, 600)
+	for i := range kinds {
+		kinds[i] = "k"
+	}
+	r := Evaluate(context.Background(), tmpl, podInputs(map[string]any{"kinds": kinds}))
+	testza.AssertEqual(t, 0, len(r.Diagnostics))
+	testza.AssertEqual(t, "600 of 600", r.Model.Blocks[0].Text)
+}
+
 func TestPanelBudgetCountsWork(t *testing.T) {
 	big := strings.Repeat("a", 1_000_000)
 	var b strings.Builder

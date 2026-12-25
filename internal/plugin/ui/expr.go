@@ -326,13 +326,25 @@ func checkIssue(iss *cel.Issues, src string, p *celenv.Parsed) *celIssue {
 		if o := identOffset(src, name); o >= 0 {
 			offset = o
 		}
-		fix := didYouMean(name, functionNames())
+		fix, known := elsewhere[name]
+		if !known {
+			fix = didYouMean(name, functionNames())
+		}
 		if fix == "" {
-			fix = "the helpers are listed in docs/PLUGIN_UI.md, section 5.3"
+			fix = "docs/plugin-ui/functions.md lists them"
 		}
 		return &celIssue{msg: fmt.Sprintf("unknown function %s", name), fix: fix, offset: offset}
 	}
 	return &celIssue{msg: msg, offset: offset}
+}
+
+// elsewhere is how CEL says what other languages have a function for.
+var elsewhere = map[string]string{
+	"concat": "lists and texts are joined with +", "append": "lists are joined with +", "push": "lists are joined with +",
+	"len": "write size(x)", "length": "write size(x)", "count": "write size(x), or size(x.filter(i, …))",
+	"includes": "write 'text'.contains('part'), or item in list", "some": "write x.exists(i, …)", "any": "write x.exists(i, …)", "every": "write x.all(i, …)", "find": "write x.filter(i, …)[?0].orValue({})",
+	"toLowerCase": "write x.lowerAscii()", "toUpperCase": "write x.upperAscii()", "lower": "write x.lowerAscii()", "upper": "write x.upperAscii()",
+	"default": "write x.?field.orValue('')", "coalesce": "write x.?field.orValue('')",
 }
 
 func displayFn(fn string) string {

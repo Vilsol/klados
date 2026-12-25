@@ -635,6 +635,8 @@ func (w *tw) compileSite(n *node, path []string, src, want string, sc scope, o s
 		limit = celenv.ListCostLimit
 	case sc.cell:
 		limit = celenv.CellCostLimit
+	case len(path) == 2 && path[0] == nLet && w.prefix == "":
+		limit = celenv.ListCostLimit
 	}
 	if w.p.cache.compiles >= MaxPluginCompiles && !w.p.cache.cached(src, limit) {
 		if !w.overCompiles {
@@ -683,7 +685,9 @@ func (w *tw) compileSite(n *node, path []string, src, want string, sc scope, o s
 	}
 	if c.cost > limit {
 		advice := "filter or cap the lists it walks (.filter first), or move the work into let"
-		if len(path) > 0 && path[0] == nLet {
+		if sc.cell {
+			advice = "it is computed for each object of the kind, so show less of it there, and the whole of it in a tab"
+		} else if len(path) > 0 && path[0] == nLet {
 			advice = "filter or cap the lists it walks (.filter first), look things up by key (let.byName[?key], after a groupBy) and not with in or exists, or do it where one item is drawn: a let of the block in a repeat, or of the table"
 		}
 		w.problem(n, offsetPlus(0, o.offset), path, 3, SeverityWarning, fmt.Sprintf("its worst case may cost %d, over the limit of %d for this place, with 100-item lists; at run time it fails when it really does", c.cost, limit), advice)
