@@ -85,7 +85,7 @@ func TestMergeDescriptor_AddsToThePage(t *testing.T) {
 	}
 	testza.AssertEqual(t, []string{"overview", "events", "yaml", "delete=Delete", "restart=Restart"}, page(r.MergeDescriptor("core.v1.nodes", builtin)))
 	testza.AssertEqual(t, []string{"overview", "events", "delete=Delete"}, page(builtin))
-	testza.AssertEqual(t, []string{"overview", "yaml", "restart=Restart", "delete=Delete"}, page(r.MergeDescriptor("x.io.v1.things", nil)))
-	testza.AssertEqual(t, []string{"overview", "yaml", "conditions", "restart=Restart", "delete=Delete"}, page(r.MergeDescriptorOver("x.io.v1.things", nil,
+	testza.AssertEqual(t, []string{"overview", "yaml", "delete=Delete", "restart=Restart"}, page(r.MergeDescriptor("x.io.v1.things", nil)))
+	testza.AssertEqual(t, []string{"overview", "yaml", "conditions", "delete=Delete", "restart=Restart"}, page(r.MergeDescriptorOver("x.io.v1.things", nil,
 		&resource.Descriptor{Group: "x.io", Version: "v1", Resource: "things", DetailPanels: []string{"overview", "yaml", "events", "conditions"}, Actions: []resource.Action{{Name: "delete", Label: "Delete"}}})))
 }

@@ -12,9 +12,9 @@
     "want": {"kind": "Thing", "clusterScoped": false, "columns": ["Name", "Namespace", "Phase", "Age"], "overviewFields": ["Namespace", "Secret", "Age"], "detailPanels": ["events", "overview", "yaml", "conditions", "metadata", "related", "drift"], "actions": ["edit-yaml", "delete", "restart"]}
   },
   {
-    "name": "what it leaves out is klados' own, and never the YAML",
+    "name": "what it leaves out is klados' own, and never the YAML or delete",
     "resource": {"gvr": "x.io.v1.things", "kind": "Thing", "namespaced": false, "subresources": {"scale": true, "status": false}},
-    "plugins": [{"group": "x.io", "version": "v1", "resource": "things", "plugin": "p", "without": ["conditions", "yaml", "scale", "nothing"]}, {"group": "x.io", "version": "v1", "resource": "things", "plugin": "q", "detailPanels": ["conditions"], "columns": [{"name": "Name", "expr": "metadata.name", "renderType": "text"}, {"name": "Namespace", "expr": "metadata.namespace", "renderType": "text"}]}],
+    "plugins": [{"group": "x.io", "version": "v1", "resource": "things", "plugin": "p", "without": ["conditions", "yaml", "scale", "delete", "nothing"]}, {"group": "x.io", "version": "v1", "resource": "things", "plugin": "q", "detailPanels": ["conditions"], "columns": [{"name": "Name", "expr": "metadata.name", "renderType": "text"}, {"name": "Namespace", "expr": "metadata.namespace", "renderType": "text"}]}],
     "want": {"kind": "Thing", "clusterScoped": true, "columns": ["Name"], "overviewFields": ["Age"], "detailPanels": ["conditions", "overview", "yaml", "events", "metadata", "related", "drift"], "actions": ["edit-yaml", "delete"]}
   },
   {

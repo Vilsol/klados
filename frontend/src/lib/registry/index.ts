@@ -201,7 +201,7 @@ class DescriptorRegistry {
       overviewFields: [...own.overviewFields.filter((f) => !fields.some((o) => o.label === f.label)), ...fields],
       detailPanels: distinct([...plugins.flatMap((d) => d.detailPanels), ...own.detailPanels.filter((p) => p === "yaml" || !without.has(p))]),
       actions: withActions(
-        own.actions.filter((a) => !without.has(a.name)),
+        own.actions.filter((a) => a.name === "delete" || !without.has(a.name)),
         plugins.flatMap((d) => d.actions),
       ),
     };
