@@ -2266,7 +2266,7 @@ async function drawerChecks(browser) {
 
 /** The buttons of a user who may read everything and patch deployments (RBAC). */
 async function rightsChecks(browser) {
-  const names = ["what the cluster does not let the user do is off, with the reason, and no button moves when that is known", "the menu and the selection of a list say it too"];
+  const names = ["what the cluster does not let the user do is off, with the reason, and no button moves when that is known", "the menu and the selection of a list say it too, and the tab of a shell"];
   if (args.only && !names.some((name) => new RegExp(args.only).test(name))) {
     return;
   }
@@ -2321,6 +2321,11 @@ async function rightsChecks(browser) {
       await page.keyboard.press("Escape");
       await page.getByRole("checkbox", {name: /^Select pod-/}).first().click();
       await until("the bar to be off", () => page.locator("[data-bulk-bar]").getByRole("button", {name: "Delete"}).isDisabled());
+      await page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]').click();
+      const drawer = page.locator("[role=dialog] [data-live-detail]");
+      await drawer.getByRole("button", {name: "Terminal", exact: true}).click();
+      await drawer.getByText("The cluster does not let you open a shell in pods in namespace").waitFor();
+      assert((await drawer.getByRole("button", {name: "Connect"}).count()) === 0, "a shell is offered");
     });
   } finally {
     await page.context().close();
@@ -3545,7 +3550,11 @@ async function applyChecks(page, server) {
     await open();
     await dialog.getByText("Objects without a namespace go to").waitFor();
     await focused(editor);
+    await write("apiVersion: v1\nkind: Nothing\nmetadata: {name: x}\n");
+    await dialog.locator(".cm-lintRange-error", {hasText: "kind: Nothing"}).hover();
+    await page.getByText("the cluster has no Nothing in v1").waitFor();
     await write(`${map("fresh-a", 1)}---\n${map("shared-a", 2)}`);
+    await until("no marks", async () => (await dialog.locator(".cm-lintRange-error").count()) === 0);
     await page.keyboard.press("Control+Enter");
     await said("shared-a is left out, as it would change what others manage: autoscaler: data.size", "fresh-a would be created");
     await dialog.getByRole("row", {name: 'data.size autoscaler "5" "2"'}).waitFor();
