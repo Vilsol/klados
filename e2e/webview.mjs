@@ -77,13 +77,17 @@ function start(cmd, argv, env, stdio) {
 }
 
 async function startDisplay() {
-  let n = 100 + (process.pid % 300);
-  while (existsSync(`/tmp/.X11-unix/X${n}`) || existsSync(`/tmp/.X${n}-lock`)) {
-    n++;
+  for (let n = 100 + (process.pid % 300); ; n++) {
+    if (existsSync(`/tmp/.X11-unix/X${n}`) || existsSync(`/tmp/.X${n}-lock`)) {
+      continue;
+    }
+    const argv = [`:${n}`, "-displayfd", "3", "-screen", "0", "1600x1000x24", "-dpi", "96", "-nolisten", "tcp", "-noreset"];
+    const p = start("Xvfb", argv, {PATH: process.env.PATH}, ["ignore", "ignore", "ignore", "pipe"]);
+    // It ends if another one took the number meanwhile.
+    if (await new Promise((ok, fail) => p.once("error", fail).once("exit", () => ok(false)).stdio[3].once("data", () => ok(true)))) {
+      return `:${n}`;
+    }
   }
-  start("Xvfb", [`:${n}`, "-screen", "0", "1600x1000x24", "-dpi", "96", "-nolisten", "tcp", "-noreset"], {PATH: process.env.PATH}, "ignore");
-  await until("the display", () => existsSync(`/tmp/.X11-unix/X${n}`));
-  return `:${n}`;
 }
 
 function startBus() {
@@ -158,10 +162,9 @@ async function startApp(display, {spec, kubeconfig}) {
     }
   };
   alone();
-  const page = await openPage(inspector);
+  const page = await openPage(inspector, /server started addr=(\S+)/.exec(log)[1]);
   alone();
-  const window = await until("the window", () => x("search", "--onlyvisible", "--name", "^Klados").trim().split("\n")[0]);
-  x("windowmove", "--sync", window, 0, 0);
+  const window = await until("the window", () => x("search", "--all", "--onlyvisible", "--pid", proc.pid, "--name", "^Klados").trim().split("\n")[0]);
   x("windowfocus", window);
   const ctx = await until("the cluster in the list", () => page.eval(() => [...document.querySelectorAll("[data-context-id]")].find((e) => e.textContent.includes("FAKE-"))?.dataset.contextId));
   return Object.assign(app, {
@@ -184,7 +187,18 @@ async function startApp(display, {spec, kubeconfig}) {
           text ?? null,
         ),
       );
-      x("mousemove", ...at, "click", 1);
+      // A tooltip is a window of its own, which would take the click: moving ends it.
+      x("mousemove", "--window", window, ...at);
+      await sleep(200);
+      x("click", 1);
+    },
+    async open(id) {
+      await until(`the overview of ${id}`, async () => {
+        // The list may still be moving, and take no click.
+        await this.click(`[data-context-id="${id}"]`);
+        await sleep(500);
+        return page.eval((h) => location.hash === h, `#/c/${id}`);
+      });
     },
     async go(path) {
       await page.eval((h) => void (location.hash = h), path);
@@ -224,8 +238,16 @@ x.XSendEvent(d, w, 0, c.c_long(0), c.byref(e)); x.XCloseDisplay(d)`;
 // ---------------------------------------------------------------------------
 // The page, over the protocol of WebKit's inspector
 
-async function openPage(port) {
-  const path = await until("the page in the inspector", async () => /\/socket\/\d+\/\d+\/WebPage/.exec(await (await fetch(`http://127.0.0.1:${port}/`)).text())?.[0], 60_000);
+async function openPage(port, address) {
+  const path = await until(
+    "the page in the inspector",
+    async () => {
+      const targets = await (await fetch(`http://127.0.0.1:${port}/`)).text();
+      // Before it is at its address, its target may be replaced.
+      return targets.includes(address) && /\/socket\/\d+\/\d+\/WebPage/.exec(targets)?.[0];
+    },
+    60_000,
+  );
   const ws = new WebSocket(`ws://127.0.0.1:${port}${path}`);
   const calls = new Map();
   const said = [];
@@ -243,7 +265,7 @@ async function openPage(port) {
         calls.delete(id);
         error ? fail(new Error(error.message)) : ok(result);
       } else if (method === "Console.messageAdded" && params.message.level === "error") {
-        said.push(params.message.text);
+        said.push(`${params.message.text} ${params.message.url ?? ""}`.trim());
       } else if (method === "Memory.trackingUpdate") {
         onMemory?.(params.event.categories);
       }
@@ -254,10 +276,12 @@ async function openPage(port) {
     new Promise((ok, fail) => {
       const id = ++next;
       calls.set(id, {ok, fail});
+      setTimeout(fail, 30_000, new Error(`the page does not answer ${method}`)).unref();
       ws.send(JSON.stringify({id: -id, method: "Target.sendMessageToTarget", params: {targetId: target, message: JSON.stringify({id, method, params})}}));
     });
   await send("Runtime.enable");
   await send("Console.enable");
+  await send("Memory.enable");
   return {
     /** What the page said in its console as an error. */
     said,
@@ -265,7 +289,7 @@ async function openPage(port) {
     async again() {
       ws.close();
       await sleep(500);
-      Object.assign(this, await openPage(port));
+      Object.assign(this, await openPage(port, address));
     },
     /** What fn returns in the page, a promise too. */
     async eval(fn, ...argv) {
@@ -283,7 +307,6 @@ async function openPage(port) {
       const categories = new Promise((ok) => {
         onMemory = ok;
       });
-      await send("Memory.enable");
       await send("Memory.startTracking");
       const size = (await categories).find((c) => c.type === "javascript").size;
       await send("Memory.stopTracking");
@@ -323,16 +346,16 @@ async function checks(display) {
       console.log(`FAIL ${name}\n     ${String(e.message).slice(0, 500)}`);
     }
   };
-  await app.click(`[data-context-id="${ctx}"]`);
-  await until("the overview", () => page.eval((h) => location.hash === h, `#/c/${ctx}`));
+  await app.open(ctx);
 
   await check("every page opens without an error", async () => {
     for (const path of ["/clusters", "/plugins", "/settings", ...["", `/${PODS}`, `/${PODS}/ns-000/pod-0000000`, `/${MAP}`, "/core.v1.nodes", "/events", "/port-forwards"].map((p) => `/c/${ctx}${p}`)]) {
       await app.go(path);
       await until(`something on ${path}`, () => page.eval(() => document.querySelector("main").innerText.trim().length > 20));
     }
-    // WebKit says this of what the other engines keep to themselves.
-    const errors = page.said.filter((t) => !t.startsWith("ResizeObserver loop"));
+    // WebKit says the first of what the other engines keep to themselves; the second is
+    // tried again by the page, when it overtook the Connect.
+    const errors = page.said.filter((t) => !t.startsWith("ResizeObserver loop") && !t.endsWith("ClusterService/Activate"));
     assert(errors.length === 0, errors.join("\n"));
   });
 
@@ -369,15 +392,22 @@ async function checks(display) {
     await app.click("main button", "Cancel");
   });
 
-  await check("Paste from Clipboard has what was copied", async () => {
-    await openYaml(app);
-    await app.click("main button", "Copy");
+  await check("Paste from Clipboard has what another program copied", async () => {
+    // What the page itself copied it may read without being allowed to.
+    const other = await startApp(display, {spec: "pods=500,churn=0"});
+    await other.open(other.ctx);
+    await openYaml(other);
+    await other.click("main button", "Copy");
+    await until("that it was copied", () => other.page.eval(() => document.body.innerText.includes("opied")));
+    app.x("windowraise", app.window, "windowfocus", app.window);
     await app.go(`/c/${ctx}/${PODS}`);
     await app.click("main button", "Create");
     await app.click("[role=dialog] button", "Paste from Clipboard");
     await until("the copied text", async () => (await lines(app))[1] === "data:");
     app.key("Escape", "Return"); // discards it
     await until("no dialog", () => page.eval(() => !document.querySelector("[role=dialog]")));
+    other.proc.kill();
+    await other.ended;
   });
 
   await check("a page whose process died is loaded again, where it was", async () => {
@@ -459,8 +489,7 @@ async function longRun(display, rounds) {
   const problem = () => page.eval(() => !!document.querySelector("[data-connection-problem]"));
   for (const id of [ctx, flaky]) {
     await app.go("/clusters");
-    await app.click(`[data-context-id="${id}"]`);
-    await sleep(1500);
+    await app.open(id);
   }
   const mb = (pid) => {
     const text = readFileSync(`/proc/${pid}/smaps_rollup`, "utf8");
