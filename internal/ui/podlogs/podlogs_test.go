@@ -238,7 +238,8 @@ func TestRestart(t *testing.T) {
 
 	// Twice meanwhile: what the first of them wrote is lost.
 	r.c.Net.Silence()
-	r.Until(t, "the outage", func() bool { return r.status == cluster.StatusError })
+	// The notice comes before the end of the stream, which may still bring a line.
+	r.Until(t, "the end of the stream", func() bool { return r.Streams() == 0 })
 	r.app.Write("lost")
 	r.app.Restart()
 	r.app.Restart()

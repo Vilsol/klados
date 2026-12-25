@@ -234,7 +234,7 @@ func TestShell_AnUnreachableCluster(t *testing.T) {
 	m.Clusters["a"].Net.Restore()
 	w.Store.Connect(w.id("a"))
 	w.rows(30)
-	testza.AssertEqual(t, Banner{}, w.Banner())
+	w.until("the banner to go", func() bool { return w.Banner() == Banner{} })
 
 	m.Clusters["a"].Net.Refuse()
 	w.until("the banner", func() bool { return w.Banner().Retry })
