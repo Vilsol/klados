@@ -283,6 +283,8 @@ func (a *AppService) needs(id, action, gvr string, o ObjectName) []need {
 		return []need{one("create "+kind, gvr, "", "", "create")}
 	case "trigger":
 		return []need{one("create jobs", kindJobs, "", "", "create")}
+	// "create" is what SPDY takes, which klados asks for first. Where a proxy does not
+	// pass that, a WebSocket takes "get" as well (docs/port-forwarding.md).
 	case "exec":
 		return []need{one("open a shell in pods", kindPods, "exec", pod, "create")}
 	case "logs":

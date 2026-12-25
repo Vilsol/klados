@@ -7,14 +7,26 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/gorilla/websocket"
 	"k8s.io/apimachinery/pkg/util/httpstream"
+	httpstreamspdy "k8s.io/apimachinery/pkg/util/httpstream/spdy"
+	protocols "k8s.io/apimachinery/pkg/util/portforward"
 	"k8s.io/client-go/tools/portforward"
 	"k8s.io/client-go/transport/spdy"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/podstream"
 )
 
-// defaultRunTunnel is the tunnel layer: one SPDY port-forward to podName.
+// spdyInWebSocket is how a port-forward goes through a WebSocket: SPDY as without one.
+var spdyInWebSocket = podstream.WebSocket{
+	Protocol: protocols.WebsocketsSPDYTunnelingPortForwardV1,
+	Streams: func(ws *websocket.Conn) (httpstream.Connection, error) {
+		return httpstreamspdy.NewClientConnectionWithPings(portforward.NewTunnelingConnection("klados", ws), portforward.PingPeriod)
+	},
+}
+
+// defaultRunTunnel is the tunnel layer: one port-forward to podName.
 func defaultRunTunnel(ctx context.Context, conn *cluster.Connection, namespace, podName string, local endpoint, remotePort int, onReady func(uint16)) error {
 	url := conn.Clientset.CoreV1().RESTClient().Post().
 		Resource("pods").
@@ -23,9 +35,9 @@ func defaultRunTunnel(ctx context.Context, conn *cluster.Connection, namespace, 
 		SubResource("portforward").
 		URL()
 
-	transport, upgrader, err := spdy.RoundTripperFor(conn.Config)
+	transport, upgrader, err := podstream.RoundTripperFor(conn, spdyInWebSocket)
 	if err != nil {
-		return fmt.Errorf("creating SPDY transport: %w", err)
+		return fmt.Errorf("creating the tunnel's transport: %w", err)
 	}
 	dialer := &ctxDialer{ctx: ctx, conn: conn, upgrader: upgrader, client: &http.Client{Transport: transport}, url: url.String()}
 

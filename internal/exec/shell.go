@@ -62,8 +62,8 @@ func (m *Manager) Open(ctx context.Context, ctxName, ns, podName, container, she
 
 // start runs the shell of a session.
 func (m *Manager) start(session *execSession) (*Shell, error) {
-	if reason := m.refused(session.ctxName); reason != "" {
-		return nil, &EndedError{Reason: reason}
+	if err := m.refused(session); err != nil {
+		return nil, err
 	}
 	kconn, err := m.connMgr.GetConnection(session.ctxName)
 	if err != nil {
@@ -74,7 +74,8 @@ func (m *Manager) start(session *execSession) (*Shell, error) {
 		return nil, err
 	}
 
-	ctx, stop := context.WithCancel(cluster.Writing(cluster.FailFast(session.ctx), nil))
+	allowed := func() error { return m.refused(session) }
+	ctx, stop := context.WithCancel(cluster.Writing(cluster.FailFast(session.ctx), allowed))
 	sh := &Shell{
 		m: m, session: session, ctx: ctx, stop: stop, sizes: newSizeQueue(ctx.Done()), stdin: newStdinBuffer(),
 		out: make(chan []byte, execBufSize), done: make(chan struct{}),
@@ -108,21 +109,11 @@ func (sh *Shell) watch() {
 		case <-sh.done:
 			return
 		case <-tick.C:
-			if sh.refused() != nil {
+			if sh.m.refused(sh.session) != nil {
 				return
 			}
 		}
 	}
-}
-
-// refused ends the shell if the guard says so, and says it.
-func (sh *Shell) refused() error {
-	reason := sh.m.refused(sh.session.ctxName)
-	if reason == "" {
-		return nil
-	}
-	sh.session.end(reason)
-	return &EndedError{Reason: reason}
 }
 
 // output is where the program writes.
@@ -191,7 +182,7 @@ func (sh *Shell) end() error {
 // Write sends input, unless the shell has ended, or ends now because its cluster
 // has become read-only.
 func (sh *Shell) Write(p []byte) (int, error) {
-	if err := sh.refused(); err != nil {
+	if err := sh.m.refused(sh.session); err != nil {
 		return 0, err
 	}
 	if !sh.stdin.Write(p) {

@@ -2097,8 +2097,8 @@ display can show of N5.8.
   gives what the program writes on a goroutine of the shell, not on the UI
   goroutine: there it is parsed, and while that takes time the program waits. The
   fake cluster has an exec endpoint (`internal/fakecluster/podexec`): a small shell
-  (`help` says what it knows, `yes` floods), or a `Program` of a test, over SPDY as
-  the real one.
+  (`help` says what it knows, `yes` floods), or a `Program` of a test, over a
+  WebSocket and SPDY as the real one.
 - **The tab** (Alt+T): container, shell (bash, sh, zsh, as in the web app), and
   nothing connects until "Open bash in app". Several shells of one pod side by
   side. A shell belongs to the window, not to its tab: it runs on behind YAML, logs,
