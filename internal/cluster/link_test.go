@@ -572,6 +572,30 @@ func TestLink_RecoveryHooksRunWhateverTheCredentials(t *testing.T) {
 	}
 }
 
+// What a refused login made wait asks again as soon as the login is good.
+func TestLink_RecoveryHooksRunWhenTheLoginIsTakenAgain(t *testing.T) {
+	api := syntheticAPI()
+	var expired atomic.Bool
+	f := connectThrough(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if expired.Load() {
+			http.Error(w, `{"kind":"Status","status":"Failure","reason":"Unauthorized","code":401}`, http.StatusUnauthorized)
+			return
+		}
+		api.ServeHTTP(w, r)
+	}), "{token: t0ken}", nil)
+	problem := func() *Problem { _, p := f.m.ConnectionState(f.id); return p }
+	f.await(t, StatusConnected)
+	recovered := make(chan string, 8)
+	f.m.OnRecovery(func(id string) { recovered <- id })
+	expired.Store(true)
+	eventually(t, "the login to be refused", func() bool { p := problem(); return p != nil && p.Kind == ProblemUnauthorized })
+	testza.AssertLen(t, recovered, 0)
+	expired.Store(false)
+	eventually(t, "the hooks to run", func() bool { return len(recovered) == 1 })
+	testza.AssertEqual(t, f.id, <-recovered)
+	testza.AssertNil(t, problem())
+}
+
 // countingAPI is a synthetic API that counts requests by method and can hold
 // those a filter picks.
 type countingAPI struct {
