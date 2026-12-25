@@ -101,6 +101,8 @@ type door struct {
 	revs   uint64
 	// asked has the id of the newest question of each invocation.
 	asked map[string]string
+	// log is of the newest request.
+	log *recordingHandler
 	// did are the effects the recorders ran.
 	did []*actionCall
 }
@@ -226,7 +228,8 @@ func (d *door) update(change func(b *ui.Bindings)) {
 
 func (d *door) run(req ActionRequest) ActionResult {
 	d.t.Helper()
-	res := d.svc.RunAction(context.Background(), req)
+	d.log = &recordingHandler{}
+	res := d.svc.RunAction(logTo(d.log), req)
 	if res.Confirmation != nil {
 		d.asked[req.Invocation] = res.Confirmation.ID
 	}

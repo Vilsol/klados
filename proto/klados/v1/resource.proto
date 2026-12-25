@@ -15,12 +15,11 @@ service ResourceService {
   rpc GetResource(GetResourceRequest) returns (JsonResponse);
   rpc DeleteResource(ResourceRefRequest) returns (EmptyResponse);
   rpc ForceDeleteResource(ResourceRefRequest) returns (EmptyResponse);
-  rpc UpdateResource(MutateResourceRequest) returns (JsonResponse);
   // The object exactly as the API server has it: no enricher or plugin
   // fields. Every read that feeds an editor, a YAML view or a copy uses it,
   // since a save is a full replace.
   rpc GetResourceRaw(GetResourceRequest) returns (JsonResponse);
-  // UpdateResource answering with the stored object, without enrichment.
+  // Replaces the object, and answers with it as stored, without enrichment.
   rpc UpdateResourceRaw(MutateResourceRequest) returns (JsonResponse);
   rpc ListAPIResources(ContextRequest) returns (JsonResponse);
   rpc GetDescriptors(EmptyRequest) returns (JsonResponse);

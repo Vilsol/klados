@@ -149,17 +149,12 @@ func TestContextRefs_ConnectByIDNotName(t *testing.T) {
 	// A call waits for the cluster to be found there, so it is connected.
 	_, err = p.c.cluster.ListNamespaces(ctx, &kladosv1.ContextRequest{Context: p.second})
 	testza.AssertNoError(t, err)
-	status, err := p.c.cluster.GetStatus(ctx, &kladosv1.ContextRequest{Context: p.second})
-	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, int32(2), status.GetStatus())
+	status, _ := p.srv.deps.App.ClusterManager().ConnectionState(p.second)
+	testza.AssertEqual(t, cluster.StatusConnected, status)
 
 	for _, call := range []func() error{
 		func() error {
 			_, err := p.c.cluster.Connect(ctx, &kladosv1.ContextRequest{Context: "prod"})
-			return err
-		},
-		func() error {
-			_, err := p.c.cluster.GetStatus(ctx, &kladosv1.ContextRequest{Context: "prod"})
 			return err
 		},
 		func() error {
@@ -332,16 +327,10 @@ func TestContextRefs_PortForwardsByID(t *testing.T) {
 			mu.Unlock()
 		})()
 	}
-	forward := func(id string) []byte {
-		b, _ := json.Marshal(config.SavedPortForward{ID: id, Namespace: p.apiB.Namespace(synthetic.GVRPods, 0), TargetKind: "pod", TargetName: p.apiB.Name(synthetic.GVRPods, 0), RemotePort: 80, Enabled: true})
-		return b
+	for id, forward := range map[string]string{p.second: "f-second", p.first: "f-first"} {
+		testza.AssertNoError(t, p.srv.deps.App.PortForwardManager().SaveForward(id, config.SavedPortForward{ID: forward,
+			Namespace: p.apiB.Namespace(synthetic.GVRPods, 0), TargetKind: "pod", TargetName: p.apiB.Name(synthetic.GVRPods, 0), RemotePort: 80, Enabled: true}))
 	}
-	_, err := p.c.portForward.SavePortForward(ctx, &kladosv1.PortForwardSaveRequest{Context: p.second, ForwardJson: forward("f-second")})
-	testza.AssertNoError(t, err)
-	_, err = p.c.portForward.SavePortForward(ctx, &kladosv1.PortForwardSaveRequest{Context: p.first, ForwardJson: forward("f-first")})
-	testza.AssertNoError(t, err)
-	_, err = p.c.portForward.SavePortForward(ctx, &kladosv1.PortForwardSaveRequest{Context: "prod", ForwardJson: forward("f-name")})
-	assertNotFound(t, err, "prod")
 	p.srv.deps.App.Config().Read(func(c *config.Config) {
 		testza.AssertEqual(t, "f-second", c.PortForwards[p.second][0].ID)
 		testza.AssertEqual(t, "f-first", c.PortForwards[p.first][0].ID)
@@ -357,7 +346,7 @@ func TestContextRefs_PortForwardsByID(t *testing.T) {
 	}
 	testza.AssertEqual(t, "f-first", saved(p.first)[0].ID)
 	testza.AssertEqual(t, "f-second", saved(p.second)[0].ID)
-	_, err = p.c.portForward.ListSavedPortForwards(ctx, &kladosv1.ContextRequest{Context: "prod"})
+	_, err := p.c.portForward.ListSavedPortForwards(ctx, &kladosv1.ContextRequest{Context: "prod"})
 	assertNotFound(t, err, "prod")
 
 	status := func(ref string) string {
@@ -511,7 +500,7 @@ func TestContextRefs_StateCallsAcceptRememberedIDs(t *testing.T) {
 	ctx := context.Background()
 	// A context removed from its file stays remembered while state is
 	// stored under its id.
-	_, err := c.config.SetClusterPrefs(ctx, &kladosv1.ConfigSetClusterPrefsRequest{Context: string(gone), PrefsJson: []byte(`{"displayName":"g"}`)})
+	_, err := c.config.UpdateClusterSettings(ctx, &kladosv1.ConfigUpdateClusterSettingsRequest{Context: string(gone), PatchJson: []byte(`{"displayName":"g"}`)})
 	testza.AssertNoError(t, err)
 
 	testza.AssertNoError(t, os.WriteFile(files[0], []byte(multiContext("https://g.invalid:6443", "kept")), 0o600))
@@ -520,9 +509,9 @@ func TestContextRefs_StateCallsAcceptRememberedIDs(t *testing.T) {
 	testza.AssertFalse(t, loaded)
 	testza.AssertTrue(t, mgr.Remembers(gone))
 
-	_, err = c.config.SetClusterPrefs(ctx, &kladosv1.ConfigSetClusterPrefsRequest{Context: string(gone), PrefsJson: []byte(`{"displayName":"x"}`)})
+	_, err = c.config.UpdateClusterSettings(ctx, &kladosv1.ConfigUpdateClusterSettingsRequest{Context: string(gone), PatchJson: []byte(`{"displayName":"x"}`)})
 	testza.AssertNoError(t, err)
-	_, err = c.config.SetClusterPrefs(ctx, &kladosv1.ConfigSetClusterPrefsRequest{Context: "gone", PrefsJson: []byte(`{"displayName":"x"}`)})
+	_, err = c.config.UpdateClusterSettings(ctx, &kladosv1.ConfigUpdateClusterSettingsRequest{Context: "gone", PatchJson: []byte(`{"displayName":"x"}`)})
 	assertNotFound(t, err, "gone")
 	_, err = c.cluster.Connect(ctx, &kladosv1.ContextRequest{Context: string(gone)})
 	assertNotFound(t, err, string(gone))

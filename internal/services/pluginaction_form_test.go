@@ -208,9 +208,8 @@ func TestRunAction_SensitiveValuesShowNowhere(t *testing.T) {
 		wrong.Invocation, wrong.Confirms, wrong.Input = d.invocation(), "", []byte(`{"key": "bad key", "note": ""}`)
 		say(d.svc.RunAction(ctx, wrong))
 
-		recent := d.svc.RecentActions("pp")
 		h.mu.Lock()
-		text := fmt.Sprintf("%v\n%+v\n%v", said, recent, h.records)
+		text := fmt.Sprintf("%v\n%v", said, h.records)
 		h.mu.Unlock()
 		for _, no := range []string{key, strings.ToUpper(key), "bad key"} {
 			testza.AssertFalse(t, strings.Contains(text, no), "%s: %s", name, text)

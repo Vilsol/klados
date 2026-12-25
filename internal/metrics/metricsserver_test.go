@@ -190,46 +190,6 @@ func TestQueryInstant_Node(t *testing.T) {
 	testza.AssertEqual(t, float64(4*1024*1024*1024), resp.Metrics[1].Series[0].Points[0].Value)
 }
 
-func TestQueryNamespaceMetrics_AggregatesAcrossPods(t *testing.T) {
-	pod1 := &metricsv1beta1.PodMetrics{
-		ObjectMeta: metav1.ObjectMeta{Name: "pod-1", Namespace: "default"},
-		Timestamp:  metav1.Now(),
-		Containers: []metricsv1beta1.ContainerMetrics{
-			{
-				Name: "app",
-				Usage: corev1.ResourceList{
-					corev1.ResourceCPU:    resource.MustParse("200m"),
-					corev1.ResourceMemory: resource.MustParse("100Mi"),
-				},
-			},
-		},
-	}
-	pod2 := &metricsv1beta1.PodMetrics{
-		ObjectMeta: metav1.ObjectMeta{Name: "pod-2", Namespace: "default"},
-		Timestamp:  metav1.Now(),
-		Containers: []metricsv1beta1.ContainerMetrics{
-			{
-				Name: "app",
-				Usage: corev1.ResourceList{
-					corev1.ResourceCPU:    resource.MustParse("300m"),
-					corev1.ResourceMemory: resource.MustParse("200Mi"),
-				},
-			},
-		},
-	}
-
-	disc := fakeDiscoveryWithMetricsAPI()
-	mc := fakeMetricsWithPodList(pod1, pod2)
-	provider := metrics.NewMetricsServerProvider(mc.MetricsV1beta1(), disc)
-
-	resp, err := provider.QueryNamespaceMetrics(context.Background(), "default")
-	testza.AssertNoError(t, err)
-	testza.AssertLen(t, resp.Metrics, 2)
-
-	testza.AssertEqual(t, 0.5, resp.Metrics[0].Series[0].Points[0].Value)
-	testza.AssertEqual(t, float64(300*1024*1024), resp.Metrics[1].Series[0].Points[0].Value)
-}
-
 func fakeMetricsWithNodeList(nodes ...*metricsv1beta1.NodeMetrics) *fakemetrics.Clientset {
 	mc := fakemetrics.NewSimpleClientset()
 	mc.PrependReactor("list", "nodes", func(action ktesting.Action) (bool, runtime.Object, error) {

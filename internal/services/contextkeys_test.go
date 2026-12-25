@@ -814,16 +814,13 @@ func TestPerClusterWrites_UnknownReference(t *testing.T) {
 	app, svc := startApp(t)
 	configSvc := NewConfigService(app.ctx, app.config)
 	configSvc.SetAppService(app)
-	metricsSvc := &MetricsService{appService: app, ctx: app.ctx}
 	prodID := idFrom(t, app.clusterMgr, "prod", work)
 
 	writes := map[string]func(ref string) error{
 		"SwitchNamespace":        func(ref string) error { return svc.SwitchNamespace(ref, "ns") },
 		"SetLastActiveContext":   app.SetLastActiveContext,
-		"SetClusterPrefs":        func(ref string) error { return configSvc.SetClusterPrefs(ref, &config.ClusterPrefs{}) },
 		"UpdateClusterSettings":  func(ref string) error { return configSvc.UpdateClusterSettings(ref, config.ClusterSettingsPatch{}) },
 		"SetClusterSavedFilters": func(ref string) error { return configSvc.SetClusterSavedFilters(ref, "core.v1.pods", nil) },
-		"SetPrometheusEndpoint":  func(ref string) error { return metricsSvc.SetPrometheusEndpoint(ref, "http://p.invalid") },
 	}
 	for name, write := range writes {
 		for _, ref := range []string{"not-loaded", "prod"} {
@@ -842,7 +839,7 @@ func TestPerClusterWrites_UnknownReference(t *testing.T) {
 
 	// The file goes away: prod's id, with settings stored under it, is
 	// remembered, not loaded.
-	testza.AssertNoError(t, configSvc.SetClusterPrefs(prodID, &config.ClusterPrefs{}))
+	testza.AssertNoError(t, configSvc.UpdateClusterSettings(prodID, config.ClusterSettingsPatch{DisplayName: config.Optional[string]{Set: true, Value: new("P")}}))
 	testza.AssertNoError(t, os.Remove(work))
 	app.clusterMgr.ReloadKubeconfigs(nil)
 	testza.AssertNoError(t, svc.SwitchNamespace(prodID, "kept"))

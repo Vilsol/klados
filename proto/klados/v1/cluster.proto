@@ -14,7 +14,6 @@ service ClusterService {
   rpc ListNamespaces(ContextRequest) returns (StringListResponse);
   rpc SwitchNamespace(SwitchNamespaceRequest) returns (EmptyResponse);
   rpc GetActiveNamespace(ContextRequest) returns (GetActiveNamespaceResponse);
-  rpc GetStatus(ContextRequest) returns (GetStatusResponse);
   rpc CreateNamespace(NamespaceNameRequest) returns (EmptyResponse);
   rpc DeleteNamespace(NamespaceNameRequest) returns (EmptyResponse);
   rpc AddKubeconfigPath(KubeconfigPathRequest) returns (JsonResponse);
@@ -46,11 +45,6 @@ message SwitchNamespaceRequest {
 
 message GetActiveNamespaceResponse {
   string namespace = 1;
-}
-
-// Matches cluster.ConnectionStatus's integer wire value as serialized today.
-message GetStatusResponse {
-  int32 status = 1;
 }
 
 message NamespaceNameRequest {

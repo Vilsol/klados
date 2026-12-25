@@ -28,15 +28,6 @@ func (h *MetricsHandler) GetResourceMetrics(ctx context.Context, req *kladosv1.M
 	return jsonResponse(result)
 }
 
-func (h *MetricsHandler) GetNamespaceMetrics(ctx context.Context, req *kladosv1.MetricsNamespaceRequest) (*kladosv1.JsonResponse, error) {
-	m := req
-	result, err := h.svc.GetNamespaceMetrics(m.GetContext(), m.GetNamespace(), int(m.GetRangeMinutes()))
-	if err != nil {
-		return nil, apiError(err)
-	}
-	return jsonResponse(result)
-}
-
 func (h *MetricsHandler) GetListMetrics(ctx context.Context, req *kladosv1.MetricsListRequest) (*kladosv1.JsonResponse, error) {
 	m := req
 	result, err := h.svc.GetListMetrics(m.GetContext(), m.GetGvr(), m.GetNamespace())
@@ -49,18 +40,6 @@ func (h *MetricsHandler) GetListMetrics(ctx context.Context, req *kladosv1.Metri
 func (h *MetricsHandler) GetPluginMetrics(ctx context.Context, req *kladosv1.MetricsResourceRequest) (*kladosv1.JsonResponse, error) {
 	m := req
 	result, err := h.svc.GetPluginMetrics(ctx, m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetName(), int(m.GetRangeMinutes()))
-	if err != nil {
-		return nil, apiError(err)
-	}
-	return jsonResponse(result)
-}
-
-func (h *MetricsHandler) SetPrometheusEndpoint(ctx context.Context, req *kladosv1.MetricsSetPrometheusEndpointRequest) (*kladosv1.EmptyResponse, error) {
-	return emptyResponse(h.svc.SetPrometheusEndpoint(req.GetContext(), req.GetUrl()))
-}
-
-func (h *MetricsHandler) RedetectSources(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.JsonResponse, error) {
-	result, err := h.svc.RedetectSources(req.GetContext())
 	if err != nil {
 		return nil, apiError(err)
 	}

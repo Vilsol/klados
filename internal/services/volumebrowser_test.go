@@ -225,22 +225,6 @@ func TestVolumeBrowserService_AttachTab_Delegates(t *testing.T) {
 	testza.AssertEqual(t, "tab-7", mgr.attachCalls[0][1])
 }
 
-func TestVolumeBrowserService_ListManaged_ReturnsDTOs(t *testing.T) {
-	now := time.Now()
-	mgr := &fakeVBManager{
-		listResult: []*volumebrowser.ManagedPod{
-			{ID: "a", ContextName: "c", Namespace: "ns", PodName: "p1", PVCName: "pvc1", CreatedAt: now, SessionUUID: "s", TerminalTabID: "t"},
-		},
-	}
-	svc := newVolumeBrowserServiceForTest(mgr, &fakeCfgResolver{})
-
-	out := svc.ListManaged("c")
-	testza.AssertLen(t, out, 1)
-	testza.AssertEqual(t, "a", out[0].ID)
-	testza.AssertEqual(t, "p1", out[0].PodName)
-	testza.AssertEqual(t, "t", out[0].TerminalTabID)
-}
-
 func TestVolumeBrowserService_CleanupOrphans_Delegates(t *testing.T) {
 	mgr := &fakeVBManager{}
 	svc := newVolumeBrowserServiceForTest(mgr, &fakeCfgResolver{})

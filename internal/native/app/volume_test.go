@@ -70,7 +70,7 @@ func helperRuns() corev1.PodStatus {
 	return kubelet.Running(&corev1.Pod{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "browser"}}}})
 }
 
-func (u *user) helpers() int { return len(u.client.svc.VolumeBrowser.ListManaged("")) }
+func (u *user) helpers() int { return len(u.client.svc.App.VolumeBrowserManager().ListManaged("")) }
 
 // From the button to a shell in the pod, and to its end, by keyboard.
 func TestBrowseAVolume(t *testing.T) {

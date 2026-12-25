@@ -190,12 +190,6 @@ func (s *ResourceService) CreateResource(contextName, gvr, namespace string, obj
 	})
 }
 
-func (s *ResourceService) UpdateResource(contextName, gvr, namespace string, obj map[string]any) (map[string]any, error) {
-	return writeObject(s, contextName, "updating a resource", func(s *ResourceService, id string) (map[string]any, error) {
-		return s.engine.Update(s.ctx, id, gvr, s.sanitizeNamespace(id, gvr, namespace), obj)
-	})
-}
-
 func (s *ResourceService) UpdateResourceRaw(contextName, gvr, namespace string, obj map[string]any) (map[string]any, error) {
 	return writeObject(s, contextName, "saving YAML", func(s *ResourceService, id string) (map[string]any, error) {
 		return s.engine.UpdateRaw(s.ctx, id, gvr, s.sanitizeNamespace(id, gvr, namespace), obj)

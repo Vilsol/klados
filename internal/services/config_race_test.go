@@ -44,7 +44,6 @@ func TestConfigService_ReadersRaceWriters(t *testing.T) {
 				testza.AssertNoError(t, err)
 				_, err = json.Marshal(svc.GetResolvedPrefs("ctx"))
 				testza.AssertNoError(t, err)
-				_ = svc.GetTheme()
 				_ = svc.GetCompactRows()
 			}
 		})

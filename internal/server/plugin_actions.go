@@ -92,10 +92,6 @@ func (h *PluginHandler) RevealSecret(ctx context.Context, req *kladosv1.PluginRe
 	return &kladosv1.PluginRevealSecretResponse{Base64: value}, nil
 }
 
-func (h *PluginHandler) ListRecentActions(ctx context.Context, req *kladosv1.PluginNameRequest) (*kladosv1.JsonResponse, error) {
-	return jsonResponse(h.svc.RecentActions(req.GetName()))
-}
-
 func (h *PluginHandler) ListOperations(context.Context, *kladosv1.EmptyRequest) (*kladosv1.JsonResponse, error) {
 	return jsonResponse(h.svc.Operations())
 }
@@ -137,29 +133,25 @@ func actionRequest(ctx context.Context, req *kladosv1.PluginRunActionRequest) se
 	return in
 }
 
-func actionResponse(res services.ActionResult) (*kladosv1.PluginRunActionResponse, error) {
+func actionResponse(res services.ActionResult) (_ *kladosv1.PluginRunActionResponse, err error) {
 	out := &kladosv1.PluginRunActionResponse{Status: actionStatuses[res.Status], Refusal: actionRefusals[res.Refusal], Message: res.Message, FieldErrors: res.FieldErrors, OperationId: res.Operation}
 	if res.Undo != nil {
 		out.UndoSeconds = uint32(res.Undo.Seconds)
 	}
-	for _, part := range []struct {
-		to   *[]byte
-		from any
-		set  bool
-	}{
-		{&out.ConfirmationJson, res.Confirmation, res.Confirmation != nil},
-		{&out.PerformJson, res.Perform, res.Perform != nil},
-		{&out.PreviewJson, res.Preview, res.Preview != nil},
-		{&out.SuccessJson, res.Success, res.Preview == nil && (res.Status == services.ActionDone || res.Status == services.ActionSent)},
-	} {
-		if !part.set {
-			continue
-		}
-		b, err := json.Marshal(part.from)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
-		}
-		*part.to = b
+	if res.Confirmation != nil {
+		out.ConfirmationJson, err = json.Marshal(res.Confirmation)
+	}
+	if err == nil && res.Perform != nil {
+		out.PerformJson, err = json.Marshal(res.Perform)
+	}
+	if err == nil && res.Preview != nil {
+		out.PreviewJson, err = json.Marshal(res.Preview)
+	}
+	if err == nil && res.Preview == nil && (res.Status == services.ActionDone || res.Status == services.ActionSent) {
+		out.SuccessJson, err = json.Marshal(&res.Success)
+	}
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	return out, nil
 }

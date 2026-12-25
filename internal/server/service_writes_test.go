@@ -60,10 +60,6 @@ var serviceWrites = map[string]serviceWrite{
 		_, err := s.CreateResource(id, deploymentGVR, "default", aDeployment())
 		return err
 	}),
-	"ResourceService.UpdateResource": onResource("updating a resource", func(s *services.ResourceService, id string) error {
-		_, err := s.UpdateResource(id, deploymentGVR, "default", aDeployment())
-		return err
-	}),
 	"ResourceService.UpdateResourceRaw": onResource("saving YAML", func(s *services.ResourceService, id string) error {
 		_, err := s.UpdateResourceRaw(id, deploymentGVR, "default", aDeployment())
 		return err
@@ -149,7 +145,7 @@ var serviceWrites = map[string]serviceWrite{
 		return err
 	}},
 	"VolumeBrowserService.Replace": {action: "starting a volume browser", call: func(ctx context.Context, d Deps, id string) error {
-		_, err := d.VolumeBrowser.For(ctx).Replace(d.VolumeBrowser.ListManaged(id)[0].ID, services.SpawnRequestDTO{ContextName: id, Namespace: "default", PVCName: "replaced"})
+		_, err := d.VolumeBrowser.For(ctx).Replace(d.App.VolumeBrowserManager().ListManaged(id)[0].ID, services.SpawnRequestDTO{ContextName: id, Namespace: "default", PVCName: "replaced"})
 		return err
 	}},
 	"VolumeBrowserService.CleanupOrphans": {action: "deleting orphaned volume browser pods", call: func(ctx context.Context, d Deps, id string) error {
@@ -170,18 +166,18 @@ var serviceWrites = map[string]serviceWrite{
 var (
 	exemptMethods = map[string]string{
 		"PluginService":        "InvokeCommand RunAction PreviewAction",
-		"PortForwardService":   "StartForward ConnectSavedForward SavePortForward SetPortForwardEnabled",
+		"PortForwardService":   "StartForward ConnectSavedForward SetPortForwardEnabled",
 		"VolumeBrowserService": "Stop Shutdown",
 	}
 	readMethods = map[string]string{
 		"Bulk":           "Dependents",
-		"AppService":     "GetClusterHealth Refusal RefusalNow RefusalOfSome RefusalOfSomeNow Refusals Rights",
+		"AppService":     "Refusal RefusalNow RefusalOfSome RefusalOfSomeNow Refusals Rights",
 		"Rights":         "Refused",
 		"DrainService":   "Plan",
 		"ClusterService": "ListNamespaces GetClusterInfo",
 		"HelmService":    "GetReleasePermissions OnClusterConnected",
 		"LogService":     "StartLogStream",
-		"MetricsService": "GetResourceMetrics GetNamespaceMetrics GetListMetrics GetRowMetrics GetPluginMetrics AskMetrics RedetectSources",
+		"MetricsService": "GetResourceMetrics GetListMetrics GetRowMetrics GetPluginMetrics AskMetrics RedetectSources",
 		"PluginService":  "OpenObjectStream RevealSecret",
 		"ResourceService": "ListResources ListResourcesWithVersion GetResource GetResourceRaw ListAPIResources GetRolloutHistory " +
 			"GetTemplates GetAllTemplateGVRs TryApply TryCreate FindKind",
@@ -195,26 +191,26 @@ var (
 			"SetVolumeBrowserService GetSession SaveUIState LogFrontend SetReadOnly SetLastActiveContext " +
 			"ApplyParked DiscardParked PreviewParked FollowTLSVerify",
 		"ClusterService": "Startup Shutdown For SetVolumeBrowserService SetHelmService ListContexts Connect Disconnect Activate Deactivate " +
-			"SwitchNamespace GetActiveNamespace GetStatus AddKubeconfigPath ImportKubeconfigContent RemoveKubeconfigPath ListKubeconfigIssues " +
+			"SwitchNamespace GetActiveNamespace AddKubeconfigPath ImportKubeconfigContent RemoveKubeconfigPath ListKubeconfigIssues " +
 			"ApplyParkedState DiscardParkedState PreviewParkedState DismissTLSNotice",
-		"ConfigService": "Startup Shutdown SetAppService GetTheme SetTheme SetTerminalWebGL " +
+		"ConfigService": "Startup Shutdown SetAppService SetTheme SetTerminalWebGL " +
 			"GetColumnPrefs SetColumnPrefs DeleteColumnPrefs GetCompactRows SetCompactRows SetRealtimeLoading GetConfig " +
 			"GetResolvedPrefs SetAccentColor SetContainerStateColors SetFontSize SetStartupBehavior SetKeybinding ResetKeybindings GetClusterPrefs " +
-			"SetClusterPrefs UpdateClusterSettings DeleteClusterPrefs GetSavedFilters SetSavedFilters SetVolumeBrowser SetClusterSavedFilters",
+			"UpdateClusterSettings GetSavedFilters SetSavedFilters SetVolumeBrowser SetClusterSavedFilters",
 		"DrainService":   "Startup Shutdown OnChange OnReport Report CancelDrain IsActive ListActive",
 		"ExecService":    "Startup Shutdown CloseExecSession",
 		"HelmService":    "Startup Shutdown Backend HasReleases",
 		"LogService":     "Startup Shutdown StopLogStream",
-		"MetricsService": "Startup Shutdown SetPluginService GetCapabilities SetPrometheusEndpoint",
+		"MetricsService": "Startup Shutdown SetPluginService GetCapabilities",
 		"PluginService": "Startup Shutdown ActivePlugin WarnPlugin Disable Enrichment Functions SetRealtime MergeDescriptor ReloadPlugin ReloadPluginManual EnablePlugin DisablePlugin " +
 			"UninstallPlugin InstallPlugin InstallPluginWith ReviewPlugin AgreeToPlugin DeclinePlugin TrustPluginComponents DevelopPlugin UseKladosColumns ComponentsDir EmitClusterEvent SaveRegistryCredentials AddInsecureRegistry GetPluginStorageKey " +
 			"SetPluginStorageKey DeletePluginStorageKey ListPlugins DescribePlugins GetPluginDescriptors GetPluginSidebarEntries " +
-			"GetPluginDetailTabs GetPluginCommands SetActionPanels SetDrain SetHelm RecentActions Operations CancelOperation PanelText GetPluginOverviewFields GetPluginListColumns GetPluginContextMenuItems GetPluginHeaderWidgets " +
+			"GetPluginDetailTabs GetPluginCommands SetActionPanels SetDrain SetHelm Operations CancelOperation PanelText GetPluginOverviewFields GetPluginListColumns GetPluginContextMenuItems GetPluginHeaderWidgets " +
 			"GetPluginStatusBarWidgets GetPluginMetricQueries GetPluginSettings SetPluginSettings GetPluginSettingsSchema ShownSettings PluginSettingsForUser",
 		"PortForwardService":   "Startup Shutdown StopForward ListForwards RemoveSavedPortForward ListSavedPortForwards",
 		"ResourceService":      "Startup Shutdown For GetDescriptors Registry EnricherRegistry Engine TemplateRegistry",
 		"SchemaService":        "Startup Shutdown For",
-		"VolumeBrowserService": "Startup For AttachTab ListManaged",
+		"VolumeBrowserService": "Startup For AttachTab",
 	}
 )
 
@@ -282,9 +278,10 @@ func TestServiceMethods_EveryOneIsClassified(t *testing.T) {
 	testza.AssertEqual(t, clusterWrites, served)
 }
 
-// hasRPC: the actions of Helm are commands of a template, and Bulk.Run is POST /bulk/{op}.
+// hasRPC: the actions of Helm and a drain are run by RunAction, from templates,
+// and Bulk.Run is POST /bulk/{op}.
 func hasRPC(method string) bool {
-	return !strings.HasPrefix(method, "HelmService.") && !slices.Contains([]string{"Bulk.Run", "ExecService.OpenShell", "ResourceService.ApplyObject", "ResourceService.CreateResource"}, method)
+	return !strings.HasPrefix(method, "HelmService.") && !slices.Contains([]string{"Bulk.Run", "DrainService.StartDrain", "ExecService.OpenShell", "ResourceService.ApplyObject", "ResourceService.CreateResource"}, method)
 }
 
 func procedureOf(method string) string {
@@ -306,7 +303,7 @@ func TestReadOnly_EveryServiceWriteIsRefusedOnBothPaths(t *testing.T) {
 		testza.AssertTrue(t, w.later || len(a.api.writes()) > 0, "%s wrote nothing: %v", method, err)
 	}
 	drainEnds(t, a)
-	a.fields["id"] = func() any { return a.srv.deps.VolumeBrowser.ListManaged(a.id)[0].ID }
+	a.fields["id"] = func() any { return a.srv.deps.App.VolumeBrowserManager().ListManaged(a.id)[0].ID }
 
 	for setting, set := range map[string]func(on bool) error{
 		"the cluster's own": func(on bool) error {

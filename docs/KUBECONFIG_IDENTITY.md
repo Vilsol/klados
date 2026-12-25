@@ -834,9 +834,8 @@ id. Writes (`AppService.writeState`) take a loaded context's id or a
 remembered id (`Manager.Remembers`: state the frontend read from
 `GetConfig` for a context not loaded right now); any other reference, such
 as a context name, is a `services.UnknownContextError` and nothing is
-stored. Used by `ConfigService` `SetClusterPrefs`,
-`UpdateClusterSettings`, `SetClusterSavedFilters`,
-`MetricsService.SetPrometheusEndpoint`, `ClusterService.SwitchNamespace`
+stored. Used by `ConfigService` `UpdateClusterSettings`,
+`SetClusterSavedFilters`, `ClusterService.SwitchNamespace`
 and `AppService.SetLastActiveContext` (a non-empty context). The handlers
 answer it with `CodeNotFound` (`internal/server/resource_handler.go`,
 `emptyResponse`), the message `context "x" is not loaded`.
@@ -959,10 +958,9 @@ a service sees it:
   `TestContextRefs_EveryContextRPCRefusesAnUnknownReference` calls each one.
 - State RPCs (`stateProcedures`): `SetLastActiveContext`,
   `SwitchNamespace`, `GetActiveNamespace`, the per-cluster config RPCs
-  (`GetResolvedPrefs`, `GetClusterPrefs`, `SetClusterPrefs`,
-  `UpdateClusterSettings`, `DeleteClusterPrefs`, `SetClusterSavedFilters`),
-  `SetPrometheusEndpoint` and the saved port-forward RPCs (`ListForwards`,
-  `ListSavedPortForwards`, `SavePortForward`, `RemoveSavedPortForward`,
+  (`GetResolvedPrefs`, `GetClusterPrefs`, `UpdateClusterSettings`,
+  `SetClusterSavedFilters`) and the saved port-forward RPCs (`ListForwards`,
+  `ListSavedPortForwards`, `RemoveSavedPortForward`,
   `SetPortForwardEnabled`, `ConnectSavedForward`) use
   `AppService.StateContextID`: a loaded context's id, else a remembered id
   (`Manager.Remembers`), else `CodeNotFound`; a name is no reference. The
@@ -970,7 +968,7 @@ a service sees it:
   still applies to its contexts (`TestContextRefs_HeldNameByID`: read-only
   guard, prefs, a write lands under the id, Apply over the API).
   `writeState`'s own refusal stays behind the boundary as a second check.
-- An empty `context` passes as it is (none, or all: `ListManaged("")`,
+- An empty `context` passes as it is (none, or all:
   `ListActive("")`, `SetLastActiveContext("")`).
 - Other paths: the volume browser's `Spawn` and `Replace` (the context is
   in the JSON request), `POST /bulk/{op}` (404 for an unknown context),
@@ -1016,7 +1014,7 @@ they call take ids. Changed for ids:
   the name), never its id:
   `not connected to "prod · work.yaml"` (Manager `GetConnection`,
   `Activate`, `ListNamespaces`), the dial errors and "kept changing while
-  connecting", `GetClusterHealth`, the metrics "not available" errors,
+  connecting", the metrics "not available" errors,
   Helm's RBAC denial, the exec read-only refusal. A context with a
   unique name reads `"prod"` as before. Plugin payloads keep the
   kubeconfig name (`Manager.NameOf`). Tests:
@@ -1054,7 +1052,7 @@ terminal.
   delete and force delete, scale, restart, PVC expansion, rollout pause,
   resume and rollback, job deletes, cron job trigger, suspend and resume,
   apply manifest (labels and annotations are saved through
-  `UpdateResource`); namespace create and delete; drain, cordon and
+  `UpdateResourceRaw`); namespace create and delete; drain, cordon and
   uncordon; exec; Helm rollback, uninstall, test, release-secret delete and
   test-pod cleanup (klados has no Helm install or upgrade); volume browser
   start and replace and

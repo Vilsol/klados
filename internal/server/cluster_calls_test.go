@@ -343,7 +343,6 @@ func (a *agreeable) run(t *testing.T, procedure string) ([]clusterCall, error) {
 func TestWrites_EveryCallCarriesTheRequestsContext(t *testing.T) {
 	notHere := map[string]string{
 		kladosv1connect.PluginServiceRunActionProcedure:     "it needs a panel; TestActionEffects_KeepTheirPromises checks its writes",
-		kladosv1connect.DrainServiceStartDrainProcedure:     "the drain is an operation of its own (cluster.ThroughOutages)",
 		kladosv1connect.ExecServiceOpenExecSessionProcedure: "the shell opens with its WebSocket",
 	}
 	a := newAgreeable(t)
@@ -366,12 +365,10 @@ func TestWrites_EveryCallCarriesTheRequestsContext(t *testing.T) {
 func TestAvailability_RPCsThatNeedNoClusterAreLocal(t *testing.T) {
 	const noSource = "it asks a metrics source, and this cluster has none"
 	needIt := map[string]string{
-		kladosv1connect.DrainServiceStartDrainProcedure:            "the drain it starts asks",
-		kladosv1connect.ExecServiceOpenExecSessionProcedure:        "the shell opens with its WebSocket",
-		kladosv1connect.MetricsServiceGetListMetricsProcedure:      noSource,
-		kladosv1connect.MetricsServiceGetNamespaceMetricsProcedure: noSource,
-		kladosv1connect.MetricsServiceGetPluginMetricsProcedure:    noSource,
-		kladosv1connect.MetricsServiceGetResourceMetricsProcedure:  noSource,
+		kladosv1connect.ExecServiceOpenExecSessionProcedure:       "the shell opens with its WebSocket",
+		kladosv1connect.MetricsServiceGetListMetricsProcedure:     noSource,
+		kladosv1connect.MetricsServiceGetPluginMetricsProcedure:   noSource,
+		kladosv1connect.MetricsServiceGetResourceMetricsProcedure: noSource,
 	}
 	a := newAgreeable(t)
 	for _, procedure := range slices.Sorted(maps.Keys(a.specs)) {

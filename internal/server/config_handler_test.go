@@ -47,30 +47,3 @@ func TestConfigHandler_SetRealtimeLoading(t *testing.T) {
 	}
 	testza.AssertEqual(t, config.ResolvedLoading{MetadataFirst: false, FullSweep: config.FullSweepAlways}, cfg.LoadingSettings().For("c"))
 }
-
-// A cluster's override is checked like the global pair (review N4); a
-// stored odd value still loads and inherits (config tests).
-func TestConfigHandler_SetClusterPrefsChecksLoading(t *testing.T) {
-	ctx := context.Background()
-	cfg := config.DefaultConfig()
-	h := NewConfigHandler(services.NewConfigService(testLogCtx, cfg))
-	set := func(raw string) error {
-		_, err := h.SetClusterPrefs(ctx, &kladosv1.ConfigSetClusterPrefsRequest{Context: "prod", PrefsJson: []byte(raw)})
-		return err
-	}
-
-	testza.AssertNoError(t, set(`{"readOnly":true,"realtime":{"loading":{"metadataFirst":true,"fullSweep":"auto"}}}`))
-	testza.AssertEqual(t, config.ResolvedLoading{MetadataFirst: true, FullSweep: config.FullSweepAuto}, cfg.LoadingSettings().For("prod"))
-	testza.AssertNoError(t, set(`{"realtime":{"loading":{}}}`), "inherit")
-	testza.AssertNoError(t, set(`{"realtime":{}}`))
-
-	err := set(`{"readOnly":false,"realtime":{"loading":{"fullSweep":"sometimes"}}}`)
-	cerr, ok := errors.AsType[*connect.Error](err)
-	testza.AssertTrue(t, ok)
-	testza.AssertEqual(t, connect.CodeInvalidArgument, cerr.Code())
-	testza.AssertContains(t, cerr.Message(), "sometimes")
-	var stored *config.ClusterPrefs
-	cfg.Read(func(c *config.Config) { stored = c.Clusters["prod"].Clone() })
-	testza.AssertNotNil(t, stored.Realtime, "the refused entry replaced nothing")
-	testza.AssertNil(t, stored.Realtime.Loading)
-}

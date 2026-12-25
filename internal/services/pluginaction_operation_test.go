@@ -68,6 +68,8 @@ func steps(n int) func(Operation) bool { return func(op Operation) bool { return
 
 func TestOperation_GoesOnToItsEnd(t *testing.T) {
 	d := newOperator(t, work("tidy", true, "'a', 'b'", ", onSuccess: {toast: \"${string(result.pods)} pods\", refresh: []}"))
+	h := &recordingHandler{}
+	d.svc.ctx = logTo(h)
 	id := d.begin("tidy")
 	op := d.operation(id)
 	testza.AssertEqual(t, Operation{
@@ -85,10 +87,8 @@ func TestOperation_GoesOnToItsEnd(t *testing.T) {
 	testza.AssertEqual(t, op, d.operation(id))
 	testza.AssertNotNil(t, d.svc.CancelOperation("nothing"))
 
-	recent := d.svc.RecentActions("pp")
-	testza.AssertEqual(t, 1, len(recent))
-	testza.AssertEqual(t, ActionDone, recent[0].Status)
-	testza.AssertEqual(t, []string{"delete pods default/a", "delete pods default/b"}, recent[0].Changes)
+	line := h.line(t, "plugin operation")
+	testza.AssertEqual(t, "ok [delete pods default/a delete pods default/b]", line.attrs["result"]+" "+line.attrs["changes"])
 }
 
 // One click starts one operation, and so does its repetition.
