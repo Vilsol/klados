@@ -319,9 +319,11 @@ func (e *evaluation) draw(ctx context.Context, b *ui.Bindings, tables map[string
 	e.queries, e.reads = res.Metrics, res.Reads
 	known := false
 	for key, q := range e.queries {
-		if in.metrics[key] == nil {
+		if h := in.metrics[key]; h == nil {
 			in.measure(q)
 			known = known || in.metrics[key].got != nil
+		} else if !h.wants {
+			h.want(true) // it was only kept, for a chart
 		}
 	}
 	// The model names the views and the queries; what is open elsewhere is known already.

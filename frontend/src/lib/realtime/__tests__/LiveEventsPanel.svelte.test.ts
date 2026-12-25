@@ -76,7 +76,7 @@ async function mount(events: Obj[], props: {namespace?: string; uid?: string; on
   }
   await tick();
   await tick();
-  return {session, open, ...r};
+  return {session, open, view, ...r};
 }
 
 describe("LiveEventsPanel", () => {
@@ -132,6 +132,19 @@ describe("LiveEventsPanel", () => {
     expect(screen.getByText("BackOff")).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", {name: /warnings/i}));
     expect(screen.getByText("Pulled")).toBeTruthy();
+  });
+
+  it("can show the others again when the last warning is gone", async () => {
+    const {view} = await mount([pulled, backOff]);
+    await fireEvent.click(screen.getByRole("button", {name: /warnings/i}));
+    view.rows = view.rows.filter((r) => r.uid !== "ev-2");
+    view.push();
+    await tick();
+    await tick();
+    expect(screen.queryByText("BackOff")).toBeNull();
+    await fireEvent.click(screen.getByRole("button", {name: "Warnings 0"}));
+    expect(screen.getByText("Pulled")).toBeTruthy();
+    expect(screen.queryByRole("button", {name: /warnings/i})).toBeNull();
   });
 
   it("links objects referenced in messages", async () => {
