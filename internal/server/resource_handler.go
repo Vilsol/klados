@@ -16,9 +16,8 @@ import (
 // ResourceHandler adapts services.ResourceService to the Connect interface.
 // Pattern for all klados.v1 handlers: unwrap typed request fields, call the
 // existing service method, JSON-marshal structured results into the
-// response's *_json field. Errors map to connect.CodeUnknown unless a more
-// specific code applies; this handler's go through apiError, which keeps the
-// meaning of Kubernetes API errors.
+// response's *_json field. An error that needs no code of its own goes through
+// apiError, which keeps the meaning of Kubernetes API errors.
 type ResourceHandler struct {
 	svc *services.ResourceService
 }
@@ -40,7 +39,7 @@ func emptyResponse(err error) (*kladosv1.EmptyResponse, error) {
 		return nil, connect.NewError(connect.CodeNotFound, err.Error()).WithCause(err)
 	}
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+		return nil, apiError(err)
 	}
 	return &kladosv1.EmptyResponse{}, nil
 }
@@ -157,15 +156,6 @@ func (h *ResourceHandler) PauseRollout(ctx context.Context, req *kladosv1.Namesp
 func (h *ResourceHandler) ResumeRollout(ctx context.Context, req *kladosv1.NamespacedNameRequest) (*kladosv1.EmptyResponse, error) {
 	m := req
 	return apiEmpty(h.svc.For(ctx).ResumeRollout(m.GetContext(), m.GetNamespace(), m.GetName()))
-}
-
-func (h *ResourceHandler) GetRolloutHistory(ctx context.Context, req *kladosv1.ResourceRefRequest) (*kladosv1.JsonResponse, error) {
-	m := req
-	result, err := h.svc.For(ctx).GetRolloutHistory(m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetName())
-	if err != nil {
-		return nil, apiError(err)
-	}
-	return jsonResponse(result)
 }
 
 func (h *ResourceHandler) RollbackToRevision(ctx context.Context, req *kladosv1.RollbackToRevisionRequest) (*kladosv1.EmptyResponse, error) {

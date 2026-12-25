@@ -43,12 +43,6 @@ func (c *ConfigService) SetTheme(theme string) error {
 	})
 }
 
-func (c *ConfigService) GetTerminalWebGL() bool {
-	var v bool
-	c.config.Read(func(cfg *config.Config) { v = cfg.TerminalWebGL })
-	return v
-}
-
 func (c *ConfigService) SetTerminalWebGL(enabled bool) error {
 	return c.config.Update(func(cfg *config.Config) {
 		cfg.TerminalWebGL = enabled

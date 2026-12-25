@@ -70,7 +70,6 @@ service PluginService {
   rpc GetPluginStorageKey(PluginStorageKeyRequest) returns (PluginStorageValueResponse);
   rpc SetPluginStorageKey(PluginSetStorageKeyRequest) returns (EmptyResponse);
   rpc DeletePluginStorageKey(PluginStorageKeyRequest) returns (EmptyResponse);
-  rpc ListPluginStorageKeys(PluginNameRequest) returns (StringListResponse);
 
   rpc ListPlugins(EmptyRequest) returns (JsonResponse);
   rpc GetPluginDescriptors(EmptyRequest) returns (JsonResponse);
@@ -82,7 +81,6 @@ service PluginService {
   rpc GetPluginContextMenuItems(PluginGVRRequest) returns (JsonResponse);
   rpc GetPluginHeaderWidgets(EmptyRequest) returns (JsonResponse);
   rpc GetPluginStatusBarWidgets(EmptyRequest) returns (JsonResponse);
-  rpc GetPluginMetricQueries(PluginGVRRequest) returns (JsonResponse);
   rpc GetPluginSettings(PluginNameRequest) returns (PluginSettingsResponse);
   rpc SetPluginSettings(PluginSetSettingsRequest) returns (EmptyResponse);
   rpc GetPluginSettingsSchema(PluginNameRequest) returns (PluginSettingsResponse);

@@ -3,8 +3,6 @@ package server
 import (
 	"context"
 
-	"connectrpc.com/connect/v2"
-
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/internal/logs"
 	"github.com/Vilsol/klados/internal/services"
@@ -36,7 +34,7 @@ func (h *LogHandler) StartLogStream(ctx context.Context, req *kladosv1.StartLogS
 	}
 	id, err := h.svc.StartLogStream(m.GetContext(), m.GetNamespace(), m.GetPodName(), opts)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+		return nil, apiError(err)
 	}
 	return &kladosv1.StartLogStreamResponse{StreamId: id}, nil
 }
@@ -58,7 +56,7 @@ func (h *ExecHandler) OpenExecSession(ctx context.Context, req *kladosv1.OpenExe
 	m := req
 	id, err := h.svc.OpenExecSession(m.GetContext(), m.GetNamespace(), m.GetPodName(), m.GetContainer(), m.GetShell())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+		return nil, apiError(err)
 	}
 	return &kladosv1.OpenExecSessionResponse{SessionId: id}, nil
 }

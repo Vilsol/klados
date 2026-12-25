@@ -11,10 +11,6 @@ export function SetTheme(theme) {
     return configSvc.setTheme({ theme }).then(() => undefined);
 }
 
-export function GetTerminalWebGL() {
-    return configSvc.getTerminalWebGL({}).then((r) => r.value);
-}
-
 export function SetTerminalWebGL(enabled) {
     return configSvc.setTerminalWebGL({ enabled }).then(() => undefined);
 }

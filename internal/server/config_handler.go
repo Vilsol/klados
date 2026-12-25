@@ -28,10 +28,6 @@ func (h *ConfigHandler) SetTheme(ctx context.Context, req *kladosv1.ConfigSetThe
 	return emptyResponse(h.svc.SetTheme(req.GetTheme()))
 }
 
-func (h *ConfigHandler) GetTerminalWebGL(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.ConfigBoolResponse, error) {
-	return &kladosv1.ConfigBoolResponse{Value: h.svc.GetTerminalWebGL()}, nil
-}
-
 func (h *ConfigHandler) SetTerminalWebGL(ctx context.Context, req *kladosv1.ConfigSetBoolRequest) (*kladosv1.EmptyResponse, error) {
 	return emptyResponse(h.svc.SetTerminalWebGL(req.GetEnabled()))
 }

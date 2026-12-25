@@ -10,7 +10,6 @@ import "klados/v1/resource.proto";
 service ConfigService {
   rpc GetTheme(EmptyRequest) returns (ConfigStringResponse);
   rpc SetTheme(ConfigSetThemeRequest) returns (EmptyResponse);
-  rpc GetTerminalWebGL(EmptyRequest) returns (ConfigBoolResponse);
   rpc SetTerminalWebGL(ConfigSetBoolRequest) returns (EmptyResponse);
   rpc GetCompactRows(EmptyRequest) returns (ConfigBoolResponse);
   rpc SetCompactRows(ConfigSetBoolRequest) returns (EmptyResponse);

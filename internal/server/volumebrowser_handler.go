@@ -50,7 +50,7 @@ func spawnError(err error) error {
 	if refused, ok := errors.AsType[*connect.Error](refusalError(err)); ok {
 		return refused
 	}
-	return connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+	return apiError(err)
 }
 
 func (h *VolumeBrowserHandler) Spawn(ctx context.Context, req *kladosv1.VolumeBrowserSpawnRequest) (*kladosv1.JsonResponse, error) {
@@ -75,14 +75,6 @@ func (h *VolumeBrowserHandler) ListManaged(ctx context.Context, req *kladosv1.Co
 	return jsonResponse(h.svc.ListManaged(req.GetContext()))
 }
 
-func (h *VolumeBrowserHandler) ScanOrphans(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.JsonResponse, error) {
-	result, err := h.svc.For(ctx).ScanOrphans(req.GetContext())
-	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
-	}
-	return jsonResponse(result)
-}
-
 func (h *VolumeBrowserHandler) CleanupOrphans(ctx context.Context, req *kladosv1.VolumeBrowserCleanupRequest) (*kladosv1.EmptyResponse, error) {
 	return emptyResponse(h.svc.For(ctx).CleanupOrphans(req.GetContext(), req.GetAsked()))
 }
@@ -90,7 +82,7 @@ func (h *VolumeBrowserHandler) CleanupOrphans(ctx context.Context, req *kladosv1
 func (h *VolumeBrowserHandler) TriggerOrphanScan(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.JsonResponse, error) {
 	result, err := h.svc.For(ctx).TriggerOrphanScan(req.GetContext())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+		return nil, apiError(err)
 	}
 	return jsonResponse(result)
 }
