@@ -179,7 +179,7 @@ func (f *FoundAction) Bulk() bool { return f.ac.bulk }
 
 // Asked is a bulk action as the question about n rows has it. It has no Effect.
 func (f *FoundAction) Asked(ctx context.Context, n int) (out *ResolvedAction, err error) {
-	defer f.recovered(&out, &err)
+	defer f.recovered(ctx, &out, &err)
 	ev := f.ev
 	ev.ctx = ctx
 	ev.fresh()
@@ -205,9 +205,10 @@ func ofOneRow(f *field) bool {
 // DoneTo binds how many rows a bulk action was done to, for Succeeded.
 func (r *ResolvedAction) DoneTo(n int) { r.s = r.s.withTotal(n) }
 
-func (f *FoundAction) recovered(out **ResolvedAction, err *error) {
+func (f *FoundAction) recovered(ctx context.Context, out **ResolvedAction, err *error) {
 	if r := recover(); r != nil {
-		*out, *err = nil, fmt.Errorf("%s: the evaluator failed: %v", f.t.File, r)
+		caught.Log(ctx, "evaluating a template", r)
+		*out, *err = nil, fmt.Errorf("%s: the evaluator failed: %w", f.t.File, caught.Err)
 	}
 }
 
@@ -252,7 +253,7 @@ func FindAction(ctx context.Context, t *Template, dialog string, in *Bindings, k
 // Resolve is the action with what it does. key names a row of a table of rows, for
 // its bulk actions, and row is that of a view table, for all of its actions.
 func (f *FoundAction) Resolve(ctx context.Context, key string, row *Row) (out *ResolvedAction, err error) {
-	defer f.recovered(&out, &err)
+	defer f.recovered(ctx, &out, &err)
 	ev := f.ev
 	ev.ctx = ctx
 	if f.ac.bulk {

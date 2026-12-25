@@ -4,14 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/Vilsol/slox"
-
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 )
@@ -151,14 +149,9 @@ func (s *PluginService) checkBulk(ctx context.Context, req *ActionRequest, asked
 }
 
 // guarded: what panics for one row ends that row, and not klados.
-func guarded(ctx context.Context, do func() error) (err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			slox.Error(ctx, "a row of a bulk action panicked", "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
-			err = errors.New("klados failed at it, which is a mistake of klados")
-		}
-	}()
-	return do()
+func guarded(ctx context.Context, do func() error) error {
+	_, err := caught.Do(ctx, "a row of a bulk action", func() (struct{}, error) { return struct{}{}, do() })
+	return err
 }
 
 // noneLeft is why nothing can be done to any row: what is in the way of the first
@@ -260,12 +253,18 @@ func startBulk(_ context.Context, s *PluginService, c *actionCall) (ActionOutcom
 	s.beginOperation(op)
 	go func() {
 		defer cancel()
-		op.ended(s.runBulk(ctx, c, func(done int, did string) {
-			s.changeOperation(op.ID, func(op *operation) {
-				part := float64(done) / float64(len(c.bulk))
-				op.Steps, op.Fraction, op.Did = done, &part, did
-			})
-		}))
+		res, err := caught.Do(s.ctx, "a bulk action", func() (ActionResult, error) {
+			return s.runBulk(ctx, c, func(done int, did string) {
+				s.changeOperation(op.ID, func(op *operation) {
+					part := float64(done) / float64(len(c.bulk))
+					op.Steps, op.Fraction, op.Did = done, &part, did
+				})
+			}), nil
+		})
+		if err != nil {
+			res = ActionResult{Status: ActionUncertain, Message: "Nobody knows how far it came: " + err.Error()}
+		}
+		op.ended(res)
 	}()
 	return ActionOutcome{}, nil
 }
