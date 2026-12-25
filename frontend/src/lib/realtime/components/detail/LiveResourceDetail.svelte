@@ -17,6 +17,7 @@
     gvr,
     onopenresource,
     preview,
+    tab = $bindable(),
   }: {
     store: ObjectStore;
     obj: Record<string, KubernetesResource>;
@@ -26,14 +27,16 @@
     onopenresource?: (gvr: string, namespace: string, name: string) => void;
     /** What a row knew of the object, for as long as its Overview is on its way. */
     preview?: RowPreview;
+    /** The tab that the user chose. */
+    tab?: string;
   } = $props();
+
+  const {phase, message} = $derived(store.status);
+  const notice = $derived(outage(clusterStore.connectionStatus[ctxName], phase, "state")?.message ?? (phase === "live" || phase === "deleted" ? "" : message));
 
   // svelte-ignore state_referenced_locally
   setLiveDetail(createLiveDetail(store, () => ({context: ctxName, gvr})));
 </script>
-  const {phase, message} = $derived(store.status);
-  const notice = $derived(outage(clusterStore.connectionStatus[ctxName], phase, "state")?.message ?? (phase === "live" || phase === "deleted" ? "" : message));
-
 
 {#snippet row()}{#if preview}<RowFields kind={descriptor.kind ?? ""} {preview} />{/if}{/snippet}
 
@@ -52,6 +55,7 @@
       deleted={store.deleted}
       {onopenresource}
       waiting={preview && row}
+      bind:tab
     />
   </div>
 </div>

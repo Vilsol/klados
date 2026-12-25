@@ -64,6 +64,8 @@
   let drawerHost = $state<HTMLDivElement | undefined>();
   let drawerWidth = $state(0);
   const pointing = new Pointing();
+  // The tab that the user chose in the drawer, by kind: the next object of it opens there, too.
+  let tabs = $state<Record<string, string>>({});
   const selectedDescriptor = $derived(selected && registryLoaded() ? descriptorRegistry.get(selected.gvr) : descriptor);
 
   // The watched object, only while it is the selected one: a late state of an earlier selection never shows.
@@ -259,9 +261,9 @@
           item={shown ?? placeholder}
           {ctxName}
           gvr={selected.gvr}
+          onwidth={(px) => { drawerWidth = px }}
           onclose={() => select(null)}
           onFetchResource={async () => shown ?? null}
-          onwidth={(px) => { drawerWidth = px }}
         >
           {#snippet children()}
             {#if selected && shown}
@@ -273,9 +275,10 @@
                 gvr={selected.gvr}
                 onopenresource={openResourceDrawer}
                 preview={selected.preview}
+                bind:tab={() => tabs[selected?.gvr ?? ""], (tab) => { if (selected) tabs[selected.gvr] = tab ?? "" }}
               />
             {:else if selected}
-              <LiveDetailPreview kind={selectedDescriptor?.kind ?? ""} preview={selected.preview} />
+              <LiveDetailPreview kind={selectedDescriptor?.kind ?? ""} preview={selected.preview} elsewhere={(tabs[selected.gvr] ?? "overview") !== "overview"} />
             {/if}
           {/snippet}
         </DetailDrawer>

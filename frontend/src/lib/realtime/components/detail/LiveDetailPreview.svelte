@@ -5,7 +5,7 @@
   import type {RowPreview} from "../../row-preview";
   import RowFields from "./RowFields.svelte";
 
-  let {kind, preview}: {kind: string; preview: RowPreview} = $props();
+  let {kind, preview, elsewhere = false}: {kind: string; preview: RowPreview; /** The object opens at another tab than its Overview. */ elsewhere?: boolean} = $props();
 </script>
 
 <div class="relative flex flex-col h-full overflow-hidden" data-detail-preview>
@@ -14,13 +14,13 @@
   </div>
 
   <div class="flex items-center border-b border-border bg-surface shrink-0 overflow-x-auto">
-    <div class="flex items-center border-b-2 border-accent">
-      <span class="px-4 py-2 text-xs font-medium whitespace-nowrap text-accent">Overview</span>
+    <div class="flex items-center border-b-2 {elsewhere ? 'border-transparent' : 'border-accent'}">
+      <span class="px-4 py-2 text-xs font-medium whitespace-nowrap {elsewhere ? 'text-muted' : 'text-accent'}">Overview</span>
     </div>
   </div>
 
   <div class="flex-1 overflow-auto p-4">
-    <RowFields {kind} {preview} />
+    {#if !elsewhere}<RowFields {kind} {preview} />{/if}
   </div>
 </div>
 

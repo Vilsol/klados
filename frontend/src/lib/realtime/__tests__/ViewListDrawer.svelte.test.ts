@@ -235,6 +235,27 @@ describe("ViewListPage drawer", () => {
     expect(el?.textContent).not.toContain("pod-0000001");
   });
 
+  it("opens the next object at the tab of the last one, and leaves the list what room there is", async () => {
+    const secret = (i: number): Obj => ({apiVersion: "v1", kind: "Secret", metadata: {uid: `uid-000000${i}`, name: `pod-000000${i}`, namespace: "default"}});
+    const {session, container} = await mountList("core.v1.secrets", rows(3));
+    await clickRow(container, "uid-0000001");
+    await session.waitFor("watchObject");
+    sendObject(session, lastWatch(session), {object: secret(1)});
+    await settle();
+    const tab = () => drawer()?.querySelector("button[aria-current]")?.textContent?.trim();
+    expect(tab()).toBe("Overview");
+    const list = container.querySelector<HTMLElement>("[role=grid]")?.closest<HTMLElement>("[style*=width]");
+    expect(list?.style.width).toContain(drawer()?.style.width);
+
+    await fireEvent.click(screen.getByRole("button", {name: "Data"}));
+    await clickRow(container, "uid-0000002");
+    await session.waitFor("watchObject", 2);
+    sendObject(session, lastWatch(session), {object: secret(2)});
+    await settle();
+    expect(drawer()?.getAttribute("aria-label")).toBe("Resource detail: pod-0000002");
+    expect(tab()).toBe("Data");
+  });
+
   it("shows nothing when the object arrives after the drawer was closed", async () => {
     const {session, container} = await mountList();
     await clickRow(container, "uid-0000001");
