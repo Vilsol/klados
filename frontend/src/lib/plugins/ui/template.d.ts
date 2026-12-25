@@ -10,6 +10,10 @@
  */
 export type SchemaVersion = string;
 /**
+ * A kind as group.version.resource; the core group is written core.
+ */
+export type Gvr = string;
+/**
  * One CEL expression.
  *
  * This interface was referenced by `Let`'s JSON-Schema definition
@@ -88,6 +92,53 @@ export type DataSource = {
    */
   [k: string]: unknown;
 } & DataSource1;
+/**
+ * A live list of objects through a View.
+ */
+export type LookupAll = {
+  /**
+   * A kind as group.version.resource; the core group is written core.
+   */
+  gvr?: string;
+  /**
+   * Instead of gvr: the objects of all of these, kind after kind. One that the cluster does not serve has none; one that cannot be read is said to be missing.
+   *
+   * @minItems 1
+   * @maxItems 8
+   */
+  kinds?:
+    | [Gvr]
+    | [Gvr, Gvr]
+    | [Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr];
+  /**
+   * Only this namespace.
+   */
+  namespace?: string;
+  /**
+   * Only objects this UID owns.
+   */
+  ownerUid?: string;
+  /**
+   * One CEL expression.
+   */
+  labelSelector?: string;
+  /**
+   * Only objects for which this is true, before max. Reads the object as item, and args; nothing else.
+   */
+  filter?: string;
+  /**
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   */
+  [k: string]: unknown;
+} & {
+  [k: string]: unknown;
+};
 /**
  * A Prometheus query or metrics-server usage.
  */
@@ -685,6 +736,29 @@ export type Action = {
    */
   target?: string;
   /**
+   * patch and delete: the kinds that target may be of, where its kind is not a constant.
+   *
+   * @minItems 1
+   * @maxItems 16
+   */
+  kinds?:
+    | [Gvr]
+    | [Gvr, Gvr]
+    | [Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr];
+  /**
    * Required on command; true for patch, apply and delete.
    */
   mutates?: boolean;
@@ -985,6 +1059,29 @@ export type Action1 = {
    * Default: the panel's object; row in row actions.
    */
   target?: string;
+  /**
+   * patch and delete: the kinds that target may be of, where its kind is not a constant.
+   *
+   * @minItems 1
+   * @maxItems 16
+   */
+  kinds?:
+    | [Gvr]
+    | [Gvr, Gvr]
+    | [Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr];
   /**
    * Required on command; true for patch, apply and delete.
    */
@@ -1319,6 +1416,29 @@ export type Action3 = {
    * Default: the panel's object; row in row actions.
    */
   target?: string;
+  /**
+   * patch and delete: the kinds that target may be of, where its kind is not a constant.
+   *
+   * @minItems 1
+   * @maxItems 16
+   */
+  kinds?:
+    | [Gvr]
+    | [Gvr, Gvr]
+    | [Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr];
   /**
    * Required on command; true for patch, apply and delete.
    */
@@ -1931,6 +2051,29 @@ export type Action4 = {
    */
   target?: string;
   /**
+   * patch and delete: the kinds that target may be of, where its kind is not a constant.
+   *
+   * @minItems 1
+   * @maxItems 16
+   */
+  kinds?:
+    | [Gvr]
+    | [Gvr, Gvr]
+    | [Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr];
+  /**
    * Required on command; true for patch, apply and delete.
    */
   mutates?: boolean;
@@ -2256,6 +2399,29 @@ export type Action5 = {
    * Default: the panel's object; row in row actions.
    */
   target?: string;
+  /**
+   * patch and delete: the kinds that target may be of, where its kind is not a constant.
+   *
+   * @minItems 1
+   * @maxItems 16
+   */
+  kinds?:
+    | [Gvr]
+    | [Gvr, Gvr]
+    | [Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr];
   /**
    * Required on command; true for patch, apply and delete.
    */
@@ -2593,6 +2759,29 @@ export type Action6 = {
    * Default: the panel's object; row in row actions.
    */
   target?: string;
+  /**
+   * patch and delete: the kinds that target may be of, where its kind is not a constant.
+   *
+   * @minItems 1
+   * @maxItems 16
+   */
+  kinds?:
+    | [Gvr]
+    | [Gvr, Gvr]
+    | [Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr];
   /**
    * Required on command; true for patch, apply and delete.
    */
@@ -2953,6 +3142,29 @@ export type Action7 = {
    * Default: the panel's object; row in row actions.
    */
   target?: string;
+  /**
+   * patch and delete: the kinds that target may be of, where its kind is not a constant.
+   *
+   * @minItems 1
+   * @maxItems 16
+   */
+  kinds?:
+    | [Gvr]
+    | [Gvr, Gvr]
+    | [Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr];
   /**
    * Required on command; true for patch, apply and delete.
    */
@@ -3427,6 +3639,29 @@ export type Action8 = {
    */
   target?: string;
   /**
+   * patch and delete: the kinds that target may be of, where its kind is not a constant.
+   *
+   * @minItems 1
+   * @maxItems 16
+   */
+  kinds?:
+    | [Gvr]
+    | [Gvr, Gvr]
+    | [Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr];
+  /**
    * Required on command; true for patch, apply and delete.
    */
   mutates?: boolean;
@@ -3776,6 +4011,29 @@ export type Action9 = {
    */
   target?: string;
   /**
+   * patch and delete: the kinds that target may be of, where its kind is not a constant.
+   *
+   * @minItems 1
+   * @maxItems 16
+   */
+  kinds?:
+    | [Gvr]
+    | [Gvr, Gvr]
+    | [Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr];
+  /**
    * Required on command; true for patch, apply and delete.
    */
   mutates?: boolean;
@@ -3952,10 +4210,6 @@ export type TreeSource = {
 } & {
   [k: string]: unknown;
 };
-/**
- * A kind as group.version.resource; the core group is written core.
- */
-export type Gvr = string;
 /**
  * logs: the host's log viewer.
  */
@@ -4524,6 +4778,29 @@ export type Action10 = {
    */
   target?: string;
   /**
+   * patch and delete: the kinds that target may be of, where its kind is not a constant.
+   *
+   * @minItems 1
+   * @maxItems 16
+   */
+  kinds?:
+    | [Gvr]
+    | [Gvr, Gvr]
+    | [Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr];
+  /**
    * Required on command; true for patch, apply and delete.
    */
   mutates?: boolean;
@@ -4838,6 +5115,29 @@ export type Action11 = {
    */
   target?: string;
   /**
+   * patch and delete: the kinds that target may be of, where its kind is not a constant.
+   *
+   * @minItems 1
+   * @maxItems 16
+   */
+  kinds?:
+    | [Gvr]
+    | [Gvr, Gvr]
+    | [Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr];
+  /**
    * Required on command; true for patch, apply and delete.
    */
   mutates?: boolean;
@@ -5140,6 +5440,29 @@ export type Action12 = {
    * Default: the panel's object; row in row actions.
    */
   target?: string;
+  /**
+   * patch and delete: the kinds that target may be of, where its kind is not a constant.
+   *
+   * @minItems 1
+   * @maxItems 16
+   */
+  kinds?:
+    | [Gvr]
+    | [Gvr, Gvr]
+    | [Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr];
   /**
    * Required on command; true for patch, apply and delete.
    */
@@ -5444,6 +5767,29 @@ export type Action13 = {
    */
   target?: string;
   /**
+   * patch and delete: the kinds that target may be of, where its kind is not a constant.
+   *
+   * @minItems 1
+   * @maxItems 16
+   */
+  kinds?:
+    | [Gvr]
+    | [Gvr, Gvr]
+    | [Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr];
+  /**
    * Required on command; true for patch, apply and delete.
    */
   mutates?: boolean;
@@ -5743,6 +6089,29 @@ export type Action14 = {
    */
   target?: string;
   /**
+   * patch and delete: the kinds that target may be of, where its kind is not a constant.
+   *
+   * @minItems 1
+   * @maxItems 16
+   */
+  kinds?:
+    | [Gvr]
+    | [Gvr, Gvr]
+    | [Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr];
+  /**
    * Required on command; true for patch, apply and delete.
    */
   mutates?: boolean;
@@ -6011,9 +6380,32 @@ export interface UITemplate {
     | "x"
     | "zap";
   /**
-   * The kind the contribution attaches to; required for per-object slots, listBanner and createForm. `*` means every kind and is allowed only with self-scoped content (decision 5).
+   * The kind the contribution attaches to; required for per-object slots, listBanner and createForm. `*` means every kind and is allowed only with self-scoped content (decision 5): the object, and no data or views of others.
    */
   gvr?: string;
+  /**
+   * Instead of gvr, in detailTab, overviewField, listColumn, listBanner, contextMenu and objectAction: the same for each of these kinds, as if the file stood there once for each.
+   *
+   * @minItems 1
+   * @maxItems 16
+   */
+  kinds?:
+    | [Gvr]
+    | [Gvr, Gvr]
+    | [Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr];
   /**
    * Whether the contribution appears at all, for this object or page.
    */
@@ -6145,9 +6537,9 @@ export interface CelArgs {
  */
 export interface Lookup {
   /**
-   * Its kind; needs get on it.
+   * A kind as group.version.resource; the core group is written core.
    */
-  gvr: string;
+  gvr?: string;
   /**
    * Its namespace; none for cluster-scoped kinds.
    */
@@ -6155,39 +6547,36 @@ export interface Lookup {
   /**
    * Its name.
    */
-  name: string;
+  name?: string;
+  /**
+   * Instead of gvr, namespace and name: the object that a reference names, as refOf(spec.sourceRef, metadata.namespace). Null for an empty one.
+   */
+  ref?: string;
+  /**
+   * ref: the kinds that it may be of, each with get. A reference without a group is to the one of them that has its kind; to any other kind the source is unavailable.
+   *
+   * @minItems 1
+   * @maxItems 16
+   */
+  kinds?:
+    | [Gvr]
+    | [Gvr, Gvr]
+    | [Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr];
   /**
    * This interface was referenced by `Lookup`'s JSON-Schema definition
-   * via the `patternProperty` "^x-".
-   */
-  [k: string]: unknown;
-}
-/**
- * A live list of objects through a View.
- */
-export interface LookupAll {
-  /**
-   * The kind.
-   */
-  gvr: string;
-  /**
-   * Only this namespace.
-   */
-  namespace?: string;
-  /**
-   * Only objects this UID owns.
-   */
-  ownerUid?: string;
-  /**
-   * One CEL expression.
-   */
-  labelSelector?: string;
-  /**
-   * Only objects for which this is true, before max. Reads the object as item, and args; nothing else.
-   */
-  filter?: string;
-  /**
-   * This interface was referenced by `LookupAll`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
    */
   [k: string]: unknown;
@@ -6200,7 +6589,7 @@ export interface LookupAll {
  */
 export interface View {
   /**
-   * The kind; needs list and watch.
+   * A kind as group.version.resource; the core group is written core.
    */
   gvr: string;
   /**

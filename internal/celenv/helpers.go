@@ -156,8 +156,9 @@ func helpers() []helper {
 		// Kubernetes
 		{"ref", []overload{{"klados_ref_string_string_string", []*cel.Type{str, str, str}, strMap, func(a ...ref.Val) ref.Val { return objectRef(a[0], a[1], a[2]) }, fixed(1)}}},
 		{"refOf", []overload{
-			{"klados_refOf_dyn", []*cel.Type{dyn}, strMap, unary(func(r ref.Val) ref.Val { return refOf(r, types.String("")) }), fixed(2)},
-			{"klados_refOf_dyn_string", []*cel.Type{dyn, str}, strMap, binary(refOf), fixed(2)},
+			{"klados_refOf_dyn", []*cel.Type{dyn}, strMap, unary(func(r ref.Val) ref.Val { return refOf(r, types.String(""), types.String("")) }), fixed(2)},
+			{"klados_refOf_dyn_string", []*cel.Type{dyn, str}, strMap, binary(func(r, ns ref.Val) ref.Val { return refOf(r, ns, types.String("")) }), fixed(2)},
+			{"klados_refOf_dyn_string_string", []*cel.Type{dyn, str, str}, strMap, func(a ...ref.Val) ref.Val { return refOf(a[0], a[1], a[2]) }, fixed(2)},
 		}},
 		{"selectorString", []overload{{"klados_selectorString_dyn", []*cel.Type{dyn}, str, unary(selectorString), linear(2, 0.5, 0)}}},
 		{"matchesSelector", []overload{{"klados_matchesSelector_dyn_dyn", []*cel.Type{dyn, dyn}, cel.BoolType, binary(matchesSelector), linear(2, 0.5, 1)}}},

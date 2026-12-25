@@ -60,6 +60,14 @@ type PanelRequest struct {
 	PluginLoad uint64
 }
 
+// Kind is the GVR that r is about, "" for none.
+func (r PanelRequest) Kind() string {
+	if r.Target == nil {
+		return ""
+	}
+	return r.Target.GVR
+}
+
 // ShareKey identifies the evaluation r needs: requests with equal keys may
 // share one. It covers every input of the request but Host.Hidden, which the
 // provider combines over the windows sharing a panel (it is hidden while all

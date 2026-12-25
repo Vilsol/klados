@@ -997,7 +997,7 @@ func (s *PluginService) panelShown(req *ActionRequest, asked *actionOffer) (*plu
 	if p := shown.Request; p.Plugin != req.Plugin || p.Slot != req.Slot || p.TemplateID != req.Template || p.Context != req.Context {
 		return fail(refusal(RefusedInvalid, "the revision is of another panel"))
 	}
-	if shown.Template != tmpl {
+	if tmpl = lp.UI.TemplateFor(req.Slot, id, shown.Request.Kind()); shown.Template != tmpl {
 		return fail(refusal(RefusedReloaded, "plugin %q was loaded anew", req.Plugin))
 	}
 	if shown.TargetUID != req.TargetUID || shown.Then.Object != nil && meta(shown.Then.Object, "uid") != shown.TargetUID {

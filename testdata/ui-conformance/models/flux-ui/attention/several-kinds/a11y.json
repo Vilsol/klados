@@ -1,0 +1,73 @@
+[
+  "Failing or suspended (3)",
+  {"role":"grid","name":"Failing or suspended (3)","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Kind"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Name"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"State"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Message"}
+      ]},
+      {"role":"columnheader","children":[
+        "Actions"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Kustomization"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"infrastructure","description":"Kustomization"}
+      ]},
+      {"role":"gridcell","children":[
+        "Failed"
+      ]},
+      {"role":"gridcell","children":[
+        "kustomize build failed: no such file"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"button","name":"Resume","description":"It is not suspended","disabled":true}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "HelmRelease"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"podinfo","description":"HelmRelease"}
+      ]},
+      {"role":"gridcell","children":[
+        "Suspended"
+      ]},
+      {"role":"gridcell","children":[
+        "—"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"button","name":"Resume","description":"Changes helmreleases podinfo at once"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Bucket"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"charts","description":"Bucket"}
+      ]},
+      {"role":"gridcell","children":[
+        "Failed"
+      ]},
+      {"role":"gridcell","children":[
+        "access denied"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"button","name":"Resume","description":"Bucket is not one of the kinds that this is for","disabled":true}
+      ]}
+    ]}
+  ]}
+]

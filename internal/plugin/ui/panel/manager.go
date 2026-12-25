@@ -434,7 +434,7 @@ func (m *Manager) newInputs(key string, req realtime.PanelRequest) (*inputs, err
 	id, _, _ := strings.Cut(req.TemplateID, "#")
 	var tmpl *ui.Template
 	if ok {
-		tmpl = p.UI.Template(req.Slot, id)
+		tmpl = p.UI.TemplateFor(req.Slot, id, req.Kind())
 	}
 	if tmpl == nil {
 		return nil, realtime.Errorf(realtime.CodeNotFound, "plugin %q has no %s template %q", req.Plugin, req.Slot, req.TemplateID)

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -99,7 +100,7 @@ func (ev *ev) bindSource(name string, src *pnode, s *bind) {
 		ev.about(name, "ready", "")
 		return
 	}
-	r, ok := ev.in.Data[name]
+	r, ok := ev.given(name, src)
 	if !ok {
 		ev.blockSource(name, res{st: stPending})
 		return
@@ -308,6 +309,7 @@ func Sources(ctx context.Context, t *Template, b *Bindings) []SourceRequest {
 	s := ev.sourceScope()
 	ev.data, ev.sources = map[string]any{}, map[string]any{}
 	out := make([]SourceRequest, 0, len(decl.f))
+	var parts []SourceRequest
 	for i, name := range t.sources {
 		if i > 0 {
 			ev.offer(out[i-1], decl, s)
@@ -348,6 +350,18 @@ func Sources(ctx context.Context, t *Template, b *Bindings) []SourceRequest {
 		case "lookup":
 			l := src.child("lookup")
 			req.Lookup = ObjectRef{Context: b.Host.ClusterID, GVR: l.litString("gvr"), Namespace: str(l, "namespace"), Name: str(l, "name")}
+			if f := l.get("ref"); f != nil && f.expr != nil {
+				req.ReadsObject = readsObject(f.expr)
+				ref, r := ev.referred(f.expr, s)
+				switch {
+				case !r.ok():
+					req.Failed = failedResult(r)
+				case ref == nil:
+					req.Skip = true
+				default:
+					req.Lookup.GVR, req.Lookup.Namespace, req.Lookup.Name = ref.GVR, ref.Namespace, ref.Name
+				}
+			}
 			req.Key = req.Identity()
 		case "lookupAll":
 			l := src.child("lookupAll")
@@ -369,6 +383,21 @@ func Sources(ctx context.Context, t *Template, b *Bindings) []SourceRequest {
 					q.Filter = &Filter{t: t, expr: f.expr, gvr: q.GVR, args: args, key: string(req.Args)}
 				}
 			}
+			if kinds := l.get("kinds").strsOrNil(); kinds != nil && req.Failed == nil {
+				for i, gvr := range kinds {
+					part, q := req, q
+					q.GVR = gvr
+					if q.Filter != nil {
+						q.Filter = new(*q.Filter)
+						q.Filter.gvr = gvr
+					}
+					part.Name, part.List = partName(name, i), q
+					part.Key = part.Identity()
+					parts = append(parts, part)
+				}
+				out = append(out, req)
+				continue
+			}
 			req.List = q
 			req.Key = req.Identity()
 		case "fn":
@@ -385,13 +414,82 @@ func Sources(ctx context.Context, t *Template, b *Bindings) []SourceRequest {
 		out = append(out, req)
 	}
 	b.Spent = ev.cost
+	// A list of several kinds is read as one of each.
+	out = slices.DeleteFunc(out, func(r SourceRequest) bool {
+		return slices.ContainsFunc(parts, func(p SourceRequest) bool { return SourceOf(p.Name) == r.Name })
+	})
+	out = append(out, parts...)
 	slices.SortFunc(out, func(a, b SourceRequest) int { return strings.Compare(a.Name, b.Name) })
 	return out
 }
 
+// referred is the object that a lookup's ref names, nil for none.
+func (ev *ev) referred(e *Expr, s *bind) (*Ref, res) {
+	r := ev.eval(e, s)
+	if !r.ok() || isEmpty(r.v) {
+		return nil, r
+	}
+	ref, err := ev.ref(e, r.v)
+	switch {
+	case errors.As(err, new(otherKind)):
+		return nil, res{st: stUnavailable, msg: err.Error()}
+	case err != nil:
+		return nil, ev.fail(e, stError, err.Error(), "type")
+	}
+	return ref, r
+}
+
+// partName is what a source of several kinds is called for one of them; no
+// source of a template has such a name.
+func partName(name string, i int) string { return name + "#" + strconv.Itoa(i) }
+
+// SourceOf is the source of a template that a request is for.
+func SourceOf(name string) string { name, _, _ = strings.Cut(name, "#"); return name }
+
+// given is what is known of a source: of one of several kinds, of all of them
+// together.
+func (ev *ev) given(name string, src *pnode) (all DataResult, ok bool) {
+	kinds := src.child("lookupAll").get("kinds").strsOrNil()
+	if all, ok = ev.in.Data[name]; ok || kinds == nil {
+		return all, ok
+	}
+	list, most := []any{}, max(src.litInt("max", MaxLookupAll), 1)
+	all = DataResult{State: DataUnavailable}
+	for i, gvr := range kinds {
+		part, ok := ev.in.Data[partName(name, i)]
+		switch {
+		case !ok || part.State == DataPending:
+			return DataResult{}, false
+		case part.State == DataUnavailable:
+			// Of a kind that the cluster does not serve there is nothing.
+			all.Error = orText(all.Error, part.Error)
+			continue
+		case part.State == DataError:
+			part.Incomplete = resourceOf(gvr) + " are missing: " + part.Error
+		}
+		if part.Incomplete != "" && all.Incomplete != NotReadYet {
+			all.Incomplete = part.Incomplete
+		}
+		if !part.Since.IsZero() && (all.Since.IsZero() || part.Since.Before(all.Since)) {
+			all.Since = part.Since
+		}
+		all.State = DataReady
+		some, _ := part.Value.([]any)
+		list = append(list, some...)
+	}
+	if all.State != DataReady {
+		return all, true
+	}
+	if len(list) > most {
+		list, all.Incomplete = list[:most], orText(all.Incomplete, fmt.Sprintf("Only the first %d are shown", most))
+	}
+	all.Value, all.Error = list, ""
+	return all, true
+}
+
 // offer binds what is known of the source of req for those that read it.
 func (ev *ev) offer(req SourceRequest, decl *pnode, s *bind) {
-	r, ok := ev.in.Data[req.Name]
+	r, ok := ev.given(req.Name, decl.child(req.Name))
 	switch {
 	case ev.t.levels < 2:
 	case req.Skip:

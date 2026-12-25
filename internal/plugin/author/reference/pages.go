@@ -74,14 +74,17 @@ func (g *generator) slotRules(slot string) (takes string, not []string) {
 			continue
 		}
 		then := rule.get("then")
-		need := then.get("required").words()
-		for _, o := range then.get("oneOf").list() {
-			need = append(need, strings.Join(o.get("required").words(), " and "))
+		var need []string
+		for _, from := range append(then.get("allOf").list(), then) {
+			var one []string
+			for _, o := range from.get("oneOf").list() {
+				one = append(one, strings.Join(o.get("required").words(), " and "))
+			}
+			if len(one) > 0 {
+				need = append(need, strings.Join(one, "` or `"))
+			}
 		}
-		if len(then.get("oneOf").list()) > 0 {
-			n := len(then.get("oneOf").list())
-			need = append(need[:len(need)-n], strings.Join(need[len(need)-n:], "` or `"))
-		}
+		need = append(need, then.get("required").words()...)
 		then.get("properties").each(func(name string, v schema) {
 			if v.n.Value == "false" {
 				not = append(not, name)

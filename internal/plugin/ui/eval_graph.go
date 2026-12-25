@@ -177,7 +177,7 @@ func (ev *ev) walkGraph(b *Block, g *pnode, s *bind, most int, e *el) {
 	}
 	nodeN := g.child("node")
 	for i, n := range w.nodes {
-		out := &GraphNode{K: n.key, Label: n.ref.Name, Group: n.kind()}
+		out := &GraphNode{K: n.key, Label: n.ref.Name, Group: ev.nodeKind(n)}
 		if nodeN != nil && n.obj != nil {
 			out = ev.graphNode(b, nodeN, s.withItem(nItem, n.obj, i), n.key, e)
 		} else {

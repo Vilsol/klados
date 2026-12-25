@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"slices"
 	"sort"
 
@@ -142,7 +143,11 @@ func (ev *ev) drawAction(n *pnode, s *bind, k string, ac actionCtx) *Action {
 		if f := n.get("target"); f != nil && f.expr != nil {
 			if r := ev.eval(f.expr, s); e.take(r) && !isEmpty(r.v) {
 				if ref, err := ev.ref(f.expr, r.v); err != nil {
-					e.take(ev.fail(f.expr, stError, err.Error(), "type"))
+					if errors.As(err, new(otherKind)) {
+						a.Disabled, a.DisabledReason = true, ev.out(err.Error())
+					} else {
+						e.take(ev.fail(f.expr, stError, err.Error(), "type"))
+					}
 				} else {
 					// The text a template gives a ref is not what an action is
 					// done to.

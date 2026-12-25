@@ -13,7 +13,8 @@ A klados plugin UI template (docs/PLUGIN_UI.md, sections 3 and 4): one contribut
 | `id` | [TemplateId](shapes.md#templateid) |  | Required. Unique per plugin and slot. |
 | `label` | text |  | Tab title, column header, menu label or page title. Default: per slot. |
 | `icon` | icon name |  | Shown where the slot shows icons. |
-| `gvr` | [GvrOrAny](shapes.md#gvrorany) |  | The kind the contribution attaches to; required for per-object slots, listBanner and createForm. `*` means every kind and is allowed only with self-scoped content (decision 5). |
+| `gvr` | [GvrOrAny](shapes.md#gvrorany) |  | The kind the contribution attaches to; required for per-object slots, listBanner and createForm. `*` means every kind and is allowed only with self-scoped content (decision 5): the object, and no data or views of others. |
+| `kinds` | list of [Gvr](shapes.md#gvr) |  | Instead of gvr, in detailTab, overviewField, listColumn, listBanner, contextMenu and objectAction: the same for each of these kinds, as if the file stood there once for each. Since 1.1. |
 | `when` | CEL → bool | `"true"` | Whether the contribution appears at all, for this object or page. |
 | `order` | integer | `100` | Position among contributions to the slot; built-ins use multiples of 100. |
 | `let` | map of name → CEL |  | Named values, evaluated once per update, readable everywhere below as let.<name>. |
@@ -175,7 +176,7 @@ blocks:
 
 ### detailTab
 
-Detail page and drawer tab bar. Needs `gvr`, `blocks`.
+Detail page and drawer tab bar. Needs `gvr` or `kinds`, `blocks`.
 
 ```yaml
 # Takes the place of the manifest's detailTabs entry of the same id.
@@ -269,7 +270,7 @@ klados' own: `check` refuses it in a plugin. What there is to say of an object g
 
 ### overviewField
 
-Overview panel of the kind. Needs `gvr`, `value`.
+Overview panel of the kind. Needs `gvr` or `kinds`, `value`.
 
 ```yaml
 schema: ui/1.0
@@ -285,7 +286,7 @@ value:
 
 ### listColumn
 
-Lists of the kind. Needs `gvr`, `value`. Also takes `sortBy`, `width`, `align`, `hidden`. Of the values only `text`, `badge`, `time`, `duration`, `number`, `quantity`, `bool`, `progress`, `meter`, `ref`, `chips`, `labels`, `icon`, `sparkline`.
+Lists of the kind. Needs `gvr` or `kinds`, `value`. Also takes `sortBy`, `width`, `align`, `hidden`. Of the values only `text`, `badge`, `time`, `duration`, `number`, `quantity`, `bool`, `progress`, `meter`, `ref`, `chips`, `labels`, `icon`, `sparkline`.
 
 ```yaml
 # Takes the place of the manifest's listColumns entry of the same id.
@@ -317,7 +318,7 @@ dialogs:
 
 ### listBanner
 
-Above the list of the kind. Needs `gvr`, `blocks`. Of the blocks only `text`, `callout`, `actions`.
+Above the list of the kind. Needs `gvr` or `kinds`, `blocks`. Of the blocks only `text`, `callout`, `actions`.
 
 ```yaml
 # Above the list of nodes, as long as one is cordoned.
@@ -337,7 +338,7 @@ blocks:
 
 ### contextMenu
 
-Row menu of the kind. Needs `gvr`, `action` or `actions`. Also takes `group`, `actions`.
+Row menu of the kind. Needs `gvr` or `kinds`, `action` or `actions`. Also takes `group`, `actions`.
 
 ```yaml
 # Takes the place of the manifest's contextMenu entry of the same id.
@@ -353,7 +354,7 @@ action:
 
 ### objectAction
 
-Detail header and drawer toolbar. Needs `gvr`, `action`.
+Detail header and drawer toolbar. Needs `gvr` or `kinds`, `action`.
 
 ```yaml
 # A button of the detail page: it sets an annotation, which the tab shows.

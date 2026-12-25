@@ -6,6 +6,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -78,14 +79,18 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 	case "DataFn":
 		w.checkDataFn(n, path)
 	case "DataLookup":
-		if g, ok := n.get("lookup").get("gvr").str(); ok {
-			w.needVerbs(n.get("lookup").get("gvr"), append(slices.Clone(path), "lookup", "gvr"), g, "a lookup", "get")
+		l, at := n.get("lookup"), append(slices.Clone(path), "lookup")
+		if g, ok := l.get("gvr").str(); ok {
+			w.needVerbs(l.get("gvr"), append(at, "gvr"), g, "a lookup", "get")
 		}
+		w.targetKinds(append(at, "ref"), w.eachKind(l, at, "a lookup", "get"))
 		w.selfScopedOnly(n, path, "a lookup")
 	case "DataLookupAll":
-		if g, ok := n.get("lookupAll").get("gvr").str(); ok {
-			w.needVerbs(n.get("lookupAll").get("gvr"), append(slices.Clone(path), "lookupAll", "gvr"), g, "a lookupAll", "list", "watch")
+		l, at := n.get("lookupAll"), append(slices.Clone(path), "lookupAll")
+		if g, ok := l.get("gvr").str(); ok {
+			w.needVerbs(l.get("gvr"), append(at, "gvr"), g, "a lookupAll", "list", "watch")
 		}
+		w.eachKind(l, at, "a lookupAll", "list", "watch")
 		w.selfScopedOnly(n, path, "a lookupAll")
 	case "DataMetric":
 		if n.get("metric").has("query") {
@@ -130,6 +135,10 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 					w.needVerbs(k, append(slices.Clone(path), key, fmt.Sprint(i)), g, "what objects own", "list", "watch")
 				}
 			}
+		}
+		if f := n.get("follow"); f != nil {
+			w.tmpl.use(Use{GVR: AnyKind, Verb: "get", What: "following references"})
+			w.followed(f, append(slices.Clone(path), "follow"))
 		}
 		w.selfScopedOnly(n, path, "a walk from object to object")
 	case "BlockRelated":
@@ -468,6 +477,52 @@ func (w *tw) refKind(n *node, path []string, sc scope, what string, verbs ...str
 	}
 }
 
+// followed warns of the kinds that a follow names as constants and the plugin may not
+// get: their objects are drawn without what a node reads of them.
+func (w *tw) followed(n *node, path []string) {
+	src, _ := n.str()
+	p, err := templateEnv().Parse(src)
+	if err != nil || w.p.in.App != nil {
+		return
+	}
+	said := map[string]bool{}
+	ast.PostOrderVisit(p.Ast.NativeRep().Expr(), ast.NewExprVisitor(func(e ast.Expr) {
+		var kind ast.Expr
+		switch {
+		case e.Kind() == ast.CallKind && e.AsCall().FunctionName() == "ref" && len(e.AsCall().Args()) == 3:
+			kind = e.AsCall().Args()[0]
+		case e.Kind() == ast.MapKind:
+			fields, _ := constantFields(e)
+			kind = fields["gvr"]
+		}
+		if kind == nil {
+			return
+		}
+		g, _ := literalString(kind)
+		parsed, err := resource.ParseGVR(g)
+		if err != nil || said[g] || slices.Contains(w.p.verbs(parsed), "get") {
+			return
+		}
+		said[g] = true
+		w.problem(n, -1, path, 5, SeverityWarning, fmt.Sprintf("an object of %s is drawn without what is in it: following a reference needs the \"get\" verb on its kind", g), "add it to permissions.resources")
+	}))
+}
+
+// eachKind requires the verbs on the kinds that n lists, and returns those.
+func (w *tw) eachKind(n *node, path []string, what string, verbs ...string) (gvrs []string) {
+	kinds := n.get("kinds")
+	if kinds == nil {
+		return nil
+	}
+	for i, k := range kinds.items {
+		if g, ok := k.str(); ok {
+			w.needVerbs(k, append(slices.Clone(path), "kinds", strconv.Itoa(i)), g, what, verbs...)
+			gvrs = append(gvrs, g)
+		}
+	}
+	return gvrs
+}
+
 // constRef reads the kind of a CelRef expression when it is constant: self,
 // ref('gvr', …) or a map literal with a constant 'gvr'. self reports the
 // object of the scope.
@@ -538,6 +593,14 @@ func (w *tw) target(path []string, gvr string) {
 		w.targets = map[string]string{}
 	}
 	w.targets[w.ptr(path)] = gvr
+}
+
+// targetKinds does it for a reference to an object of one of several kinds.
+func (w *tw) targetKinds(path, gvrs []string) {
+	if w.among == nil {
+		w.among = map[string][]string{}
+	}
+	w.among[w.ptr(path)] = gvrs
 }
 
 // selfTarget records the kind of the panel's own object at path, which needs
@@ -845,6 +908,15 @@ func (w *tw) targetVerbs(n *node, path []string, sc scope, kind, parentOwner, ke
 	}
 	if t := n.get("target"); t != nil {
 		at := append(slices.Clone(path), "target")
+		if kinds := w.eachKind(n, path, what, kind); kinds != nil {
+			w.targetKinds(at, kinds)
+			for _, g := range kinds {
+				if kind == "patch" {
+					w.patches(n, action, g)
+				}
+			}
+			return
+		}
 		w.refKind(t, at, sc, what, kind)
 		if src, ok := t.str(); ok {
 			// The object that is shown may be read without a verb, not changed.

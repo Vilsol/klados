@@ -5,9 +5,15 @@ import (
 	"math"
 	"net/url"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
+
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	"github.com/Vilsol/klados/internal/resource"
 )
 
 // Values (section 4.3). Each value resolves its main expression, then the
@@ -138,7 +144,10 @@ func (ev *ev) value(f *field, s *bind, vc valueCtx) *Value {
 				}
 			}
 		}
-		v.ShowKind = n.litBool("showKind", false)
+		// ref('<gvr>', …) names no kind to show.
+		if v.ShowKind = n.litBool("showKind", false); v.ShowKind && v.Ref != nil && v.Ref.Kind == "" {
+			v.Ref.Kind = ev.out(ev.kindOf(v.Ref.GVR))
+		}
 	case "link":
 		ev.linkValue(v, n, s, &e)
 	case "chips":
@@ -713,7 +722,12 @@ func (ev *ev) ref(e *Expr, x any) (*Ref, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := e.CheckTarget(r); err != nil {
+	if len(e.Among) > 0 {
+		err = ev.oneOf(r, x, e.Among)
+	} else {
+		err = e.CheckTarget(r)
+	}
+	if err != nil {
 		return nil, err
 	}
 	if ev.clusterScoped(r.GVR) {
@@ -784,6 +798,52 @@ func (ev *ev) anyRef(x any) (*Ref, error) {
 		r.Text = r.Name
 	}
 	return r, nil
+}
+
+// otherKind is a reference to an object of another kind than those that the
+// template takes there.
+type otherKind struct{ kind string }
+
+func (e otherKind) Error() string { return e.kind + " is not one of the kinds that this is for" }
+
+// oneOf makes r a reference to an object of one of gvrs, those that the loader
+// checked the plugin's permissions for. One without a group, as custom resources
+// often write it, is to the one that has its kind.
+func (ev *ev) oneOf(r *Ref, of any, gvrs []string) error {
+	if r.Kind != "" && !r.own {
+		m, _ := of.(map[string]any)
+		version, _ := m["apiVersion"].(string)
+		core := version != "" && !strings.Contains(version, "/")
+		r.GVR = ""
+		for _, gvr := range gvrs {
+			g, err := resource.ParseGVR(gvr)
+			if err == nil && ev.isKind(gvr, r.Kind) && (g.Group == r.Group || r.Group == "" && !core) {
+				r.GVR = gvr
+				break
+			}
+		}
+	}
+	if !slices.Contains(gvrs, r.GVR) {
+		return otherKind{orText(r.Kind, orText(r.GVR, "This"))}
+	}
+	r.Kind, r.Group, r.Served = "", "", nil
+	if ev.in.Kinds != nil {
+		served := ev.in.Kinds.Served(r.GVR)
+		r.Served = &served
+	}
+	return nil
+}
+
+// isKind tells whether the objects of gvr call themselves kind. Of a kind that
+// the cluster does not serve it goes by the usual plural.
+func (ev *ev) isKind(gvr, kind string) bool {
+	if ev.in.Kinds != nil {
+		if k := ev.in.Kinds.Kind(gvr); k != "" {
+			return k == kind
+		}
+	}
+	plural, _ := apimeta.UnsafeGuessKindToResource(schema.GroupVersionKind{Kind: kind})
+	return plural.Resource == resourceOf(gvr)
 }
 
 // CheckTarget reports whether r is of the kind the loader checked the

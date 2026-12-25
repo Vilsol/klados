@@ -603,7 +603,7 @@ func (in *inputs) readLevel(ctx context.Context, b *ui.Bindings, left *time.Dura
 	if !in.m.compute(ctx, left, func(ctx context.Context) { reqs = ui.Sources(ctx, in.tmpl, b) }) {
 		return false
 	}
-	reqs = slices.DeleteFunc(reqs, func(r ui.SourceRequest) bool { return !slices.Contains(in.deps.Data, r.Name) })
+	reqs = slices.DeleteFunc(reqs, func(r ui.SourceRequest) bool { return !slices.Contains(in.deps.Data, ui.SourceOf(r.Name)) })
 	in.declared = map[string]bool{}
 	for _, r := range reqs {
 		if r.Key != "" && r.Failed == nil && !r.Skip && in.mayRead(r) {

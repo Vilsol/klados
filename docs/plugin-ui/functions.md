@@ -61,7 +61,7 @@ Expressions are [CEL](https://cel.dev). They have its standard library, optional
 | Function | Example | Gives | |
 |---|---|---|---|
 | `ref(string gvr, string ns, string name) -> map` | `ref('core.v1.secrets', metadata.namespace, spec.secretName)` | `{"gvr":"core.v1.secrets","name":"web-tls","namespace":"shop"}` | a ref |
-| `refOf(map ownerRefOrTypedRef, string ns = '') -> map` | `refOf(spec.issuerRef, metadata.namespace)` | `{"group":"cert-manager.io","kind":"Issuer","name":"letsencrypt","namespace":"shop","text":"Issuer/letsencrypt"}` | from `apiVersion`/`kind`/`name`, or `group`/`kind`/`name`; the host resolves the GVR |
+| `refOf(map ownerRefOrTypedRef, string ns = '', string group = '') -> map` | `refOf(spec.issuerRef, metadata.namespace)` | `{"group":"cert-manager.io","kind":"Issuer","name":"letsencrypt","namespace":"shop","text":"Issuer/letsencrypt"}` | from `apiVersion`/`kind`/`name`, or `group`/`kind`/`name`; the host resolves the GVR. `ns` and, since 1.1, `group` are for a reference that does not say its own: `refOf(spec.sourceRef, metadata.namespace, 'source.toolkit.fluxcd.io')` |
 | `controllerRef(metadata) -> map or null` |  |  |  |
 | `selectorString(map) -> string` | `selectorString(spec.selector.matchLabels)` | `"app=web"` |  |
 | `matchesSelector(map labels, dyn selector) -> bool` | `matchesSelector(row.metadata.labels, spec.selector)` | `true` | supports `matchLabels` and `matchExpressions` |

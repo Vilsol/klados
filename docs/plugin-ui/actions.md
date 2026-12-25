@@ -38,7 +38,7 @@ Opens an object in the drawer or on its page. Needs nothing. Since ui/1.0.
 
 ```yaml
 label: Open source
-open: refOf(spec.sourceRef, metadata.namespace)
+open: refOf(spec.sourceRef, metadata.namespace, 'source.toolkit.fluxcd.io')
 ```
 
 ```text
@@ -300,6 +300,7 @@ The host patches the target. Needs the patch verb on its GVR; refused in read-on
 | `patch.ifUnchanged` | boolean | `false` | Refuse when the object changed since the panel saw it (a test of metadata.resourceVersion). |
 | `patch.undo` | object |  | The patch that reverts this one; offered for 10 s. |
 | `patch.undo.body` | CEL |  | Required. The reverting body. |
+| `kinds` | list of [Gvr](shapes.md#gvr) |  | The kinds that target may be of, each with the verb, where its kind is not a constant: a reference from the object, a row of a list with several kinds. The button is off for a target of another kind. Since 1.1. |
 | `mutates` | `true` |  | Always mutates. |
 
 ```yaml
@@ -328,6 +329,31 @@ patch:
   undo:
     spec:
       suspend: false
+```
+
+```yaml
+label: Reconcile the source
+target: refOf(spec.sourceRef, metadata.namespace)
+kinds:
+  - source.toolkit.fluxcd.io.v1.gitrepositories
+  - source.toolkit.fluxcd.io.v1.ocirepositories
+patch:
+  body: "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now)}}}"
+```
+
+```text
+button "Reconcile the source": patch
+```
+
+It does this:
+
+```yaml
+patch:
+  body:
+    metadata:
+      annotations:
+        reconcile.fluxcd.io/requestedAt: "2026-12-20T12:00:00Z"
+  type: merge
 ```
 
 ## apply
@@ -377,6 +403,7 @@ The host deletes the target; always confirms. Needs delete on the GVR. Since ui/
 |---|---|---|---|
 | `delete` | object |  | How. |
 | `delete.propagation` | `background` \| `foreground` \| `orphan` | `background` | Propagation policy. |
+| `kinds` | list of [Gvr](shapes.md#gvr) |  | The kinds that target may be of, each with the verb, where its kind is not a constant: a reference from the object, a row of a list with several kinds. The button is off for a target of another kind. Since 1.1. |
 | `mutates` | `true` |  | Always mutates. |
 
 ```yaml

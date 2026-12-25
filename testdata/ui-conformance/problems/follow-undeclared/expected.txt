@@ -1,0 +1,1 @@
+ui/tab.yaml:8:49: warning: /blocks/0/tree/source/references/follow: an object of example.com.v1.widgets is drawn without what is in it: following a reference needs the "get" verb on its kind; add it to permissions.resources

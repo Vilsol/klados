@@ -1,0 +1,23 @@
+# One field for two kinds, of an object whose kind only the reference tells.
+schema: ui/1.1
+slot: detailTab
+id: source-of
+label: Source
+kinds: [kustomize.toolkit.fluxcd.io.v1.kustomizations, helm.toolkit.fluxcd.io.v2.helmreleases]
+let:
+  ref: "spec.?sourceRef.or(spec.?chart.spec.sourceRef).orValue({})"
+data:
+  source:
+    lookup:
+      ref: "refOf(spec.?sourceRef.or(spec.?chart.spec.sourceRef).value(), metadata.namespace)"
+      kinds: [source.toolkit.fluxcd.io.v1.gitrepositories, source.toolkit.fluxcd.io.v1.buckets]
+blocks:
+  - fields:
+      items:
+        - {label: Source, value: {ref: "refOf(let.ref, metadata.namespace, 'source.toolkit.fluxcd.io')", showKind: true}}
+        - {label: State, value: {badge: "readiness(data.source).state", tone: "readiness(data.source).tone"}}
+  - actions:
+      - label: Reconcile the source
+        target: refOf(let.ref, metadata.namespace)
+        kinds: [source.toolkit.fluxcd.io.v1.gitrepositories]
+        patch: {body: "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now)}}}"}

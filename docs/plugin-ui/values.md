@@ -243,7 +243,7 @@ A link to a Kubernetes object; a click opens the drawer. A kind the cluster does
 | `showKind` | boolean | `false` | Prefix with the kind. |
 
 ```yaml
-ref: refOf(spec.sourceRef, metadata.namespace)
+ref: refOf(spec.sourceRef, metadata.namespace, 'source.toolkit.fluxcd.io')
 showKind: true
 ```
 

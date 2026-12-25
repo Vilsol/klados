@@ -1788,6 +1788,64 @@ detailTab "Sync"
 
 </details>
 
+## flux-ui: attention
+
+```yaml
+# Objects of several kinds in one list, with an action for some of the kinds.
+schema: ui/1.1
+slot: page
+id: attention
+label: Needs attention
+data:
+  wrong:
+    lookupAll:
+      kinds: [kustomize.toolkit.fluxcd.io.v1.kustomizations, helm.toolkit.fluxcd.io.v2.helmreleases, source.toolkit.fluxcd.io.v1.buckets]
+      filter: "readiness(item).state in ['Failed', 'Suspended']"
+blocks:
+  - table:
+      title: "Failing or suspended (${total})"
+      rows: data.wrong
+      rowKey: row.metadata.uid
+      columns:
+        - {label: Kind, value: row.kind}
+        - {label: Name, value: {ref: row}}
+        - {label: State, value: {badge: readiness(row).state, tone: readiness(row).tone}}
+        - {label: Message, value: {text: readiness(row).message, maxLines: 0}}
+      empty: Nothing failed
+      rowActions:
+        - label: Resume
+          target: row
+          kinds: [kustomize.toolkit.fluxcd.io.v1.kustomizations, helm.toolkit.fluxcd.io.v2.helmreleases]
+          disabledWhen: "!row.?spec.?suspend.orValue(false)"
+          disabledReason: It is not suspended
+          patch: {body: "{'spec': {'suspend': false}}"}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/flux-ui/attention/none">none</a></summary>
+
+```text
+page "Needs attention"
+  table "Failing or suspended (0)": Kind | Name | State | Message
+  empty: Nothing failed
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/flux-ui/attention/several-kinds">several-kinds</a></summary>
+
+```text
+page "Needs attention"
+  table "Failing or suspended (3)": Kind | Name | State | Message
+    row: Kustomization | infrastructure | Failed (error) | kustomize build failed: no such file
+      button "Resume": patch, disabled It is not suspended
+    row: HelmRelease | podinfo | Suspended (warn) | —
+      button "Resume": patch
+    row: Bucket | charts | Failed (error) | access denied
+      button "Resume": patch, disabled Bucket is not one of the kinds that this is for
+```
+
+</details>
+
 ## flux-ui: helmrelease
 
 ```yaml
@@ -2211,6 +2269,56 @@ detailTab "Flux"
     row: Ingress | checkout | shop | networking.k8s.io/v1
   button "Resume": patch
   button "Open source": open
+```
+
+</details>
+
+## flux-ui: source-of
+
+```yaml
+# One field for two kinds, of an object whose kind only the reference tells.
+schema: ui/1.1
+slot: detailTab
+id: source-of
+label: Source
+kinds: [kustomize.toolkit.fluxcd.io.v1.kustomizations, helm.toolkit.fluxcd.io.v2.helmreleases]
+let:
+  ref: "spec.?sourceRef.or(spec.?chart.spec.sourceRef).orValue({})"
+data:
+  source:
+    lookup:
+      ref: "refOf(spec.?sourceRef.or(spec.?chart.spec.sourceRef).value(), metadata.namespace)"
+      kinds: [source.toolkit.fluxcd.io.v1.gitrepositories, source.toolkit.fluxcd.io.v1.buckets]
+blocks:
+  - fields:
+      items:
+        - {label: Source, value: {ref: "refOf(let.ref, metadata.namespace, 'source.toolkit.fluxcd.io')", showKind: true}}
+        - {label: State, value: {badge: "readiness(data.source).state", tone: "readiness(data.source).tone"}}
+  - actions:
+      - label: Reconcile the source
+        target: refOf(let.ref, metadata.namespace)
+        kinds: [source.toolkit.fluxcd.io.v1.gitrepositories]
+        patch: {body: "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now)}}}"}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/flux-ui/source-of/git">git</a></summary>
+
+```text
+detailTab "Source"
+  field "Source": GitRepository/flux-system
+  field "State": Ready (ok)
+  button "Reconcile the source": patch
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/flux-ui/source-of/other-kind">other-kind</a></summary>
+
+```text
+detailTab "Source"
+  field "Source": Bucket/charts
+  field "State": Failed (error)
+  button "Reconcile the source": patch, disabled Bucket is not one of the kinds that this is for
 ```
 
 </details>
@@ -7521,11 +7629,11 @@ detailTab "Overview"
       tab "Details"
       tab "Environment": 8, open
         table: Name | Value | From
-          row: FEATURE_* | every key | features
-          row: * | every key | keys
+          row: FEATURE_* | every key | ConfigMap features
+          row: * | every key | Secret keys
           row: MODE | production | —
-          row: DB_PASSWORD | key password | db
-          row: REGION | key region | site
+          row: DB_PASSWORD | key password | Secret db
+          row: REGION | key region | ConfigMap site
           row: POD_IP | field status.podIP | —
           row: CPUS | resource limits.cpu | —
           row: EMPTY | — | —
@@ -7606,8 +7714,8 @@ detailTab "Overview"
       tab "Environment": 8
       tab "Mounts": 5, open
         table: Path | Sub-path | Access | From | Volume
-          row: /var/lib/web | — | read and write | web-data | data (persistentVolumeClaim)
-          row: /etc/web/site.yaml | site.yaml | read only | site | config (configMap)
+          row: /var/lib/web | — | read and write | PersistentVolumeClaim web-data | data (persistentVolumeClaim)
+          row: /etc/web/site.yaml | site.yaml | read only | ConfigMap site | config (configMap)
           row: /tmp | — | read and write | — | tmp (emptyDir)
           row: /host/log | — | read only | — | hostPath /var/log
           row: /gone | — | read and write | — | gone
