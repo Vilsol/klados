@@ -90,6 +90,18 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe("YAMLEditor saving", () => {
+  it("takes no key and no paste while it only shows", async () => {
+    render(YAMLEditor, {props: {obj: base, ctxName: "ctx", gvr: "core.v1.configmaps", namespace: "default", name: "cm"}});
+    await waitFor(() => expect(docText()).toContain("old"));
+    const {contentDOM} = editorView();
+    const shown = docText();
+    contentDOM.focus();
+    contentDOM.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true, cancelable: true}));
+    const clipboardData = {getData: () => "pasted", types: ["text/plain"]};
+    contentDOM.dispatchEvent(Object.assign(new Event("paste", {bubbles: true, cancelable: true}), {clipboardData}));
+    expect(docText()).toBe(shown);
+  });
+
   it("saves a second time against the object the first save returned", async () => {
     const onSave = vi.fn(async (_c: string, _g: string, _n: string, parsed: Record<string, unknown>) =>
       withRV(parsed, String(onSave.mock.calls.length + 1), parsed.data as Record<string, string>),
