@@ -9,11 +9,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/MarvinJWendt/testza"
+	"github.com/adrg/xdg"
 
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/plugin"
@@ -194,6 +197,37 @@ func TestTwoKladosShareAPlugin(t *testing.T) {
 	testza.AssertEqual(t, "3", here("a")().Value)
 	testza.AssertEqual(t, "4", here("b")().Value)
 	testza.AssertEqual(t, "", set("b", "5").Error)
+}
+
+// The lock file of the plugin is removed, and another klados takes the plugin: the one
+// that had it finds that out before it writes, and is the second from then on.
+func TestTwoKlados_TheLockFileIsRemoved(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("nobody removes an open file there")
+	}
+	svc, _ := newTestPluginService(t)
+	testza.AssertNoError(t, svc.Startup(t.Context()))
+	agreeTo(t, svc, storing(t, "1.0.0"))
+	here := func(o order) report { o.Name = "cm"; return reportOn(svc, o) }
+	testza.AssertEqual(t, report{Status: "active", Value: "1"}, here(order{Do: "set", Key: "a", Value: "1"}))
+	st, _ := svc.storage("cm")
+	testza.AssertNoError(t, st.Flush())
+
+	testza.AssertNoError(t, os.Remove(filepath.Join(xdg.DataHome, "klados", "plugin-owners", "cm.lock")))
+	other := anotherKlados(t)
+	testza.AssertEqual(t, report{Status: "active", Value: "2"}, other.do(order{Do: "set", Name: "cm", Key: "a", Value: "2"}))
+	awaitReport(t, "it is stored", func() report {
+		data, _ := os.ReadFile(filepath.Join(xdg.DataHome, "klados", "plugins", "cm", "storage.json"))
+		return report{Value: string(data)}
+	}, func(r report) bool { return strings.Contains(r.Value, `"a": "2"`) })
+
+	testza.AssertEqual(t, "", here(order{Do: "set", Key: "b", Value: "3"}).Error, "it does not know yet")
+	awaitReport(t, "this one is the second", func() report { return here(order{Key: "a"}) }, func(r report) bool { return r.Second && r.Status == "active" && r.Value == "2" })
+	testza.AssertEqual(t, plugin.ErrNotOwner.Error(), here(order{Do: "set", Key: "a", Value: "4"}).Error)
+	testza.AssertEqual(t, "2", other.do(order{Name: "cm", Key: "a"}).Value)
+	other.quit()
+	awaitReport(t, "it takes over again", func() report { return here(order{Key: "a"}) }, func(r report) bool { return !r.Second && r.Status == "active" })
+	testza.AssertEqual(t, report{Status: "active", Value: "5"}, here(order{Do: "set", Key: "a", Value: "5"}))
 }
 
 // startedAgain is another service on the folders of one that ended.

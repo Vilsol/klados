@@ -1,8 +1,10 @@
 package plugin_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -67,4 +69,71 @@ func TestSecondWritesNothingByItself(t *testing.T) {
 	set := plugin.NewPermissionSet(&types.Permissions{BackgroundWrites: &yes})
 	testza.AssertTrue(t, set.AllowsBackgroundWrites())
 	testza.AssertFalse(t, set.Second().AllowsBackgroundWrites())
+}
+
+// The lock file of the owner is removed, by a cleaner or a network home, and another
+// klados has the plugin for a while, or for good.
+func TestStorage_AsksWhetherItIsStillTheOwners(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("nobody removes an open file there")
+	}
+	const name = "lost-lock"
+	lock := filepath.Join(xdg.DataHome, "klados", "plugin-owners", name+".lock")
+	stored := func() map[string]string {
+		data, err := os.ReadFile(storagePathForName(name))
+		testza.AssertNoError(t, err)
+		var out map[string]string
+		testza.AssertNoError(t, json.Unmarshal(data, &out))
+		return out
+	}
+	open := func(lost func()) (*plugin.Owner, *plugin.PluginStorage) {
+		owner, err := plugin.Own(name)
+		testza.AssertNoError(t, err)
+		st, err := plugin.StorageOf(name, "", owner, lost)
+		testza.AssertNoError(t, err)
+		return owner, st
+	}
+	lost := 0
+	owner, st := open(func() { lost++ })
+	defer owner.Release()
+	for _, k := range []string{"a", "gone", "theirs"} {
+		testza.AssertNoError(t, st.Set(k, "1"))
+	}
+	testza.AssertNoError(t, st.Flush())
+
+	// For a while: what each of the two changed holds.
+	testza.AssertNoError(t, os.Remove(lock))
+	other, there := open(nil)
+	testza.AssertNoError(t, there.Set("theirs", "2"))
+	testza.AssertNoError(t, there.Set("new", "2"))
+	testza.AssertNoError(t, there.Flush())
+	other.Release()
+	told := map[string]int{}
+	st.OnSet(func(key string) { told[key]++ })
+	testza.AssertNoError(t, st.Set("a", "3"))
+	testza.AssertNoError(t, st.Delete("gone"))
+	testza.AssertNoError(t, st.Flush())
+	testza.AssertEqual(t, map[string]string{"a": "3", "theirs": "2", "new": "2"}, stored())
+	v, _ := st.Get("new")
+	testza.AssertEqual(t, "2", v)
+	testza.AssertEqual(t, map[string]int{"a": 1, "gone": 1, "theirs": 1, "new": 1}, told)
+	testza.AssertEqual(t, 0, lost)
+
+	// For good: this one is the second from now on.
+	testza.AssertNoError(t, os.Remove(lock))
+	other, there = open(nil)
+	defer other.Release()
+	testza.AssertNoError(t, there.Set("a", "4"))
+	testza.AssertNoError(t, there.Flush())
+	testza.AssertNoError(t, st.Set("new", "5"))
+	testza.AssertNoError(t, st.Flush())
+	want := map[string]string{"a": "4", "theirs": "2", "new": "2"}
+	testza.AssertEqual(t, want, stored())
+	testza.AssertEqual(t, 1, lost)
+	for k, w := range want {
+		v, _ := st.Get(k)
+		testza.AssertEqual(t, w, v, k)
+	}
+	testza.AssertErrorIs(t, st.Set("a", "6"), plugin.ErrNotOwner)
+	testza.AssertErrorIs(t, st.Delete("a"), plugin.ErrNotOwner)
 }
