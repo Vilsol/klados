@@ -42,7 +42,6 @@ vi.mock("$lib/stores/cluster.svelte", () => ({
   clusterStore: {
     connectionStatus: {},
     canMutate: () => false,
-    connectionStatus: {},
     setNamespaces: vi.fn(),
     resolveOwnerGVR: () => undefined,
     // The list's context ("kind") has a same-named twin listed first.
