@@ -192,7 +192,7 @@ func (a *App) escape(w *gui.Window) bool {
 		a.home = true
 	case a.listShown() && a.sh.List().Table.PickedCount() > 0:
 		a.sh.List().Table.Unpick()
-	case a.sh.Object() != nil:
+	case a.sh.Place().Object != (shell.ObjectID{}): // also while its cluster is not there
 		a.sh.CloseObject()
 	case a.clearRange():
 	case a.onSettings() && a.prefs.Query != "":
