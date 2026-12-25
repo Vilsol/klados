@@ -118,7 +118,8 @@
 </script>
 
 {#if count > 0 || left.length > 0 || merged.length > 0}
-  <div class="relative" bind:this={root}>
+  <!-- In a narrow window the panel has the width of the toolbar. -->
+  <div class="lg:relative" bind:this={root}>
     <button
       type="button"
       onclick={() => clusterStore.issuesOpen = !clusterStore.issuesOpen}
@@ -135,7 +136,7 @@
       {/if}
     </button>
     {#if clusterStore.issuesOpen}
-      <div class="absolute left-0 top-full mt-1 z-30 w-[480px] max-w-[90vw] max-h-96 overflow-auto bg-surface border border-border rounded shadow-lg p-3 text-xs space-y-3">
+      <div class="absolute left-0 max-lg:inset-x-2 top-full mt-1 z-30 w-[480px] max-lg:w-auto max-h-96 overflow-auto bg-surface border border-border rounded shadow-lg p-3 text-xs space-y-3">
         {#each issues.errors as e (`${e.path}\0${e.context ?? ""}`)}
           <div>
             <div class="font-medium text-destructive break-all">{e.path}</div>
