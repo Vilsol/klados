@@ -8,6 +8,7 @@
   import {slotRegistry, type PermsSummary} from "$lib/plugins/slots.svelte.js";
   import {createResourceStore} from "$lib/stores/createResource.svelte";
   import {applyManifestStore} from "$lib/stores/applyManifest.svelte";
+  import {pageCommands} from "$lib/stores/page-commands.svelte";
   import {volumeBrowserStore} from "$lib/stores/volumeBrowser.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {focusedPVC} from "$lib/utils/focusedPVC";
@@ -51,6 +52,9 @@
     /** A command template, shown by its panel for where at is. */
     command?: {entry: TemplateEntry; at: PanelAt};
   }
+
+  /** What the user has chosen, for when the palette is gone. */
+  let after: (() => void) | undefined;
 
   /** Commands that their panels say are not for this cluster. */
   const absent = new SvelteSet<string>();
@@ -109,7 +113,15 @@
   }
 
   function buildItems(): PaletteItem[] {
-    const items: PaletteItem[] = [];
+    const items: PaletteItem[] = pageCommands().map(({id, label, run}) => ({
+      id: `page:${id}`,
+      label,
+      category: "This page",
+      action: () => {
+        after = run;
+        open = false;
+      },
+    }));
     const ctx = clusterStore.activeContext;
     const ctxLabel = clusterStore.label(ctx);
 
@@ -316,7 +328,7 @@
     tick().then(() => listEl?.querySelector("[aria-selected=true]")?.scrollIntoView?.({block: "nearest"}));
   });
 
-  const CATEGORY_ORDER = ["Navigate", "Custom Resources", "Actions", "Clusters", "Plugins"] as const;
+  const CATEGORY_ORDER = ["This page", "Navigate", "Custom Resources", "Actions", "Clusters", "Plugins"] as const;
 
   // Group items by category for display
   const grouped = $derived.by(() => {
@@ -376,6 +388,14 @@
     <Dialog.Content
       class="fixed left-1/2 top-[20%] -translate-x-1/2 z-50 w-[560px] max-w-[92vw] bg-surface border border-border rounded-xl shadow-2xl overflow-hidden"
       onkeydown={onKeydown}
+      onCloseAutoFocus={(e) => {
+        const before = document.activeElement;
+        after?.();
+        after = undefined;
+        if (document.activeElement !== before) {
+          e.preventDefault();
+        }
+      }}
     >
       <div class="flex items-center gap-2 px-4 py-3 border-b border-border">
         <Search size={16} class="text-muted shrink-0" />
