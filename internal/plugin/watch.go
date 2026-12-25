@@ -30,6 +30,10 @@ type pluginWatch struct {
 	gen    uint64
 	cancel func()
 	closed bool
+	// Until the snapshot that subscribe takes is queued: what changes after it,
+	// which goes behind it.
+	opening bool
+	early   []realtime.Change
 }
 
 func (h *hostAPI) watch(contextName, gvr, namespace string) (int64, error) {
@@ -87,6 +91,7 @@ func (w *pluginWatch) subscribe() {
 	w.cancel = nil
 	w.gen++
 	gen := w.gen
+	w.opening = true
 	w.mu.Unlock()
 	if prev != nil {
 		prev()
@@ -102,11 +107,17 @@ func (w *pluginWatch) subscribe() {
 	w.cancel = cancel
 	w.mu.Unlock()
 
+	// Under keys of their own, so that a change does not take the place of an
+	// ADDED that still waits, but comes after SNAPSHOT_END.
 	ok := w.queue(gen, "#begin", "SNAPSHOT_BEGIN", nil, "")
 	for _, rec := range snapshot {
-		ok = ok && w.queue(gen, rec.UID, "ADDED", rec, "")
+		ok = ok && w.queue(gen, "#added/"+rec.UID, "ADDED", rec, "")
 	}
 	ok = ok && w.queue(gen, "#end", "SNAPSHOT_END", nil, "")
+	w.mu.Lock()
+	ok = ok && w.queueChanges(gen, w.early)
+	w.opening, w.early = false, nil
+	w.mu.Unlock()
 	if !ok {
 		w.overflow(gen)
 	}
@@ -164,27 +175,39 @@ type watchListener struct {
 
 func (l watchListener) OnChanges(changes []realtime.Change) {
 	w := l.w
+	ok := true
 	w.mu.Lock()
-	live := !w.closed && w.gen == l.gen
-	w.mu.Unlock()
-	if !live {
-		return
+	switch {
+	case w.closed || w.gen != l.gen:
+	case w.opening:
+		w.early = append(w.early, changes...)
+	default:
+		ok = w.queueChanges(l.gen, changes)
 	}
+	w.mu.Unlock()
+	if !ok {
+		w.overflow(l.gen)
+	}
+}
+
+// queueChanges reports whether all of changes fit. Callers hold mu, so that no
+// change of an ended subscription takes the place of one of the next.
+func (w *pluginWatch) queueChanges(gen uint64, changes []realtime.Change) bool {
 	for _, c := range changes {
 		var ok bool
 		switch {
 		case c.New == nil:
-			ok = w.queue(l.gen, c.Old.UID, "DELETED", c.Old, c.Old.UID)
+			ok = w.queue(gen, c.Old.UID, "DELETED", c.Old, c.Old.UID)
 		case c.Old == nil:
-			ok = w.queue(l.gen, c.New.UID, "ADDED", c.New, "")
+			ok = w.queue(gen, c.New.UID, "ADDED", c.New, "")
 		default:
-			ok = w.queue(l.gen, c.New.UID, "MODIFIED", c.New, "")
+			ok = w.queue(gen, c.New.UID, "MODIFIED", c.New, "")
 		}
 		if !ok {
-			w.overflow(l.gen)
-			return
+			return false
 		}
 	}
+	return true
 }
 
 func (watchListener) OnStatus(realtime.Status) {}
