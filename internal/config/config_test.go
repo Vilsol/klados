@@ -607,3 +607,20 @@ func TestLoad_DropsTheCopiesOfSavedFilters(t *testing.T) {
 	sameJSON(t, json.RawMessage(`{"readOnly": true, "savedFilters": {"core.v1.pods": [{"name": "b", "labels": {"env": "dev"}}, {"name": "own"}],
 		"apps.v1.deployments": [{"name": "a", "search": "x"}]}}`), members(t, got["clusters"])["k1"])
 }
+
+// A filter that is saved alike for a cluster and for all clusters is two.
+func TestLoad_KeepsAFilterSavedForBoth(t *testing.T) {
+	const gvr = "core.v1.pods"
+	both := map[string][]SavedFilter{gvr: {{Name: "a", Search: "x"}}}
+	for name, from := range map[string]string{"a new file": `{"schemaVersion": 1, "filterCopiesDropped": true}`, "an old one": `{"schemaVersion": 1}`} {
+		cfg, p := loadFile(t, []byte(from))
+		testza.AssertNoError(t, cfg.Update(func(c *Config) {
+			c.SavedFilters, c.Clusters = both, map[string]*ClusterPrefs{"k1": {SavedFilters: both}}
+		}))
+		again, _ := loadFile(t, fileBytes(t, p))
+		testza.AssertLen(t, again.ResolveForCluster("k1").SavedFilters[gvr], 2, name)
+		testza.AssertNoError(t, again.Update(func(c *Config) { c.SavedFilters = nil }))
+		testza.AssertEqual(t, both[gvr], again.ResolveForCluster("k1").SavedFilters[gvr], name)
+	}
+	testza.AssertTrue(t, DefaultConfig().FilterCopiesDropped)
+}

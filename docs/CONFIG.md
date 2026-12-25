@@ -169,6 +169,7 @@ under a name ([KUBECONFIG_IDENTITY.md](KUBECONFIG_IDENTITY.md)).
 | `heldContexts` | object |
 | `parkedOutcomes` | object |
 | `tlsNotice` | object |
+| `filterCopiesDropped` | boolean |
 | `legacyContexts` | object |
 
 Which clusters are connected, the namespaces chosen and the window are not in this file but in `session.json`
