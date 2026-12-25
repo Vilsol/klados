@@ -254,7 +254,7 @@ App
 
 ### Keyboard Shortcuts
 
-`shortcutStore` (`lib/stores/shortcuts.svelte.ts`) is the registry; Settings, Keybindings changes the keys. A shortcut names the focus modes it works in: `normal`, or `editor` inside of an element with `data-focus-mode` (YAML, logs). What xterm.js handles itself does not reach the registry.
+`shortcutStore` (`lib/stores/shortcuts.svelte.ts`) is the registry; Settings, Keybindings changes the keys. A shortcut names the focus modes it works in: `normal`, or `editor` inside of an element with `data-focus-mode` (YAML, logs). What xterm.js handles itself does not reach the registry. `App.svelte` registers its shortcuts before it asks for anything, so that they work as soon as there is a page.
 
 ---
 

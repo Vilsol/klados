@@ -2381,6 +2381,28 @@ async function panelChecks(browser) {
     await patch(QUOTA, fixture("resourcequota"));
     await patch(WIDGET, fixture("widget"));
 
+    await check("a key works as soon as there is a page, while it still asks for what it shows", async () => {
+      await openPods(page);
+      for (const [key, field] of [["Control+k", page.getByLabel("Command palette search")], ["/", page.locator("input:focus")]]) {
+        // Nothing is answered until the key was pressed.
+        let answer;
+        const pressed = new Promise((ok) => (answer = ok));
+        await page.route("**/klados.v1.AppService/GetSession", async (route) => {
+          await pressed;
+          await route.continue();
+        });
+        await page.reload({waitUntil: "commit"});
+        await page.locator("#app > *").first().waitFor({state: "attached"});
+        await page.keyboard.press(key);
+        answer();
+        await field.waitFor();
+        await page.unroute("**/klados.v1.AppService/GetSession");
+      }
+      await page.keyboard.type("nothing-has-this");
+      await waitTotal(page, 0);
+      await page.reload();
+    });
+
     await check("a pod's overview is in the first frame that shows its drawer, and leads to the logs of a container", async () => {
       const pod = JSON.parse(readFileSync(join(repo, "testdata/ui-conformance/fixtures/klados/pod.json"), "utf8"));
       const path = "/api/v1/namespaces/ns-000/pods/pod-0000005";
