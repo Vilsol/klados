@@ -1,0 +1,4 @@
+object: klados/service.json
+host: {gvr: core.v1.services}
+patch: {metadata: {name: without-selector}, spec: {selector: null}}
+objects: [klados/related.yaml]

@@ -1,0 +1,8 @@
+[
+  "Services, scaling and policies",
+  "No Service, autoscaler, disruption budget or network policy is about it",
+  {"role":"region","name":"Related to web","children":[
+    "No owned objects found.",
+    "Klados looks for replicasets owned by this resource."
+  ]}
+]

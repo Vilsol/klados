@@ -1,0 +1,5 @@
+object: klados/pod.json
+host: {gvr: core.v1.pods}
+patch: {metadata: {labels: {app: web, app.kubernetes.io/name: null}}}
+objects: [klados/related.yaml]
+denied: [apps.v1.replicasets, policy.v1.poddisruptionbudgets]

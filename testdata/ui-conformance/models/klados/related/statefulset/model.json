@@ -1,0 +1,293 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "related",
+  "label": "Related",
+  "blocks": [
+    {
+      "t": "table",
+      "k": "0",
+      "source": "rows",
+      "title": "Services, scaling and policies",
+      "total": 6,
+      "columns": [
+        {
+          "id": "kind",
+          "label": "Kind",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "state",
+          "label": "State",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "details",
+          "label": "Details",
+          "align": "start",
+          "width": "l"
+        }
+      ],
+      "rows": [
+        {
+          "k": "Service/db-0",
+          "cells": [
+            {
+              "t": "text",
+              "text": "Service",
+              "sort": "Service"
+            },
+            {
+              "t": "ref",
+              "text": "db-0",
+              "ref": {
+                "gvr": "core.v1.services",
+                "kind": "Service",
+                "namespace": "shop",
+                "name": "db-0",
+                "text": "db-0",
+                "served": true
+              },
+              "sort": "db-0"
+            },
+            {
+              "t": "badge",
+              "text": "ClusterIP",
+              "tone": "neutral",
+              "sort": "ClusterIP"
+            },
+            {
+              "t": "chips",
+              "items": [
+                {
+                  "text": "5432/TCP"
+                },
+                {
+                  "text": "by a label that its template lacks"
+                }
+              ],
+              "sort": "5432/TCP, by a label that its template lacks"
+            }
+          ]
+        },
+        {
+          "k": "Service/db",
+          "cells": [
+            {
+              "t": "text",
+              "text": "Service",
+              "sort": "Service"
+            },
+            {
+              "t": "ref",
+              "text": "db",
+              "ref": {
+                "gvr": "core.v1.services",
+                "kind": "Service",
+                "namespace": "shop",
+                "name": "db",
+                "text": "db",
+                "served": true
+              },
+              "sort": "db"
+            },
+            {
+              "t": "badge",
+              "text": "ClusterIP",
+              "tone": "neutral",
+              "sort": "ClusterIP"
+            },
+            {
+              "t": "chips",
+              "state": "empty",
+              "empty": "—"
+            }
+          ]
+        },
+        {
+          "k": "HorizontalPodAutoscaler/db",
+          "cells": [
+            {
+              "t": "text",
+              "text": "HorizontalPodAutoscaler",
+              "sort": "HorizontalPodAutoscaler"
+            },
+            {
+              "t": "ref",
+              "text": "db",
+              "ref": {
+                "gvr": "autoscaling.v2.horizontalpodautoscalers",
+                "group": "autoscaling",
+                "kind": "HorizontalPodAutoscaler",
+                "namespace": "shop",
+                "name": "db",
+                "text": "db",
+                "served": true
+              },
+              "sort": "db"
+            },
+            {
+              "t": "badge",
+              "text": "FailedGetResourceMetric",
+              "tone": "error",
+              "sort": "FailedGetResourceMetric"
+            },
+            {
+              "t": "chips",
+              "items": [
+                {
+                  "text": "1 replica"
+                },
+                {
+                  "text": "1 to 5"
+                }
+              ],
+              "sort": "1 replica, 1 to 5"
+            }
+          ]
+        },
+        {
+          "k": "PodDisruptionBudget/every-pod",
+          "cells": [
+            {
+              "t": "text",
+              "text": "PodDisruptionBudget",
+              "sort": "PodDisruptionBudget"
+            },
+            {
+              "t": "ref",
+              "text": "every-pod",
+              "ref": {
+                "gvr": "policy.v1.poddisruptionbudgets",
+                "group": "policy",
+                "kind": "PodDisruptionBudget",
+                "namespace": "shop",
+                "name": "every-pod",
+                "text": "every-pod",
+                "served": true
+              },
+              "sort": "every-pod"
+            },
+            {
+              "t": "badge",
+              "text": "5 of 7 healthy",
+              "tone": "error",
+              "sort": "5 of 7 healthy"
+            },
+            {
+              "t": "chips",
+              "items": [
+                {
+                  "text": "0 disruptions allowed"
+                }
+              ],
+              "sort": "0 disruptions allowed"
+            }
+          ]
+        },
+        {
+          "k": "NetworkPolicy/default-deny",
+          "cells": [
+            {
+              "t": "text",
+              "text": "NetworkPolicy",
+              "sort": "NetworkPolicy"
+            },
+            {
+              "t": "ref",
+              "text": "default-deny",
+              "ref": {
+                "gvr": "networking.k8s.io.v1.networkpolicies",
+                "group": "networking.k8s.io",
+                "kind": "NetworkPolicy",
+                "namespace": "shop",
+                "name": "default-deny",
+                "text": "default-deny",
+                "served": true
+              },
+              "sort": "default-deny"
+            },
+            {
+              "t": "badge",
+              "state": "empty",
+              "tone": "neutral",
+              "empty": "—"
+            },
+            {
+              "t": "chips",
+              "items": [
+                {
+                  "text": "restricts ingress"
+                },
+                {
+                  "text": "restricts egress"
+                }
+              ],
+              "sort": "restricts ingress, restricts egress"
+            }
+          ]
+        },
+        {
+          "k": "NetworkPolicy/databases",
+          "cells": [
+            {
+              "t": "text",
+              "text": "NetworkPolicy",
+              "sort": "NetworkPolicy"
+            },
+            {
+              "t": "ref",
+              "text": "databases",
+              "ref": {
+                "gvr": "networking.k8s.io.v1.networkpolicies",
+                "group": "networking.k8s.io",
+                "kind": "NetworkPolicy",
+                "namespace": "shop",
+                "name": "databases",
+                "text": "databases",
+                "served": true
+              },
+              "sort": "databases"
+            },
+            {
+              "t": "badge",
+              "state": "empty",
+              "tone": "neutral",
+              "empty": "—"
+            },
+            {
+              "t": "chips",
+              "items": [
+                {
+                  "text": "restricts ingress"
+                }
+              ],
+              "sort": "restricts ingress"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "No Service, autoscaler, disruption budget or network policy is about it"
+    },
+    {
+      "t": "related",
+      "k": "3",
+      "for": {
+        "gvr": "apps.v1.statefulsets",
+        "kind": "StatefulSet",
+        "namespace": "shop",
+        "name": "db"
+      }
+    }
+  ]
+}

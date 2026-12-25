@@ -84,7 +84,7 @@
     <div class="p-4 text-muted text-sm">No known child kinds for this resource.</div>
   {:else if found.length === 0}
     <div class="p-4 text-muted text-sm">
-      {settled ? "No related resources found." : "Looking for related resources…"}
+      {settled ? "No owned objects found." : "Looking for owned objects…"}
       <div class="text-xs mt-1">Klados looks for {kinds.map((k) => k.split(".").at(-1)).join(", ")} owned by this resource.</div>
     </div>
   {/if}

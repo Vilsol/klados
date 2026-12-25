@@ -117,6 +117,7 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 		"csi-capabilities": {"spec": map[string]any{}},
 		"crd-schema":       {"spec": map[string]any{"versions": []any{map[string]any{"name": "v1", "storage": true, "schema": map[string]any{"openAPIV3Schema": wide(n, 2)}}}}},
 		"serviceaccount":   {"secrets": list(n, named), "imagePullSecrets": list(n, named)},
+		"related":          {"kind": "Pod"},
 		"service":          {"spec": map[string]any{"selector": quantities, "ports": list(n, func(i int) map[string]any { return map[string]any{"port": int64(i + 1)} })}},
 	}
 	pods := list(n, func(i int) map[string]any {
@@ -137,8 +138,14 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 		})}),
 		"drain": {State: DataReady, Value: map[string]any{"known": true, "active": false, "keepEmptyDir": false, "pods": int64(n), "gone": int64(0), "outcome": "failed", "message": "The pods did not leave.", "left": pods, "log": "",
 			"dropped": int64(0), "plan": map[string]any{"evict": int64(n), "emptyDir": pods, "refuses": "", "refused": pods, "problem": ""}}},
-		"roleBindings":        {State: DataReady, Value: []any{}},
-		"jobs":                {State: DataReady, Value: list(500, func(i int) map[string]any { return map[string]any{"metadata": map[string]any{"name": names[i]}} })},
+		"roleBindings": {State: DataReady, Value: []any{}},
+		"jobs":         {State: DataReady, Value: list(500, func(i int) map[string]any { return map[string]any{"metadata": map[string]any{"name": names[i]}} })},
+		"takers": {State: DataReady, Value: list(200, func(i int) map[string]any {
+			return map[string]any{"apiVersion": "v1", "kind": "Service", "metadata": named(i), "spec": map[string]any{"selector": map[string]any{"app": "web"}, "ports": list(50, func(i int) map[string]any { return map[string]any{"port": int64(i + 1)} })}}
+		}), Incomplete: "Only 200 of the 1000 services that match are here."},
+		"doors": {State: DataReady, Value: list(200, func(i int) map[string]any {
+			return map[string]any{"apiVersion": "networking.k8s.io/v1", "kind": "Ingress", "metadata": named(i), "spec": map[string]any{"rules": list(20, func(i int) map[string]any { return map[string]any{"host": names[i]} })}}
+		})},
 		"classes":             {State: DataReady, Value: list(500, func(i int) map[string]any { return map[string]any{"metadata": named(i)} })},
 		"clusterRoleBindings": {State: DataReady, Value: list(500, func(i int) map[string]any { return map[string]any{"metadata": named(i)} })},
 		"endpoints":           {State: DataReady, Value: map[string]any{"subsets": []any{map[string]any{"addresses": list(n, func(i int) map[string]any { return map[string]any{"ip": fmt.Sprintf("10.0.%d.%d", i/250, i%250)} })}}}},
@@ -211,5 +218,47 @@ func BenchmarkLargeConfigMap(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+// A namespace with 5,000 Services is gone through in one or two passes for a workload whose
+// pods have the labels of its template, and to its end for one whose pods all have others.
+func TestRelated_ManyServices(t *testing.T) {
+	tmpl := Load(Input{App: os.DirFS("builtin")}).Template("detailTab", "related")
+	labels := func(i int) map[string]any {
+		return map[string]any{"app": "db", "tier": "back", "statefulset.kubernetes.io/pod-name": fmt.Sprintf("db-%d", i)}
+	}
+	for own, most := range map[int]int{0: 2, 50: 50} {
+		pods := make([]any, own)
+		for i := range pods {
+			pods[i] = map[string]any{"metadata": map[string]any{"name": fmt.Sprintf("db-%d", i), "labels": labels(i)}}
+		}
+		b := &Bindings{Host: Host{Plugin: App, Now: fixedNow}, Data: map[string]DataResult{"pods": {State: DataReady, Value: pods}}, Object: map[string]any{
+			"apiVersion": "apps/v1", "kind": "StatefulSet", "metadata": map[string]any{"name": "db", "namespace": "shop"},
+			"spec": map[string]any{"selector": map[string]any{"matchLabels": map[string]any{"app": "db"}}, "template": map[string]any{
+				"metadata": map[string]any{"labels": map[string]any{"app": "db", "tier": "back"}}, "spec": map[string]any{"containers": []any{map[string]any{"name": "db"}}}}},
+		}}
+		reqs := Sources(t.Context(), tmpl, b)
+		i := slices.IndexFunc(reqs, func(r SourceRequest) bool { return SourceOf(r.Name) == "takers" && r.List.GVR == "core.v1.services" })
+		testza.AssertNil(t, reqs[i].Failed)
+		filter, passes, found := reqs[i].List.Filter, 1, 0
+		sift := filter.Sift(t.Context())
+		for i := 0; i < 5000; i++ {
+			selector := map[string]any{"app": fmt.Sprintf("app-%d", i), "tier": "back"}
+			if i%100 == 0 {
+				selector = labels(i / 100)
+			}
+			wants := sift.Wants(map[string]any{"apiVersion": "v1", "kind": "Service", "metadata": map[string]any{"name": fmt.Sprintf("s%d", i)}, "spec": map[string]any{"selector": selector}})
+			if sift.Over() {
+				sift, i, passes = filter.Sift(t.Context()), i-1, passes+1
+				continue
+			}
+			testza.AssertEqual(t, 0, sift.Failed, sift.Problem)
+			if wants {
+				found++
+			}
+		}
+		testza.AssertEqual(t, own, found)
+		testza.AssertTrue(t, passes <= most, passes)
 	}
 }

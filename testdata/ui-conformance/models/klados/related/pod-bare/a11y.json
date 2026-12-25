@@ -1,0 +1,76 @@
+[
+  "Services, scaling and policies",
+  {"role":"grid","name":"Services, scaling and policies","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Kind"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Name"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"State"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Details"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "PodDisruptionBudget"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"every-pod","description":"PodDisruptionBudget"}
+      ]},
+      {"role":"gridcell","children":[
+        "5 of 7 healthy"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"list","children":[
+          {"role":"listitem","children":[
+            "0 disruptions allowed"
+          ]}
+        ]}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "NetworkPolicy"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"default-deny","description":"NetworkPolicy"}
+      ]},
+      {"role":"gridcell","children":[
+        "—"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"list","children":[
+          {"role":"listitem","children":[
+            "restricts ingress"
+          ]},
+          {"role":"listitem","children":[
+            "restricts egress"
+          ]}
+        ]}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "NetworkPolicy"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"all-but-databases","description":"NetworkPolicy"}
+      ]},
+      {"role":"gridcell","children":[
+        "—"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"list","children":[
+          {"role":"listitem","children":[
+            "restricts ingress"
+          ]}
+        ]}
+      ]}
+    ]}
+  ]}
+]

@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/labels"
 
 	"github.com/Vilsol/klados/internal/celenv"
 )
@@ -78,7 +80,12 @@ func (o *objects) List(ctx context.Context, q ListQuery) (out []map[string]any, 
 	} else if q.OwnerUID == "" && q.Namespace == "" {
 		o.t.Errorf("a list of all %s", q.GVR)
 	}
+	selector, err := labels.Parse(q.LabelSelector)
+	testza.AssertNoError(o.t, err)
 	for _, obj := range o.byGVR[q.GVR] {
+		if of, _, _ := unstructured.NestedStringMap(obj, "metadata", "labels"); !selector.Matches(labels.Set(of)) {
+			continue
+		}
 		owners, _ := metaOf(obj)["ownerReferences"].([]any)
 		if (q.Namespace == "" || metaOf(obj)["namespace"] == q.Namespace) && (q.Filter == nil && q.OwnerUID == "" || sift != nil && sift.Wants(obj) || slices.ContainsFunc(owners, func(x any) bool { return x.(map[string]any)["uid"] == q.OwnerUID })) {
 			out = append(out, obj)

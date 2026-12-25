@@ -1,0 +1,10 @@
+{
+  "place": {"context": "related-statefulset", "access": "app", "object": {"gvr": "apps.v1.statefulsets", "namespace": "shop", "name": "db"}},
+  "objects": {
+    "apps.v1.statefulsets": [
+      {"apiVersion": "apps/v1", "kind": "StatefulSet", "metadata": {"uid": "u1", "name": "db", "namespace": "shop", "resourceVersion": "1"}}
+    ],
+    "core.v1.pods": [],
+    "apps.v1.controllerrevisions": []
+  }
+}

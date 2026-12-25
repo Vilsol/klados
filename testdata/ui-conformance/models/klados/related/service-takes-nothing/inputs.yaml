@@ -1,0 +1,4 @@
+object: klados/service.json
+host: {gvr: core.v1.services}
+patch: {metadata: {name: lost}, spec: {selector: {app: gone}}}
+objects: [klados/related.yaml]

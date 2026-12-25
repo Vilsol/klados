@@ -1,0 +1,241 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "related",
+  "label": "Related",
+  "blocks": [
+    {
+      "t": "table",
+      "k": "0",
+      "source": "rows",
+      "title": "Ingresses and routes",
+      "total": 3,
+      "columns": [
+        {
+          "id": "kind",
+          "label": "Kind",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "state",
+          "label": "State",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "details",
+          "label": "Details",
+          "align": "start",
+          "width": "l"
+        }
+      ],
+      "rows": [
+        {
+          "k": "Ingress/shop",
+          "cells": [
+            {
+              "t": "text",
+              "text": "Ingress",
+              "sort": "Ingress"
+            },
+            {
+              "t": "ref",
+              "text": "shop",
+              "ref": {
+                "gvr": "networking.k8s.io.v1.ingresses",
+                "group": "networking.k8s.io",
+                "kind": "Ingress",
+                "namespace": "shop",
+                "name": "shop",
+                "text": "shop",
+                "served": true
+              },
+              "sort": "shop"
+            },
+            {
+              "t": "badge",
+              "state": "empty",
+              "tone": "neutral",
+              "empty": "—"
+            },
+            {
+              "t": "chips",
+              "items": [
+                {
+                  "text": "shop.example.com"
+                },
+                {
+                  "text": "admin.example.com"
+                }
+              ],
+              "sort": "shop.example.com, admin.example.com"
+            }
+          ]
+        },
+        {
+          "k": "Ingress/the-rest",
+          "cells": [
+            {
+              "t": "text",
+              "text": "Ingress",
+              "sort": "Ingress"
+            },
+            {
+              "t": "ref",
+              "text": "the-rest",
+              "ref": {
+                "gvr": "networking.k8s.io.v1.ingresses",
+                "group": "networking.k8s.io",
+                "kind": "Ingress",
+                "namespace": "shop",
+                "name": "the-rest",
+                "text": "the-rest",
+                "served": true
+              },
+              "sort": "the-rest"
+            },
+            {
+              "t": "badge",
+              "state": "empty",
+              "tone": "neutral",
+              "empty": "—"
+            },
+            {
+              "t": "chips",
+              "items": [
+                {
+                  "text": "any host"
+                }
+              ],
+              "sort": "any host"
+            }
+          ]
+        },
+        {
+          "k": "HTTPRoute/www",
+          "cells": [
+            {
+              "t": "text",
+              "text": "HTTPRoute",
+              "sort": "HTTPRoute"
+            },
+            {
+              "t": "ref",
+              "text": "www",
+              "ref": {
+                "gvr": "gateway.networking.k8s.io.v1.httproutes",
+                "group": "gateway.networking.k8s.io",
+                "kind": "HTTPRoute",
+                "namespace": "shop",
+                "name": "www",
+                "text": "www",
+                "served": true
+              },
+              "sort": "www"
+            },
+            {
+              "t": "badge",
+              "state": "empty",
+              "tone": "neutral",
+              "empty": "—"
+            },
+            {
+              "t": "chips",
+              "items": [
+                {
+                  "text": "www.example.com"
+                },
+                {
+                  "text": "example.com"
+                }
+              ],
+              "sort": "www.example.com, example.com"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "No Ingress or HTTPRoute of this namespace leads to it"
+    },
+    {
+      "t": "table",
+      "k": "2",
+      "source": "rows",
+      "title": "Workloads",
+      "total": 1,
+      "columns": [
+        {
+          "id": "kind",
+          "label": "Kind",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "state",
+          "label": "State",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "Deployment/web",
+          "cells": [
+            {
+              "t": "text",
+              "text": "Deployment",
+              "sort": "Deployment"
+            },
+            {
+              "t": "ref",
+              "text": "web",
+              "ref": {
+                "gvr": "apps.v1.deployments",
+                "group": "apps",
+                "kind": "Deployment",
+                "namespace": "shop",
+                "name": "web",
+                "text": "web",
+                "served": true
+              },
+              "sort": "web"
+            },
+            {
+              "t": "badge",
+              "text": "3/4",
+              "tone": "info",
+              "sort": "3/4"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "No workload and no pod has the labels that it selects"
+    },
+    {
+      "t": "related",
+      "k": "3",
+      "for": {
+        "gvr": "core.v1.services",
+        "kind": "Service",
+        "namespace": "shop",
+        "name": "web"
+      }
+    }
+  ]
+}

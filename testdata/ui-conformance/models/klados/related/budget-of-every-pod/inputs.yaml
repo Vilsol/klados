@@ -1,0 +1,4 @@
+object: klados/pdb.json
+host: {gvr: policy.v1.poddisruptionbudgets}
+patch: {spec: {selector: {matchLabels: null}}}
+objects: [klados/related.yaml]

@@ -86,7 +86,7 @@ object that fills it, the conformance suite compares the models.
 | B01 | Status chip, "Load details", metadata first | yes | `ui/list/status.go` | `TestDetails_*`, `TestChecks37To41` |
 | B01 | Cells: badge, age, progress, containers, owner, plugin states | yes | `ui/list/cell.go`, `widgets/list` | `TestCells`, `TestEveryCell` |
 | B02 | Events of an object | yes | `ui/detail/events.go` | `TestCheck7`, `TestEventsBlock` |
-| B03 | Related objects | yes | `ui/detail` | `TestRelated`, `TestTabsOfKinds` |
+| B03 | Related: what an object owns; Services, Ingresses, HTTPRoutes, autoscalers, disruption budgets and network policies of a workload or pod; the workloads of a Service, an autoscaler or a budget | yes, one template | `plugin/ui/builtin/related.yaml`, `ui/detail` | `TestRelated`, `TestTabsOfKinds` |
 | B03 | The pods of a workload and those on a node | yes, one template | `plugin/ui/builtin/pods.yaml` | `TestThePodsOfAWorkload`, `TestThePodsOnANode` |
 | B04 | Event stream | yes, by the same `events.Stream` as the web app; filters are not kept between runs, as on the web | `events.go`, `ui/events` | `TestEvents_*` |
 | B05 | YAML: read, search, fold, wrap, managed fields, copy, save to a file | yes | `ui/yamlview`, `widgets/editor` | `TestCheck6`, `TestAWholeSession`, `TestExportOfYAML` |

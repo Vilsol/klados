@@ -208,6 +208,17 @@ describe("klados' own templates", () => {
     expect(opened("conditions")).toHaveLength(1);
   });
 
+  it("read what is related to the object only while its tab is on the screen", async () => {
+    render(DetailHarness, {client, node: node("a"), panels});
+    await show("overview", text("what it is"));
+    expect(opened("related")).toHaveLength(0);
+    await fireEvent.click(tab("Related"));
+    await show("related", text("a Service"));
+    expect(screen.getByText("a Service")).toBeTruthy();
+    await fireEvent.click(tab("Overview"));
+    await waitFor(() => expect(closed()).toEqual([opened("related")[0].panelId]));
+  });
+
   it("keep what they show of an object that is gone, and leave it to the page to say so", async () => {
     const page = render(DetailHarness, {client, node: node("a"), panels});
     await fireEvent.click(tab("Conditions"));
@@ -251,6 +262,9 @@ describe("klados' own templates", () => {
     expect(all.length).toBeGreaterThan(0);
     render(DetailHarness, {client, node: node("a"), panels: all.map((t) => t.id)});
     for (const {id, label} of all) {
+      if (id === "related") {
+        await fireEvent.click(tab(label));
+      }
       await waitFor(() => expect(opened(id), id).toHaveLength(1));
       expect(screen.getAllByRole("button", {name: label}).length, label).toBeGreaterThan(0);
     }

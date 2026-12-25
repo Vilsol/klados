@@ -1,0 +1,9 @@
+{
+  "place": {"context": "related-forbidden-service", "access": "app", "object": {"gvr": "core.v1.services", "namespace": "shop", "name": "web"}},
+  "objects": {
+    "core.v1.services": [
+      {"apiVersion": "v1", "kind": "Service", "metadata": {"uid": "u1", "name": "web", "namespace": "shop", "resourceVersion": "1"}}
+    ],
+    "discovery.k8s.io.v1.endpointslices": []
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "place": {"context": "related-loading", "access": "app", "object": {"gvr": "apps.v1.deployments", "namespace": "shop", "name": "web"}},
+  "objects": {
+    "apps.v1.deployments": [
+      {"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"uid": "u1", "name": "web", "namespace": "shop", "resourceVersion": "1"}}
+    ],
+    "apps.v1.replicasets": []
+  }
+}

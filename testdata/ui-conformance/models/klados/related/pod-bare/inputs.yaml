@@ -1,0 +1,4 @@
+object: klados/pod.json
+host: {gvr: core.v1.pods}
+patch: {metadata: {name: toolbox, ownerReferences: null, labels: null}}
+objects: [klados/related.yaml]
