@@ -153,9 +153,9 @@ env -i PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" HOME="$work/home" TM
 '''
 
 # The desktop app in its own web view, WebKitGTK, where e2e:browser has Chromium
-# (e2e/webview.mjs): keys, clipboard, a web process that dies, closing. On a virtual
-# display and a private bus. `-- --rounds 40` is the long run instead: what the
-# processes hold after each round through all pages.
+# (e2e/webview.mjs): keys, clipboard, a web process that dies, the place of the
+# window, closing. On a virtual display and a private bus. `-- --rounds 40` is the
+# long run instead: what the processes hold after each round through all pages.
 [tasks."e2e:webview"]
 description = "The desktop app on WebKitGTK, on a virtual display (Linux, needs nix; not in the gate)"
 depends = ["generate:proto", "install:frontend"]
