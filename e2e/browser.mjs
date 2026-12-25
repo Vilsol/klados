@@ -621,6 +621,35 @@ async function bigClusterChecks(browser) {
       await source(server, "create", 5);
     });
 
+    await check("the events page looks through all 10,000 events, and ends with the page", async () => {
+      const streams = [];
+      page.on("websocket", (ws) => ws.url().endsWith("/ws/events") && streams.push(ws));
+      const last = page.url();
+      await page.evaluate(() => {
+        location.hash = location.hash.replace(/^#(\/c\/[^/?]+).*/, "$1/events");
+      });
+      const counted = (want) => until(want, async () => (await page.getByTestId("events-count").textContent()).startsWith(want));
+      const row = page.locator("[role=grid] [data-row-index]");
+      await counted("10,000 events");
+      await until("rows in view only", async () => (await row.count()) > 5 && (await row.count()) < 200);
+      await page.locator("[role=grid]").focus();
+      await page.keyboard.press("End");
+      await until("the last row", async () => (await page.locator('[data-row-index="9999"]').textContent()).includes("Pod/"));
+      await until("paused", () => page.getByTestId("paused").isVisible());
+      await page.getByTestId("jump-to-latest").click();
+      await until("the first row", async () => (await page.locator('[data-row-index="0"]').count()) === 1);
+      // The oldest event of all.
+      await page.getByPlaceholder(/Search message/).fill(podName(0));
+      await counted("1 of 10,000 events");
+      await row.first().click();
+      await until("the event", async () => (await page.getByText("kubelet @").count()) > 0);
+      await page.keyboard.press("Escape");
+      await page.evaluate((url) => {
+        location.href = url;
+      }, last);
+      await until("the end of the stream", () => streams.length === 1 && streams[0].isClosed());
+    });
+
     await check("the events tab and the namespace dropdown populate", async () => {
       await byName(page);
       await (await rowByName(page, podName(0))).click();
@@ -1590,19 +1619,23 @@ async function windowChecks(browser) {
       const dialog = page.getByRole("dialog", {name: /Create Resource/});
       const form = dialog.locator("[data-create-form]");
       const yaml = async () => (await dialog.locator(".cm-content").innerText()).replaceAll("\u00a0", " ");
-      const create = dialog.getByRole("button", {name: "Create", exact: true});
+      const ask = dialog.getByRole("button", {name: "Check", exact: true});
+      const create = dialog.getByRole("button", {name: "Create 1 object"});
+      const says = dialog.getByRole("option", {name: "ConfigMap ns-000/maintenance would be created"});
       await dialog.getByRole("button", {name: "Maintenance note Plugin node-annotator"}).click();
       await until("the YAML of the form", async () => (await yaml()).includes("name: maintenance"));
       assert((await dialog.locator(".cm-content").getAttribute("contenteditable")) === "false", "the YAML can be edited while the form leads");
       assert((await form.getByRole("button", {name: "Create note"}).count()) === 0, "the form has a button of its own");
-      await create.click();
+      await ask.click();
       await form.getByText("This field is required.").first().waitFor();
       await form.getByRole("textbox", {name: "Note"}).fill("Disk is swapped\non Monday");
       await form.getByRole("combobox", {name: "Namespace"}).click();
       await page.getByRole("option", {name: "ns-000"}).first().click();
       await until("what was typed", async () => (await yaml()).includes("on Monday") && (await yaml()).includes("namespace: ns-000"));
-      await dialog.getByRole("button", {name: "Check", exact: true}).click();
-      await dialog.getByText("The cluster would create it.").waitFor();
+      await ask.click();
+      await says.waitFor();
+      await create.waitFor();
+      await dialog.getByRole("button", {name: "Back to the text"}).click();
 
       await dialog.getByRole("button", {name: "YAML", exact: true}).click();
       await dialog.locator(".cm-content").click();
@@ -1614,8 +1647,11 @@ async function windowChecks(browser) {
       page.once("dialog", (d) => d.accept());
       await dialog.getByRole("button", {name: "Maintenance note Plugin node-annotator"}).click();
       await until("the form leads again", async () => !(await yaml()).includes("# mine") && (await yaml()).includes("on Monday"));
+      await ask.click();
+      await says.waitFor();
       await create.click();
       await dialog.waitFor({state: "hidden"});
+      await at(`/c/${server.ctx}/core.v1.configmaps/ns-000/maintenance`);
       const made = await (await fetch(`${server.api}/api/v1/namespaces/ns-000/configmaps/maintenance`)).json();
       assert(made.data?.note === "Disk is swapped\non Monday" && made.data.urgent === "false", JSON.stringify(made));
     });
@@ -3419,6 +3455,7 @@ async function yamlChecks(browser) {
 
     await configMapYamlChecks(page, server);
     await applyChecks(page, server);
+    await createChecks(page, server);
 
     await check("unsaved YAML on the page of an object is asked for before the sidebar, the breadcrumb or Back leaves it", async () => {
       const list = `http://${server.addr}/#/c/${server.ctx}/${CONFIGMAPS}`;
@@ -3467,20 +3504,11 @@ async function apiConfigMap(server, namespace, name) {
   return res.json();
 }
 
-/** Apply Manifest, where others manage fields that the text changes. */
-async function applyChecks(page, server) {
-  const maps = `${server.api}/api/v1/namespaces/ns-000/configmaps`;
-  const get = async (name) => (await fetch(`${maps}/${name}`)).json();
-  const theirs = async (name) => {
-    const metadata = {name, namespace: "ns-000", annotations: {"klados-fake/managers": JSON.stringify({"data.size": "autoscaler"})}};
-    await fetch(maps, {method: "POST", body: JSON.stringify({apiVersion: "v1", kind: "ConfigMap", metadata, data: {size: "5"}})});
-  };
-  const map = (name, size) => `apiVersion: v1\nkind: ConfigMap\nmetadata: {name: ${name}, namespace: ns-000}\ndata: {size: "${size}", mine: "${size}"}\n`;
-  const dialog = page.getByRole("dialog", {name: /^Apply Manifest/});
+/** One of the dialogs in which a text is checked and then sent. */
+function manifestDialog(page, name) {
+  const dialog = page.getByRole("dialog", {name});
   const editor = dialog.locator(".cm-content").first();
   const objects = dialog.getByRole("listbox", {name: "Objects"});
-  const button = (name) => dialog.getByRole("button", {name});
-  const focused = (locator) => until("the focus", () => locator.evaluate((el) => el === document.activeElement || el.contains(document.activeElement)));
   const write = async (text) => {
     await editor.click();
     await page.keyboard.press("Control+a");
@@ -3492,7 +3520,20 @@ async function applyChecks(page, server) {
       return all.length === texts.length && texts.every((t, i) => all[i].replace(/\s+/g, " ").includes(t));
     }).catch(async (e) => { throw new Error(`${e.message}: ${await objects.innerText()}`); });
   };
+  const focused = (locator) => until("the focus", () => locator.evaluate((el) => el === document.activeElement || el.contains(document.activeElement)));
+  return {dialog, editor, objects, write, said, focused, button: (name) => dialog.getByRole("button", {name})};
+}
 
+/** Apply Manifest, where others manage fields that the text changes. */
+async function applyChecks(page, server) {
+  const maps = `${server.api}/api/v1/namespaces/ns-000/configmaps`;
+  const get = async (name) => (await fetch(`${maps}/${name}`)).json();
+  const theirs = async (name) => {
+    const metadata = {name, namespace: "ns-000", annotations: {"klados-fake/managers": JSON.stringify({"data.size": "autoscaler"})}};
+    await fetch(maps, {method: "POST", body: JSON.stringify({apiVersion: "v1", kind: "ConfigMap", metadata, data: {size: "5"}})});
+  };
+  const map = (name, size) => `apiVersion: v1\nkind: ConfigMap\nmetadata: {name: ${name}, namespace: ns-000}\ndata: {size: "${size}", mine: "${size}"}\n`;
+  const {dialog, editor, objects, button, focused, write, said} = manifestDialog(page, /^Apply Manifest/);
   const open = async () => {
     await page.evaluate(() => document.activeElement?.blur()); // a field has the shortcuts for itself
     await page.keyboard.press("Control+Shift+A");
@@ -3503,6 +3544,7 @@ async function applyChecks(page, server) {
     await theirs("shared-a");
     await open();
     await dialog.getByText("Objects without a namespace go to").waitFor();
+    await focused(editor);
     await write(`${map("fresh-a", 1)}---\n${map("shared-a", 2)}`);
     await page.keyboard.press("Control+Enter");
     await said("shared-a is left out, as it would change what others manage: autoscaler: data.size", "fresh-a would be created");
@@ -3549,7 +3591,7 @@ async function applyChecks(page, server) {
   });
 
   await check("Apply Manifest takes lists apart, sends a namespace before what is in it, and has what failed on top", async () => {
-    await fetch(`${server.api}/api/v1/namespaces`, {method: "POST", body: JSON.stringify({apiVersion: "v1", kind: "Namespace", metadata: {name: "default"}})});
+    // No namespace is chosen: it is the one that the context has in the kubeconfig.
     await open();
     await write(`apiVersion: v1
 kind: List
@@ -3562,10 +3604,10 @@ items:
 {apiVersion: v1, kind: Namespace, metadata: {name: e2e-made}}
 `);
     await button("Check").click();
-    await said("Nothing x is left out: line 7: the cluster has no Nothing in v1", "Namespace e2e-made would be created", "ConfigMap e2e-made/inside not tried: its namespace is made with it", "ConfigMap default/loose would be created");
-    await dialog.getByText("1 object says no namespace, and goes to default.").waitFor();
+    await said("Nothing x is left out: line 7: the cluster has no Nothing in v1", "Namespace e2e-made would be created", "ConfigMap e2e-made/inside not tried: its namespace is made with it", "ConfigMap ns-000/loose would be created");
+    await dialog.getByText("1 object says no namespace, and goes to ns-000.").waitFor();
     await button("Apply 3 objects, 1 untried").click();
-    await said("Nothing x is left out", "Namespace e2e-made created", "ConfigMap e2e-made/inside created", "ConfigMap default/loose created");
+    await said("Nothing x is left out", "Namespace e2e-made created", "ConfigMap e2e-made/inside created", "ConfigMap ns-000/loose created");
     const inside = await fetch(`${server.api}/api/v1/namespaces/e2e-made/configmaps/inside`);
     assert(inside.ok, `inside: ${inside.status}`);
     page.once("dialog", (d) => d.accept());
@@ -3574,10 +3616,10 @@ items:
 
     // One namespace is chosen: it is that one.
     await page.getByLabel("All Namespaces").first().click();
-    await page.getByRole("option", {name: "ns-000", exact: true}).click();
+    await page.getByRole("option", {name: "ns-001", exact: true}).click();
     await page.keyboard.press("Escape");
     await open();
-    await dialog.getByText("Objects without a namespace go to ns-000.").waitFor();
+    await dialog.getByText("Objects without a namespace go to ns-001.").waitFor();
     await page.keyboard.press("Escape");
     await dialog.waitFor({state: "detached"});
   });
@@ -3593,6 +3635,79 @@ items:
     await dialog.getByText(/^Nothing can be sent: .* is read-only/).waitFor();
     assert(await button("Apply 1 object").isDisabled(), "Apply is on");
     assert((await get("fresh-b")).kind === "Status" && (await get("shared-b")).data.size === "5", "something was applied");
+    page.once("dialog", (d) => d.accept());
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({state: "detached"});
+    await clusterRPC(page, "AppService/SetReadOnly", {enabled: false});
+  });
+}
+
+/** Create Resource, after applyChecks: one namespace is chosen, ns-001. */
+async function createChecks(page, server) {
+  const {dialog, editor, objects, button, focused, write, said} = manifestDialog(page, /^Create Resource/);
+  const get = async (name) => (await fetch(`${server.api}/api/v1/namespaces/ns-001/configmaps/${name}`)).json();
+  const text = async () => (await editor.innerText()).replaceAll("\u00a0", " ");
+  const map = (name) => `apiVersion: v1\nkind: ConfigMap\nmetadata: {name: ${name}}\ndata: {a: b}\n`;
+  const create = page.getByRole("button", {name: "Create", exact: true});
+  const template = () => until("the template", async () => /kind: ConfigMap\s[^]*namespace: ns-001/.test(await text()));
+
+  await check("Create Resource begins with a template, shows the object before it is made, and goes to it, by keyboard alone", async () => {
+    await openList(page, CONFIGMAPS);
+    await create.click();
+    await template();
+    await write(map("by-hand"));
+    await page.keyboard.press("Control+Enter");
+    await said("ConfigMap ns-001/by-hand would be created");
+    await dialog.getByLabel("Changes of ConfigMap ns-001/by-hand").getByText("a: b").waitFor();
+    await focused(objects);
+    await page.keyboard.press("Control+Enter");
+    assert((await get("by-hand")).kind === "Status", "it was made before the user said so");
+    await button("Back to the text").click();
+    await focused(editor);
+    assert((await text()).includes("by-hand"), `the text is another: ${await text()}`);
+    await page.keyboard.press("Control+Enter");
+    await button("Create 1 object").click();
+    await dialog.waitFor({state: "detached"});
+    await page.getByText("Created ConfigMap ns-001/by-hand").waitFor();
+    await until("the page of the object", async () => (await page.evaluate(() => location.hash)) === `#/c/${server.ctx}/${CONFIGMAPS}/ns-001/by-hand`);
+    await page.locator("#main-content [data-live-detail]").waitFor();
+    assert((await get("by-hand")).data?.a === "b", JSON.stringify(await get("by-hand")));
+  });
+
+  await check("Create Resource takes several objects, makes none that is there already, and asks before it drops what was refused", async () => {
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press("Control+Shift+N");
+    await dialog.waitFor();
+    await dialog.getByRole("combobox").first().click();
+    await page.keyboard.insertText(CONFIGMAPS);
+    await page.getByRole("option", {name: CONFIGMAPS}).click();
+    await template();
+    await write(`${map("by-hand")}---\n${map("second")}---\n${map("third")}`);
+    await button("Check").click();
+    await said("ConfigMap ns-001/by-hand is left out: configmaps \"by-hand\" already exists", "ConfigMap ns-001/second would be created", "ConfigMap ns-001/third would be created");
+    await button("Create 2 objects").click();
+    await said("by-hand is left out", "second created", "third created");
+    assert((await get("second")).data?.a === "b" && (await get("third")).data?.a === "b", "not all of it was made");
+    page.once("dialog", (d) => d.dismiss());
+    await button("Close").click();
+    await button("Back to the text").waitFor();
+    page.once("dialog", (d) => d.accept());
+    await button("Close").click();
+    await dialog.waitFor({state: "detached"});
+  });
+
+  await check("on a read-only cluster Create Resource has all but the end", async () => {
+    await clusterRPC(page, "AppService/SetReadOnly", {enabled: true});
+    await openList(page, CONFIGMAPS);
+    await create.click();
+    await template();
+    await dialog.getByText("Read-only: it can be checked, and nothing is created").waitFor();
+    await write(map("never"));
+    await button("Check").click();
+    await said("ConfigMap ns-001/never would be created");
+    await dialog.getByText(/^Nothing can be sent: .* is read-only/).waitFor();
+    assert(await button("Create 1 object").isDisabled(), "Create is on");
+    assert((await get("never")).kind === "Status", "it was made");
     page.once("dialog", (d) => d.accept());
     await page.keyboard.press("Escape");
     await dialog.waitFor({state: "detached"});
@@ -4978,6 +5093,21 @@ async function outageChecks(browser) {
       await until("the problem to go away", async () => (await problem().count()) === 0, 60_000);
       await waitTotal(page, 199);
       await until("live", async () => (await phase(page)) === "live", 60_000);
+    });
+
+    await check("the events page keeps what it has while the cluster is gone, says so, and goes on after it", async () => {
+      await go(`/c/${id.flaky}/events`);
+      const count = () => page.getByTestId("events-count").textContent({timeout: 1000});
+      await until("events", async () => /^[1-9]/.test(await count()));
+      const before = await count();
+      const gone = page.getByText("Cluster unreachable");
+      flaky.silence();
+      await until("the outage", async () => (await gone.count()) > 0, 40_000);
+      assert((await count()) === before, `${await count()} during the outage, ${before} before`);
+      assert((await page.locator("[role=grid] [data-row-index]").count()) > 0, "no rows during the outage");
+      flaky.restore();
+      await until("the end of the outage", async () => (await gone.count()) === 0, 60_000);
+      await until("the events", async () => (await count()) === before, 20_000);
     });
   } finally {
     await page.context().close();

@@ -22,10 +22,10 @@ import (
 // draftRequestSize bounds the first message of the browser, which has the text.
 const draftRequestSize = 32 << 20
 
-// draftPanel is what becomes of a text in the web app's Apply dialog: the
-// manifest.Draft of the native client, over a websocket (/ws/manifest). A connection is
-// for one check of a text and for sending its objects after that; the text stays in the
-// browser. When the connection ends, no more is sent than what is on its way.
+// draftPanel is what becomes of a text in the web app's dialogs that apply and create:
+// the manifest.Draft of the native client, over a websocket (/ws/manifest). A connection
+// is for one check of a text and for sending its objects after that; the text stays in
+// the browser. When the connection ends, no more is sent than what is on its way.
 //
 // The messages have the values of Secrets. They are not for logs.
 type draftPanel struct {
@@ -36,6 +36,8 @@ type draftPanel struct {
 	// last one: what is sent is what the user saw.
 	seq   int
 	dirty bool
+	// made is still to be said.
+	made *draftMade
 	// What the browser knows.
 	page  *draftPage
 	order []int
@@ -49,6 +51,8 @@ type draftRequest struct {
 	Context   string `json:"context"`
 	Namespace string `json:"namespace"`
 	Text      string `json:"text"`
+	// Create the objects, and do not apply them.
+	Create bool `json:"create"`
 }
 
 // panelDraftMessage is of the types "show" (an item), "choose" (what becomes of the
@@ -69,6 +73,16 @@ type draftFrame struct {
 	Shown *draftShown       `json:"shown,omitempty"`
 	// All are the answers for all of those asked at once, none if that is one.
 	All json.RawMessage `json:"all,omitempty"`
+	// Made is said once.
+	Made *draftMade `json:"made,omitempty"`
+}
+
+// draftMade is the one object that was created, which is to be opened.
+type draftMade struct {
+	GVR       string `json:"gvr"`
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	Says      string `json:"says"`
 }
 
 type draftPage struct {
@@ -122,7 +136,7 @@ type draftKey struct {
 func (s *Server) serveManifest(conn *websocket.Conn) {
 	var req draftRequest
 	conn.SetReadLimit(draftRequestSize)
-	if s.deps.Realtime == nil || s.deps.Resource == nil || conn.ReadJSON(&req) != nil {
+	if s.deps.Realtime == nil || s.deps.Resource == nil || asked(conn, &req) != nil {
 		return
 	}
 	ctx, end := context.WithCancel(s.closing)
@@ -144,7 +158,7 @@ func (p *draftPanel) open(ctx context.Context, s *Server, req draftRequest) {
 	b := panelBackend{s: s, post: p.post, contextID: req.Context}
 	name := app.ClusterManager().DisplayName(req.Context)
 	p.d = manifest.Open(ctx, manifest.Options{
-		Backend: draftBackend{b}, Post: p.post, Window: s.closing, Context: cluster.ContextID(req.Context), Cluster: name, Namespace: req.Namespace,
+		Backend: draftBackend{b}, Post: p.post, Window: s.closing, Context: cluster.ContextID(req.Context), Cluster: name, Namespace: req.Namespace, Create: req.Create,
 		Locked: func() string {
 			if _, listed := app.ContextID(req.Context); !listed {
 				return name + " is no longer listed"
@@ -154,6 +168,9 @@ func (p *draftPanel) open(ctx context.Context, s *Server, req draftRequest) {
 			return ""
 		},
 		Changed: func() { p.dirty = true }, Recheck: func() {},
+		Made: func(i *manifest.Item) {
+			p.made = &draftMade{GVR: i.GVR, Namespace: i.Namespace, Name: i.Name, Says: i.Told()}
+		},
 	})
 	b.follow(ctx, b.topics("config:updated", "kubeconfigs:updated"), func() { p.dirty = true })
 	p.d.Put(req.Text)
@@ -192,6 +209,7 @@ var (
 func (p *draftPanel) frame() (f draftFrame, news bool) {
 	d := p.d
 	p.dirty = false
+	f.Made, p.made = p.made, nil
 	page := draftPage{Stage: draftStages[d.Stage], Trouble: d.Trouble, Page: d.Page(), Complete: d.Complete()}
 	if p.page == nil || *p.page != page {
 		p.page, f.Page = &page, &page
@@ -218,7 +236,7 @@ func (p *draftPanel) frame() (f draftFrame, news bool) {
 	if all, _ := json.Marshal(forAll); string(all) != p.all {
 		p.all, f.All = string(all), all
 	}
-	if news = f.All != nil || f.Page != nil || f.Order != nil || f.Items != nil || f.Shown != nil; news {
+	if news = f.All != nil || f.Page != nil || f.Order != nil || f.Items != nil || f.Shown != nil || f.Made != nil; news {
 		p.seq++
 	}
 	f.Seq = p.seq

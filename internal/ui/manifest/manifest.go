@@ -117,6 +117,8 @@ type Item struct {
 	doc    *yamledit.Doc
 	// filled: the text says no namespace, and it has that of the Options.
 	filled bool
+	// unnamed: the cluster makes up its name.
+	unnamed bool
 	// definition is the one of its kind, if the text brings that.
 	definition *Item
 	// sends is the object as the user has it now, and all with the Fields, of which
@@ -136,6 +138,9 @@ func (i *Item) Title() string {
 	}
 	return visible.Name(strings.TrimSpace(i.Kind + " " + name))
 }
+
+// Told is what a user hears of it once it was created and is not in sight.
+func (i *Item) Told() string { return "Created " + i.Title() }
 
 // LineOfTrouble is that of what is wrong with it, or else where it begins.
 func (i *Item) LineOfTrouble() int {
@@ -167,8 +172,9 @@ type Options struct {
 	// Changed runs whenever something may be another one, Recheck when the
 	// Linter would now find something else.
 	Changed, Recheck func()
-	// Made runs when all that was sent has been done.
-	Made func(items []*Item)
+	// Made runs once the object to be created was, if it was the only one: it is to be
+	// opened.
+	Made func(item *Item)
 }
 
 // Draft is the text and what becomes of it. It belongs to the UI goroutine, and
@@ -301,7 +307,7 @@ func (d *Draft) text() string { return d.Session.Doc.Text().String() }
 // Use begins with a template. Undo brings back what was there.
 func (d *Draft) Use(template int) {
 	d.Template = template
-	d.Put(filled(d.Templates[template].Content, d.opt.Kind, d.opt.Namespace))
+	d.Put(Filled(d.Templates[template].Content, d.opt.Kind, d.opt.Namespace))
 }
 
 // Put replaces the text by one that nobody typed: that of a file. Undo brings
@@ -561,8 +567,8 @@ func (d *Draft) send(items []*Item) {
 
 func (d *Draft) goOn(items []*Item) {
 	d.send(items)
-	if d.Complete() && d.opt.Made != nil {
-		d.opt.Made(d.Items)
+	if d.Create() && d.Complete() && len(d.Items) == 1 {
+		d.opt.Made(d.Items[0])
 	}
 	d.opt.Changed()
 }

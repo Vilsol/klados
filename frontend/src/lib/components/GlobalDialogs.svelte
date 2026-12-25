@@ -9,13 +9,13 @@
   import {portForwardDialogStore} from "$lib/stores/portForwardDialog.svelte";
 </script>
 
-<CreateResourceDialog
-  bind:open={createResourceStore.open}
-  ctxName={createResourceStore.context}
-  gvr={createResourceStore.gvr}
-  onsuccess={createResourceStore.onsuccess}
-/>
-<ApplyManifestDialog bind:open={applyManifestStore.open} ctxName={applyManifestStore.context} />
+<!-- Each begins anew when it is opened. -->
+{#if createResourceStore.open}
+  <CreateResourceDialog bind:open={createResourceStore.open} ctxName={createResourceStore.context} gvr={createResourceStore.gvr} />
+{/if}
+{#if applyManifestStore.open}
+  <ApplyManifestDialog bind:open={applyManifestStore.open} ctxName={applyManifestStore.context} />
+{/if}
 {#if portForwardDialogStore.target}
   {@const to = portForwardDialogStore.target}
   {@const pod = to.gvr === "core.v1.pods"}

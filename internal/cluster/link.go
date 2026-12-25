@@ -124,8 +124,8 @@ type link struct {
 	quiet, outage time.Duration
 	// readsOnly is Manager.RefuseWrites; set before the connection is used.
 	readsOnly bool
-	// base is the path of the API server's address, without a "/" at its end.
-	base string
+	// server is the API server's address, and base its path, without a "/" at its end.
+	server, base string
 	// forbidden runs after the API server refused what a user did (403).
 	forbidden func()
 
@@ -532,7 +532,7 @@ func (t *linkTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			err = how.allowed()
 		}
 		if err == nil && write {
-			err = op.write()
+			err = op.write(l)
 		}
 		if err != nil {
 			if req.Body != nil {

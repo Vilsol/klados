@@ -20,6 +20,8 @@ export function inSelected(context: string): RightsQuery["objects"] {
 
 /** Of more objects nobody asks. */
 const MANY = 1000;
+/** What is refused is asked about again after this long, as somebody may have allowed it: longer than klados keeps an answer. */
+const AGAIN = 65_000;
 
 /**
  * Why the cluster does not let the user do something to what a component shows
@@ -52,6 +54,7 @@ export class Rights {
       }
       const order = new Order();
       let gone = false;
+      let later: ReturnType<typeof setTimeout> | undefined;
       const ask = async () => {
         const isNext = order.ask();
         let refusals: Record<string, string> = {};
@@ -62,12 +65,17 @@ export class Rights {
         }
         if (!gone && isNext()) {
           this.#refusals = refusals;
+          clearTimeout(later);
+          if (Object.keys(refusals).length > 0) {
+            later = setTimeout(() => void ask(), AGAIN);
+          }
         }
       };
       void ask();
       const off = Events.On(`cluster:${q.context}:permissions`, () => void ask());
       return () => {
         gone = true;
+        clearTimeout(later);
         off();
       };
     });

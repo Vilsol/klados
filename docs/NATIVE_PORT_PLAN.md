@@ -1467,8 +1467,9 @@ Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
   Only what was named is forced (`services.OthersError`, whose ticket stands for the
   fields, their managers and values): what others changed or took since is asked
   about again once the rest was sent.
-- **The web app** has the same Drafts and words since December 2026, over a
-  WebSocket (`internal/server/manifest.go`). It writes the text in its own editor.
+- **The web app** has the same Drafts and words since December 2026, for both of its
+  dialogs, over a WebSocket (`internal/server/manifest.go`). It writes the text in its
+  own editor.
 - **Read-only clusters** have all but the last step, which says why. The gate of the
   connection lets dry runs pass for that, if the call says that it is one
   (`cluster.DryRuns`) and the request has `dryRun=All`; the previews of plugins
@@ -1488,9 +1489,9 @@ Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
   `SchemaService.GetSchema`, read once per kind; the YAML tab has them too. The
   links of what a hover says are below it, three at most, and open in the browser;
   the pointer can go there.
-- **Otherwise than in the web app, on purpose:** the trial and its diff, the checks,
-  who manages what, any number of objects in a new text too, and after a create the
-  object opens.
+- **Otherwise than in the web app:** the checks as one types (the web's editor knows the
+  schema only), and a new object begins in `default` where not one namespace is chosen
+  (there in the first one that is, or in the context's own).
 - **Missing:** a kind whose CustomResourceDefinition is in the same
   text has to be applied after it; the discovery does not keep the verbs, so kinds
   that cannot be created are offered too.
@@ -2313,8 +2314,8 @@ display can show of N5.8.
   app, and in the palette. Its place is the list of `core.v1.events`, so history,
   namespaces, columns and the last kind of a cluster are those of any list.
 - **Who filters.** The engine has the events sorted; `events.Stream`
-  (`internal/ui/events`) filters, groups and counts them, over all there are and
-  not the newest 500 of the web app. The timeline needs every event anyway, and
+  (`internal/ui/events`) filters, groups and counts them, over all there are, for the
+  web app too (below). The timeline needs every event anyway, and
   a range, a text or a group then costs no View and no CEL over 50,000 objects. It
   does so on a goroutine of its own, five times a second at the most: 4 to 10 ms
   for 50,000. It is the `backend.List` under the page's `list.Table`, whose rows
@@ -2349,9 +2350,24 @@ display can show of N5.8.
   (2.0) with an event beside it. The list of 100,000 pods took 2.8 (5.8) to scroll in the
   same run. Not in these times: reading all events from the View takes the UI
   goroutine 0.9 ms (p95 1.6) between two frames, five times a second at the most.
-- **Otherwise than in the web app:** a range is applied when the button is released, and
-  with each key. A group opens its last event. Groups go by the name of the object, not
-  its UID. "Warning" is red here and in the timeline, amber elsewhere.
+- **The web app** has the same `Stream`, in the server (`internal/server/events.go`,
+  `/ws/events`, `lib/event/event-stream.svelte.ts`), since it had code of its own for the
+  newest 500 events alone. What was better in either page is in both: all events are
+  searched, also by the kind of the object and in any language; a list that was scrolled
+  stays where it is; the timeline with its keys and its words; groups by the name of the
+  object, sorted by what they show and not by what one of their events has; the filter is
+  there again after a visit to an object. Of a group, the web app's drawer has the sums.
+  A range is applied when the button is released, and with each key. "Warning" is red here
+  and in the timeline, amber elsewhere.
+- **A Stream looks for a tenth of the time at the most**, so with 100,000 events that change
+  a page follows once or twice a second.
+- **What the web page costs** with 100 new and 100 repeated events a second, at 1,000,
+  20,000 and 100,000 events, beside the page with the newest 500 (headless Chromium,
+  2 threads for the server, load average 12 to 35 on 12): the first rows after 80 to 330 ms (85 to
+  320), a visit later 45 to 150 (40 to 140); the first look is 14 KB (420), each second 16 to 25
+  KB (150 to 170); the browser is busy 3 to 6% of the time (8 to 14); of a core the server takes
+  1, 3 and 10 to 12% for the page (1); a search takes 15 to 30 ms and at 100,000 100 to 120
+  (4 to 38, of 500 events). The memory of both is the same.
 - **Missing:** the filters are not kept between runs, and cannot be saved. The list has
   no export.
 

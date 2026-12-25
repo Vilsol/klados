@@ -207,6 +207,25 @@ func TestApply_ReadOnly(t *testing.T) {
 	testza.AssertLen(t, m.Clusters["prod"].Writes(), 0)
 }
 
+// An object that says no namespace goes where kubectl would put it, unless one is
+// selected.
+func TestApply_TheNamespaceOfTheContext(t *testing.T) {
+	m := uitest.New(t, two())
+	config, err := os.ReadFile(m.Kubeconfig)
+	must(t, err)
+	must(t, os.WriteFile(m.Kubeconfig, []byte(strings.ReplaceAll(string(config), "context: {", "context: {namespace: ns-002, ")), 0o600))
+	u := start(t, m)
+	u.click("item", "prod")
+	u.reads("grid", "Pods", "Live")
+	u.press("Ctrl+O")
+	u.sees("text", "Objects without a namespace go to ns-002.")
+	u.press("Escape", "Tab", "Escape")
+	u.misses("dialog", "…")
+	u.client.sh.Store.SelectNamespaces("ns-001")
+	u.press("Ctrl+O")
+	u.sees("text", "Objects without a namespace go to ns-001.")
+}
+
 // A manifest is opened from a file: by the portal, or by the toolkit where there
 // is none.
 func TestApply_AFile(t *testing.T) {

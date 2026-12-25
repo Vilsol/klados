@@ -11,9 +11,11 @@ import {
   type RealtimeClient,
   type Scheduler,
   type ViewHandle,
+  type ViewHandlers,
   type ViewQueryInit,
   type WindowInit,
 } from "./client";
+import type {EventsFilter} from "$lib/event/event-stream.svelte";
 import {type Shown, ViewDiag, visibleChange} from "./diag";
 import {type DetailsStatus, detailsStatus, type ListPhase, type ListStatus, listStatus} from "./list-status";
 import type {FilterTermInit} from "./search";
@@ -35,6 +37,18 @@ export interface ListQuery {
   /** Cell ids each row carries; order is irrelevant to the list, which looks cells up by id. */
   columnIds: string[];
   fieldSelector?: string;
+  /** What the page of the events filters by. A Session does not know it. */
+  events?: EventsFilter;
+}
+
+export type RowsHandle = Pick<ViewHandle, "id" | "queryRev" | "update" | "setWindow" | "loadDetails" | "close">;
+
+/** Whoever has the rows: the window's Session, or the page of the events (event-stream.svelte.ts). */
+export interface RowsClient extends Pick<RealtimeClient, "state" | "onState" | "limits" | "hasFeature" | "debugLog" | "sessionId"> {
+  openView(query: ViewQueryInit & Pick<ListQuery, "events">, window: WindowInit, handlers: ViewHandlers): RowsHandle;
+  resolveKeys(view: RowsHandle, offset?: number, limit?: number): Promise<ObjectKey[]>;
+  fetchObjects(view: RowsHandle, rowIds: number[]): Promise<FetchedObject[]>;
+  getFacets(view: RowsHandle, requests: FacetRequestInit[]): Promise<FacetResult[]>;
 }
 
 export interface Viewport {
@@ -60,7 +74,7 @@ interface StaleWindow {
 const DEFAULT_MAX_WINDOW_ROWS = 500;
 const DEFAULT_VIEWPORT: Viewport = {first: 0, count: 50, full: 0};
 
-export function toViewQuery(q: ListQuery): ViewQueryInit {
+export function toViewQuery(q: ListQuery): ViewQueryInit & Pick<ListQuery, "events"> {
   return {
     context: q.context,
     gvr: q.gvr,
@@ -69,12 +83,13 @@ export function toViewQuery(q: ListQuery): ViewQueryInit {
     filter: {terms: q.terms, cel: q.cel ?? ""},
     sort: q.sort ? {columnId: q.sort.columnId, descending: q.sort.descending} : undefined,
     columnIds: q.columnIds,
+    ...(q.events && {events: q.events}),
   };
 }
 
 /** Identity of the set of objects a query matches; order and cells do not change it. */
 function matchKey(q: ListQuery): string {
-  return JSON.stringify([q.context, q.gvr, [...q.namespaces].sort(), q.fieldSelector ?? "", q.terms, q.cel ?? ""]);
+  return JSON.stringify([q.context, q.gvr, [...q.namespaces].sort(), q.fieldSelector ?? "", q.terms, q.cel ?? "", q.events]);
 }
 
 function scopeKey(q: ListQuery): string {
@@ -90,7 +105,7 @@ function sameWindow(a: RequestedWindow | undefined, b: RequestedWindow): boolean
 }
 
 export interface ViewStoreOptions {
-  client: RealtimeClient;
+  client: RowsClient;
   /** SetWindow is sent from animation frames, statuses settle on timers; tests pass FakeScheduler. */
   scheduler?: Pick<Scheduler, "frame" | "setTimeout">;
 }
@@ -133,6 +148,8 @@ export class ViewStore {
   matchKey = $state("");
   /** Changes with context, kind, namespaces or field selector. */
   scopeKey = $state("");
+  /** The first row that is fully in view. */
+  top = $state(0);
   /** Bumped when a query change moves the window back to the top; the list scrolls with it. */
   positionRev = $state(0);
   /** The status the list draws: listStatus once it settled (SETTLE_MS), or at once for the phases in AT_ONCE. */
@@ -146,7 +163,7 @@ export class ViewStore {
   /** Load details was asked for and no status has answered yet. */
   detailsRequested = $state(false);
 
-  readonly #client: RealtimeClient;
+  readonly #client: RowsClient;
   readonly #scheduler: Pick<Scheduler, "frame" | "setTimeout">;
   #settle: {phase: ListPhase; cancel: () => void} | undefined;
   /** A load of the current scope completed: its rows are known even while a relist or reconnect runs. */
@@ -156,7 +173,7 @@ export class ViewStore {
   readonly #shiftListeners = new Set<(rows: number) => void>();
   readonly #revQueries = new Map<number, ListQuery>();
   #version = $state(0);
-  #handle: ViewHandle | undefined;
+  #handle: RowsHandle | undefined;
   #dead = false;
   #reopened = false;
   #query: ListQuery | undefined;
@@ -346,7 +363,14 @@ export class ViewStore {
   setViewport(first: number, count: number, full = first): void {
     first = Math.max(0, first);
     this.#viewport = {first, count: Math.max(1, count), full: Math.max(first, full)};
+    this.top = this.#viewport.full;
     this.#scheduleWindow();
+  }
+
+  /** Goes to the first row. */
+  toTop(): void {
+    this.setViewport(0, this.#viewport.count);
+    this.positionRev++;
   }
 
   #scheduleWindow(): void {
@@ -388,7 +412,7 @@ export class ViewStore {
     return handle ? this.#client.getFacets(handle, requests) : Promise.reject(new Error("the view is not open"));
   }
 
-  #live(): ViewHandle | undefined {
+  #live(): RowsHandle | undefined {
     return this.#dead ? undefined : this.#handle;
   }
 

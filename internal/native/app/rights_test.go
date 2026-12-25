@@ -63,7 +63,8 @@ func asksForRights(c *uitest.Cluster) (n int) {
 }
 
 // Until the cluster answers everything is on; then what it does not let the user
-// do is off, with why, and nothing has moved. One request tells all of it.
+// do is off, with why, and nothing has moved. One request tells what is allowed, and
+// one for each of the others that it is not.
 func TestRights_OfAnObject(t *testing.T) {
 	u, prod := limited(t, true)
 	asked := asksForRights(prod)
@@ -93,7 +94,7 @@ func TestRights_OfAnObject(t *testing.T) {
 	u.reads("button", "Forward Port", notLet+"forward ports of pods in namespace "+id.Namespace)
 	u.click("tab", "YAML")
 	u.off("button", "Edit: "+notLet+"change deployments in namespace "+id.Namespace)
-	testza.AssertEqual(t, asked+1, asksForRights(prod))
+	testza.AssertEqual(t, asked+1+3, asksForRights(prod), "to delete, to forward ports, and to edit")
 
 	u.click("button", "Restart")
 	u.sees("dialog", "Restart "+id.Name)
@@ -113,9 +114,12 @@ func TestRights_InAList(t *testing.T) {
 	u.sees("menuitem", "Delete…")
 	<-held
 	release()
-	u.until("the answer", func() bool {
+	u.until("the answers", func() bool {
 		u.look()
-		return u.client.sh.Refused(u.client.id("prod"), "delete", pods, realtime.ObjectKey{Namespace: namespace, Name: rows[3]}) != ""
+		refused := func(action string) bool {
+			return u.client.sh.Refused(u.client.id("prod"), action, pods, realtime.ObjectKey{Namespace: namespace, Name: rows[3]}) != ""
+		}
+		return refused("delete") && refused("exec")
 	})
 	u.click("menuitem", "Delete…")
 	u.sees("group", "Nothing was changed: "+why)

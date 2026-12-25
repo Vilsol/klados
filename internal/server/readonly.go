@@ -15,7 +15,6 @@ import "github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
 var clusterWrites = map[string]bool{
 	kladosv1connect.ResourceServiceDeleteResourceProcedure:      true,
 	kladosv1connect.ResourceServiceForceDeleteResourceProcedure: true,
-	kladosv1connect.ResourceServiceCreateResourceProcedure:      true,
 	kladosv1connect.ResourceServiceUpdateResourceProcedure:      true,
 	kladosv1connect.ResourceServiceUpdateResourceRawProcedure:   true,
 	kladosv1connect.ResourceServiceScaleResourceProcedure:       true,
@@ -166,7 +165,6 @@ var readOnlySafe = map[string]bool{
 	kladosv1connect.RealtimeServiceSessionProcedure:                   true,
 	kladosv1connect.ResourceServiceListResourcesWithVersionProcedure:  true,
 	kladosv1connect.ResourceServiceGetResourceProcedure:               true,
-	kladosv1connect.ResourceServiceTryCreateResourceProcedure:         true,
 	kladosv1connect.ResourceServiceGetResourceRawProcedure:            true,
 	kladosv1connect.ResourceServiceListAPIResourcesProcedure:          true,
 	kladosv1connect.ResourceServiceGetDescriptorsProcedure:            true,

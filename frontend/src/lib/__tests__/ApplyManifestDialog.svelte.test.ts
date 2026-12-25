@@ -84,10 +84,10 @@ describe("ApplyManifestDialog", () => {
     await settle();
     expect(Socket.all).toHaveLength(1);
     expect(Socket.last.url).toMatch(/\/ws\/manifest$/);
-    expect(Socket.last.sent).toEqual([{context: "test-ctx", namespace: "shop", text: YAML}]);
+    expect(Socket.last.sent).toEqual([{context: "test-ctx", namespace: "shop", text: YAML, create: false}]);
   });
 
-  it("takes the namespace that is chosen in its own cluster, and default where that is not one", async () => {
+  it("takes the namespace that is chosen in its own cluster, or else the one of its context, or default", async () => {
     clusterStore.activeContext = "twin-ctx";
     render(ApplyManifestDialog, {props: {open: true, ctxName: "test-ctx"}});
     expect(screen.getByText("shop")).toBeTruthy();
@@ -97,6 +97,9 @@ describe("ApplyManifestDialog", () => {
     clusterStore.selectedNamespaces = {};
     flushSync();
     expect(screen.getByText("default")).toBeTruthy();
+    clusterStore.contexts = listed.map((c) => ({...c, namespace: "of-the-context"}));
+    flushSync();
+    expect(screen.getByText("of-the-context")).toBeTruthy();
   });
 
   it("refuses once its cluster left the list, by button and by Ctrl+Enter", async () => {

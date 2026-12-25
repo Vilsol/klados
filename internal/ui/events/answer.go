@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/list"
@@ -71,6 +72,7 @@ func (r row) record() *realtime.Record {
 type question struct {
 	win    realtime.WindowResult
 	status realtime.Status
+	sort   realtime.Sort // of win
 	filter Filter
 	asked  int
 	now    time.Time
@@ -127,7 +129,7 @@ func (q question) answer() (*Answer, []int64) {
 	tl := newTimeline(times, q.now)
 
 	kinds, reasons := map[string]int{}, map[string]int{}
-	needle := finder{needle: lower(nil, strings.TrimSpace(q.filter.Text))}
+	needle := find(strings.TrimSpace(q.filter.Text))
 	groups := map[string]*group{}
 	out.rows = make([]row, 0, len(q.win.Records))
 	for i, rec := range q.win.Records {
@@ -179,6 +181,9 @@ func (q question) answer() (*Answer, []int64) {
 			out.rows[g.at].rec = rec
 		}
 	}
+	if q.filter.Grouped && !q.win.Provisional {
+		sortGroups(out.rows, q.sort)
+	}
 	for _, b := range tl.Bins {
 		tl.Most = max(tl.Most, b.All)
 	}
@@ -187,6 +192,34 @@ func (q question) answer() (*Answer, []int64) {
 	}
 	out.Kinds, out.Reasons = choices(kinds), choices(reasons)
 	return out, times
+}
+
+// sortGroups sorts by what a group shows where that is not what its first event had.
+func sortGroups(rows []row, by realtime.Sort) {
+	var of func(*group) int64
+	switch by.ColumnID {
+	case count:
+		of = func(g *group) int64 { return g.count }
+	case firstSeen:
+		of = func(g *group) int64 { return g.first }
+	case lastSeen:
+		of = func(g *group) int64 { return g.last }
+	case kindOf:
+		of = func(g *group) int64 {
+			if g.warning {
+				return 1 // Warning, after Normal
+			}
+			return 0
+		}
+	default:
+		return
+	}
+	slices.SortStableFunc(rows, func(a, b row) int {
+		if by.Descending {
+			a, b = b, a
+		}
+		return cmp.Compare(of(a.of), of(b.of))
+	})
 }
 
 func choices(counts map[string]int) []Choice {
@@ -201,9 +234,23 @@ func choices(counts map[string]int) []Choice {
 
 // finder looks for a text whatever its case, without a copy of what it looks
 // in: there are 50,000 messages to look in, several times a second.
-type finder struct{ needle, buf []byte }
+type finder struct {
+	needle, buf []byte
+	// other has the needle if it has more than ASCII, which needs the copies.
+	other string
+}
+
+func find(text string) finder {
+	if low := strings.ToLower(text); strings.ContainsFunc(low, func(r rune) bool { return r >= utf8.RuneSelf }) {
+		return finder{other: low}
+	}
+	return finder{needle: lower(nil, text)}
+}
 
 func (f *finder) in(s string) bool {
+	if f.other != "" {
+		return strings.Contains(strings.ToLower(s), f.other)
+	}
 	if len(f.needle) == 0 {
 		return true
 	}

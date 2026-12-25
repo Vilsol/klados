@@ -110,7 +110,7 @@ type logsState struct {
 func (s *Server) servePodLogs(conn *websocket.Conn) {
 	var req logsRequest
 	conn.SetReadLimit(logsRequestSize)
-	if s.deps.Realtime == nil || conn.ReadJSON(&req) != nil {
+	if s.deps.Realtime == nil || asked(conn, &req) != nil {
 		return
 	}
 	ctx, end := context.WithCancel(s.closing)
@@ -296,42 +296,6 @@ func (b logsBackend) WatchObject(ctx context.Context, ref realtime.ObjectRef, fn
 		rec, status := watch.Current()
 		fn(backend.Object{Record: rec, Status: status})
 	})
-}
-
-func refused(err error) realtime.Status {
-	return realtime.Status{State: realtime.StateInvalidQuery, Message: err.Error()}
-}
-
-// logsList is as much of a backend.List as a podlogs.Backend has to give.
-type logsList struct {
-	backend.List
-	view   realtime.View
-	status realtime.Status
-}
-
-func (l *logsList) Status() realtime.Status {
-	if l.view == nil {
-		return l.status
-	}
-	return l.view.Status()
-}
-
-func (l *logsList) Window(req realtime.WindowRequest) realtime.WindowResult {
-	if l.view == nil {
-		return realtime.WindowResult{}
-	}
-	return l.view.Window(req)
-}
-
-func (b logsBackend) OpenList(ctx context.Context, id cluster.ContextID, gvr string, q backend.Query, changed func()) backend.List {
-	view, release, err := b.s.deps.Realtime.Views.Acquire(b.s.ctx, realtime.Query{Scope: realtime.Scope{Context: string(id), GVR: gvr, Namespaces: q.Namespaces}, Filter: q.Filter})
-	if err != nil {
-		b.deliver(ctx, changed)
-		return &logsList{status: refused(err)}
-	}
-	context.AfterFunc(ctx, release)
-	b.follow(ctx, view.Subscribe, changed)
-	return &logsList{view: view}
 }
 
 func (b logsBackend) ReadLog(ctx context.Context, pod logs.Pod, page logs.PageOptions, fn func(logs.Page, error)) {

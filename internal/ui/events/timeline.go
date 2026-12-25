@@ -262,9 +262,14 @@ func (t *Timeline) Back(now time.Time) string {
 	return "Back to " + Moment(t.Oldest.Truncate(time.Second), now)
 }
 
+// reading is whether there are events that have not come yet.
+func (a *Answer) reading() bool {
+	return a.status.State == realtime.StateSyncing || a.status.State == realtime.StateUnspecified
+}
+
 // Since says how far back the events go, as far as that is known.
 func (a *Answer) Since(now time.Time) string {
-	t, reading := a.Timeline, a.status.State == realtime.StateSyncing || a.status.State == realtime.StateUnspecified
+	t, reading := a.Timeline, a.reading()
 	switch {
 	case t.Oldest.IsZero() && reading:
 		return "Reading the events…"

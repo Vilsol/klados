@@ -155,4 +155,6 @@ func TestBulk_ScaleOfACustomKind(t *testing.T) {
 	testza.AssertLen(t, patchesOf(dyn.Actions()), 0)
 	testza.AssertEqual(t, BulkOK, doTo(t, b, BulkScale, "u1", BulkRequest{GVR: "example.com.v1.widgets", Replicas: new(int64(3))}).Status)
 	testza.AssertEqual(t, []string{`{"metadata":{"resourceVersion":"7"},"spec":{"replicas":3}}`, `{"metadata":{"resourceVersion":"8"},"spec":{"replicas":3}}`}, patchesOf(dyn.Actions()))
+	// The group of one may begin as that of Deployments.
+	testza.AssertEqual(t, BulkOK, doTo(t, b, BulkScale, "u1", BulkRequest{GVR: "apps.example.com.v1.widgets", Replicas: new(int64(3))}).Status)
 }

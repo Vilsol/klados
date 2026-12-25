@@ -8,10 +8,7 @@ import (
 
 const AtOnce = atOnce
 
-var (
-	Filled     = filled
-	FieldNames = fieldNames
-)
+var FieldNames = fieldNames
 
 func (d *Draft) Text() string                                  { return d.text() }
 func (d *Draft) Lint(text string) ([]editor.Diagnostic, error) { return d.lint(text) }

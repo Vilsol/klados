@@ -213,9 +213,17 @@ func TestTwoKlados_TheLockFileIsRemoved(t *testing.T) {
 	st, _ := svc.storage("cm")
 	testza.AssertNoError(t, st.Flush())
 
-	testza.AssertNoError(t, os.Remove(filepath.Join(xdg.DataHome, "klados", "plugin-owners", "cm.lock")))
+	lock := filepath.Join(xdg.DataHome, "klados", "plugin-owners", "cm.lock")
+	testza.AssertNoError(t, os.Remove(lock))
 	other := anotherKlados(t)
-	testza.AssertEqual(t, report{Status: "active", Value: "2"}, other.do(order{Do: "set", Name: "cm", Key: "a", Value: "2"}))
+	awaitReport(t, "the other one has it", func() report {
+		r := other.do(order{Do: "set", Name: "cm", Key: "a", Value: "2"})
+		if r.Second {
+			// The files that were installed had this one load the plugin anew, which took the lock again.
+			_ = os.Remove(lock)
+		}
+		return r
+	}, func(r report) bool { return r == report{Status: "active", Value: "2"} })
 	awaitReport(t, "it is stored", func() report {
 		data, _ := os.ReadFile(filepath.Join(xdg.DataHome, "klados", "plugins", "cm", "storage.json"))
 		return report{Value: string(data)}

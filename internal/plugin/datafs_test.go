@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -100,4 +101,37 @@ func TestFilesystemMountOfASecondKlados(t *testing.T) {
 	files, err := os.ReadDir(dataDir)
 	testza.AssertNoError(t, err)
 	testza.AssertLen(t, files, 1)
+}
+
+// The klados that has the plugin asks before each change of its data directory whether
+// it still has it, as the lock file may be gone and another one have the plugin.
+func TestFilesystemMountAsksForTheOwner(t *testing.T) {
+	const name = "guest-fs-lost"
+	mine := atomic.Bool{}
+	mine.Store(true)
+	fs := func() map[string]string {
+		st, err := plugin.NewPluginStorage(name)
+		testza.AssertNoError(t, err)
+		ps := perms(nil, func(p *types.Permissions) {
+			p.Storage = boolPtr(true)
+			p.Wasi.Filesystem = boolPtr(true)
+		})
+		rt, err := plugin.NewWasmRuntimeWithLimits(t.Context(), guestWasm(t), name, ps, st, plugin.HostAPIDeps{Mine: mine.Load}, plugin.Limits{})
+		testza.AssertNoError(t, err)
+		defer func() { _ = rt.Close() }()
+		testza.AssertNoError(t, st.Delete("fs")) // of the time before
+		testza.AssertNoError(t, rt.Command("", "fs"))
+		waitFor(t, 30*time.Second, "fs probe", func() bool { _, ok := st.Get("fs"); return ok })
+		raw, _ := st.Get("fs")
+		var res map[string]string
+		testza.AssertNoError(t, json.Unmarshal([]byte(raw), &res))
+		return res
+	}
+	testza.AssertFalse(t, strings.HasPrefix(fs()["write"], "error: "))
+	note := filepath.Join(plugin.DataDir(name), "note.txt")
+	testza.AssertNoError(t, os.WriteFile(note, []byte("the other's"), 0o600))
+	mine.Store(false)
+	res := fs()
+	testza.AssertTrue(t, strings.HasPrefix(res["write"], "error: "), res["write"])
+	testza.AssertEqual(t, "the other's", res["readback"])
 }

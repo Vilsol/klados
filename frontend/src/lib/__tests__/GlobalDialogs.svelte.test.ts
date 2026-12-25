@@ -44,4 +44,20 @@ describe("GlobalDialogs", () => {
     createResourceStore.close();
     clusterStore.activeContext = null;
   });
+
+  it("leaves an open dialog with its cluster when it is asked for again", async () => {
+    render(GlobalDialogs);
+    applyManifestStore.openDialog({context: "kb"});
+    createResourceStore.openDialog({context: "kb", gvr: "core.v1.pods"});
+    applyManifestStore.openDialog({context: "kc"});
+    createResourceStore.openDialog({context: "kc"});
+    await tick();
+    expect([props.apply?.ctxName, props.create?.ctxName, props.create?.gvr]).toEqual(["kb", "kb", "core.v1.pods"]);
+    applyManifestStore.close();
+    createResourceStore.close();
+    createResourceStore.openDialog({context: "kc"});
+    await tick();
+    expect([props.create?.ctxName, props.create?.gvr]).toEqual(["kc", undefined]);
+    createResourceStore.close();
+  });
 });

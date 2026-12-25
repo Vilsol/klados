@@ -39,6 +39,7 @@
     onTogglePin,
     onHide,
     scrollCap = MAX_SCROLL_PX,
+    follows = false,
   }: {
     store: ViewStore;
     columns: ViewColumn[];
@@ -69,6 +70,8 @@
     onTogglePin?: (columnId: string) => void;
     onHide?: (columnId: string) => void;
     scrollCap?: number;
+    /** At its top the list shows what comes, and the pointer holds no row there. */
+    follows?: boolean;
   } = $props();
 
   const gridId = `view-grid-${Math.random().toString(36).slice(2, 8)}`;
@@ -110,7 +113,7 @@
   let keyboard = false;
 
   function pinIndex(): number | undefined {
-    if (pointerY !== undefined) {
+    if (pointerY !== undefined && !(follows && virtualTop === 0)) {
       const i = Math.floor((pointerY + virtualTop) / rowHeight);
       return i < total ? i : undefined;
     }
@@ -186,7 +189,10 @@
       viewWidth && viewWidth - besides,
     ),
   );
-  const columns = $derived(fitted ? fitted.ids.map((id) => given.find((c) => c.id === id)).filter((c) => c !== undefined) : given);
+  let resizing = $state<{id: string; startX: number; startWidth: number; order: string[]} | null>(null);
+  // While an edge is dragged no column changes its place under the mouse.
+  const order = $derived(resizing?.order ?? fitted?.ids);
+  const columns = $derived(order ? order.map((id) => given.find((c) => c.id === id)).filter((c) => c !== undefined) : given);
 
   function measure() {
     if (!scrollEl) {
@@ -383,7 +389,6 @@
   const activeRendered = $derived(activeIndex >= drawn.first && activeIndex < drawn.first + drawn.count);
 
   // Header: same interactions as DataTable (sort, resize, drag to reorder, context menu).
-  let resizing = $state<{id: string; startX: number; startWidth: number} | null>(null);
   let headerCtxMenu = $state<{x: number; y: number; id: string; name: string} | null>(null);
 
   $effect(() => {
@@ -424,7 +429,7 @@
   const FIXED = {dragDisabled: true, autoAriaDisabled: true, zoneTabIndex: -1, zoneItemTabIndex: -1};
 
   const pinnedGridCols = $derived([...prefixGridCols, ...pinnedColumns.map((c) => `${c.width ?? (c.id === "Name" ? fitted?.name : undefined) ?? pinnedWidth}px`)].join(" "));
-  const mainGridCols = $derived([...liveMainColumns.map((c) => `minmax(${least(c)}px, 1fr)`), ...suffixGridCols].join(" "));
+  const mainGridCols = $derived([...liveMainColumns.map((c) => `minmax(${least(c)}px, ${c.grow ?? 1}fr)`), ...suffixGridCols].join(" "));
   const colCount = $derived(prefixGridCols.length + columns.length + suffixGridCols.length);
 
   function alignClass(col: ViewColumn): string {
@@ -470,9 +475,10 @@
     const onDown = (e: MouseEvent) => {
       e.stopPropagation();
       e.preventDefault();
+      const order = columns.map((c) => c.id);
       snapAllColumnsToPixels();
       const width = node.parentElement?.getBoundingClientRect().width ?? current.width ?? 100;
-      resizing = {id: current.id, startX: e.clientX, startWidth: width};
+      resizing = {id: current.id, startX: e.clientX, startWidth: width, order};
       window.addEventListener("mousemove", onResizeMove);
       window.addEventListener("mouseup", onResizeUp, {once: true});
     };

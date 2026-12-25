@@ -179,11 +179,20 @@ describe("no consumer reaches the old pipeline", () => {
   });
 
   it("event stream page", async () => {
-    const views = session.of("openView").length;
+    const opened: string[] = [];
+    vi.stubGlobal("WebSocket", class {
+      constructor(url: string) {
+        opened.push(url);
+      }
+      close() {
+        opened.pop();
+      }
+    });
     const {unmount} = renderEvents({ctx: "kind"});
-    await session.waitFor("openView", views + 1);
-    expect(session.of("openView").at(-1)?.query?.gvr).toBe("core.v1.events");
+    await vi.waitFor(() => expect(opened).toEqual([expect.stringContaining("/ws/events")]));
     unmount();
+    expect(opened).toEqual([]);
+    vi.unstubAllGlobals();
     expectNoOldPipeline();
   });
 
@@ -228,6 +237,8 @@ describe("the old list pipeline stays deleted", () => {
     "routes/ResourceDetailPage.svelte",
     "routes/ResourceDetailRoute.svelte",
     "lib/components/ResourceList.svelte",
+    "lib/stores/columns.svelte.ts",
+    "lib/event/event-grouping.ts",
     "lib/components/HealthBadge.svelte",
     "lib/components/ContainerSquares.svelte",
     "lib/components/BulkActionBar.svelte",

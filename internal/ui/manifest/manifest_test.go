@@ -28,7 +28,7 @@ type writer struct {
 	*Draft
 	t      *testing.T
 	a      *uitest.Cluster
-	made   []*Item
+	made   *Item
 	locked string
 }
 
@@ -51,7 +51,7 @@ func write(t *testing.T, allowed bool, opt Options) *writer {
 	opt.Changed, opt.Recheck = func() {}, func() {}
 	opt.Locked = func() string { return w.locked }
 	opt.Cluster = "prod"
-	opt.Made = func(items []*Item) { w.made = items }
+	opt.Made = func(i *Item) { w.made = i }
 	if opt.Namespace == "" {
 		opt.Namespace = "ns-000"
 	}
@@ -158,7 +158,7 @@ func TestApply(t *testing.T) {
 	w.sent()
 	testza.AssertEqual(t, "2 created, 1 changed", w.Summary())
 	testza.AssertEqual(t, []string{"PATCH " + theDeployment, "PATCH " + thePod, "PATCH " + theNode}, w.a.Writes())
-	testza.AssertLen(t, w.made, 3)
+	testza.AssertTrue(t, w.Complete())
 	testza.AssertFalse(t, w.Unsent(), "nothing is lost with it")
 	w.Send()
 	testza.AssertEqual(t, Done, w.Stage)
@@ -275,7 +275,6 @@ func TestApply_Refused(t *testing.T) {
 	testza.AssertEqual(t, "Not all of it was done in prod", w.Page().Title)
 	testza.AssertEqual(t, "Pod ns-000/fresh is left out: line 19: spec.priority: must be positive", w.says()[0])
 	testza.AssertTrue(t, w.Unsent(), "what was refused is still to be sent")
-	testza.AssertNil(t, w.made)
 	testza.AssertEqual(t, []string{"PATCH " + theDeployment, "PATCH " + theNode}, w.a.Writes())
 }
 
@@ -391,7 +390,7 @@ func TestCreate(t *testing.T) {
 	w.checked()
 	testza.AssertEqual(t, []string{"Deployment ns-001/web would be created"}, w.says())
 	w.sent()
-	testza.AssertEqual(t, "web", w.made[0].Name)
+	testza.AssertEqual(t, "Created Deployment ns-001/web", w.made.Told())
 	const all = "POST /apis/apps/v1/namespaces/ns-001/deployments"
 	testza.AssertEqual(t, []string{all}, w.a.Writes())
 	testza.AssertEqual(t, []string{all + " (dry run)"}, w.a.Tries())
@@ -400,6 +399,21 @@ func TestCreate(t *testing.T) {
 	w.checked()
 	testza.AssertContains(t, w.says()[0], "is left out: ")
 	testza.AssertContains(t, w.says()[0], "already exists")
+}
+
+// A text may have several objects. Two whose names the cluster makes up are not the same.
+func TestCreate_Several(t *testing.T) {
+	w := write(t, true, Options{Create: true, Kind: backend.Kind{GVR: synthetic.GVRPods, Kind: "Pod", Namespaced: true}})
+	one := "apiVersion: v1\nkind: Pod\nmetadata:\n  generateName: web-\n"
+	w.types(one + "---\n" + one + "---\n" + configMap("cm", "a: b"))
+	testza.AssertLen(t, w.problems(), 0)
+	w.checked()
+	testza.AssertEqual(t, []string{"Pod ns-000/web- would be created", "Pod ns-000/web- would be created", "ConfigMap ns-000/cm would be created"}, w.says())
+	testza.AssertEqual(t, "Create 3 objects", w.Page().Send)
+	w.sent()
+	testza.AssertLen(t, w.a.Writes(), 3)
+	testza.AssertTrue(t, w.Complete())
+	testza.AssertNil(t, w.made, "there is no telling which one to open")
 }
 
 func TestFilled(t *testing.T) {

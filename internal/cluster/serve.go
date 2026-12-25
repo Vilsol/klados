@@ -151,10 +151,14 @@ func (o *operation) hasBegun() (begun bool) {
 	return begun
 }
 
-// write lets a write out unless the operation was abandoned.
-func (o *operation) write() (err error) {
+// write lets a write out to l unless the operation was abandoned, or l is of another
+// server than the operation began with: the kubeconfig changed since.
+func (o *operation) write(l *link) (err error) {
 	o.read(func() {
-		if err = o.abandoned; err == nil {
+		if err = o.abandoned; err == nil && o.link != nil && o.link.server != l.server {
+			err = fmt.Errorf("the kubeconfig has another address for %q since this began, so nothing more was sent", l.name())
+		}
+		if err == nil {
 			o.writes++
 		}
 	})

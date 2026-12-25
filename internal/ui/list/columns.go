@@ -515,6 +515,31 @@ func (t *Table) Resize(id string, w float32) {
 	t.keep()
 }
 
+// Hold has every column stay in its place, whatever room there is, until it is off:
+// while the user drags the edge of one.
+func (t *Table) Hold(on bool) {
+	t.held = nil
+	if on {
+		for _, c := range t.cols() {
+			t.held = append(t.held, c.ID)
+		}
+	}
+	t.version++
+	t.refit()
+}
+
+// inPlace has the columns of Hold, with the widths that fit gave them.
+func (t *Table) inPlace(fitted []Column) (out []Column) {
+	for _, id := range t.held {
+		if i := slices.IndexFunc(fitted, func(c Column) bool { return c.ID == id }); i >= 0 {
+			out = append(out, fitted[i])
+		} else if i := t.lay.index(id); i >= 0 {
+			out = append(out, t.lay.Shown[i])
+		}
+	}
+	return out
+}
+
 // RevealColumn scrolls sideways as little as it takes to have column i in view.
 func (t *Table) RevealColumn(i int) {
 	s := t.Spans()[i]

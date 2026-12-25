@@ -1045,6 +1045,32 @@ describe("ViewList rendering cost", () => {
     }
   });
 
+  it("has no column change its place while an edge is dragged", async () => {
+    const {SetColumnPrefs} = await import("$api/github.com/Vilsol/klados/internal/services/configservice.js");
+    const saved = vi.mocked(SetColumnPrefs).mockClear();
+    const wide = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(900);
+    const size = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({width: 100, height: 36, left: 0, top: 0, right: 100, bottom: 36} as DOMRect);
+    const gvr = "dragged.klados.io.v1.things";
+    const columns = ["Name", "Namespace", "Ready", "Status"].map((name) => ({name, expr: name.toLowerCase(), renderType: "text" as const}));
+    const kind = {group: "dragged.klados.io", version: "v1", resource: "things", gvr, kind: "Thing", columns};
+    descriptorRegistry.registerVirtual(gvr, {...kind, overviewFields: [], detailPanels: [], actions: []});
+    try {
+      const env = await mount(3, {gvr});
+      const ids = () => [...env.container.querySelectorAll<HTMLElement>("[data-header-col]")].map((h) => h.dataset.headerCol);
+      const before = ids();
+      expect(before.slice(0, 4)).toEqual(["Name", "Namespace", "Ready", "Status"]);
+      await fireEvent.mouseDown(env.container.querySelector('[data-header-col="Namespace"] [role="presentation"]') as HTMLElement, {clientX: 100});
+      await fireEvent.mouseMove(window, {clientX: 900});
+      expect(ids()).toEqual(before);
+      await fireEvent.mouseUp(window);
+      expect(ids().slice(0, 2)).toEqual(["Name", "Status"]);
+      await vi.waitFor(() => expect(saved).toHaveBeenCalled());
+    } finally {
+      wide.mockRestore();
+      size.mockRestore();
+    }
+  });
+
   it("keeps no order and no width that only the narrow window gave the columns", async () => {
     const {SetColumnPrefs} = await import("$api/github.com/Vilsol/klados/internal/services/configservice.js");
     const saved = vi.mocked(SetColumnPrefs);

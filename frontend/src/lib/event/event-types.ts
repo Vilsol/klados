@@ -23,23 +23,22 @@ export interface EventItem {
   related?: Partial<InvolvedObjectRef>;
   source?: {component?: string; host?: string};
   reportingController?: string;
+  reportingComponent?: string;
+  series?: {count?: number; lastObservedTime?: string};
   [k: string]: KubernetesResource | undefined;
 }
 
-export interface GroupedEvent {
-  key: string;
-  reason: string;
-  involvedObject: InvolvedObjectRef;
+/** An event, or the group of those of a reason about an object, as its row has it. */
+export interface SeenEvent {
   severity: Severity;
-  count: number;
-  firstSeen: string;
-  lastSeen: string;
+  reason: string;
+  /** Of the object that it is about. */
+  kind: string;
+  name: string;
   message: string;
-  sample: EventItem; // the most recent contributing event
-}
-
-export type EventRow = EventItem | GroupedEvent;
-
-export function isGrouped(row: EventRow): row is GroupedEvent {
-  return (row as GroupedEvent).key !== undefined;
+  count: number;
+  /** Unix times in milliseconds. */
+  first?: number;
+  last?: number;
+  grouped: boolean;
 }

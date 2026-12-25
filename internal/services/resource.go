@@ -219,7 +219,7 @@ func (s *ResourceService) scale(contextName, gvr, namespace, name string, replic
 	if s.appService != nil {
 		mgr = s.appService.ClusterManager()
 	}
-	if mgr != nil && mgr.HasScaleSubresource(contextName, gvr) {
+	if mgr != nil && mgr.HasScaleSubresource(contextName, gvr) && s.appService.scalesBy(s.ctx, contextName, gvr, ObjectName{namespace, name}, "scale", "") == "scale" {
 		err := s.engine.Scale(s.ctx, contextName, gvr, namespace, name, replicas)
 		if err == nil {
 			return nil

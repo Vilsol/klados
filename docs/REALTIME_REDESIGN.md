@@ -213,7 +213,17 @@ Of the 245 MB, cells are 60 MB (19 a pod, 32 bytes each), packed objects 50 MB, 
 
 **Not built**, because each changes more than the engine's inside. Only the first is measured, the other gains are estimates:
 
-- **Collect garbage earlier** (`debug.SetGCPercent(50)` at the start). One run: 532 MB instead of 749 MB for the page, 983 MB instead of 1,430 MB for two clusters, at the same CPU, since most of the heap now holds no pointers. It is a setting of the whole process, also of small clusters, plugins and the native client, which have to be measured first.
+- **Collect garbage earlier** (`debug.SetGCPercent(50)` at the start). Measured on 25 December 2026 with a process of its own for the fake cluster, pods of varied shape (up to 40 more variables, 12 more annotations and 4 more containers each), lists of pods, deployments, nodes and events, then 200 changes a second for 25 s, 2 cores of a busy machine:
+
+  | `GOGC` | 10,000 pods: memory at most; CPU to load; CPU of the changes | 100,000 pods: the same |
+  | --- | --- | --- |
+  | 100 (as it is) | 254 MB; 2.8 s; 7.5% of a core | 1,160 MB; 27 s; 7 to 9% |
+  | 75 | | 1,000 MB; 28 s; 10% |
+  | 50 | 194 MB; 3.2 s; 9% | 820 MB; 32 s; 9 to 10% |
+  | 25 | 169 MB; 4.8 s; 13% | 630 MB; 46 s; 13% |
+  | 100, with a limit of 400 MB | | 594 MB; 60 s; **145%** |
+
+  50 takes 30% of the memory away for 10 to 20% more CPU while a list loads. A memory limit is no way to do it: what is live at 100,000 pods is 430 MB, and with a limit below that the collector never rests. It stays at 100, since the gain is in large clusters only; who has one can set `GOGC=50` in the environment.
 - **Use the maps of a decoded object again.** They are 2.6 GB of the 4.5 GB allocated for the page; perhaps 2 to 3 s of its 15 s of CPU. It needs a new rule for Sinks, enrichers and plugins: nobody holds an object, or a part of it, once it is projected.
 - **Cells by column instead of by Record**, with a table of the texts of each column: perhaps 20 MB instead of 60 MB for 100,000 pods. It changes the Record, which everything reads.
 - **Keep Stores on disk** and show them, marked as old, while the list loads: a page in about a second for a cluster seen before. It writes what a cluster holds to the user's disk, and needs a state "from before" that no row may hide.
@@ -916,7 +926,7 @@ Every consumer below is reached only with the "new list engine" setting on; with
 - **Drawer, detail page:** `ObjectStore` over `WatchObject` with the object and the descriptor's `overview:<label>` and `action:<name>` cells; `LiveResourceDetail` provides them to the panels through `live-detail.ts`, so cel-js is not used for them. The watch follows the name, so a recreated object replaces the shown one; a deleted one stays on screen with the "no longer exists" banner. Rows-only Stores fall back to `GetResource`. The drawer opens in the click's frame: the row hands over its uid, namespace, name and visible non-plugin cells (`row-preview.ts`), and until the object arrives the drawer shows them under the same header with a thin loading bar and "Loading details…" (`LiveDetailPreview`, `[data-detail-preview]`); the object then replaces the preview without remounting the drawer. Only the object of the current selection is shown (target, name, namespace, and kind when known), so closing or clicking another row before an object arrives never shows the wrong one; a missing object closes the drawer with "Resource not found". A detail page reached from a Related row gets the same preview through a one-shot handoff; one opened from a link says "Loading...". Secrets: the cached object lists the keys with blanked values (`redacted_fields`); the Data tab, a template, reads one with `RevealSecret` only when the user reveals or copies it, and drops it when the Secret changes (`docs/PLUGIN_UI.md`, 4.3.16).
 - **Events tab, pod banner:** `ViewObjects`, a small view (`involvedObject.uid=<uid>`, the object's namespace) whose window rows are fetched as objects with `FetchObjects` and cached by `uid@version`. The banner opens its view only while the pod is unhealthy.
 - **Related tab:** one owner-UID view per known child kind (`components/detail/related.ts`, at most four, namespace-scoped, closed with the tab), rows only. Warm Stores of other kinds are not searched: the `Store` interface has no owner index or enumeration, so owners outside the table show "no known child kinds". `internal/realtime/related/` was not needed.
-- **Event stream page:** the newest `Limits.max_window_rows` events of a view sorted by `Last seen` descending; a single-severity toggle becomes a `cel:` filter (`type == 'Warning'`), kinds, reasons, search, grouping and the timeline work on the loaded rows, and the header says "Newest N of M" when more match.
+- **Event stream page:** a View of all events, sorted, in the server, over which `internal/ui/events` filters, groups and counts; its rows go over `/ws/events` and not over the Session (`internal/server/events.go`, NATIVE_PORT_PLAN.md 7.9.1). Before that it had the newest 500 events alone.
 - **Namespace dropdown:** a rows-only view on `core.v1.namespaces`; above one window the names come from `ResolveKeys`, re-read on every window the view sends.
 - **Logs and terminal tabs** follow their pod through an object watch (`LivePodPanel`); the volume browser's pending terminal no longer polls.
 - **Cluster overview:** the health topic rides `SubscribeTopics`, refetching on `TopicsSubscribed` and when the server refuses topics.
@@ -1033,7 +1043,7 @@ Export runs on the server, from the Store, for the current query. On desktop the
 - `ListResourcesWithVersion` (the RPC and handler): the unary `ListResources` facade (plugin `ctx.k8s.list` and a few detail panels) is built on it. Its facade export is gone.
 - The Hub with its coalescing, `EventService.Subscribe` and the stream multiplexer in `wails-runtime.ts`: they carry the small UI topics until the optional stage C moves topics onto the Session. Nothing sends `watch:` topics any more.
 - `internal/helm/continuation.go`: the Helm list, history, diff, detail and owned-resources reads reassemble chunked release Secrets with it.
-- `DataTable` and `columnStore` (`lib/stores/columns.svelte.ts`): the detail panels, the port-forward page and the events page use them.
+- `DataTable`: the cluster list and the port-forward page use it.
 
 The list as planned, at the end of the migration:
 

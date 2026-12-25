@@ -30,16 +30,54 @@ type dataFS struct {
 }
 
 // dataMount is what the guest gets at /data; readOnly in a klados that does not
-// own the plugin.
-func dataMount(dir string, readOnly bool) experimentalsys.FS {
-	if readOnly {
-		return &sysfs.ReadFS{FS: newDataFS(dir)}
+// own the plugin. Another one asks mine before each change, nil if nobody can tell.
+func dataMount(dir string, readOnly bool, mine func() bool) experimentalsys.FS {
+	all := &dataFS{FS: sysfs.DirFS(dir), dir: dir}
+	switch {
+	case readOnly:
+		return &sysfs.ReadFS{FS: all}
+	case mine == nil:
+		return all
 	}
-	return newDataFS(dir)
+	return &ownedFS{dataFS: all, read: sysfs.ReadFS{FS: all}, mine: mine}
 }
 
-func newDataFS(dir string) experimentalsys.FS {
-	return &dataFS{FS: sysfs.DirFS(dir), dir: dir}
+// ownedFS is dataFS for as long as the plugin is this klados', and then read-only. A
+// file that was opened before that is not closed.
+type ownedFS struct {
+	*dataFS
+	read sysfs.ReadFS
+	mine func() bool
+}
+
+func (o *ownedFS) now() experimentalsys.FS {
+	if o.mine() {
+		return o.dataFS
+	}
+	return &o.read
+}
+
+func (o *ownedFS) OpenFile(p string, flag experimentalsys.Oflag, perm fs.FileMode) (experimentalsys.File, experimentalsys.Errno) {
+	if flag&(experimentalsys.O_RDWR|experimentalsys.O_WRONLY|experimentalsys.O_CREAT|experimentalsys.O_TRUNC) == 0 {
+		return o.dataFS.OpenFile(p, flag, perm)
+	}
+	return o.now().OpenFile(p, flag, perm)
+}
+
+func (o *ownedFS) Mkdir(p string, perm fs.FileMode) experimentalsys.Errno {
+	return o.now().Mkdir(p, perm)
+}
+
+func (o *ownedFS) Chmod(p string, perm fs.FileMode) experimentalsys.Errno {
+	return o.now().Chmod(p, perm)
+}
+
+func (o *ownedFS) Rename(from, to string) experimentalsys.Errno { return o.now().Rename(from, to) }
+func (o *ownedFS) Rmdir(p string) experimentalsys.Errno         { return o.now().Rmdir(p) }
+func (o *ownedFS) Unlink(p string) experimentalsys.Errno        { return o.now().Unlink(p) }
+
+func (o *ownedFS) Utimens(p string, atim, mtim int64) experimentalsys.Errno {
+	return o.now().Utimens(p, atim, mtim)
 }
 
 // check refuses p when any existing component of it is a symlink; the last
