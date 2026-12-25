@@ -97,7 +97,7 @@ func (s *Shell) toldForward(f, before backend.Forward) {
 func (s *Shell) ChangeForward(f backend.Forward, to backend.ForwardChange) {
 	s.b.ChangeForward(s.ctx, cluster.ContextID(f.ContextName), f.ID, to, func(err error) {
 		if err != nil {
-			s.Say("Not done: " + err.Error())
+			s.Say("Not done: " + cluster.Cause(err))
 		}
 	})
 }
@@ -201,7 +201,7 @@ func (s *Shell) DraftForward(of realtime.ObjectRef, remote int) *ForwardDraft {
 	if !d.Free {
 		s.b.ForwardPorts(s.ctx, of, func(ports []backend.ForwardPort, err error) {
 			if d.Ports, d.Known = ports, true; err != nil {
-				d.Trouble = "The ports could not be read: " + err.Error()
+				d.Trouble = "The ports could not be read: " + cluster.Cause(err)
 			}
 			if len(ports) > 0 && !d.typed && d.Remote == "" {
 				d.Remote = strconv.Itoa(ports[0].Port)
@@ -291,7 +291,7 @@ func (d *ForwardDraft) Start(done func()) {
 	s.followForwards(cluster.ContextID(d.Of.Context))
 	s.b.StartForward(s.ctx, spec, func(f portforward.ForwardSpec, err error) {
 		if d.Starting = false; err != nil {
-			d.Failed = err.Error()
+			d.Failed = cluster.Cause(err)
 			s.opt.Changed()
 			return
 		}

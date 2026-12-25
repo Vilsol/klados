@@ -7,6 +7,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/backend"
@@ -125,7 +126,7 @@ func (v *Browser) Ready() bool { return v.ready }
 func (v *Browser) Says() (text string, tone list.Tone) {
 	switch {
 	case v.err != nil:
-		return "The helper pod could not be made: " + v.err.Error(), list.Bad
+		return "The helper pod could not be made: " + cluster.Cause(v.err), list.Bad
 	case v.pod.ID == "":
 		return "Making a helper pod that has the volume mounted…", list.Info
 	case v.seen.Gone:

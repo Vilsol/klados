@@ -20,6 +20,7 @@ import (
 	"github.com/go-gui-org/go-gui/gui"
 	"k8s.io/apimachinery/pkg/labels"
 
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/logview"
 	"github.com/Vilsol/klados/internal/realtime"
@@ -47,6 +48,12 @@ type Options struct {
 	ID string
 	// Container to begin with, "" for the first one.
 	Container string
+	// Previous begins with the log of before the last restart. Lines is how many are
+	// read of each container at first, 0 for klados' own number, and Once: what is
+	// written after that is not read.
+	Previous bool
+	Lines    int
+	Once     bool
 	// Shown is read once, and changed as the user changes it.
 	Shown *Shown
 	// Changed runs after something changed, to draw again.
@@ -90,7 +97,7 @@ func OpenSelected(ctx context.Context, w *gui.Window, b backend.Backend, id, nam
 func options(w *gui.Window, opt Options) model.Options {
 	post := func(fn func()) { w.QueueCommand(func(*gui.Window) { fn() }) }
 	return model.Options{
-		Container: opt.Container, Changed: opt.Changed, Post: post,
+		Container: opt.Container, Previous: opt.Previous, Lines: opt.Lines, Once: opt.Once, Changed: opt.Changed, Post: post,
 		After: func(d time.Duration, fn func()) { time.AfterFunc(d, func() { post(fn) }) },
 	}
 }
@@ -287,6 +294,8 @@ func (v *View) start() string {
 	switch {
 	case reading:
 		return "Reading older lines…"
+	case v.Model.OlderErr() != nil && !log.Follow():
+		return "Older lines could not be read: " + cluster.Cause(v.Model.OlderErr())
 	case !v.HasText() || log.Follow() || !log.AtStart():
 		return ""
 	case there:

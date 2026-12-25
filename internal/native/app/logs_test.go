@@ -41,6 +41,29 @@ func logReader(t testing.TB) (*user, *uitest.Cluster, *podlogs.Container) {
 	return u, prod, app
 }
 
+// Older lines that cannot be read are no log that ends there.
+func TestOlderLinesThatCannotBeRead(t *testing.T) {
+	u, prod, app := logReader(t)
+	_, name := prod.Pod(0)
+	for i := range 1500 {
+		app.Write(fmt.Sprint("line ", i))
+	}
+	u.click("item", name)
+	u.click("tab", "Logs")
+	u.reads("textarea", "Log of pod "+name, "1,000 lines, following")
+	prod.Wrap(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/log") {
+				http.Error(w, "the kubelet is busy", http.StatusInternalServerError)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	})
+	u.click("button", "Read the log from its start")
+	u.sees("text", "Older lines could not be read: …")
+}
+
 // Everything about logs without a mouse: open, go up and down, search, copy,
 // another container, back to the YAML.
 func TestLogsByKeyboard(t *testing.T) {

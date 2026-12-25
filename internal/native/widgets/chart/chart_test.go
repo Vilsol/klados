@@ -209,3 +209,17 @@ func kind(d core.Data, k core.Kind) core.Data {
 	d.Kind = k
 	return d
 }
+
+// The chart of another cluster takes the place of the one before, under the same ID,
+// and is drawn.
+func TestAnotherChartInItsPlace(t *testing.T) {
+	r := open(t, 700, 400, cpu())
+	for i := range 4 {
+		v := New(r.charts[0].ID, r.span)
+		v.Set(memory())
+		r.charts[0] = v
+		r.w.InvalidateLayout()
+		r.w.FrameFn()
+		testza.AssertTrue(t, v.Draws > 0, "the %d. chart is not on screen", i+2)
+	}
+}

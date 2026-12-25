@@ -383,7 +383,7 @@ func (m *Manager) HandleConn(sessionID string, conn Conn) {
 // sendError tells the terminal why its shell ended, or never began. Not a close
 // frame: what a runtime says is longer than one can hold.
 func (m *Manager) sendError(conn Conn, err error) {
-	msg, _ := json.Marshal(map[string]string{"type": "error", "message": err.Error()})
+	msg, _ := json.Marshal(map[string]string{"type": "error", "message": cluster.Cause(err)})
 	_ = conn.SetWriteDeadline(time.Now().Add(m.writeTimeout))
 	_ = conn.WriteMessage(textMessage, msg)
 }

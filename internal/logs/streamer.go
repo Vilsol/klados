@@ -439,7 +439,7 @@ func (c *lockedConn) WriteMessage(messageType int, data []byte) error {
 func (st *Stream) frame(p Piece) (messageType int, data []byte) {
 	switch {
 	case p.Err != nil && !p.Broke:
-		data, _ = json.Marshal(map[string]any{"type": "error", "message": p.Err.Error()})
+		data, _ = json.Marshal(map[string]any{"type": "error", "message": cluster.Cause(p.Err)})
 		return textMessage, data
 	case p.Err != nil:
 		return 0, nil
@@ -490,7 +490,7 @@ func (s *Streamer) HandleConn(streamID string, rawConn Conn) {
 				reply := map[string]any{"type": "history", "lines": lines, "has_more": hasMore}
 				if err != nil {
 					slox.Debug(s.ctx, "log history fetch failed", "id", streamID, "error", err)
-					reply = map[string]any{"type": "history", "lines": []string{}, "has_more": true, "error": err.Error()}
+					reply = map[string]any{"type": "history", "lines": []string{}, "has_more": true, "error": cluster.Cause(err)}
 				}
 				resp, _ := json.Marshal(reply)
 				_ = conn.WriteMessage(textMessage, resp)

@@ -20,7 +20,7 @@ const sheetID, sheetWidth = "sheet:", 520
 
 func (a *App) openSheet(w *gui.Window, s *sheet, focus string) {
 	a.sheet = s
-	popup{name: s.title, focus: focus, pad: 18, width: func(w *gui.Window) float32 { return within(w, look.Room(sheetWidth)) }, view: a.sheetView}.show(w)
+	popup{name: func() string { return s.title }, focus: focus, pad: 18, width: func(w *gui.Window) float32 { return within(w, look.Room(sheetWidth)) }, view: a.sheetView}.show(w)
 }
 
 const popupID = "popup:frame"
@@ -29,9 +29,10 @@ const popupID = "popup:frame"
 // dialog was opened with, whatever becomes of the window and of the theme: this one's
 // is a part of what is drawn anew.
 type popup struct {
-	name, focus string
-	width       func(*gui.Window) float32
-	pad         float32
+	name  func() string
+	focus string
+	width func(*gui.Window) float32
+	pad   float32
 	// plain has the colour of a page, not of a box.
 	plain bool
 	view  func(*gui.Window) gui.View
@@ -45,7 +46,7 @@ func within(w *gui.Window, width float32) float32 {
 
 func (p popup) show(w *gui.Window) {
 	w.Dialog(gui.DialogCfg{
-		DialogType: gui.DialogCustom, A11YCfg: gui.A11YCfg{A11YLabel: p.name}, FocusID: p.focus, EscapeDisabled: true, CustomView: p.framed,
+		DialogType: gui.DialogCustom, A11YName: p.name, FocusID: p.focus, EscapeDisabled: true, CustomView: p.framed,
 		MinWidth: gui.SomeF(0), MaxWidth: gui.SomeF(0), Padding: gui.PaddingNone, Color: gui.ColorTransparent, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(8),
 	})
 	w.InvalidateLayout()

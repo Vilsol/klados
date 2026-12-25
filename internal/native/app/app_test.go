@@ -233,8 +233,13 @@ func TestStates(t *testing.T) {
 	r.see(m.Kubeconfig + ": ")
 	m.WriteKubeconfig(t)
 	r.see("No clusters")
+	r.focused(clusterFirst)
+	r.key(gui.KeyEnter, 0)
+	r.focused(sheetID + "path")
+	r.key(gui.KeyEscape, 0)
 	m.WriteKubeconfig(t, "staging")
 	r.see("staging")
+	r.until("the keyboard", func() bool { return r.w.FocusID() == clusterID })
 }
 
 func TestNarrowWindow(t *testing.T) {

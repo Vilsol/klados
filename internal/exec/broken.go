@@ -1,13 +1,19 @@
 package exec
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync/atomic"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/httpstream"
 	"k8s.io/client-go/tools/remotecommand"
 	"k8s.io/client-go/transport/spdy"
@@ -25,15 +31,18 @@ func spdyExecutor(kconn *cluster.Connection, session *execSession) (remotecomman
 	if err != nil {
 		return nil, err
 	}
-	e := &executor{upgrader: upgrader}
-	e.Executor, err = remotecommand.NewSPDYExecutorForTransports(transport, e, http.MethodPost, buildExecRequest(kconn, session).URL())
+	e := &executor{upgrader: upgrader, transport: transport}
+	e.Executor, err = remotecommand.NewSPDYExecutorForTransports(e, e, http.MethodPost, buildExecRequest(kconn, session).URL())
 	return e, err
 }
 
 // executor is one for a single stream.
 type executor struct {
 	remotecommand.Executor
-	upgrader spdy.Upgrader
+	transport http.RoundTripper
+	upgrader  spdy.Upgrader
+	// failed is why no connection came about: client-go keeps only the text of it.
+	failed error
 	// owes: the server has not said yet how the program ended, and will.
 	owes atomic.Bool
 }
@@ -43,10 +52,25 @@ func (e *executor) StreamWithContext(ctx context.Context, opts remotecommand.Str
 	if err == nil && e.owes.Load() {
 		return ErrBroken
 	}
+	if err != nil && e.failed != nil {
+		return e.failed
+	}
 	return err
 }
 
+func (e *executor) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := e.transport.RoundTrip(req)
+	if err != nil {
+		e.failed = &url.Error{Op: req.Method, URL: req.URL.String(), Err: err}
+	}
+	return resp, err
+}
+
 func (e *executor) NewConnection(resp *http.Response) (httpstream.Connection, error) {
+	if resp.StatusCode != http.StatusSwitchingProtocols {
+		e.failed = refusal(resp)
+		return nil, e.failed
+	}
 	conn, err := e.upgrader.NewConnection(resp)
 	if err != nil {
 		return nil, err
@@ -56,6 +80,18 @@ func (e *executor) NewConnection(resp *http.Response) (httpstream.Connection, er
 		e.owes.Store(true)
 	}
 	return connection{conn, e}, nil
+}
+
+// refusal is what a server says that opens no shell: the API server with a Status,
+// the kubelet in plain words.
+func refusal(resp *http.Response) error {
+	defer func() { _ = resp.Body.Close() }()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	var status metav1.Status
+	if json.Unmarshal(body, &status) == nil && status.Kind == "Status" && status.Message != "" {
+		return &apierrors.StatusError{ErrStatus: status}
+	}
+	return errors.New(cmp.Or(strings.TrimSpace(string(body)), "the server answered "+resp.Status))
 }
 
 type connection struct {

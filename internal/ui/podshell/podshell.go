@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	utilexec "k8s.io/client-go/util/exec"
 
 	"github.com/Vilsol/klados/internal/cluster"
@@ -257,10 +258,14 @@ func (x *Session) why() (string, list.Tone) {
 	case x.Missing():
 		return x.Shell + " did not start: " + x.In.Name + " seems not to have it", list.Bad
 	}
+	over := "The shell has ended: "
+	if !x.wrote.Load() {
+		over = "No shell could be opened: "
+	}
 	// The end of a container kills what runs in it.
 	if !exited || code == 137 {
 		if because := x.containerSays(); because != "" {
-			return "The shell has ended: " + because, list.Bad
+			return over + because, list.Bad
 		}
 	}
 	switch {
@@ -269,9 +274,24 @@ func (x *Session) why() (string, list.Tone) {
 	case exited:
 		return "The shell has ended with exit code " + strconv.Itoa(code), list.Info
 	case !x.wrote.Load():
-		return "No shell could be opened: " + x.err.Error(), list.Bad
+		return over + x.refused(), list.Bad
 	}
-	return "The shell broke off: " + x.err.Error(), list.Bad
+	return "The shell broke off: " + cluster.Cause(x.err), list.Bad
+}
+
+// refused is why no shell began.
+func (x *Session) refused() string {
+	why := cluster.Cause(x.err)
+	down, isDown := cluster.Unavailable(x.err)
+	switch {
+	case isDown && down.Problem.Kind == cluster.ProblemUnreachable: // the banner says why
+		return "the cluster does not answer"
+	case apierrors.IsForbidden(x.err):
+		return "you may not open one in this pod: " + why
+	case strings.Contains(why, "container not found ("): // the kubelet's word for one that does not run
+		return x.In.Name + " is not running"
+	}
+	return why
 }
 
 // containerSays is what became of the container since the shell was opened, ""
@@ -293,7 +313,7 @@ func (x *Session) containerSays() string {
 			}
 		}
 		return text
-	case there && now.State.Terminated != nil:
+	case there && (now.State.Terminated != nil || now.State.Waiting != nil):
 		text, _ := now.Says()
 		return text
 	}

@@ -9,6 +9,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/yaml"
 
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/backend"
@@ -214,7 +215,7 @@ func (c *Change) setRevisions(all []services.RolloutRevision, err error) {
 	c.Revisions = all
 	switch {
 	case err != nil:
-		c.wrong = "The history could not be read: " + err.Error()
+		c.wrong = "The history could not be read: " + cluster.Cause(err)
 	case len(all) < 2:
 		c.wrong = "There is no earlier revision to go back to"
 	default:

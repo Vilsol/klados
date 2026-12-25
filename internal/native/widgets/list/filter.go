@@ -17,6 +17,8 @@ import (
 const (
 	offerHeight = 28
 	offerRows   = 9
+	// leastBox and mostBox are how narrow and how wide the box is.
+	leastBox, mostBox = 120, 680
 	// explainWidth is the least room for why something is wrong.
 	explainWidth = 260
 	// recount is how often the counts of values follow the rows.
@@ -25,7 +27,7 @@ const (
 
 // filterBox is the box with its finished words and, below, what is wrong with
 // them and what could come next.
-func (l *List) filterBox(w *gui.Window) gui.View {
+func (l *List) filterBox(w *gui.Window, width float32) gui.View {
 	b := &l.box
 	if text, columns := l.T.Filter(), l.T.FilterColumns(); text != l.filled || !slices.Equal(columns, b.Columns) {
 		b.Columns = columns
@@ -48,14 +50,13 @@ func (l *List) filterBox(w *gui.Window) gui.View {
 	case l.typing:
 		border = l.c.Accent
 	}
-	width := l.boxWidth()
 	var words []gui.View
 	for i, word := range b.Words {
 		words = append(words, l.word(w, i, word, min(width-70, 260)))
 	}
 	placeholder, faint, bg := "", l.body, l.c.Bg
 	faint.Color = l.c.Muted
-	if len(words) == 0 {
+	if b.Query() == "" {
 		placeholder = look.Cut(w, "Filter: name, ns:…, label:…, column:…   ( / )", fontSize, false, width-24)
 	}
 	offered := ""
@@ -64,10 +65,10 @@ func (l *List) filterBox(w *gui.Window) gui.View {
 	}
 	// The box has the focus ring; that of the input is cut off.
 	words = append(words, gui.Row(gui.ContainerCfg{
-		Sizing: gui.FillFit, MinWidth: 90, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true,
+		Sizing: gui.FillFit, MinWidth: 60, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true,
 		Content: []gui.View{gui.Input(gui.InputCfg{
 			ID: l.id("filter"), Text: b.Text, Placeholder: placeholder, A11YCfg: gui.A11YCfg{A11YLabel: "Filter " + l.opt.Label}, A11YActive: offered,
-			Sizing: gui.FillFit, Padding: gui.NewPadding(2, 2, 2, 2), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), TextStyle: l.body, PlaceholderStyle: faint,
+			Sizing: gui.FillFit, NoMinWidthFloor: true, Padding: gui.NewPadding(2, 2, 2, 2), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), TextStyle: l.body, PlaceholderStyle: faint,
 			Colors:        gui.ColorSet{Base: bg, Hover: bg, Focus: bg, Border: bg, BorderFocus: bg},
 			OnTextChanged: l.onFilter, OnEnter: l.onFilterEnter, OnKeyDown: l.onFilterKey,
 		})},
@@ -101,18 +102,6 @@ func (l *List) filterBox(w *gui.Window) gui.View {
 	return gui.Column(gui.ContainerCfg{
 		Sizing: gui.FixedFit, Width: width, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(4), SizeBorder: gui.NoBorder, Content: column,
 	})
-}
-
-// boxRoom is what the count, the status and the buttons leave to the filter
-// box, and to why something is wrong with the rows.
-func (l *List) boxRoom() float32 { return l.width - look.Room(320) - 40*float32(len(l.tools())) }
-
-func (l *List) boxWidth() float32 {
-	room := l.boxRoom()
-	if l.explains() {
-		room -= explainWidth
-	}
-	return max(min(680, room), 180)
 }
 
 // word is a finished word, in the colour of what it is about.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"net/http"
 	"runtime"
 	"strings"
 	"testing"
@@ -179,6 +180,48 @@ func TestWhyNoShellBegan(t *testing.T) {
 	testza.AssertFalse(t, x.Missing())
 }
 
+// answered has the cluster answer every request for a shell like that.
+func (r *rig) answered(answer http.HandlerFunc) {
+	r.c.Wrap(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if strings.HasSuffix(req.URL.Path, "/exec") {
+				answer(w, req)
+				return
+			}
+			next.ServeHTTP(w, req)
+		})
+	})
+}
+
+func TestARefusalIsForPeople(t *testing.T) {
+	r := prepare(t, true)
+	for want, answer := range map[string]http.HandlerFunc{
+		"the cluster cannot be reached: it closed the connection without an answer": func(http.ResponseWriter, *http.Request) {
+			panic(http.ErrAbortHandler)
+		},
+		`you may not open one in this pod: pods "web" is forbidden: User "dev" cannot create resource "pods/exec"`: func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Forbidden","code":403,"message":"pods \"web\" is forbidden: User \"dev\" cannot create resource \"pods/exec\""}`)
+		},
+		"app is not running": func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, `container not found ("app")`, http.StatusInternalServerError)
+		},
+	} {
+		r.answered(answer)
+		r.ends(r.begin(), "No shell could be opened: "+want)
+	}
+}
+
+func TestAContainerThatDoesNotRun(t *testing.T) {
+	r := prepare(t, true)
+	r.answered(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "no", http.StatusInternalServerError) })
+	x := r.begin()
+	r.c.SetPod(t, 0, func(pod *corev1.Pod) {
+		pod.Status.ContainerStatuses[0].State = corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}}
+	})
+	r.ends(x, "No shell could be opened: app is waiting to start: CrashLoopBackOff")
+}
+
 func TestContainerThatEndsTakesItsShellAlong(t *testing.T) {
 	r := prepare(t, true)
 	x := r.begin()
@@ -222,7 +265,10 @@ func TestOutageAndDisconnect(t *testing.T) {
 	testza.AssertEqual(t, "The cluster does not answer. The shell goes on if it is back in time", says)
 	late := r.begin()
 	r.Until(t, "the end", late.Ended)
-	r.Until(t, "why", func() bool { says, _ := late.Says(); return strings.HasPrefix(says, "No shell could be opened: ") })
+	r.Until(t, "why", func() bool {
+		says, _ := late.Says()
+		return says == "No shell could be opened: the cluster does not answer"
+	})
 	testza.AssertFalse(t, x.Ended())
 	r.c.Net.Restore()
 	r.Until(t, "the cluster", func() bool { return r.contexts[0].Status == cluster.StatusConnected })

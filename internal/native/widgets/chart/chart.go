@@ -55,6 +55,7 @@ type View struct {
 
 	// Draws counts how often the lines were drawn, for tests.
 	Draws   int
+	is      look.Drawing
 	version uint64 // of the lines
 	over    uint64 // and of what is over them
 	look    *look.Colors
@@ -73,7 +74,7 @@ type View struct {
 }
 
 func New(id string, span *core.Span) *View {
-	return &View{ID: id, Span: span, Height: 200, slots: map[string]int{}, off: map[string]bool{}, c: core.New(core.Data{})}
+	return &View{ID: id, Span: span, Height: 200, is: look.NewDrawing(), slots: map[string]int{}, off: map[string]bool{}, c: core.New(core.Data{})}
 }
 
 // Set has the chart show d. What the user chose stays.
@@ -181,8 +182,8 @@ func (v *View) plot() gui.View {
 	}
 	layer := gui.DrawCanvasCfg{Sizing: gui.FillFill, Clip: true}
 	lines, over := layer, layer
-	lines.ID, lines.Version, lines.OnDraw = v.ID+":lines", v.version, v.drawLines
-	over.ID, over.Version, over.OnDraw = v.ID+":over", v.over, v.drawOver
+	lines.ID, lines.Version, lines.OnDraw = v.ID+":lines", v.is.Version(v.version), v.drawLines
+	over.ID, over.Version, over.OnDraw = v.ID+":over", v.is.Version(v.over), v.drawOver
 	over.OnClick, over.OnMouseMove, over.OnMouseLeave = v.onPress, v.onMove, func(ctx gui.EventCtx) {
 		if _, on := v.Span.Cursor(); on && !v.drag {
 			v.Span.Leave()
@@ -299,7 +300,7 @@ func reading(value string, ink gui.Color) gui.View {
 
 func (v *View) key(id string, color gui.Color, dash [2]float32, width float32) gui.View {
 	return gui.DrawCanvas(gui.DrawCanvasCfg{
-		ID: v.ID + id, Sizing: gui.FixedFixed, Width: 22, Height: 14, Version: v.version, OnDraw: func(dc *gui.DrawContext) {
+		ID: v.ID + id, Sizing: gui.FixedFixed, Width: 22, Height: 14, Version: v.is.Version(v.version), OnDraw: func(dc *gui.DrawContext) {
 			y := look.Snap(dc, dc.Height/2) + width/2
 			dc.DashedLine(0, y, dc.Width, y, color, width, dash[0], dash[1])
 		},

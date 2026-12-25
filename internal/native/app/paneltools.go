@@ -33,22 +33,10 @@ func (t *opened) tools() tmpl.Tools {
 	a := t.a
 	return tmpl.Tools{
 		Logs: func(ctx context.Context, w *gui.Window, id string, of realtime.ObjectRef, d *model.BlockLogs) tmpl.Tool {
-			shown := a.logs.shown
-			shown.Timestamps = panelview.Or(d.Timestamps, false)
-			v := podlogs.Open(ctx, w, a.b, of, podlogs.Options{ID: id, Container: panelview.Or(d.Container, ""), Shown: &shown, Changed: w.InvalidateLayout, OnSave: a.saveLogs})
-			if panelview.Or(d.Previous, false) {
-				v.Model.SetPrevious(true)
-			}
-			return logsTool{v, a}
+			return logsTool{podlogs.Open(ctx, w, a.b, of, a.logsOf(w, id, d)), a}
 		},
 		LogsOf: func(ctx context.Context, w *gui.Window, id, context string, d *model.BlockLogs) tmpl.Tool {
-			shown := a.logs.shown
-			shown.Timestamps = panelview.Or(d.Timestamps, false)
-			v := podlogs.OpenSelected(ctx, w, a.b, context, d.Selector.Namespace, d.Selector.Labels, podlogs.Options{ID: id, Shown: &shown, Changed: w.InvalidateLayout, OnSave: a.saveLogs})
-			if panelview.Or(d.Previous, false) {
-				v.Model.SetPrevious(true)
-			}
-			return logsTool{v, a}
+			return logsTool{podlogs.OpenSelected(ctx, w, a.b, context, d.Selector.Namespace, d.Selector.Labels, a.logsOf(w, id, d)), a}
 		},
 		Shell: func(ctx context.Context, _ *gui.Window, id string, of realtime.ObjectRef, d *model.BlockTerminal) tmpl.Tool {
 			s := a.term.shells.Tab(ctx, of)
@@ -94,6 +82,16 @@ func (a *App) savedLate(name string) func(error) {
 		} else {
 			a.sh.Say("The YAML of " + name + " was not saved: " + err.Error())
 		}
+	}
+}
+
+// logsOf is how a logs block wants its log read.
+func (a *App) logsOf(w *gui.Window, id string, d *model.BlockLogs) podlogs.Options {
+	shown := a.logs.shown
+	shown.Timestamps = panelview.Or(d.Timestamps, false)
+	return podlogs.Options{
+		ID: id, Container: panelview.Or(d.Container, ""), Previous: panelview.Or(d.Previous, false), Lines: panelview.Or(d.Tail, 500), Once: !panelview.Or(d.Follow, true),
+		Shown: &shown, Changed: w.InvalidateLayout, OnSave: a.saveLogs,
 	}
 }
 

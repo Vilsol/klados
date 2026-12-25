@@ -94,12 +94,40 @@ func (u *user) replacesIn(v *yamlview.View, old, now string) {
 
 func (u *user) yaml() string { return u.client.yaml.Model.Session.Doc.Text().String() }
 
+// uncut checks that all of the text that begins like that is on screen.
+func (u *user) uncut(begins string) {
+	u.Helper()
+	found := false
+	var walk func(l *gui.Layout, view area)
+	walk = func(l *gui.Layout, view area) {
+		s := l.Shape
+		if s == nil {
+			return
+		}
+		if s.TC != nil && strings.HasPrefix(s.TC.Text, begins) {
+			found = true
+			if s.X+s.Width > view.right+1 {
+				u.Errorf("%q ends at %.0f, and what shows of it at %.0f", s.TC.Text, s.X+s.Width, view.right)
+			}
+		}
+		if s.Clip {
+			view = view.and(areaOf(s))
+		}
+		for i := range l.Children {
+			walk(&l.Children[i], view)
+		}
+	}
+	walk(u.w.TestRender(nil), area{0, 0, 1e6, 1e6})
+	testza.AssertTrue(u, found, begins)
+}
+
 // Exactly the object that was edited is written, once, as the version it was
 // edited from.
 func TestEditAndSave(t *testing.T) {
 	u, prod, sent := editor(t)
 	base := prod.API.Changes()
 	u.sees("text", "Editing the version of…")
+	u.uncut("Editing the version of ")
 	u.press("Ctrl+S")
 	u.sees("text", "Saved at…")
 	testza.AssertEqual(t, []string{"PUT /api/v1/namespaces/" + prod.API.Namespace(pods, edited) + "/pods/" + pod(edited)}, prod.Writes())

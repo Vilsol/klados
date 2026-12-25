@@ -10,6 +10,8 @@ import (
 	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/ui/events"
+	"github.com/Vilsol/klados/internal/ui/shell"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
 
@@ -246,6 +248,23 @@ func TestTextSize_EverythingStaysInItsPlace(t *testing.T) {
 		check("the clusters", size)
 		u.press("Alt+Left", "Alt+Left", "Alt+Left", "Alt+Left")
 		u.reads("grid", "Pods", "Live")
+		u.client.sh.OpenKind(events.GVR)
+		u.sees("slider", "When the events were")
+		check("the events", size)
+		u.client.sh.OpenPlugin(shell.ClusterOverview)
+		u.sees("link", "Deployments")
+		u.oneLine("Deployments", size)
+		u.press("Alt+Left", "Alt+Left")
+		u.reads("grid", "Pods", "Live")
+	}
+}
+
+// oneLine checks that the words of a link are not broken to have room.
+func (u *user) oneLine(link string, size int) {
+	u.Helper()
+	h := u.wait("link", link, "", func(thing) bool { return true })
+	if h.H > 2*look.Size(12) {
+		u.Errorf("the link %q is %.0f high, with text of %d pixels", link, h.H, size)
 	}
 }
 

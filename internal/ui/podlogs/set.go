@@ -478,11 +478,11 @@ func (v *View) noticeOfSet() Notice {
 		says, bad := c.Says()
 		switch {
 		case s.state == broken && apierrors.IsForbidden(s.err):
-			worse(Notice{Tone: Bad, Text: "You may not read the logs of " + s.m.ref.Name + ": " + s.err.Error(), Retry: true})
+			worse(Notice{Tone: Bad, Text: "You may not read the logs of " + s.m.ref.Name + ": " + cluster.Cause(s.err), Retry: true})
 		case s.state == broken && hopeless(s.err):
-			worse(Notice{Tone: Bad, Text: "The log of " + whose + " cannot be read: " + s.err.Error(), Retry: true})
+			worse(Notice{Tone: Bad, Text: "The log of " + whose + " cannot be read: " + cluster.Cause(s.err), Retry: true})
 		case s.state == broken && s.err != nil && !apierrors.IsBadRequest(s.err):
-			worse(Notice{Tone: Warn, Text: "The log of " + whose + " broke off, and is read again soon: " + s.err.Error(), Retry: true})
+			worse(Notice{Tone: Warn, Text: "The log of " + whose + " broke off, and is read again soon: " + cluster.Cause(s.err), Retry: true})
 		case (s.state == idle || s.state == broken) && c.Started() && full:
 			wait++
 		case bad && !v.previous:

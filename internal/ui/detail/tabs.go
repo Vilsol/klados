@@ -50,7 +50,7 @@ func LogsOf(gvr string) string {
 	switch gvr {
 	case "core.v1.pods":
 		return Logs
-	case "apps.v1.deployments", "apps.v1.statefulsets", "apps.v1.daemonsets", "apps.v1.replicasets":
+	case "apps.v1.deployments", "apps.v1.statefulsets", "apps.v1.daemonsets", "apps.v1.replicasets", "batch.v1.jobs", "batch.v1.cronjobs":
 		return AggregateLogs
 	}
 	return ""

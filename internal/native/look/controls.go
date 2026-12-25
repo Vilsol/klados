@@ -131,6 +131,21 @@ type Button struct {
 	Do      func(*gui.Window)
 }
 
+// Width is the room that the button needs.
+func (b Button) Width(w *gui.Window) float32 {
+	width := float32(22) // its border and what is around its content
+	if b.Icon != "" {
+		width += Size(small + 3)
+	}
+	if b.Icon != "" && b.Label != "" {
+		width += 6
+	}
+	if b.Label != "" {
+		width += Width(w, b.Label)
+	}
+	return max(width, b.MinWidth)
+}
+
 // ReadTime is how long a question of klados takes no yes: what brought it up may
 // be the first of two clicks, or a key that is still down.
 const ReadTime = 500 * time.Millisecond

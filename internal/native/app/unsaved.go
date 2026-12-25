@@ -226,7 +226,7 @@ func (q *question) open(w *gui.Window, view func(*gui.Window) gui.View) {
 	if q.wide {
 		most = 560
 	}
-	popup{name: q.title, focus: questionID + "keep", pad: 18, width: func(w *gui.Window) float32 { return within(w, most) }, view: view}.show(w)
+	popup{name: func() string { return q.title }, focus: questionID + "keep", pad: 18, width: func(w *gui.Window) float32 { return within(w, most) }, view: view}.show(w)
 }
 
 // settleQuestion asks the one that waits, and answers one that has no object

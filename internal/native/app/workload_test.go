@@ -90,6 +90,31 @@ func TestLogsOfAWorkload(t *testing.T) {
 	u.until("the end of the reading", func() bool { return prod.Logs.Reading() == 0 })
 }
 
+// A CronJob has the logs of what its jobs run, and a job those of its own pods.
+func TestLogsOfACronJob(t *testing.T) {
+	m := uitest.New(t, map[string]synthetic.Config{"prod": {Count: map[string]int{synthetic.GVRPods: 2}, BareKinds: 1, Namespaces: 1}})
+	prod := m.Clusters["prod"]
+	namespace, name := prod.Pod(0)
+	prod.Logs.Container(namespace, name, "app").Write("done")
+	prod.Logs.Container(namespace, name, "sidecar")
+	prod.SetPod(t, 0, func(*corev1.Pod) {})
+	u := start(t, m)
+	owner := func(gvr, kind string) []any {
+		id := u.client.nth(gvr, 0)
+		return []any{map[string]any{"apiVersion": "batch/v1", "kind": kind, "name": id.Name, "uid": prod.API.UID(gvr, 0)}}
+	}
+	u.client.patch(jobs, map[string]any{"metadata": map[string]any{"ownerReferences": owner(cronJobs, "CronJob")}, "spec": map[string]any{"selector": map[string]any{"matchLabels": map[string]any{"job-name": "it"}}}})
+	u.client.patch(synthetic.GVRPods, map[string]any{"metadata": map[string]any{"labels": map[string]any{"job-name": "it"}, "ownerReferences": owner(jobs, "Job")}})
+	u.click("item", "prod")
+	for gvr, what := range map[string]string{cronJobs: "cronjob ", jobs: "job "} {
+		id := u.client.nth(gvr, 0)
+		u.client.sh.OpenObject(id)
+		u.sees("tab", "Logs")
+		u.click("tab", "Logs")
+		u.reads("textarea", "Logs of "+what+id.Name, "1 line, following. A 0000000 app     | done")
+	}
+}
+
 // The menu of a workload in its list opens its logs in the bottom panel.
 func TestLogsFromTheMenuOfAWorkload(t *testing.T) {
 	u, _, of := workload(t, 2)

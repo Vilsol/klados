@@ -151,7 +151,7 @@ func (f *draft) size(w *gui.Window) (width, height float32) {
 }
 
 func (f *draft) show(w *gui.Window, focus string) {
-	popup{name: f.title(), focus: focus, width: func(w *gui.Window) float32 { width, _ := f.size(w); return width }, view: f.view}.show(w)
+	popup{name: f.title, focus: focus, width: func(w *gui.Window) float32 { width, _ := f.size(w); return width }, view: f.view}.show(w)
 }
 
 // close ends it, with all that was written. What is on its way is the last that

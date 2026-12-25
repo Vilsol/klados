@@ -83,6 +83,47 @@ func TestAUserAtToolsOfATemplate(t *testing.T) {
 	u.until("the shell in the template", func() bool { return u.count(bash) == 1 })
 }
 
+// The template says how much of a log there is, and whether it goes on.
+func TestALogAsItsTemplateWantsIt(t *testing.T) {
+	u, prod, name, app := toolsAt(t, false, `schema: ui/1.0
+slot: detailTab
+id: mark
+label: Mark
+gvr: core.v1.pods
+blocks:
+  - logs: {pod: self, container: "'app'", tail: 2, follow: false}
+  - logs: {pod: self, container: "'sidecar'", tail: 1}
+`)
+	namespace, _ := prod.Pod(1)
+	sidecar := prod.Logs.Container(namespace, name, "sidecar")
+	for _, c := range []*podlogs.Container{app, sidecar} {
+		c.Write("one", "two", "three")
+	}
+	// What the pod is opened with is there from the start.
+	u.click("item", pod(2))
+	u.sees("group", "Mark of Pod "+pod(2))
+	u.click("item", name)
+	u.sees("group", "Mark of Pod "+name)
+	logs := func() (out []string) {
+		for _, h := range u.look() {
+			if h.role == "textarea" && h.Label == "Log of pod "+name {
+				out = append(out, h.Value+h.Description)
+			}
+		}
+		return out
+	}
+	u.until("both logs", func() bool {
+		l := logs()
+		return len(l) == 2 && strings.Contains(l[0], "three") && strings.Contains(l[1], "three")
+	})
+	testza.AssertContains(t, logs()[0], "2 lines")
+	testza.AssertContains(t, logs()[1], "1 line")
+	app.Write("four")
+	sidecar.Write("four")
+	u.until("what is written after that", func() bool { return strings.Contains(logs()[1], "four") })
+	testza.AssertContains(t, logs()[0], "2 lines")
+}
+
 // at is the name of what has the keyboard.
 func (u *user) at() string {
 	for _, h := range u.look() {
