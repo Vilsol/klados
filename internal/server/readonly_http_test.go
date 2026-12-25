@@ -74,8 +74,8 @@ func TestReadOnly_RefusedOverEveryProtocol(t *testing.T) {
 				podThere(t)
 
 				c = newRPCClients(connect.NewClient(tc.tr()))
-				_, err = c.resource.CreateResource(ctx, &kladosv1.MutateResourceRequest{Context: p.second, Gvr: "core.v1.configmaps", Namespace: "default", ObjectJson: []byte(`{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"x","namespace":"default"}}`)})
-				testza.AssertTrue(t, isPermissionDenied(err), "create refused: %v", err)
+				_, err = c.resource.UpdateResource(ctx, &kladosv1.MutateResourceRequest{Context: p.second, Gvr: "core.v1.configmaps", Namespace: "default", ObjectJson: []byte(`{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"x","namespace":"default"}}`)})
+				testza.AssertTrue(t, isPermissionDenied(err), "update refused: %v", err)
 			})
 		}
 	}
@@ -92,7 +92,7 @@ func TestReadOnly_RefusedOverEveryProtocol(t *testing.T) {
 		refusedOverEvery(t)
 	})
 	_, err = p.c.resource.GetResource(ctx, &kladosv1.GetResourceRequest{Context: p.second, Gvr: "core.v1.configmaps", Namespace: "default", Name: "x"})
-	testza.AssertNotNil(t, err, "no ConfigMap was created")
+	testza.AssertNotNil(t, err, "no ConfigMap was made")
 
 	post := func(body string) int {
 		req, err := http.NewRequest(http.MethodPost, baseURL+"/klados.v1.ResourceService/DeleteResource", strings.NewReader(body))

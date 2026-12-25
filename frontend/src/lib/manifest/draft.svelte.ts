@@ -6,6 +6,8 @@ export interface DraftRequest {
   /** Where the objects go that say no namespace. */
   namespace: string;
   text: string;
+  /** Create the objects, and do not apply them. */
+  create: boolean;
 }
 
 /** What there is to say of the objects together: internal/server/manifest.go, draftPage. */
@@ -63,6 +65,14 @@ export interface DraftShown {
   fields?: DraftField[];
 }
 
+/** The one object that was created, to be opened. */
+export interface DraftMade {
+  gvr: string;
+  namespace: string;
+  name: string;
+  says: string;
+}
+
 interface Frame {
   seq: number;
   page?: DraftPage;
@@ -70,6 +80,7 @@ interface Frame {
   items?: DraftItem[];
   shown?: DraftShown;
   all?: DraftAnswer[] | null;
+  made?: DraftMade;
 }
 
 const TOO_LARGE = 1009;
@@ -85,6 +96,7 @@ export class ManifestDraft {
   items = $state.raw<DraftItem[]>([]);
   all = $state.raw<DraftAnswer[]>([]);
   shown = $state.raw<DraftShown | undefined>();
+  made = $state.raw<DraftMade | undefined>();
   /** The id of the item to show. */
   at = $state(0);
   /** The connection broke, and it is not known what became of the objects. */
@@ -163,6 +175,7 @@ export class ManifestDraft {
     this.#seq = frame.seq;
     this.page = frame.page ?? this.page;
     this.shown = frame.shown ?? this.shown;
+    this.made = frame.made ?? this.made;
     this.all = frame.all === undefined ? this.all : (frame.all ?? []);
     if (frame.items || frame.order) {
       this.#order = frame.order ?? this.#order;

@@ -6,7 +6,6 @@ let open = $state(false);
 // context can change while it is open.
 let context = $state("");
 let gvr = $state<string | undefined>(undefined);
-let onsuccess = $state<(() => void) | undefined>(undefined);
 
 export const createResourceStore = {
   get open() {
@@ -21,13 +20,12 @@ export const createResourceStore = {
   get gvr() {
     return gvr;
   },
-  get onsuccess() {
-    return onsuccess;
-  },
-  openDialog(opts: {context: string; gvr?: string; onsuccess?: () => void}) {
+  openDialog(opts: {context: string; gvr?: string}) {
+    if (open) {
+      return; // it stays with its cluster, and with what was written for it
+    }
     context = opts.context;
     gvr = opts.gvr;
-    onsuccess = opts.onsuccess;
     open = true;
   },
   close() {

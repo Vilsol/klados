@@ -1467,8 +1467,9 @@ Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
   Only what was named is forced (`services.OthersError`, whose ticket stands for the
   fields, their managers and values): what others changed or took since is asked
   about again once the rest was sent.
-- **The web app** has the same Drafts and words since December 2026, over a
-  WebSocket (`internal/server/manifest.go`). It writes the text in its own editor.
+- **The web app** has the same Drafts and words since December 2026, for both of its
+  dialogs, over a WebSocket (`internal/server/manifest.go`). It writes the text in its
+  own editor.
 - **Read-only clusters** have all but the last step, which says why. The gate of the
   connection lets dry runs pass for that, if the call says that it is one
   (`cluster.DryRuns`) and the request has `dryRun=All`; the previews of plugins
@@ -1488,9 +1489,9 @@ Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
   `SchemaService.GetSchema`, read once per kind; the YAML tab has them too. The
   links of what a hover says are below it, three at most, and open in the browser;
   the pointer can go there.
-- **Otherwise than in the web app, on purpose:** the trial and its diff, the checks,
-  who manages what, any number of objects in a new text too, and after a create the
-  object opens.
+- **Otherwise than in the web app:** the checks as one types (the web's editor knows the
+  schema only), and a new object begins in `default` where not one namespace is chosen
+  (there in the first one that is, or in the context's own).
 - **Missing:** a kind whose CustomResourceDefinition is in the same
   text has to be applied after it; the discovery does not keep the verbs, so kinds
   that cannot be created are offered too.

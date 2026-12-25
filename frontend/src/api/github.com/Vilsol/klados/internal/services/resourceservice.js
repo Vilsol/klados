@@ -5,19 +5,6 @@
 import { resource, fromJsonBytes, toJsonBytes } from "$lib/transport/clients";
 import { CACHED_SAVE_REFUSED, fromCache } from "$lib/realtime/cache-marks";
 
-export function CreateResource(contextName, gvr, $namespace, obj) {
-    return resource
-        .createResource({ context: contextName, gvr, namespace: $namespace, objectJson: toJsonBytes(obj) })
-        .then((r) => fromJsonBytes(r.resultJson));
-}
-
-// Whether the cluster would create it, which creates nothing.
-export function TryCreateResource(contextName, gvr, $namespace, obj) {
-    return resource
-        .tryCreateResource({ context: contextName, gvr, namespace: $namespace, objectJson: toJsonBytes(obj) })
-        .then(() => undefined);
-}
-
 // A full replace (PUT). base is the object the edit started from; neither it
 // nor obj may come from the realtime cache (lib/realtime/cache-marks.ts).
 export function UpdateResource(contextName, gvr, $namespace, obj, base) {
@@ -86,8 +73,9 @@ export function GetRolloutHistory(contextName, gvr, $namespace, name) {
         .then((r) => fromJsonBytes(r.resultJson));
 }
 
-export function GetTemplates(contextName, gvr) {
-    return resource.getTemplates({ context: contextName, gvr }).then((r) => fromJsonBytes(r.resultJson));
+// Texts to begin a new object with, in the namespace if its kind has them.
+export function GetTemplates(contextName, gvr, $namespace) {
+    return resource.getTemplates({ context: contextName, gvr, namespace: $namespace }).then((r) => fromJsonBytes(r.resultJson));
 }
 
 export function ListAPIResources(contextName) {

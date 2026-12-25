@@ -326,5 +326,4 @@ func TestComplete_AFile(t *testing.T) {
 	w.sent()
 	testza.AssertFalse(t, w.Complete())
 	testza.AssertFalse(t, w.Unsent(), "the file has it")
-	testza.AssertNil(t, w.made)
 }

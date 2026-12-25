@@ -9,6 +9,8 @@ import (
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/internal/services"
+	"github.com/Vilsol/klados/internal/ui/backend"
+	"github.com/Vilsol/klados/internal/ui/manifest"
 )
 
 // ResourceHandler adapts services.ResourceService to the Connect interface.
@@ -83,29 +85,6 @@ func (h *ResourceHandler) DeleteResource(ctx context.Context, req *kladosv1.Reso
 func (h *ResourceHandler) ForceDeleteResource(ctx context.Context, req *kladosv1.ResourceRefRequest) (*kladosv1.EmptyResponse, error) {
 	m := req
 	return apiEmpty(h.svc.For(ctx).ForceDeleteResource(m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetName()))
-}
-
-func (h *ResourceHandler) CreateResource(ctx context.Context, req *kladosv1.MutateResourceRequest) (*kladosv1.JsonResponse, error) {
-	m := req
-	var obj map[string]any
-	if err := json.Unmarshal(m.GetObjectJson(), &obj); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
-	}
-	result, err := h.svc.For(ctx).CreateResource(m.GetContext(), m.GetGvr(), m.GetNamespace(), obj)
-	if err != nil {
-		return nil, apiError(err)
-	}
-	return jsonResponse(result)
-}
-
-func (h *ResourceHandler) TryCreateResource(ctx context.Context, req *kladosv1.MutateResourceRequest) (*kladosv1.EmptyResponse, error) {
-	m := req
-	var obj map[string]any
-	if err := json.Unmarshal(m.GetObjectJson(), &obj); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
-	}
-	_, err := h.svc.For(ctx).TryCreate(m.GetContext(), m.GetGvr(), m.GetNamespace(), obj)
-	return apiEmpty(err)
 }
 
 func (h *ResourceHandler) UpdateResource(ctx context.Context, req *kladosv1.MutateResourceRequest) (*kladosv1.JsonResponse, error) {
@@ -220,10 +199,20 @@ func (h *ResourceHandler) ResumeCronJob(ctx context.Context, req *kladosv1.Names
 }
 
 func (h *ResourceHandler) GetTemplates(ctx context.Context, req *kladosv1.GetTemplatesRequest) (*kladosv1.JsonResponse, error) {
-	m := req
-	result, err := h.svc.For(ctx).GetTemplates(m.GetContext(), m.GetGvr())
+	m, svc := req, h.svc.For(ctx)
+	result, err := svc.GetTemplates(m.GetContext(), m.GetGvr())
 	if err != nil {
 		return nil, apiError(err)
+	}
+	kind := backend.Kind{GVR: m.GetGvr(), Namespaced: true} // as far as is known without the cluster
+	found, _ := svc.ListAPIResources(m.GetContext())
+	for _, k := range backend.KindsOf(found) {
+		if k.GVR == kind.GVR {
+			kind = k
+		}
+	}
+	for i := range result {
+		result[i].Content = manifest.Filled(result[i].Content, kind, m.GetNamespace())
 	}
 	return jsonResponse(result)
 }
