@@ -1121,9 +1121,11 @@ func TestLink_RetryKeepsThePluginFromProbesThatNeedNone(t *testing.T) {
 			log := &eventLog{}
 			m := NewManager(log.emit, nil, noopLogger())
 			m.QuickMonitorForTest()
-			// The pause between two questions outlasts the plugin.
+			// The pause between two questions outlasts the plugin: it is what a question's own
+			// second leaves of it.
 			m.timing.retryMin, m.timing.retryMax = 3*time.Second, 3*time.Second
-			m.timing.silence, m.timing.attempt, m.timing.patient = time.Second, time.Second, time.Second
+			m.timing.first, m.timing.silence = time.Second, time.Second
+			m.timing.attempt, m.timing.patient = time.Second, time.Second
 			t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, p.user(), map[string]string{"prod": outage.URL()}))
 			testza.AssertNoError(t, m.LoadKubeconfigs(nil))
 			f := linkFixture{m: m, log: log, outage: outage, id: string(onlyID(t, m, "prod"))}
