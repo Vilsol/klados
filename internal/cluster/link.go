@@ -668,6 +668,9 @@ func (t *linkTransport) send(req *http.Request, p *pool, probe bool) (*http.Resp
 	if !probe {
 		l.heard()
 		l.judge(resp.StatusCode)
+		if strings.Contains(req.URL.Path, "/secrets") {
+			resp.Header.Del("Warning") // client-go logs it, and a policy may quote a value in it
+		}
 	}
 	if resp.StatusCode == http.StatusSwitchingProtocols {
 		// The upgraded connection belongs to its owner from here on.
