@@ -192,12 +192,17 @@ type ForwardDraft struct {
 	// Failed is why it was not made.
 	Failed string
 
-	typed bool // the port of the object, by the user
-	s     *Shell
+	s *Shell
 }
 
-// SetRemote takes what the user typed for the port of the object.
-func (d *ForwardDraft) SetRemote(text string) { d.Remote, d.typed = strings.TrimSpace(text), true }
+// Port is the one of the object: Remote, or else the first that the object names. It is
+// not written into Remote, as somebody may be typing there when the ports are known.
+func (d *ForwardDraft) Port() string {
+	if d.Remote == "" && len(d.Ports) > 0 {
+		return strconv.Itoa(d.Ports[0].Port)
+	}
+	return d.Remote
+}
 
 // DraftForward begins one for an object, or, without a name, for one that is to be
 // typed. remote is its port, 0 for one to choose.
@@ -210,9 +215,6 @@ func (s *Shell) DraftForward(of realtime.ObjectRef, remote int) *ForwardDraft {
 		s.b.ForwardPorts(s.ctx, of, func(ports []backend.ForwardPort, err error) {
 			if d.Ports, d.Known = ports, true; err != nil {
 				d.Trouble = "The ports could not be read: " + cluster.Cause(err)
-			}
-			if len(ports) > 0 && !d.typed && d.Remote == "" {
-				d.Remote = strconv.Itoa(ports[0].Port)
 			}
 			s.opt.Changed()
 		})
@@ -260,7 +262,7 @@ func (d *ForwardDraft) Wrong() (remote, local, address string) {
 // Ready says whether it can be started.
 func (d *ForwardDraft) Ready() bool {
 	remote, local, address := d.Wrong()
-	return remote+local+address == "" && d.Remote != "" && d.Of.Name != "" && d.Of.Namespace != "" && !d.Starting
+	return remote+local+address == "" && d.Port() != "" && d.Of.Name != "" && d.Of.Namespace != "" && !d.Starting
 }
 
 // Reach says whom an address lets in besides this computer, "" for nobody.
@@ -285,7 +287,7 @@ func (d *ForwardDraft) Start(done func()) {
 		d.Asks = true
 		return
 	}
-	remote, _ := port(d.Remote, false)
+	remote, _ := port(d.Port(), false)
 	local, _ := port(d.Local, true)
 	spec := portforward.ForwardSpec{
 		ContextName: d.Of.Context, Namespace: d.Of.Namespace, TargetKind: portforward.TargetKindSelector, TargetName: strings.TrimSpace(d.Of.Name), TargetGVR: d.Of.GVR,
