@@ -1,0 +1,24 @@
+- effect:
+    patch:
+      body:
+        operation:
+          initiatedBy:
+            username: klados
+          sync:
+            syncOptions:
+            - CreateNamespace=true
+            - ServerSideApply=true
+            syncStrategy:
+              hook: {}
+      type: merge
+  key: action:sync
+  kind: patch
+  label: Sync
+  mutates: true
+  onSuccess:
+    toast: Asked Argo CD to sync guestbook
+  target:
+    gvr: argoproj.io.v1alpha1.applications
+    kind: Application
+    name: guestbook
+    namespace: argocd

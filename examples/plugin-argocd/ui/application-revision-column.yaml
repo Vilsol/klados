@@ -1,0 +1,10 @@
+schema: ui/1.0
+slot: listColumn
+id: revision
+label: Revision
+gvr: argoproj.io.v1alpha1.applications
+order: 60
+hidden: true
+value:
+  text: "status.?sync.revision.orValue(status.?sync.revisions.orValue([]).join(', '))"
+  mono: true

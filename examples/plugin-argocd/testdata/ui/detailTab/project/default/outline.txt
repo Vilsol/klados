@@ -1,0 +1,15 @@
+detailTab "Argo CD"
+  field "Applications": 3
+  field "Out of sync": 0
+  field "Degraded": 0
+  tab "Applications": 3, open
+    table: Name | Sync | Health | Destination | Namespace
+      rows: of argoproj.io.v1alpha1.applications
+      row: guestbook | Synced (ok) | Healthy (ok) | in-cluster | guestbook
+      row: hollow | Unknown (warn) | Unknown | — | hollow
+      row: new | Unknown (warn) | Unknown | — | —
+      button "Open": open
+    when empty: No application is in this project
+  tab "What it allows"
+  tab "Sync windows": 0
+  tab "Roles": 0

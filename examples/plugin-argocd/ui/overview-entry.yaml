@@ -1,0 +1,17 @@
+schema: ui/1.0
+slot: sidebarEntry
+id: overview
+order: 10
+views:
+  apps:
+    gvr: argoproj.io.v1alpha1.applications
+    namespaces: "[]"
+    facets: {trouble: "status.?health.status.orValue('') == 'Degraded' || status.?operationState.phase.orValue('') in ['Failed', 'Error']"}
+let:
+  trouble: "views.apps.facets.trouble[?'true'].orValue(0)"
+entry:
+  category: Argo CD
+  label: Overview
+  icon: git-branch
+  to: {page: overview}
+  badge: {number: let.trouble, when: let.trouble > 0, tone: error}

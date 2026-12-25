@@ -1,0 +1,42 @@
+detailTab "Argo CD"
+  field "Sync": Synced (ok)
+  field "Health": Healthy (ok)
+  field "Project": default
+  field "Cluster": in-cluster
+  field "Namespace": guestbook
+  field "Syncs by itself": Yes, prunes, undoes changes made here
+  field "Compared": 2026-12-20T11:58:12Z
+  button "Sync with options": dialog
+  button "Refresh past the cache": patch
+  section "Last sync": collapsed
+    field "State": Succeeded (ok)
+    field "Started": 2026-12-20T11:40:00Z
+    field "Took": 12s
+    field "By": Argo CD itself
+    text: successfully synced (all tasks run)
+    table "What it did (4)": Kind | Name | Result | Phase | Message
+      row: Job | migrate-7f3 | Succeeded (ok) | PreSync | job.batch/migrate-7f3 created
+      row: ConfigMap | guestbook-config | Synced (ok) | Sync | configmap/guestbook-config configured
+      row: Deployment | guestbook-ui | Synced (ok) | Sync | deployment.apps/guestbook-ui configured
+      row: ConfigMap | guestbook-config-old | Pruned (ok) | Sync | pruned
+  tab "Resources": 8, open
+    form "filter"
+      input "Only what is out of sync or not healthy": toggle
+    node "ConfigMap (1)"
+      node "guestbook-config": Synced (ok)
+    node "Deployment (1)"
+      node "guestbook-ui": Synced (ok), Healthy (ok)
+    node "Ingress (1)"
+      node "guestbook": Synced (ok), Healthy (ok)
+    node "Namespace (1)"
+      node "guestbook": Synced (ok)
+    node "Service (2)"
+      node "guestbook-ui": Synced (ok), Healthy (ok)
+      node "redis": Synced (ok), Healthy (ok)
+    node "ServiceMonitor (1)"
+      node "monitoring/guestbook": Synced (ok)
+    node "StatefulSet (1)"
+      node "redis": Synced (ok), Healthy (ok)
+  tab "History": 3
+  tab "Sources": 1
+  tab "Events"

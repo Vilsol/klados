@@ -1,0 +1,9 @@
+- effect:
+    navigate:
+      page: overview
+      params:
+        only: trouble
+      to: page
+  key: 0:show-them
+  kind: navigate
+  label: Show them

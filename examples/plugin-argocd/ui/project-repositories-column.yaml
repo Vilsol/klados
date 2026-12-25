@@ -1,0 +1,7 @@
+schema: ui/1.0
+slot: listColumn
+id: repositories
+label: Repositories
+gvr: argoproj.io.v1alpha1.appprojects
+width: s
+value: {number: "size(spec.?sourceRepos.orValue([]))", tooltip: "spec.?sourceRepos.orValue([]).join(', ')"}

@@ -1,0 +1,30 @@
+# The same as the buttons of the page, for a row of the list.
+schema: ui/1.0
+slot: contextMenu
+id: argocd
+gvr: argoproj.io.v1alpha1.applications
+label: Argo CD
+actions:
+  - label: Sync
+    icon: refresh-cw
+    patch:
+      body: >-
+        {'operation': {'initiatedBy': {'username': 'klados'},
+         'sync': {'syncStrategy': {'hook': {}}, 'syncOptions': spec.?syncPolicy.syncOptions.orValue([])}}}
+    disabledWhen: "has(self.operation) || status.?operationState.phase.orValue('') in ['Running', 'Terminating']"
+    disabledReason: An operation is running
+    confirm: {title: "Sync ${metadata.name}?", confirmLabel: Sync}
+    onSuccess: {toast: "Asked Argo CD to sync ${metadata.name}"}
+  - label: Refresh
+    icon: rotate-ccw
+    patch: {body: "{'metadata': {'annotations': {'argocd.argoproj.io/refresh': 'normal'}}}"}
+    disabledWhen: "'argocd.argoproj.io/refresh' in metadata.?annotations.orValue({})"
+    disabledReason: Argo CD was asked to refresh it already
+    onSuccess: {toast: "Asked Argo CD to compare ${metadata.name} with its source again"}
+  - label: Terminate
+    icon: circle-stop
+    intent: danger
+    when: "has(self.operation) && status.?operationState.phase.orValue('') == 'Running'"
+    patch: {body: "{'status': {'operationState': {'phase': 'Terminating'}}}", subresource: status}
+    confirm: {title: "Terminate the sync of ${metadata.name}?", body: What it has applied so far stays as it is., confirmLabel: Terminate}
+    onSuccess: {toast: "Asked Argo CD to stop the sync of ${metadata.name}"}

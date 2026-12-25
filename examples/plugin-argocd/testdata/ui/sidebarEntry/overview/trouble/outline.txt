@@ -1,0 +1,2 @@
+sidebarEntry
+  entry "Overview": in Argo CD, 3 (error), opens overview

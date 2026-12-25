@@ -1,0 +1,11 @@
+detailTab "Argo CD"
+  text: All that the shop team runs
+  field "Applications": 3
+  field "Out of sync": 2, warn
+  field "Degraded": 1, error
+  tab "Applications": 3
+  tab "What it allows"
+  tab "Sync windows": 2
+  tab "Roles": 1, open
+    table: Name | Description | Groups
+      row: deployer | Used by the pipeline | [shop-developers]

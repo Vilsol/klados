@@ -1,0 +1,98 @@
+schema: ui/1.1
+slot: detailTab
+id: project
+label: Argo CD
+icon: git-branch
+gvr: argoproj.io.v1alpha1.appprojects
+order: 150
+views:
+  apps:
+    gvr: argoproj.io.v1alpha1.applications
+    namespaces: "[]"
+    filter: "(spec.?project.orValue('') == '' ? 'default' : spec.project) == args.project"
+    args: {project: metadata.name}
+    facets:
+      health: "status.?health.status.orValue('') == '' ? 'Unknown' : status.health.status"
+      sync: "status.?sync.status.orValue('') == '' ? 'Unknown' : status.sync.status"
+blocks:
+  - when: "spec.?description.orValue('') != ''"
+    text: "${spec.description}"
+  - stats:
+      items:
+        - {label: Applications, value: {number: views.apps.count}}
+        - label: Out of sync
+          value: {number: "views.apps.facets.sync[?'OutOfSync'].orValue(0)"}
+          tone: "views.apps.facets.sync[?'OutOfSync'].orValue(0) > 0 ? 'warn' : 'neutral'"
+        - label: Degraded
+          value: {number: "views.apps.facets.health[?'Degraded'].orValue(0)"}
+          tone: "views.apps.facets.health[?'Degraded'].orValue(0) > 0 ? 'error' : 'neutral'"
+  - tabs:
+      - id: applications
+        label: Applications
+        badge: {number: views.apps.count}
+        blocks:
+          - table:
+              view: apps
+              empty: No application is in this project
+              columns:
+                - {label: Name, value: {text: metadata.name}}
+                - {label: Sync, value: {badge: "status.?sync.status.orValue('') == '' ? 'Unknown' : status.sync.status"}}
+                - label: Health
+                  value:
+                    badge: "status.?health.status.orValue('') == '' ? 'Unknown' : status.health.status"
+                    tone: "{'Healthy': 'ok', 'Progressing': 'info', 'Degraded': 'error', 'Missing': 'warn'}[?status.?health.status.orValue('')].orValue('neutral')"
+                - {label: Destination, value: {text: "spec.?destination.server.orValue('') == 'https://kubernetes.default.svc' ? 'in-cluster' : spec.?destination.name.orValue(spec.?destination.server.orValue(''))"}}
+                - {label: Namespace, value: {text: "spec.?destination.namespace.orValue('')"}}
+      - id: allowed
+        label: What it allows
+        blocks:
+          - table:
+              title: Destinations
+              rows: "spec.?destinations.orValue([])"
+              empty: No application may deploy anywhere
+              columns:
+                - {label: Cluster, value: {text: "row.?name.orValue(row.?server.orValue('*'))", maxLines: 0}}
+                - {label: Namespace, value: {text: "row.?namespace.orValue('*')", mono: true}}
+          - fields:
+              layout: stack
+              items:
+                - {label: Repositories, value: {chips: "spec.?sourceRepos.orValue([])", empty: none}}
+                - label: Kinds of the cluster
+                  value: {chips: "spec.?clusterResourceWhitelist.orValue([]).map(k, k.kind + (k.group == '' ? '' : '.' + k.group))", empty: none}
+                - label: Kinds in namespaces
+                  when: "size(spec.?namespaceResourceWhitelist.orValue([])) > 0"
+                  value: {chips: "spec.namespaceResourceWhitelist.map(k, k.kind + (k.group == '' ? '' : '.' + k.group))"}
+                - label: Not in namespaces
+                  when: "size(spec.?namespaceResourceBlacklist.orValue([])) > 0"
+                  value: {chips: "spec.namespaceResourceBlacklist.map(k, k.kind + (k.group == '' ? '' : '.' + k.group))"}
+                - label: Applications may be in
+                  when: "size(spec.?sourceNamespaces.orValue([])) > 0"
+                  value: {chips: spec.sourceNamespaces}
+      - id: windows
+        label: Sync windows
+        badge: {number: "size(spec.?syncWindows.orValue([]))"}
+        blocks:
+          - table:
+              rows: "spec.?syncWindows.orValue([])"
+              empty: Applications may sync at any time
+              columns:
+                - {label: Kind, value: {badge: "row.?kind.orValue('')", tone: "row.?kind.orValue('') == 'deny' ? 'error' : 'ok'"}}
+                - {label: Schedule, value: {text: "row.?schedule.orValue('')", mono: true}}
+                - {label: Lasts, value: {duration: "row.?duration.orValue('')"}}
+                - {label: Time zone, value: {text: "row.?timeZone.orValue('UTC')"}}
+                - {label: For, value: {text: "(row.?applications.orValue([]) + row.?namespaces.orValue([]) + row.?clusters.orValue([])).join(', ')", maxLines: 0}}
+                - {label: By hand, value: {bool: "row.?manualSync.orValue(false)", labels: [allowed, not allowed]}}
+      - id: roles
+        label: Roles
+        badge: {number: "size(spec.?roles.orValue([]))"}
+        blocks:
+          - table:
+              rows: "spec.?roles.orValue([])"
+              empty: No roles
+              columns:
+                - {label: Name, value: {text: "row.?name.orValue('')"}}
+                - {label: Description, value: {text: "row.?description.orValue('')", maxLines: 0}}
+                - {label: Groups, value: {chips: "row.?groups.orValue([])"}}
+              expand:
+                blocks:
+                  - {code: "row.?policies.orValue([]).join('\\n')", title: Policies, language: text}

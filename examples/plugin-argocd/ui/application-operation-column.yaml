@@ -1,0 +1,12 @@
+schema: ui/1.0
+slot: listColumn
+id: operation
+label: Last sync
+gvr: argoproj.io.v1alpha1.applications
+order: 30
+width: s
+value:
+  badge: "status.?operationState.phase.orValue('')"
+  tone: "status.?operationState.phase.orValue('') == 'Running' ? 'info' : toneOf(status.?operationState.phase.orValue(''))"
+  tooltip: "status.?operationState.message.orValue('')"
+  empty: never

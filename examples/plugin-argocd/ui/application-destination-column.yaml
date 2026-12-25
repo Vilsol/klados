@@ -1,0 +1,11 @@
+schema: ui/1.0
+slot: listColumn
+id: destination
+label: Destination
+gvr: argoproj.io.v1alpha1.applications
+order: 50
+hidden: true
+value:
+  # As Argo CD calls its own cluster.
+  text: "spec.?destination.server.orValue('') == 'https://kubernetes.default.svc' ? 'in-cluster' : spec.?destination.name.orValue(spec.?destination.server.orValue(''))"
+  tooltip: "'Namespace ' + spec.?destination.namespace.orValue('of each object')"

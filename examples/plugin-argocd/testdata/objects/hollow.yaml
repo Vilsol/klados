@@ -1,0 +1,20 @@
+# Every list has an entry with as little in it as the CRD allows.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: hollow, namespace: argocd, uid: 5b0b1c1e-1111-4c2b-9d5e-000000000006, creationTimestamp: "2026-12-20T11:00:00Z"}
+spec:
+  project: default
+  source: {repoURL: ""}
+  destination: {namespace: hollow}
+  syncPolicy: {}
+status:
+  sync: {status: ""}
+  health: {}
+  conditions: [{type: UnknownError, message: ""}]
+  resources: [{}, {kind: ConfigMap, name: only-a-name}]
+  operationState:
+    operation: {}
+    phase: Error
+    startedAt: "2026-12-20T11:30:00Z"
+    syncResult: {revision: "", resources: [{group: "", version: v1, kind: ConfigMap, namespace: "", name: only-a-name}]}
+  history: [{id: 1, revision: "", deployedAt: "2026-12-20T11:30:00Z"}]

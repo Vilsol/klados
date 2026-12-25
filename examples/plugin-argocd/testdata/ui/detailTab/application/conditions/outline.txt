@@ -1,0 +1,29 @@
+detailTab "Argo CD"
+  callout "The last sync failed": error, one or more objects failed to apply, reason: Deployment.apps "billing" is invalid: spec.template.spec.containers[0].image: Required value (retried 5 times).
+  field "Sync": OutOfSync (warn)
+  field "Health": Missing (warn)
+  field "Project": team-shop
+  field "Cluster": in-cluster
+  field "Namespace": billing
+  field "Syncs by itself": No
+  field "Compared": 2026-12-20T11:59:00Z
+  button "Sync with options": dialog
+  button "Refresh past the cache": patch
+  section "Last sync"
+    field "State": Failed (error)
+    field "Started": 2026-12-20T11:30:00Z
+    field "Took": 2m
+    field "By": grace
+    field "Retries": 5
+    table "What it did (3)": Kind | Name | Result | Phase | Message
+      row: Deployment | billing | SyncFailed (error) | Sync | Deployment.apps "billing" is invalid: spec.template.spec.containers[0].image: Required value
+      row: Service | billing | Synced (ok) | Sync | service/billing unchanged
+      row: NetworkPolicy | default-deny | PruneSkipped (warn) | Sync | ignored (requires pruning)
+  tab "Resources": 3
+  tab "History": 1
+  tab "Sources": 1
+  tab "Conditions": 2 (warn), open
+    table: Type | Message | Since
+      row: SyncError (error) | Failed sync attempt to 0b7e4c5f8a96b3d2e1f0a9b8c7d6e5f44f2a9c1d: one or more objects failed to apply (retried 5 times). | 2026-12-20T11:32:00Z
+      row: OrphanedResourceWarning (warn) | Application has 2 orphaned resources | 2026-12-20T10:00:00Z
+  tab "Events"

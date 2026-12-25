@@ -1,0 +1,15 @@
+detailTab "Argo CD"
+  text: All that the shop team runs
+  field "Applications": 3
+  field "Out of sync": 2, warn
+  field "Degraded": 1, error
+  tab "Applications": 3
+  tab "What it allows": open
+    table "Destinations": Cluster | Namespace
+      row: https://kubernetes.default.svc | shop
+      row: edge-* | shop-*
+    field "Repositories": [https://git.example.com/team-shop/*] [registry.example.com/charts] [!https://git.example.com/team-shop/old.git]
+    field "Kinds of the cluster": [Namespace]
+    field "Not in namespaces": [ResourceQuota] [NetworkPolicy.networking.k8s.io]
+  tab "Sync windows": 2
+  tab "Roles": 1

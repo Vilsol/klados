@@ -1,0 +1,7 @@
+detailTab "Argo CD"
+  dialog "Sync guestbook"
+    input "Revision": text, A branch, a tag or a commit. Without one it is that of the application.
+    input "Prune": toggle, Deletes what is not in the source any more
+    input "Dry run": toggle, Only says what would happen
+    input "Force": toggle, Deletes and creates again what cannot be changed in place
+    button "Sync": patch

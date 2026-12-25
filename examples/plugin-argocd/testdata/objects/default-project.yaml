@@ -1,0 +1,9 @@
+# As Argo CD makes it.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata: {name: default, namespace: argocd, uid: 5b0b1c1e-1111-4c2b-9d5e-000000000102, creationTimestamp: "2026-09-01T08:00:00Z"}
+spec:
+  clusterResourceWhitelist: [{group: "*", kind: "*"}]
+  destinations: [{namespace: "*", server: "*"}]
+  sourceRepos: ["*"]
+status: {}

@@ -1,0 +1,65 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: guestbook
+  namespace: argocd
+  uid: 5b0b1c1e-1111-4c2b-9d5e-000000000001
+  resourceVersion: "482113"
+  generation: 212
+  creationTimestamp: "2026-09-02T08:00:00Z"
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  project: default
+  source:
+    repoURL: https://git.example.com/platform/guestbook.git
+    path: deploy/overlays/prod
+    targetRevision: HEAD
+    kustomize: {images: ["registry.example.com/guestbook:1.8.2"]}
+  destination: {server: https://kubernetes.default.svc, namespace: guestbook}
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]
+status:
+  controllerNamespace: argocd
+  reconciledAt: "2026-12-20T11:58:12Z"
+  sourceType: Kustomize
+  sync:
+    status: Synced
+    revision: 4f2a9c1d0b7e4c5f8a96b3d2e1f0a9b8c7d6e5f4
+    comparedTo:
+      source: {repoURL: https://git.example.com/platform/guestbook.git, path: deploy/overlays/prod, targetRevision: HEAD}
+      destination: {server: https://kubernetes.default.svc, namespace: guestbook}
+  health: {status: Healthy, lastTransitionTime: "2026-12-20T11:41:00Z"}
+  resources:
+    - {version: v1, kind: Namespace, name: guestbook, status: Synced}
+    - {version: v1, kind: ConfigMap, namespace: guestbook, name: guestbook-config, status: Synced}
+    - {version: v1, kind: Service, namespace: guestbook, name: guestbook-ui, status: Synced, health: {status: Healthy}}
+    - {version: v1, kind: Service, namespace: guestbook, name: redis, status: Synced, health: {status: Healthy}}
+    - {group: apps, version: v1, kind: Deployment, namespace: guestbook, name: guestbook-ui, status: Synced, health: {status: Healthy}}
+    - {group: apps, version: v1, kind: StatefulSet, namespace: guestbook, name: redis, status: Synced, health: {status: Healthy}}
+    - {group: networking.k8s.io, version: v1, kind: Ingress, namespace: guestbook, name: guestbook, status: Synced, health: {status: Healthy}}
+    - {group: monitoring.coreos.com, version: v1, kind: ServiceMonitor, namespace: monitoring, name: guestbook, status: Synced}
+  operationState:
+    phase: Succeeded
+    message: successfully synced (all tasks run)
+    startedAt: "2026-12-20T11:40:00Z"
+    finishedAt: "2026-12-20T11:40:12Z"
+    operation:
+      initiatedBy: {automated: true}
+      retry: {limit: 5}
+      sync: {revision: 4f2a9c1d0b7e4c5f8a96b3d2e1f0a9b8c7d6e5f4, prune: true, syncOptions: [CreateNamespace=true, ServerSideApply=true]}
+    syncResult:
+      revision: 4f2a9c1d0b7e4c5f8a96b3d2e1f0a9b8c7d6e5f4
+      source: {repoURL: https://git.example.com/platform/guestbook.git, path: deploy/overlays/prod, targetRevision: HEAD}
+      resources:
+        - {group: batch, version: v1, kind: Job, namespace: guestbook, name: migrate-7f3, hookType: PreSync, hookPhase: Succeeded, syncPhase: PreSync, message: "job.batch/migrate-7f3 created"}
+        - {group: "", version: v1, kind: ConfigMap, namespace: guestbook, name: guestbook-config, status: Synced, hookPhase: Running, syncPhase: Sync, message: configmap/guestbook-config configured}
+        - {group: apps, version: v1, kind: Deployment, namespace: guestbook, name: guestbook-ui, status: Synced, hookPhase: Running, syncPhase: Sync, message: deployment.apps/guestbook-ui configured}
+        - {group: "", version: v1, kind: ConfigMap, namespace: guestbook, name: guestbook-config-old, status: Pruned, hookPhase: Succeeded, syncPhase: Sync, message: pruned}
+  history:
+    - {id: 41, revision: v1.7.0, deployStartedAt: "2026-11-02T09:00:00Z", deployedAt: "2026-11-02T09:00:20Z", initiatedBy: {username: ada}, source: {repoURL: https://git.example.com/platform/guestbook.git, path: deploy/overlays/prod, targetRevision: v1.7.0}}
+    - {id: 42, revision: 9b01c77aa0b7e4c5f8a96b3d2e1f0a9b8c7d6e5f, deployStartedAt: "2026-12-19T09:12:00Z", deployedAt: "2026-12-19T09:12:09Z", initiatedBy: {automated: true}, source: {repoURL: https://git.example.com/platform/guestbook.git, path: deploy/overlays/prod, targetRevision: HEAD}}
+    - {id: 43, revision: 4f2a9c1d0b7e4c5f8a96b3d2e1f0a9b8c7d6e5f4, deployStartedAt: "2026-12-20T11:40:00Z", deployedAt: "2026-12-20T11:40:12Z", initiatedBy: {automated: true}, source: {repoURL: https://git.example.com/platform/guestbook.git, path: deploy/overlays/prod, targetRevision: HEAD}}
+  summary:
+    images: ["registry.example.com/guestbook:1.8.2", "redis:7.4"]
+    externalURLs: [https://guestbook.example.com/]

@@ -1,0 +1,52 @@
+# Two sources: a chart, and the values for it from a repository.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: shop
+  namespace: argocd
+  uid: 5b0b1c1e-1111-4c2b-9d5e-000000000002
+  resourceVersion: "482190"
+  creationTimestamp: "2026-10-11T08:00:00Z"
+spec:
+  project: team-shop
+  sources:
+    - repoURL: registry.example.com/charts
+      chart: shop
+      targetRevision: 3.*
+      helm:
+        releaseName: shop
+        valueFiles: [$values/shop/prod.yaml]
+        parameters: [{name: replicas, value: "3"}]
+    - {repoURL: "git@git.example.com:team-shop/config.git", ref: values, targetRevision: main}
+  destination: {name: in-cluster, namespace: shop}
+  syncPolicy: {automated: {selfHeal: true}}
+status:
+  controllerNamespace: argocd
+  reconciledAt: "2026-12-20T11:59:40Z"
+  sourceTypes: [Helm, Directory]
+  sync:
+    status: Synced
+    revisions: [3.4.1, 1c9e0b7e4c5f8a96b3d2e1f0a9b8c7d6e5f4a3b2]
+  health: {status: Degraded, message: 'Deployment "checkout" exceeded its progress deadline', lastTransitionTime: "2026-12-20T11:51:00Z"}
+  resources:
+    - {version: v1, kind: Service, namespace: shop, name: checkout, status: Synced, health: {status: Healthy}}
+    - {version: v1, kind: Service, namespace: shop, name: catalog, status: Synced, health: {status: Healthy}}
+    - {group: apps, version: v1, kind: Deployment, namespace: shop, name: checkout, status: Synced, health: {status: Degraded, message: 'Deployment "checkout" exceeded its progress deadline'}}
+    - {group: apps, version: v1, kind: Deployment, namespace: shop, name: catalog, status: Synced, health: {status: Healthy}}
+    - {group: apps, version: v1, kind: Deployment, namespace: shop, name: search, status: Synced, health: {status: Progressing, message: "Waiting for rollout to finish: 1 of 3 updated replicas are available..."}}
+    - {group: batch, version: v1, kind: CronJob, namespace: shop, name: report, status: Synced, health: {status: Suspended, message: CronJob is suspended}}
+    - {group: argoproj.io, version: v1alpha1, kind: Application, namespace: argocd, name: shop-search-index, status: Synced, health: {status: Healthy}}
+  operationState:
+    phase: Succeeded
+    message: successfully synced (all tasks run)
+    startedAt: "2026-12-20T11:40:00Z"
+    finishedAt: "2026-12-20T11:41:30Z"
+    retryCount: 1
+    operation: {initiatedBy: {username: ada}, sync: {revisions: [3.4.1, 1c9e0b7e4c5f8a96b3d2e1f0a9b8c7d6e5f4a3b2]}}
+    syncResult:
+      revisions: [3.4.1, 1c9e0b7e4c5f8a96b3d2e1f0a9b8c7d6e5f4a3b2]
+      resources:
+        - {group: apps, version: v1, kind: Deployment, namespace: shop, name: checkout, status: Synced, hookPhase: Running, syncPhase: Sync, message: deployment.apps/checkout configured}
+  history:
+    - {id: 0, revisions: [3.3.0, 77aa0b7e4c5f8a96b3d2e1f0a9b8c7d6e5f49b01], deployedAt: "2026-12-01T10:00:00Z", initiatedBy: {username: ada}}
+    - {id: 1, revisions: [3.4.1, 1c9e0b7e4c5f8a96b3d2e1f0a9b8c7d6e5f4a3b2], deployStartedAt: "2026-12-20T11:40:00Z", deployedAt: "2026-12-20T11:41:30Z", initiatedBy: {username: ada}}

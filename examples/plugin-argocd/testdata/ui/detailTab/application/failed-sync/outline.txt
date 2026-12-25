@@ -1,0 +1,34 @@
+detailTab "Argo CD"
+  callout "The last sync failed": error, one or more objects failed to apply, reason: Deployment.apps "billing" is invalid: spec.template.spec.containers[0].image: Required value (retried 5 times).
+  field "Sync": OutOfSync (warn)
+  field "Health": Missing (warn)
+  field "Project": team-shop
+  field "Cluster": in-cluster
+  field "Namespace": billing
+  field "Syncs by itself": No
+  field "Compared": 2026-12-20T11:59:00Z
+  button "Sync with options": dialog
+  button "Refresh past the cache": patch
+  section "Last sync"
+    field "State": Failed (error)
+    field "Started": 2026-12-20T11:30:00Z
+    field "Took": 2m
+    field "By": grace
+    field "Retries": 5
+    table "What it did (3)": Kind | Name | Result | Phase | Message
+      row: Deployment | billing | SyncFailed (error) | Sync | Deployment.apps "billing" is invalid: spec.template.spec.containers[0].image: Required value
+      row: Service | billing | Synced (ok) | Sync | service/billing unchanged
+      row: NetworkPolicy | default-deny | PruneSkipped (warn) | Sync | ignored (requires pruning)
+  tab "Resources": 3, open
+    form "filter"
+      input "Only what is out of sync or not healthy": toggle
+    node "Deployment (1)": OutOfSync (warn)
+      node "billing": OutOfSync (warn), Missing (warn)
+    node "NetworkPolicy (1)": OutOfSync (warn)
+      node "default-deny": OutOfSync (warn), to be pruned (warn)
+    node "Service (1)"
+      node "billing": Synced (ok), Healthy (ok)
+  tab "History": 1
+  tab "Sources": 1
+  tab "Conditions": 2 (warn)
+  tab "Events"

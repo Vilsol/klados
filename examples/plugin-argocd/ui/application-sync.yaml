@@ -1,0 +1,20 @@
+# What `argocd app sync --core` does: Argo CD runs what it finds in `operation`.
+schema: ui/1.0
+slot: objectAction
+id: sync
+gvr: argoproj.io.v1alpha1.applications
+order: 10
+action:
+  label: Sync
+  icon: refresh-cw
+  patch:
+    body: >-
+      {'operation': {'initiatedBy': {'username': 'klados'},
+       'sync': {'syncStrategy': {'hook': {}}, 'syncOptions': spec.?syncPolicy.syncOptions.orValue([])}}}
+  disabledWhen: "has(self.operation) || status.?operationState.phase.orValue('') in ['Running', 'Terminating']"
+  disabledReason: An operation is running
+  confirm:
+    title: "Sync ${metadata.name}?"
+    body: "Argo CD applies what is in the source to ${spec.?destination.server.orValue('') == 'https://kubernetes.default.svc' ? 'this cluster' : spec.?destination.name.orValue(spec.?destination.server.orValue('its cluster'))}."
+    confirmLabel: Sync
+  onSuccess: {toast: "Asked Argo CD to sync ${metadata.name}"}

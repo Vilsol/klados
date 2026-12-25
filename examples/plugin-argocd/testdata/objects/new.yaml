@@ -1,0 +1,7 @@
+# Just created: the controller has not looked at it yet.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: new, namespace: argocd, uid: 5b0b1c1e-1111-4c2b-9d5e-000000000005, creationTimestamp: "2026-12-20T11:59:59Z"}
+spec:
+  project: ""
+  destination: {}

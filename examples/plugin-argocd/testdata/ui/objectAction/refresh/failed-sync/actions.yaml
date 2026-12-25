@@ -1,0 +1,12 @@
+- disabled: Argo CD was asked to refresh it already
+  key: action:refresh
+  kind: patch
+  label: Refresh
+  mutates: true
+  onSuccess:
+    toast: Asked Argo CD to compare billing with its source again
+  target:
+    gvr: argoproj.io.v1alpha1.applications
+    kind: Application
+    name: billing
+    namespace: argocd

@@ -1,0 +1,2 @@
+sidebarEntry
+  entry "Projects": in Argo CD, opens argoproj.io.v1alpha1.appprojects
