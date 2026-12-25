@@ -41,7 +41,8 @@ it.each(table.cases as Case[])("$name", async ({name, text, offers, take, gives}
   view.focus();
   startCompletion(view);
   await vi.waitFor(() => expect(completionStatus(view.state)).not.toBe("pending"));
-  expect(asked).toEqual([{type: "complete", text: before, rest: after}]);
+  // On a slow machine the text is linted by now, too.
+  expect(asked.filter(({type}) => type !== "lint")).toEqual([{type: "complete", text: before, rest: after}]);
   expect(currentCompletions(view.state).map((o) => o.label)).toEqual(offers);
   if (take) {
     view.dispatch({effects: setSelectedCompletion(offers.indexOf(take))});
