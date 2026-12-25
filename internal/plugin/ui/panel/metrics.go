@@ -117,6 +117,42 @@ func (ms *meters) locked(fn func() *meter) {
 	}
 }
 
+// later runs fn, for which no panel waits. If klados fails at it, the panels of t say
+// that of what they show, and it goes on after a while.
+func (ms *meters) later(t *meter, fn func()) {
+	defer caught.Panic(ms.m.ctx, "taking in the metrics of a cluster", func(err error) {
+		var tell []func()
+		func() {
+			ms.mu.Lock()
+			defer ms.mu.Unlock()
+			if ms.ended || ms.held[t.key] != t {
+				return
+			}
+			for _, x := range t.asked {
+				if x.answer != nil && x.answer.Unavailable != "" {
+					continue
+				}
+				x.answer, x.changed = x.outdated(err.Error(), false), false
+				for h := range x.holds {
+					tell = append(tell, h.changed)
+				}
+			}
+			if t.timer != nil {
+				t.timer.Stop()
+			}
+			t.timer = time.AfterFunc(queryRetry, func() { ms.goOn(t) })
+		}()
+		for _, fn := range tell {
+			fn()
+		}
+	})
+	fn()
+}
+
+func (ms *meters) goOn(t *meter) {
+	ms.later(t, func() { ms.locked(func() *meter { return t }) })
+}
+
 func (ms *meters) close() {
 	ms.mu.Lock()
 	defer ms.mu.Unlock()
@@ -168,8 +204,10 @@ func (ms *meters) open(key meterKey, facts Facts) *meter {
 	t.unwatch = ms.m.cfg.Clusters.Watch(key.context, func() {
 		// Whoever calls this may hold locks that Facts needs.
 		time.AfterFunc(0, func() {
-			now := ms.m.cfg.Clusters.Facts(key.context)
-			ms.locked(func() *meter { t.know(now); return t })
+			ms.later(t, func() {
+				now := ms.m.cfg.Clusters.Facts(key.context)
+				ms.locked(func() *meter { t.know(now); return t })
+			})
 		})
 	})
 	ms.held[key] = t
@@ -331,7 +369,7 @@ func (ms *meters) plan(t *meter, now time.Time) {
 		at(due)
 	}
 	if !next.IsZero() {
-		t.timer = time.AfterFunc(next.Sub(now), func() { ms.locked(func() *meter { return t }) })
+		t.timer = time.AfterFunc(next.Sub(now), func() { ms.goOn(t) })
 	}
 }
 
@@ -364,14 +402,16 @@ func (ms *meters) ask(t *meter, x *metric) {
 		})
 		took := time.Since(start)
 		slox.Debug(ms.m.ctx, "plugin asked for metrics", "plugin", t.key.plugin, "context", t.key.context, "minutes", x.q.Minutes, "took", took, "series", len(series), "failed", err != nil)
-		ms.locked(func() *meter {
-			x.running = false
-			t.running--
-			// Else know has said why, and asks again.
-			if !ms.ended && (err == nil || t.facts.Trouble == facts.Trouble && t.why(x.q) == "") {
-				t.answered(ms, x, series, err, took)
-			}
-			return t
+		ms.later(t, func() {
+			ms.locked(func() *meter {
+				x.running = false
+				t.running--
+				// Else know has said why, and asks again.
+				if !ms.ended && (err == nil || t.facts.Trouble == facts.Trouble && t.why(x.q) == "") {
+					t.answered(ms, x, series, err, took)
+				}
+				return t
+			})
 		})
 	})
 }
