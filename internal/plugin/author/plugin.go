@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	utiljson "k8s.io/apimachinery/pkg/util/json"
@@ -56,14 +57,14 @@ func (p *Plugin) Close() {
 }
 
 // Template finds a template that loaded by "<slot>/<id>", or by its id when no
-// other has that.
+// other has that. Of one for several kinds it is that of the first (of).
 func (p *Plugin) Template(name string) (*ui.Template, error) {
 	if p.UI == nil {
 		return nil, errors.New("the plugin has no templates")
 	}
 	var found []*ui.Template
 	for _, t := range p.UI.Templates {
-		if templateName(t) == name || t.ID == name {
+		if (templateName(t) == name || t.ID == name) && !slices.ContainsFunc(found, func(f *ui.Template) bool { return f.File == t.File }) {
 			found = append(found, t)
 		}
 	}
@@ -74,6 +75,21 @@ func (p *Plugin) Template(name string) (*ui.Template, error) {
 		return nil, fmt.Errorf("no template %s loaded; klados plugin check says why", name)
 	}
 	return nil, fmt.Errorf("several templates are called %s: name one as %s", name, templateName(found[0]))
+}
+
+// of is t for objects of gvr, when it is for several kinds.
+func (p *Plugin) of(t *ui.Template, gvr string) *ui.Template {
+	return p.UI.TemplateFor(t.Slot, t.ID, gvr)
+}
+
+// kinds are all that the template t is for.
+func (p *Plugin) kinds(t *ui.Template) (gvrs []string) {
+	for _, o := range p.UI.Templates {
+		if o.File == t.File && o.GVR != "" {
+			gvrs = append(gvrs, o.GVR)
+		}
+	}
+	return gvrs
 }
 
 // maxFile bounds a file that a case reads.
