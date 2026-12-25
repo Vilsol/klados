@@ -37,7 +37,11 @@ var registryTimeout = 10 * time.Minute
 var ErrAuthRequired = errors.New("authentication required")
 
 func dockerConfigPath() string {
-	return filepath.Join(os.Getenv("HOME"), ".docker", "config.json")
+	if dir := os.Getenv("DOCKER_CONFIG"); dir != "" {
+		return filepath.Join(dir, "config.json")
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".docker", "config.json")
 }
 
 func resolveCredential(opts RemoteOpts) auth.CredentialFunc {
@@ -219,7 +223,7 @@ func PushToRegistry(archivePath, ref string, opts RemoteOpts) error {
 	return nil
 }
 
-// SaveDockerCredentials writes credentials for host into ~/.docker/config.json.
+// SaveDockerCredentials writes credentials for host where docker keeps them.
 func SaveDockerCredentials(host, username, password string) error {
 	configPath := dockerConfigPath()
 
