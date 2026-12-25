@@ -476,12 +476,12 @@ actions:
 without: [conditions]            # what of klados' own the page is not to have
 ```
 
-- **When a plugin needs one.** The list of a custom resource has the printer columns of its CRD, and `listColumn` templates come after them. A descriptor with `columns` puts an end to the former; Name and Namespace stay. A plugin whose templates add nothing that the CRD has does without.
+- **When a plugin needs one.** The list of a custom resource has the printer columns of its CRD, and `listColumn` templates come after them. A descriptor with `columns` puts an end to the former; Name, Namespace and Controlled By stay. A plugin whose templates add nothing that the CRD has does without.
 - **The page** keeps what klados has for the kind, and a descriptor adds to it. It names only what it wants there besides, or in another order.
   - *A kind that klados knows from the cluster alone*, that of the plugin's CRD: the tabs that `detailPanels` names stand first, in that order, and then the rest of klados' own (`overview`, `yaml`, `events`, `conditions`, `metadata`, `related`, `drift`, and `status` with a status subresource). `actions` are added to klados' own (`edit-yaml`, `delete`, and `scale` with a scale subresource). An overview field with the label of one of klados' (`Namespace`, `Age`) takes its place; the others stand after them.
   - `without` names tabs and actions of klados that the page is not to have, because the plugin has something better. The YAML stays, as it shows what an object really is, and so does `delete`. What a plugin names in `detailPanels` or `actions`, this one or another, stays as well.
   - *A kind that klados has a descriptor of itself*, as Pods: tabs, actions and overview fields are added after klados' own, and `without` is passed over: what everybody finds there is not a plugin's to take away.
-- **`expr`** is CEL over the object with the [functions](plugin-ui/functions.md) of templates. What reads a field that is not there is an empty cell; of an object without a `status` that is every expression over it, whatever its `orValue` says, unlike in a template. Also: `sortExpr`, `inputs`, `align`, `id` (default: the name), `clusterScoped: true` for the kind.
+- **`expr`** is CEL over the object with the [functions](plugin-ui/functions.md) of templates. What reads a field that is not there is an empty cell; of an object without a `status` that is every expression over it, whatever its `orValue` says, unlike in a template. Several kinds with the same columns take a descriptor each, or one `listColumn` template with `kinds`, which has tooltips, tones and links, too. Also: `sortExpr`, `inputs`, `align`, `id` (default: the name), `clusterScoped: true` for the kind.
 - **`renderType`** is `text`, `badge`, `age`, `progress`, `containers` or `controlledBy`.
 - `klados plugin check` says what does not compile, which fields it does not know, which tabs klados does not have, and what of `without` has no effect.
 
@@ -864,6 +864,7 @@ examples/
 ├── plugin-node-annotator/  # Enricher, descriptor, list column, tabs, commands, metrics
 ├── plugin-cert-manager/    # Descriptors and a detail tab with an action, no program
 ├── plugin-argocd/          # A page, tabs, columns, a banner, actions and their cases, no program
+├── plugin-flux/            # The same for six kinds with one file for each thing, no program
 └── hello-plugin/           # A detail tab with a live table, no program
 ```
 
@@ -889,7 +890,7 @@ mise install
 (cd frontend && pnpm install --frozen-lockfile && pnpm build)
 mise exec -- go build -tags headless -o bin/klados .
 (cd examples/plugin-node-annotator && mise trust && mise run build)
-for p in plugin-node-annotator hello-plugin plugin-cert-manager plugin-argocd; do bin/klados plugin pack examples/$p; done
+for p in plugin-node-annotator hello-plugin plugin-cert-manager plugin-argocd plugin-flux; do bin/klados plugin pack examples/$p; done
 bin/klados plugin install examples/plugin-node-annotator/node-annotator-0.1.0.oci.tar.gz
 bin/klados plugin install examples/hello-plugin/hello-plugin-0.2.0.oci.tar.gz
 bin/klados plugin install examples/plugin-cert-manager/cert-manager-1.1.0.oci.tar.gz

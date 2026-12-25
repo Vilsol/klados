@@ -1,0 +1,74 @@
+schema: ui/1.1
+slot: page
+id: overview
+label: Flux
+icon: layers
+views:
+  kustomizations: {gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations, facets: {state: "readiness(self).state"}}
+  helmreleases: {gvr: helm.toolkit.fluxcd.io.v2.helmreleases, facets: {state: "readiness(self).state"}}
+  gitrepositories: {gvr: source.toolkit.fluxcd.io.v1.gitrepositories, facets: {state: "readiness(self).state"}}
+  ocirepositories: {gvr: source.toolkit.fluxcd.io.v1.ocirepositories, facets: {state: "readiness(self).state"}}
+  helmrepositories: {gvr: source.toolkit.fluxcd.io.v1.helmrepositories, facets: {state: "readiness(self).state"}}
+  helmcharts: {gvr: source.toolkit.fluxcd.io.v1.helmcharts, facets: {state: "readiness(self).state"}}
+data:
+  wrong:
+    lookupAll:
+      kinds:
+        - kustomize.toolkit.fluxcd.io.v1.kustomizations
+        - helm.toolkit.fluxcd.io.v2.helmreleases
+        - source.toolkit.fluxcd.io.v1.gitrepositories
+        - source.toolkit.fluxcd.io.v1.ocirepositories
+        - source.toolkit.fluxcd.io.v1.helmrepositories
+        - source.toolkit.fluxcd.io.v1.helmcharts
+      filter: "readiness(item).state in ['Failed', 'Suspended'] && (size(args.namespaces) == 0 || item.metadata.namespace in args.namespaces)"
+    args: {namespaces: host.namespaces}
+blocks:
+  - stats:
+      items:
+        - label: Kustomizations
+          value: {number: views.kustomizations.count}
+          sub: "${views.kustomizations.facets.state[?'Failed'].orValue(0)} failed"
+          tone: "'Failed' in views.kustomizations.facets.state ? 'error' : 'Suspended' in views.kustomizations.facets.state ? 'warn' : 'ok'"
+          onClick: {label: Show them, navigate: {to: list, gvr: "'kustomize.toolkit.fluxcd.io.v1.kustomizations'"}}
+        - label: Helm releases
+          value: {number: views.helmreleases.count}
+          sub: "${views.helmreleases.facets.state[?'Failed'].orValue(0)} failed"
+          tone: "'Failed' in views.helmreleases.facets.state ? 'error' : 'Suspended' in views.helmreleases.facets.state ? 'warn' : 'ok'"
+          onClick: {label: Show them, navigate: {to: list, gvr: "'helm.toolkit.fluxcd.io.v2.helmreleases'"}}
+        - label: Git repositories
+          value: {number: views.gitrepositories.count}
+          sub: "${views.gitrepositories.facets.state[?'Failed'].orValue(0)} failed"
+          tone: "'Failed' in views.gitrepositories.facets.state ? 'error' : 'Suspended' in views.gitrepositories.facets.state ? 'warn' : 'ok'"
+          onClick: {label: Show them, navigate: {to: list, gvr: "'source.toolkit.fluxcd.io.v1.gitrepositories'"}}
+        - label: OCI repositories
+          value: {number: views.ocirepositories.count}
+          sub: "${views.ocirepositories.facets.state[?'Failed'].orValue(0)} failed"
+          tone: "'Failed' in views.ocirepositories.facets.state ? 'error' : 'Suspended' in views.ocirepositories.facets.state ? 'warn' : 'ok'"
+          onClick: {label: Show them, navigate: {to: list, gvr: "'source.toolkit.fluxcd.io.v1.ocirepositories'"}}
+        - label: Helm repositories
+          value: {number: views.helmrepositories.count}
+          sub: "${views.helmrepositories.facets.state[?'Failed'].orValue(0)} failed"
+          tone: "'Failed' in views.helmrepositories.facets.state ? 'error' : 'Suspended' in views.helmrepositories.facets.state ? 'warn' : 'ok'"
+          onClick: {label: Show them, navigate: {to: list, gvr: "'source.toolkit.fluxcd.io.v1.helmrepositories'"}}
+        - label: Helm charts
+          value: {number: views.helmcharts.count}
+          sub: "${views.helmcharts.facets.state[?'Failed'].orValue(0)} failed"
+          tone: "'Failed' in views.helmcharts.facets.state ? 'error' : 'Suspended' in views.helmcharts.facets.state ? 'warn' : 'ok'"
+          onClick: {label: Show them, navigate: {to: list, gvr: "'source.toolkit.fluxcd.io.v1.helmcharts'"}}
+  - table:
+      title: "Failing or suspended (${total})"
+      rows: data.wrong
+      paged: true
+      rowKey: row.metadata.uid
+      columns:
+        - {label: Kind, value: row.kind}
+        - {label: Name, value: {ref: row}}
+        - {label: Namespace, value: row.metadata.namespace}
+        - {label: Status, value: {include: state, params: {of: row}}}
+        - {label: Message, value: {text: readiness(row).message, maxLines: 0}}
+        - {label: Since, value: {time: "condition(row, 'Ready').?lastTransitionTime.orValue('')"}}
+      empty: {emptyState: {icon: check, title: Nothing failed or is suspended}}
+      rowActions:
+        - {include: reconcile, params: {of: row}}
+        - {include: suspend, params: {of: row}}
+        - {include: resume, params: {of: row}}

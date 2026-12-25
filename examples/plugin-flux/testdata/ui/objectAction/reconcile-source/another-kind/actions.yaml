@@ -1,0 +1,7 @@
+- disabled: ExternalArtifact is not one of the kinds that this is for
+  key: action:reconcile-source
+  kind: patch
+  label: Reconcile its source
+  mutates: true
+  onSuccess:
+    toast: Asked Flux to reconcile ExternalArtifact built

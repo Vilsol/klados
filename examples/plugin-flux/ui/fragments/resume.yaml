@@ -1,0 +1,18 @@
+schema: ui/1.1
+params:
+  of: {type: map}
+action:
+  id: resume
+  label: Resume
+  icon: play
+  target: params.of
+  kinds:
+    - kustomize.toolkit.fluxcd.io.v1.kustomizations
+    - helm.toolkit.fluxcd.io.v2.helmreleases
+    - source.toolkit.fluxcd.io.v1.gitrepositories
+    - source.toolkit.fluxcd.io.v1.ocirepositories
+    - source.toolkit.fluxcd.io.v1.helmrepositories
+    - source.toolkit.fluxcd.io.v1.helmcharts
+  when: "params.of.?spec.?suspend.orValue(false)"
+  patch: {body: "{'spec': {'suspend': false}}"}
+  onSuccess: {toast: "Resumed ${params.of.metadata.name}"}

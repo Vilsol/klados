@@ -1,0 +1,2 @@
+object: ../../../../objects/deployment.yaml
+objects: [../../../../objects/ks-apps.yaml, ../../../../objects/ks-infrastructure.yaml, ../../../../objects/ks-tenants.yaml, ../../../../objects/git.yaml, ../../../../objects/oci.yaml, ../../../../objects/hrepo.yaml, ../../../../objects/hrepo-oci.yaml, ../../../../objects/chart.yaml, ../../../../objects/hr-ingress.yaml, ../../../../objects/hr-podinfo.yaml]

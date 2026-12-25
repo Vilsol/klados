@@ -1,0 +1,177 @@
+- effect:
+    navigate:
+      gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations
+      to: list
+  key: 0:0:show-them
+  kind: navigate
+  label: Show them
+- effect:
+    navigate:
+      gvr: helm.toolkit.fluxcd.io.v2.helmreleases
+      to: list
+  key: 0:1:show-them
+  kind: navigate
+  label: Show them
+- effect:
+    navigate:
+      gvr: source.toolkit.fluxcd.io.v1.gitrepositories
+      to: list
+  key: 0:2:show-them
+  kind: navigate
+  label: Show them
+- effect:
+    navigate:
+      gvr: source.toolkit.fluxcd.io.v1.ocirepositories
+      to: list
+  key: 0:3:show-them
+  kind: navigate
+  label: Show them
+- effect:
+    navigate:
+      gvr: source.toolkit.fluxcd.io.v1.helmrepositories
+      to: list
+  key: 0:4:show-them
+  kind: navigate
+  label: Show them
+- effect:
+    navigate:
+      gvr: source.toolkit.fluxcd.io.v1.helmcharts
+      to: list
+  key: 0:5:show-them
+  kind: navigate
+  label: Show them
+- effect:
+    patch:
+      body:
+        metadata:
+          annotations:
+            reconcile.fluxcd.io/requestedAt: "2026-12-20T12:00:00Z"
+      type: merge
+  key: 1[ks-infrastructure]:reconcile
+  kind: patch
+  label: Reconcile now
+  mutates: true
+  onSuccess:
+    toast: Asked Flux to reconcile infrastructure
+  target:
+    gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations
+    name: infrastructure
+    namespace: flux-system
+- effect:
+    patch:
+      body:
+        spec:
+          suspend: true
+      type: merge
+      undo:
+        spec:
+          suspend: false
+  key: 1[ks-infrastructure]:suspend
+  kind: patch
+  label: Suspend
+  mutates: true
+  onSuccess:
+    toast: Suspended infrastructure
+  target:
+    gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations
+    name: infrastructure
+    namespace: flux-system
+- disabled: It is suspended
+  key: 1[ks-tenants]:reconcile
+  kind: patch
+  label: Reconcile now
+  mutates: true
+  onSuccess:
+    toast: Asked Flux to reconcile tenants
+  target:
+    gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations
+    name: tenants
+    namespace: flux-system
+- effect:
+    patch:
+      body:
+        spec:
+          suspend: false
+      type: merge
+  key: 1[ks-tenants]:resume
+  kind: patch
+  label: Resume
+  mutates: true
+  onSuccess:
+    toast: Resumed tenants
+  target:
+    gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations
+    name: tenants
+    namespace: flux-system
+- effect:
+    patch:
+      body:
+        metadata:
+          annotations:
+            reconcile.fluxcd.io/requestedAt: "2026-12-20T12:00:00Z"
+      type: merge
+  key: 1[hr-podinfo]:reconcile
+  kind: patch
+  label: Reconcile now
+  mutates: true
+  onSuccess:
+    toast: Asked Flux to reconcile podinfo
+  target:
+    gvr: helm.toolkit.fluxcd.io.v2.helmreleases
+    name: podinfo
+    namespace: shop
+- effect:
+    patch:
+      body:
+        spec:
+          suspend: true
+      type: merge
+      undo:
+        spec:
+          suspend: false
+  key: 1[hr-podinfo]:suspend
+  kind: patch
+  label: Suspend
+  mutates: true
+  onSuccess:
+    toast: Suspended podinfo
+  target:
+    gvr: helm.toolkit.fluxcd.io.v2.helmreleases
+    name: podinfo
+    namespace: shop
+- effect:
+    patch:
+      body:
+        metadata:
+          annotations:
+            reconcile.fluxcd.io/requestedAt: "2026-12-20T12:00:00Z"
+      type: merge
+  key: 1[oci-tenants]:reconcile
+  kind: patch
+  label: Reconcile now
+  mutates: true
+  onSuccess:
+    toast: Asked Flux to reconcile tenants
+  target:
+    gvr: source.toolkit.fluxcd.io.v1.ocirepositories
+    name: tenants
+    namespace: flux-system
+- effect:
+    patch:
+      body:
+        spec:
+          suspend: true
+      type: merge
+      undo:
+        spec:
+          suspend: false
+  key: 1[oci-tenants]:suspend
+  kind: patch
+  label: Suspend
+  mutates: true
+  onSuccess:
+    toast: Suspended tenants
+  target:
+    gvr: source.toolkit.fluxcd.io.v1.ocirepositories
+    name: tenants
+    namespace: flux-system

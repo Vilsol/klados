@@ -1,0 +1,17 @@
+- effect:
+    patch:
+      body:
+        metadata:
+          annotations:
+            reconcile.fluxcd.io/requestedAt: "2026-12-20T12:00:00Z"
+      type: merge
+  key: action:reconcile-source
+  kind: patch
+  label: Reconcile its source
+  mutates: true
+  onSuccess:
+    toast: Asked Flux to reconcile HelmRepository ingress-nginx
+  target:
+    gvr: source.toolkit.fluxcd.io.v1.helmrepositories
+    name: ingress-nginx
+    namespace: ingress-nginx

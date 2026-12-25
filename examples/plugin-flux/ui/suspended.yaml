@@ -1,0 +1,14 @@
+schema: ui/1.1
+slot: listColumn
+id: suspended
+kinds:
+  - kustomize.toolkit.fluxcd.io.v1.kustomizations
+  - helm.toolkit.fluxcd.io.v2.helmreleases
+  - source.toolkit.fluxcd.io.v1.gitrepositories
+  - source.toolkit.fluxcd.io.v1.ocirepositories
+  - source.toolkit.fluxcd.io.v1.helmrepositories
+  - source.toolkit.fluxcd.io.v1.helmcharts
+label: Suspended
+order: 20
+width: s
+value: {badge: "spec.?suspend.orValue(false) ? 'Suspended' : ''", empty: ''}

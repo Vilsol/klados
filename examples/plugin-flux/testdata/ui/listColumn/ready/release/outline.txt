@@ -1,0 +1,2 @@
+listColumn "Ready"
+  value: Failed (error) {Helm upgrade failed for release shop/podinfo with chart podinfo@6.5.4: context deadline exceeded}

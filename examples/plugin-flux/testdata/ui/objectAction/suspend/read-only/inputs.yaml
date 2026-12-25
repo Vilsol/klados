@@ -1,0 +1,2 @@
+object: ../../../../objects/ks-apps.yaml
+host: {readOnly: true}

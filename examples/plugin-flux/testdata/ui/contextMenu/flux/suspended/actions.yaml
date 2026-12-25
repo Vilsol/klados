@@ -1,0 +1,27 @@
+- disabled: It is suspended
+  key: actions:reconcile
+  kind: patch
+  label: Reconcile now
+  mutates: true
+  onSuccess:
+    toast: Asked Flux to reconcile tenants
+  target:
+    gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations
+    name: tenants
+    namespace: flux-system
+- effect:
+    patch:
+      body:
+        spec:
+          suspend: false
+      type: merge
+  key: actions:resume
+  kind: patch
+  label: Resume
+  mutates: true
+  onSuccess:
+    toast: Resumed tenants
+  target:
+    gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations
+    name: tenants
+    namespace: flux-system

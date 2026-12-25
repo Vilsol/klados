@@ -1,0 +1,2 @@
+overviewField "Managed by Flux"
+  value: apps {A change by hand is undone at the next reconciliation}

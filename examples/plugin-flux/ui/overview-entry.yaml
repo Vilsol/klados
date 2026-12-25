@@ -1,0 +1,14 @@
+schema: ui/1.0
+slot: sidebarEntry
+id: overview
+views:
+  kustomizations: {gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations, facets: {state: "readiness(self).state"}}
+  releases: {gvr: helm.toolkit.fluxcd.io.v2.helmreleases, facets: {state: "readiness(self).state"}}
+let:
+  failed: "views.kustomizations.facets.state[?'Failed'].orValue(0) + views.releases.facets.state[?'Failed'].orValue(0)"
+entry:
+  category: Flux
+  label: Overview
+  icon: layout-dashboard
+  to: {page: overview}
+  badge: {when: let.failed > 0, number: let.failed, tone: error, tooltip: "'Kustomizations and Helm releases that failed'"}

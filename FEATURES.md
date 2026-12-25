@@ -234,7 +234,7 @@ What klados has (`[x]`) and what is planned (`[ ]`), for the web UI: the desktop
 - [x] `Plugin` Cert-Manager: Certificate, Issuer, ClusterIssuer (`examples/plugin-cert-manager`)
 - [ ] `Plugin` Istio: VirtualService, DestinationRule, Gateway
 - [x] `Plugin` ArgoCD: Application, AppProject (`examples/plugin-argocd`)
-- [ ] `Plugin` Flux: Kustomization, HelmRelease, GitRepository
+- [x] `Plugin` Flux: Kustomization, HelmRelease, GitRepository, OCIRepository, HelmRepository, HelmChart (`examples/plugin-flux`)
 - [ ] `Plugin` Knative: Service, Revision, Route
 - [ ] `Plugin` Crossplane: Composite resources
 - [ ] `Plugin` Gateway API: HTTPRoute, Gateway, GatewayClass

@@ -1,0 +1,9 @@
+schema: ui/1.1
+description: "main@sha1:4f3c9d2a… with 8 digits, as the flux command writes it; the whole one in the tooltip and the copy."
+params:
+  of: {type: string}
+value:
+  text: "regex.replace(params.of, '(sha1|sha256):([0-9a-f]{8})[0-9a-f]+', '\\\\1:\\\\2')"
+  mono: true
+  tooltip: params.of
+  copy: params.of

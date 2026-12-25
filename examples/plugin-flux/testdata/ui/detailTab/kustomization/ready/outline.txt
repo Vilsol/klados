@@ -1,0 +1,15 @@
+detailTab "Flux"
+  field "Status": Ready (ok) {Applied revision: main@sha1:4f3c9d2a7be1f0c65a9b8d7e6f5a4b3c2d1e0f9a}
+  field "Applied": main@sha1:4f3c9d2a {main@sha1:4f3c9d2a7be1f0c65a9b8d7e6f5a4b3c2d1e0f9a}
+  field "Interval": 10m
+  tab "Overview": open
+    field "Source": GitRepository/flux-system
+    field "Status of the source": Ready (ok) {stored artifact for revision 'main@sha1:4f3c9d2a7be1f0c65a9b8d7e6f5a4b3c2d1e0f9a'}
+    field "Path": ./apps/production
+    field "Prune": Yes
+    field "Waits until all is ready": Yes
+    condition "Ready": True, ReconciliationSucceeded, Applied revision: main@sha1:4f3c9d2a7be1f0c65a9b8d7e6f5a4b3c2d1e0f9a, 2026-12-20T11:52:00Z
+    condition "Healthy": True, Succeeded, Health check passed in 2.1s, 2026-12-20T11:52:00Z
+  tab "Inventory": 6
+  tab "Dependencies": 2
+  tab "History"

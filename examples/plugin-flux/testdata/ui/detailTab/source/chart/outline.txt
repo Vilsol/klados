@@ -1,0 +1,11 @@
+detailTab "Flux"
+  field "Status": Ready (ok) {pulled 'ingress-nginx' chart with version '4.12.1'}
+  field "Revision": 4.12.1 {4.12.1}
+  field "Fetched": 2026-12-10T10:00:00Z
+  field "Size": 55 KiB
+  field "Interval": 1h
+  field "Chart": ingress-nginx 4.x
+  field "From": HelmRepository/ingress-nginx
+  table "Used by": Kind | Name | Namespace | Status
+    row: HelmRelease | ingress-nginx | ingress-nginx | Ready (ok) {Helm upgrade succeeded for release ingress-nginx/ingress-nginx.v3 with chart ingress-nginx@4.12.1}
+  condition "Ready": True, ChartPullSucceeded, pulled 'ingress-nginx' chart with version '4.12.1', 2026-12-10T10:00:00Z

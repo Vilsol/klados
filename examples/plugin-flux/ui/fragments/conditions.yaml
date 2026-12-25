@@ -1,0 +1,5 @@
+schema: ui/1.0
+description: The conditions, with those of the source controller that are bad when they are True.
+blocks:
+  - conditions: null
+    polarity: {FetchFailed: negative, IncludeUnavailable: negative, StorageOperationFailed: negative, BuildFailed: negative, ArtifactOutdated: neutral}

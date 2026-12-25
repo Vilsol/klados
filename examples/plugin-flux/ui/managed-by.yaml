@@ -1,0 +1,15 @@
+schema: ui/1.0
+slot: overviewField
+id: managed-by
+label: Managed by Flux
+gvr: "*"
+let:
+  labels: metadata.?labels.orValue({})
+when: "'kustomize.toolkit.fluxcd.io/name' in metadata.?labels.orValue({}) || 'helm.toolkit.fluxcd.io/name' in metadata.?labels.orValue({})"
+value:
+  ref: >-
+    'helm.toolkit.fluxcd.io/name' in let.labels
+    ? ref('helm.toolkit.fluxcd.io.v2.helmreleases', let.labels[?'helm.toolkit.fluxcd.io/namespace'].orValue(''), let.labels['helm.toolkit.fluxcd.io/name'])
+    : ref('kustomize.toolkit.fluxcd.io.v1.kustomizations', let.labels[?'kustomize.toolkit.fluxcd.io/namespace'].orValue(''), let.labels['kustomize.toolkit.fluxcd.io/name'])
+  showKind: true
+  tooltip: "'A change by hand is undone at the next reconciliation'"

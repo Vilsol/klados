@@ -1,0 +1,14 @@
+detailTab "Flux"
+  field "Status": Ready (ok) {stored artifact for revision 'main@sha1:4f3c9d2a7be1f0c65a9b8d7e6f5a4b3c2d1e0f9a'}
+  field "Revision": main@sha1:4f3c9d2a {main@sha1:4f3c9d2a7be1f0c65a9b8d7e6f5a4b3c2d1e0f9a}
+  field "Fetched": 2026-12-20T11:50:00Z
+  field "Size": 89.2 KiB
+  field "Interval": 1m
+  field "URL": ssh://git@example.com/platform/fleet
+  field "Reference": [branch main]
+  field "Credentials": flux-system
+  table "Used by": Kind | Name | Namespace | Status
+    row: Kustomization | apps | flux-system | Ready (ok) {Applied revision: main@sha1:4f3c9d2a7be1f0c65a9b8d7e6f5a4b3c2d1e0f9a}
+    row: Kustomization | infrastructure | flux-system | Failed (error) {kustomize build failed: accumulating resources: accumulation err='accumulating resources from 'cert-manager.yaml': open /tmp/kustomization-1/infrastructure/cert-manager.yaml: no such file or directory'}
+  condition "Ready": True, Succeeded, stored artifact for revision 'main@sha1:4f3c9d2a7be1f0c65a9b8d7e6f5a4b3c2d1e0f9a', 2026-12-20T11:50:00Z
+  condition "ArtifactInStorage": True, Succeeded, stored artifact for revision 'main@sha1:4f3c9d2a7be1f0c65a9b8d7e6f5a4b3c2d1e0f9a', 2026-12-20T11:50:00Z
