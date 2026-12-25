@@ -48,8 +48,8 @@ const (
 // eventStream is the page of the events, which is in no group.
 var eventStream = state.SidebarKind{GVR: events.GVR, Label: "Event Stream", Available: true}
 
-// helmReleases are in the palette only, as in the web app: klados makes them of
-// Secrets, so discovery does not know them.
+// helmReleases are in no group either: klados makes them of Secrets, so
+// discovery does not know them.
 var helmReleases = state.SidebarKind{GVR: helm.VirtualGVR, Label: "Helm Releases", Available: true}
 
 // Sidebar is what is open in the sidebar, what it is filtered for, and where its
@@ -238,7 +238,7 @@ func (b *Sidebar) list(snap *state.Snapshot) []SideRow {
 	for _, g := range snap.Groups {
 		out = append(out, add(SideRow{Key: "group:" + g.Name, Label: g.Name, Title: true}, func() []SideRow { return kinds(g.Kinds, 1) })...)
 	}
-	stream := append(kinds([]state.SidebarKind{eventStream}, 0), b.forwardRows()...)
+	stream := append(kinds([]state.SidebarKind{helmReleases, eventStream}, 0), b.forwardRows()...)
 	for _, g := range b.plugins {
 		stream = append(stream, add(SideRow{Key: "plugins:" + g.Name, Label: g.Name, Title: true, Plugin: g.Entries[0].Plugin}, func() []SideRow {
 			return slices.DeleteFunc(slices.Clone(g.Entries), func(r SideRow) bool { return !matches(state.SidebarKind{GVR: r.GVR, Label: r.Label}) })
@@ -301,7 +301,7 @@ func groupOf(gvr string) string {
 
 // Reveal opens what a kind lies in, and puts the cursor on it.
 func (b *Sidebar) Reveal(snap *state.Snapshot, gvr string) {
-	if gvr == eventStream.GVR {
+	if gvr == eventStream.GVR || gvr == helmReleases.GVR {
 		b.Cursor = "kind:" + gvr
 		return
 	}
