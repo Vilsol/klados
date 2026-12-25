@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
@@ -387,4 +388,18 @@ func TestManifest_AnotherClusterInItsPlace(t *testing.T) {
 	testza.AssertEqual(t, "asking", a.page.Stage)
 	testza.AssertContains(t, a.page.Off, "another address")
 	testza.AssertLen(t, other.Writes(), 0)
+}
+
+// A client that says nothing cannot keep its connection.
+func TestPanels_WaitForTheFirstMessageOnlySoLong(t *testing.T) {
+	server.PanelAsks(t, 50*time.Millisecond)
+	a := newApplier(t)
+	for _, path := range []string{"/ws/podlogs", "/ws/manifest"} {
+		conn, _, err := websocket.DefaultDialer.Dial(fmt.Sprintf("ws://127.0.0.1:%d%s", a.port, path), nil)
+		testza.AssertNoError(t, err)
+		defer conn.Close()
+		testza.AssertNoError(t, conn.SetReadDeadline(time.Now().Add(20*time.Second)))
+		_, _, err = conn.ReadMessage()
+		testza.AssertTrue(t, websocket.IsUnexpectedCloseError(err), "%s: %v", path, err)
+	}
 }

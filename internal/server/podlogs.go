@@ -110,7 +110,7 @@ type logsState struct {
 func (s *Server) servePodLogs(conn *websocket.Conn) {
 	var req logsRequest
 	conn.SetReadLimit(logsRequestSize)
-	if s.deps.Realtime == nil || conn.ReadJSON(&req) != nil {
+	if s.deps.Realtime == nil || asked(conn, &req) != nil {
 		return
 	}
 	ctx, end := context.WithCancel(s.closing)

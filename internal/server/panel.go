@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/gorilla/websocket"
 
@@ -44,6 +45,20 @@ func (l *panelLoop) post(fn func()) {
 	case l.wake <- struct{}{}:
 	default:
 	}
+}
+
+// panelAsks is how long a connection may take to say what it is for. Tests shorten it.
+var panelAsks atomic.Int64
+
+func init() { panelAsks.Store(int64(30 * time.Second)) }
+
+// asked reads that, the first message.
+func asked(conn *websocket.Conn, req any) error {
+	_ = conn.SetReadDeadline(time.Now().Add(time.Duration(panelAsks.Load())))
+	if err := conn.ReadJSON(req); err != nil {
+		return err
+	}
+	return conn.SetReadDeadline(time.Time{})
 }
 
 // hear has on run for each message of the browser, until the connection ends.

@@ -136,7 +136,7 @@ type draftKey struct {
 func (s *Server) serveManifest(conn *websocket.Conn) {
 	var req draftRequest
 	conn.SetReadLimit(draftRequestSize)
-	if s.deps.Realtime == nil || s.deps.Resource == nil || conn.ReadJSON(&req) != nil {
+	if s.deps.Realtime == nil || s.deps.Resource == nil || asked(conn, &req) != nil {
 		return
 	}
 	ctx, end := context.WithCancel(s.closing)
