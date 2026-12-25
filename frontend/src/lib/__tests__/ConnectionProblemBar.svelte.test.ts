@@ -42,7 +42,7 @@ describe("ConnectionProblemBar", () => {
     expect(bar.textContent).toContain("signed by unknown authority. Klados keeps trying.");
     expect(bar.textContent).not.toMatch(/skip/i);
     await fireEvent.click(screen.getByRole("button", {name: "About TLS verification"}));
-    expect(window.location.hash).toBe("#/settings/clusters/k1");
+    expect(window.location.hash).toBe("#/settings/clusters/k1?tls");
     expect(screen.getByRole("button", {name: "Retry now"})).toBeTruthy();
   });
 
@@ -50,6 +50,8 @@ describe("ConnectionProblemBar", () => {
     clusterStore.connectionProblem = {k1: {kind: "unauthorized", message: "the cluster rejected the credentials of this context (401 Unauthorized)"}};
     render(ConnectionProblemBar);
     expect(screen.getByRole("status").getAttribute("data-connection-problem")).toBe("unauthorized");
+    expect(screen.getByRole("status").textContent).toContain("prod · work.yaml: login refused.");
+    expect(screen.getByRole("status").textContent).toContain("Log in again as you do for kubectl");
     expect(screen.queryByRole("button")).toBeNull();
   });
 });

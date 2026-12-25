@@ -5,6 +5,9 @@ export function connectionLabel(status: ConnectionStatusType, problem: Connectio
   if (problem?.kind === "credentials") {
     return status === "connecting" ? "waiting for credentials" : "no credentials";
   }
+  if (problem?.kind === "unauthorized") {
+    return "login refused";
+  }
   if (status === "error" && problem?.kind === "unreachable") {
     return "unreachable";
   }

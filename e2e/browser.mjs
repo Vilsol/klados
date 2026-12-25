@@ -349,7 +349,7 @@ async function openPods(page) {
 const totalText = (page) => page.locator("[data-total]").textContent();
 
 async function waitTotal(page, n, timeout = 60_000) {
-  const want = `${n.toLocaleString("en-US")} items`;
+  const want = `${n.toLocaleString("en-US")} ${n === 1 ? "item" : "items"}`;
   await until(
     `total ${want}`,
     async () => {
