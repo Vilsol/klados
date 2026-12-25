@@ -3645,6 +3645,34 @@ items:
     await dialog.waitFor({state: "detached"});
   });
 
+  await check("a manifest gets its keys offered by the kind of each of its documents, and what is wrong with them marked", async () => {
+    await open();
+    await write("apiVersion: v1\nkind: ConfigMap\nmetadata: {name: a}\n---\napiVersion: v1\nkind: Pod\nmetadata: {name: a}\nspec:\n  containers:\n    - ");
+    const offers = page.locator(".cm-tooltip-autocomplete [role=option]");
+    const text = async () => (await editor.innerText()).replaceAll("\u00a0", " ").trimEnd();
+    const take = async () => {
+      await page.waitForTimeout(100); // the list takes no key in the first 75 ms
+      await page.keyboard.press("Enter");
+    };
+    await page.keyboard.press("Control+Space");
+    await until("the required key first", async () => (await offers.count()) > 5 && (await offers.first().innerText()).includes("name"));
+    await take();
+    await page.keyboard.type("a");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("imageP");
+    await until("the one key with that", async () => (await offers.allInnerTexts()).join().includes("imagePullPolicy"), 5000)
+      .catch(async (e) => { throw new Error(`${e.message}: ${JSON.stringify(await text())}, ${await offers.allInnerTexts()}`); });
+    await take();
+    assert(/- name: a\n +imagePullPolicy:$/.test(await text()), `the text is: ${await text()}`);
+    await page.keyboard.type("Always");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("prots: []");
+    await dialog.locator("[class*=cm-lintRange]", {hasText: "prots"}).waitFor();
+    page.once("dialog", (d) => d.accept());
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({state: "detached"});
+  });
+
   await check("a read-only cluster says what a manifest would change, and applies nothing", async () => {
     await theirs("shared-b");
     await clusterRPC(page, "AppService/SetReadOnly", {enabled: true});
