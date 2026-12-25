@@ -1,4 +1,5 @@
 import {describe, it, expect, vi, beforeEach} from "vitest";
+import {System} from "@wailsio/runtime";
 import {ShortcutStore} from "$lib/stores/shortcuts.svelte";
 
 function makeKeyEvent(overrides: Partial<KeyboardEvent> = {}): KeyboardEvent {
@@ -58,6 +59,24 @@ describe("ShortcutStore", () => {
     const e = makeKeyEvent({ctrlKey: true, key: "k"});
     store.dispatch(e);
     expect(action).not.toHaveBeenCalled();
+  });
+
+  it("takes Cmd for Ctrl on a Mac, and there only", () => {
+    const action = vi.fn();
+    store.register({id: "palette", keys: "Control+k", action, description: "Palette"});
+    store.dispatch(makeKeyEvent({metaKey: true, key: "k"}));
+    expect(action).not.toHaveBeenCalled();
+    vi.mocked(System.IsMac).mockReturnValue(true);
+    store.dispatch(makeKeyEvent({metaKey: true, key: "k"}));
+    store.dispatch(makeKeyEvent({ctrlKey: true, key: "k"}));
+    expect(action).toHaveBeenCalledTimes(2);
+
+    const own = vi.fn();
+    store.register({id: "own", keys: "Meta+k", action: own, description: "The user's own"});
+    store.dispatch(makeKeyEvent({metaKey: true, key: "k"}));
+    expect(own).toHaveBeenCalledOnce();
+    expect(action).toHaveBeenCalledTimes(2);
+    vi.mocked(System.IsMac).mockReturnValue(false);
   });
 
   it("escape chord exits terminal mode", () => {
