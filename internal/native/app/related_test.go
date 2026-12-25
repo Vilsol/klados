@@ -54,6 +54,10 @@ func TestRelated(t *testing.T) {
 		u.sees("text", fact)
 	}
 	u.misses("link", "unrelated")
+	// It owns ReplicaSets, which this cluster does not serve.
+	u.sees("text", "No owned objects found.")
+	u.misses("text", "apps.v1.replicasets: …")
+	u.misses("text", "Klados looks for …")
 	// A list and a watch.
 	for _, kind := range []string{"services", "horizontalpodautoscalers", "poddisruptionbudgets", "networkpolicies", "ingresses", "httproutes"} {
 		testza.AssertEqual(t, 2, lists(kind), kind)

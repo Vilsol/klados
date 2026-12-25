@@ -51,10 +51,12 @@ type applier struct {
 		Stage, Trouble, Title, Summary, Send, Off, Why, Others, Untried, Filled string
 		Complete                                                                bool
 	}
-	made  *struct{ GVR, Namespace, Name, Says string }
-	order []int
-	items map[int]draftItem
-	shown struct {
+	made *struct{ GVR, Namespace, Name, Says string }
+	// choices are those that the messages have seen.
+	choices int
+	order   []int
+	items   map[int]draftItem
+	shown   struct {
 		ID         int
 		Diff, Says string
 		Fields     []struct{ Field, Manager, From, To, Why string }
@@ -111,19 +113,19 @@ func (a *applier) until(is func() bool) {
 	a.Helper()
 	for !is() {
 		var f struct {
-			Seq   int
-			Page  json.RawMessage
-			Order []int
-			Items []draftItem
-			Shown json.RawMessage
-			Made  *struct{ GVR, Namespace, Name, Says string }
+			Seq, Choices int
+			Page         json.RawMessage
+			Order        []int
+			Items        []draftItem
+			Shown        json.RawMessage
+			Made         *struct{ GVR, Namespace, Name, Says string }
 		}
 		_, data, err := a.conn.ReadMessage()
 		testza.AssertNoError(a.T, err)
 		a.frames.Write(data)
 		testza.AssertNoError(a.T, json.Unmarshal(data, &f))
 		testza.AssertEqual(a.T, a.seq+1, f.Seq)
-		a.seq = f.Seq
+		a.seq, a.choices = f.Seq, f.Choices
 		if f.Made != nil {
 			testza.AssertNil(a.T, a.made, "said twice")
 			a.made = f.Made
@@ -232,6 +234,56 @@ func TestManifest(t *testing.T) {
 	testza.AssertEqual(t, "Not all of it was done in prod", a.page.Title)
 	testza.AssertEqual(t, "3 created, 1 changed, 1 refused", a.page.Summary)
 	testza.AssertFalse(t, a.page.Complete)
+}
+
+// look shows another item. Its answer comes after all that was said before was done.
+func (a *applier) look(id int) {
+	a.Helper()
+	a.say(map[string]any{"type": "show", "id": id})
+	a.until(func() bool { return a.shown.ID == id })
+}
+
+const aSecretAndShared = aSecret + "---\n" + `{apiVersion: v1, kind: ConfigMap, metadata: {name: shared}, data: {size: "3", mine: x}}`
+
+// Which item the browser looks at, and whether the values of a Secret are shown, change
+// nothing of what is sent: a click that comes before the answer to that counts.
+func TestManifest_SendRightAfterReveal(t *testing.T) {
+	a := newApplier(t)
+	a.check(aSecretAndShared)
+	shared, secret := a.named("ConfigMap ns-000/shared").ID, a.named("Secret ns-000/one").ID
+	for _, on := range []bool{true, false} {
+		a.say(map[string]any{"type": "values", "id": secret, "on": on})
+	}
+	a.say(map[string]any{"type": "show", "id": secret})
+	a.say(map[string]any{"type": "send", "seq": a.seq})
+	a.look(shared)
+	if a.page.Stage == "asking" {
+		t.Fatal("the click was ignored")
+	}
+	a.until(func() bool { return a.page.Stage == "done" })
+	testza.AssertEqual(t, "2 created", a.page.Summary)
+}
+
+// After a choice such a click does not count, and the browser is told when that is in what
+// it has.
+func TestManifest_SendRightAfterAChoice(t *testing.T) {
+	a := newApplier(t)
+	a.others("shared", `size: "5"`, map[string]string{"data.size": "hpa"})
+	a.check(aSecretAndShared)
+	shared, secret := a.named("ConfigMap ns-000/shared").ID, a.named("Secret ns-000/one").ID
+	for n, choice := range []int{1, 2} {
+		a.look(secret)
+		testza.AssertEqual(t, n, a.choices)
+		a.say(map[string]any{"type": "choose", "choice": choice, "ids": []int{shared}})
+		a.say(map[string]any{"type": "send", "seq": a.seq})
+		a.look(shared)
+		testza.AssertEqual(t, "asking", a.page.Stage)
+		testza.AssertEqual(t, n+1, a.choices)
+		a.until(func() bool { return a.page.Off == "" })
+	}
+	testza.AssertLen(t, a.c.Writes(), 0)
+	a.sent()
+	testza.AssertEqual(t, "1 created, 1 changed", a.page.Summary)
 }
 
 // logged is all that klados logs.

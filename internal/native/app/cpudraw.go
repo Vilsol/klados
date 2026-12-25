@@ -59,7 +59,7 @@ func aboutCPU(why gui.CPURenderer, nixos bool) string {
 		}
 		s += "The driver of the graphics card did not start: " + panelview.Head(why.Err.Error(), 120) + ". "
 		if nixos {
-			return s + "It may need newer libraries than klados has. Try: nix run " + app + " --override-input nixpkgs nixpkgs"
+			return s + "It may need newer libraries than klados has. If you built klados yourself, update the source, and build it again with: mise run native:build\nElse try: nix run " + app + " --override-input nixpkgs nixpkgs"
 		}
 		return s + "Update it, and start klados again."
 	}

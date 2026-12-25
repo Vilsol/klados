@@ -213,6 +213,12 @@ func TestApply_HidesTheValuesOfSecrets(t *testing.T) {
 	u.press("Ctrl+Enter")
 	u.sees("button", "Reveal values of Secret ns-000/…")
 	nothing()
+
+	u.click("button", "Secret ns-000/s: Take them over")
+	u.click("button", "Reveal values of Secret ns-000/s")
+	u.click("button", "Apply 1 object")
+	u.reads("item", "Secret ns-000/s", "changed, with 1 field taken over")
+	testza.AssertEqual(t, []string{"PATCH " + theSecret}, prod.Writes())
 }
 
 func TestScreensOfOthers(t *testing.T) {

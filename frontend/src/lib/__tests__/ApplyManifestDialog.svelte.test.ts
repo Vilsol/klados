@@ -177,6 +177,22 @@ describe("ApplyManifestDialog", () => {
     expect(screen.queryByRole("group", {name: "All 2 objects"})).toBeNull();
   });
 
+  it("sends nothing until the last choice is in what it shows", async () => {
+    await checked();
+    const send = () => button("Apply 1 object");
+    const choose = (name: string) => fireEvent.click(within(screen.getByRole("group", {name: "Deployment shop/web"})).getByRole("button", {name}));
+    await choose("Take them over");
+    await choose("Leave those fields out");
+    expect([send().disabled, send().title]).toEqual([true, "What you chose is on its way to klados"]);
+    says({choices: 1, items: [{...web, says: "would be changed", answers: answers(2)}]});
+    expect(send().disabled).toBe(true);
+    says({choices: 2, page: {...asking, off: "the cluster is still asked about 1 object"}, items: [{...web, says: "waiting", answers: answers(1)}]});
+    expect([send().disabled, send().title]).toEqual([true, "the cluster is still asked about 1 object"]);
+    says({choices: 2, page: asking, items: [{...web, says: "would be changed", answers: answers(1)}]});
+    await fireEvent.click(send());
+    expect(said().at(-1)).toEqual({type: "send", seq: 4});
+  });
+
   it("says why nothing can be sent", async () => {
     await checked({...asking, off: "cluster prod is read-only in your settings", why: "Nothing can be sent: cluster prod is read-only in your settings."});
     expect(button("Apply 1 object").disabled).toBe(true);

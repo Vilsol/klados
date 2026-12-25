@@ -46,6 +46,33 @@ func TestVisit(t *testing.T) {
 	testza.AssertTrue(t, a.sh.Place().Full)
 }
 
+// Escape goes from an object to its list also while the cluster of both is not there.
+func TestVisit_EscapeLeavesTheObject(t *testing.T) {
+	m := uitest.New(t, two())
+	u := start(t, m)
+	a := u.client
+	list := shell.Place{Context: a.id("prod"), GVR: podsGVR}
+	object := list
+	object.Object = shell.ObjectID{GVR: podsGVR, Namespace: "ns-002", Name: "pod-0000029"}
+	m.Clusters["prod"].Net.Silence()
+	a.sh.Go(object)
+	u.sees("text", "You will see pod-0000029 as soon as the cluster answers.")
+	u.press("Escape")
+	u.sees("text", "You will see Pods as soon as the cluster answers.")
+	testza.AssertEqual(t, list, a.sh.Place())
+	u.press("Escape")
+	testza.AssertEqual(t, list, a.sh.Place(), "there is nothing on top")
+
+	u.click("button", "Cancel")
+	object.Full = true
+	a.sh.Go(object)
+	u.isAt("button", "Connect")
+	u.press("Escape")
+	testza.AssertEqual(t, list, a.sh.Place())
+	u.isAt("button", "Connect")
+	u.sees("text", "prod is not connected")
+}
+
 // TestScreensOfConnecting keeps pictures of a place whose cluster is not there.
 func TestScreensOfConnecting(t *testing.T) {
 	if os.Getenv("NATIVE_SCREENSHOTS") == "" {

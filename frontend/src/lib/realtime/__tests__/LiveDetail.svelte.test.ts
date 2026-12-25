@@ -260,6 +260,31 @@ describe("LiveResourceDetailPage", () => {
     expect(session.of("fetchObjects")).toHaveLength(0);
   });
 
+  it("says nothing of a child kind that the cluster does not serve, and why another one cannot be listed", async () => {
+    const server = new FakeServer();
+    const client = new RealtimeClient({transport: server.transport, scheduler: new FakeScheduler(), random: () => 0.5});
+    clients.push(client);
+    client.start();
+    const session = await server.session(0);
+    session.welcome();
+    await tick();
+    const obj = {apiVersion: "apps/v1", kind: "StatefulSet", metadata: {uid: "s1", name: "db", namespace: "default"}};
+    const {container} = render(LiveRelatedPanel, {contextName: "kind", obj, client, gvr: "apps.v1.statefulsets"});
+    await session.waitFor("openView", 2);
+    const status = async (kind: string, state: SourceState, message: string) => {
+      const viewId = session.of("openView").find((v) => v.query?.gvr === kind)?.viewId ?? 0;
+      session.send({case: "viewStatus", value: {viewId, queryRev: 1, state, message}});
+      await tick();
+    };
+    const says = () => container.querySelector("[data-live-related]")?.textContent?.replace(/\s+/g, " ").trim();
+    await status("apps.v1.controllerrevisions", SourceState.UNSUPPORTED, "unknown resource apps.v1.controllerrevisions");
+    expect(says()).toBe("Looking for owned objects… Klados looks for pods owned by this resource.");
+    await status("core.v1.pods", SourceState.FORBIDDEN, "pods is forbidden");
+    expect(says()).toBe("No owned objects found. Klados looks for pods owned by this resource. core.v1.pods: pods is forbidden");
+    await status("core.v1.pods", SourceState.UNSUPPORTED, "unknown resource core.v1.pods");
+    expect(says()).toBe("No owned objects found.");
+  });
+
   it("watches a cluster-scoped object with an empty namespace and lists its events in every namespace", async () => {
     descriptorRegistry.registerVirtual("rbac.authorization.k8s.io.v1.clusterroles", {
       group: "rbac.authorization.k8s.io",

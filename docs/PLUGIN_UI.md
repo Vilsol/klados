@@ -2476,8 +2476,8 @@ resources, a Crossplane composition.
 #### 4.7.6 `related`
 
 `{related: {for: self}}`. The host's related panel: owners, owned objects
-and selected pods, grouped by kind. No fields beyond `for`. Only `self` is
-allowed.
+and selected pods, grouped by kind. A kind that the cluster does not serve is
+not mentioned. No fields beyond `for`. Only `self` is allowed.
 
 #### 4.7.7 `metadata`
 

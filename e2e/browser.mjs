@@ -3044,6 +3044,9 @@ async function panelChecks(browser) {
       for (const text of ["svc-0000000", "8080/TCP", "ingress-0000000", "shop.example.com", "budget-0000000", "1 disruption allowed", "3 replicas", "2 to 7"]) {
         await panel.getByText(text, {exact: true}).waitFor();
       }
+      // The fake cluster serves no ReplicaSets.
+      await panel.getByText("No owned objects found.").waitFor();
+      assert(!/replicasets/i.test(await panel.innerText()), `a kind that the cluster lacks: ${await panel.innerText()}`);
       await scaler({status: {currentReplicas: 4}});
       await panel.getByText("4 replicas", {exact: true}).waitFor();
       await panel.getByRole("link", {name: "svc-0000000"}).click();
@@ -3761,8 +3764,12 @@ items:
     await button("Back to the text").click();
     await focused(editor);
     await page.keyboard.press("Control+Enter");
-    await button("Reveal values of Secret ns-000/hides").waitFor();
-    await button("Apply 1 object").click();
+    await button("Reveal values of Secret ns-000/hides").click();
+    await diff.getByText(`+   password: ${base64("e2e-new")}`).waitFor();
+    frames.length = 0;
+    // Both clicks before there is an answer to the first.
+    const clicks = await Promise.all([button("Hide values of Secret ns-000/hides").elementHandle(), button("Apply 1 object").elementHandle()]);
+    await page.evaluate((clicks) => { for (const click of clicks) { click.click(); } }, clicks);
     await said("hides changed");
     await none("after they were hidden");
     page.off("websocket", listen);
