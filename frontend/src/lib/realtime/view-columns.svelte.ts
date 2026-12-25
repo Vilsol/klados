@@ -24,6 +24,8 @@ export interface ViewColumn {
   renderType: RenderType;
   align: AlignType;
   width?: number;
+  /** Its share of the space left over, 1 without. */
+  grow?: number;
   hidden?: boolean;
   plugin?: RegisteredListColumn;
   /** A plugin's listColumn template: its cells have ids of their own. */

@@ -3,7 +3,7 @@
   import { ChevronDown, Check, Star, X } from 'lucide-svelte'
   import { untrack } from 'svelte'
 
-  type BaseOption = { value: string; label: string; favorite?: boolean }
+  type BaseOption = { value: string; label: string; favorite?: boolean; hint?: string }
 
   type BaseProps = {
     options: BaseOption[]
@@ -217,6 +217,7 @@
                 </span>
               {/if}
               <span class="flex-1 truncate">{opt.label}</span>
+              {#if opt.hint}<span class="text-muted tabular-nums">{opt.hint}</span>{/if}
               {#if opt.favorite}
                 <Star size={iconSize} class="shrink-0 text-muted" fill="currentColor" role="img" aria-label="Favorite" />
               {/if}

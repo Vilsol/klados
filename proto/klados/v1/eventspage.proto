@@ -1,0 +1,61 @@
+syntax = "proto3";
+
+package klados.v1;
+
+import "klados/v1/realtime.proto";
+
+option go_package = "github.com/Vilsol/klados/gen/klados/v1;kladosv1";
+
+// EventsFrame is what the page of the events is sent over /ws/events
+// (internal/server/events.go): what is not as in the frame before. Its window is
+// kept as a Session's is.
+message EventsFrame {
+  WindowState window = 1;
+  // About the rows of window, or of the one before.
+  ViewStatus status = 2;
+  EventsAnswer answer = 3;
+}
+
+// EventsAnswer is an events.Answer (internal/ui/events).
+message EventsAnswer {
+  // What the filter leaves, and all there are.
+  uint32 total = 1;
+  uint32 warnings = 2;
+  uint32 all = 3;
+  // Those of all events, by name.
+  repeated EventsChoice kinds = 4;
+  repeated EventsChoice reasons = 5;
+  EventsTimeline timeline = 6;
+  // How far back the events go, in words.
+  string since = 7;
+}
+
+message EventsChoice {
+  string value = 1;
+  uint32 count = 2;
+}
+
+// EventsTimeline has the events by when they were last seen, in equal steps.
+message EventsTimeline {
+  // Unix time in milliseconds, 0 for oldest without any event.
+  double from = 1;
+  double step = 2;
+  double oldest = 3;
+  repeated EventsBin bins = 4;
+  // The most events in a step.
+  uint32 most = 5;
+  repeated EventsTick ticks = 6;
+}
+
+message EventsBin {
+  uint32 warnings = 1;
+  uint32 normal = 2;
+  // Also those that the filter hides.
+  uint32 all = 3;
+}
+
+// EventsTick is a time to write below the timeline, at steps from its start.
+message EventsTick {
+  double at = 1;
+  string label = 2;
+}

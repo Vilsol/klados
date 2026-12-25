@@ -621,6 +621,35 @@ async function bigClusterChecks(browser) {
       await source(server, "create", 5);
     });
 
+    await check("the events page looks through all 10,000 events, and ends with the page", async () => {
+      const streams = [];
+      page.on("websocket", (ws) => ws.url().endsWith("/ws/events") && streams.push(ws));
+      const last = page.url();
+      await page.evaluate(() => {
+        location.hash = location.hash.replace(/^#(\/c\/[^/?]+).*/, "$1/events");
+      });
+      const counted = (want) => until(want, async () => (await page.getByTestId("events-count").textContent()).startsWith(want));
+      const row = page.locator("[role=grid] [data-row-index]");
+      await counted("10,000 events");
+      await until("rows in view only", async () => (await row.count()) > 5 && (await row.count()) < 200);
+      await page.locator("[role=grid]").focus();
+      await page.keyboard.press("End");
+      await until("the last row", async () => (await page.locator('[data-row-index="9999"]').textContent()).includes("Pod/"));
+      await until("paused", () => page.getByTestId("paused").isVisible());
+      await page.getByTestId("jump-to-latest").click();
+      await until("the first row", async () => (await page.locator('[data-row-index="0"]').count()) === 1);
+      // The oldest event of all.
+      await page.getByPlaceholder(/Search message/).fill(podName(0));
+      await counted("1 of 10,000 events");
+      await row.first().click();
+      await until("the event", async () => (await page.getByText("kubelet @").count()) > 0);
+      await page.keyboard.press("Escape");
+      await page.evaluate((url) => {
+        location.href = url;
+      }, last);
+      await until("the end of the stream", () => streams.length === 1 && streams[0].isClosed());
+    });
+
     await check("the events tab and the namespace dropdown populate", async () => {
       await byName(page);
       await (await rowByName(page, podName(0))).click();

@@ -1,42 +1,42 @@
+<script lang="ts" module>
+  import type {EventsFilter} from "$lib/event/event-stream.svelte";
+
+  /** What the page of a cluster filtered by when it was left: whoever comes back from an object finds it. */
+  const kept = new Map<string, EventsFilter>();
+</script>
+
 <script lang="ts">
-  import {onDestroy, untrack} from "svelte";
+  import {onDestroy, onMount, untrack} from "svelte";
   import {DetailDrawer} from "@klados/ui";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {descriptorRegistry} from "$lib/registry/index";
   import {registryLoaded} from "$lib/registry/loaded.svelte";
-  import {columnStore} from "$lib/stores/columns.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
+  import {preferencesStore} from "$lib/stores/preferences.svelte";
+  import {slotRegistry} from "$lib/plugins/slots.svelte.js";
+  import {outage} from "$lib/utils/connection";
   import {GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
-  import DataTable, {type DataTableColumn} from "$lib/components/DataTable.svelte";
   import ColumnMenu from "$lib/components/ColumnMenu.svelte";
   import EventToolbar from "$lib/components/events/EventToolbar.svelte";
   import EventSeverityTimeline from "$lib/components/events/EventSeverityTimeline.svelte";
   import EventDetailPanel from "$lib/components/events/EventDetailPanel.svelte";
-  import {
-    classifySeverity,
-    rowReason,
-    rowMessage,
-    rowCount,
-    rowLastSeen,
-    rowFirstSeen,
-    rowInvolvedObject,
-    rowSample,
-    formatObject,
-    eventTimestamp,
-  } from "$lib/event/event-columns";
-  import {groupEvents} from "$lib/event/event-grouping";
-  import {isGrouped, type EventItem, type EventRow, type InvolvedObjectRef} from "$lib/event/event-types";
-  import {formatAge} from "$lib/utils/age";
-  import type {KubernetesResource} from "$lib/types";
+  import {ALL_EVENTS, EventStream, narrows} from "$lib/event/event-stream.svelte";
+  import type {EventItem, SeenEvent} from "$lib/event/event-types";
   import EventTypeBadge from "$lib/event/EventTypeBadge.svelte";
+  import type {KubernetesResource} from "$lib/types";
+  import type {Row} from "../../../gen/klados/v1/realtime_pb";
+  import {cellText, cellTimeMs, cellValue} from "../cells";
   import type {RealtimeClient} from "../client";
   import {take} from "../list-search";
   import {contextClient, provideClient} from "../index";
   import {detailCellIds} from "../live-detail";
-  import {type K8sObject, ObjectStore} from "../object-store.svelte";
-  import {ViewObjects} from "../view-objects.svelte";
+  import {type K8sObject, ObjectStore, type ObjectTarget} from "../object-store.svelte";
+  import {cellIds, ViewColumns} from "../view-columns.svelte";
+  import {ViewStore} from "../view-store.svelte";
   import LiveResourceDetail from "./detail/LiveResourceDetail.svelte";
+  import ViewCell from "./ViewCell.svelte";
   import ViewStatusChip from "./ViewStatusChip.svelte";
+  import ViewTable from "./ViewTable.svelte";
 
   let {params = {}, client = contextClient()}: {params?: Record<string, string>; client?: RealtimeClient} = $props();
   // svelte-ignore state_referenced_locally
@@ -44,282 +44,128 @@
 
   const ctxName = $derived(params.ctx ?? "");
   const EVENTS_GVR = "core.v1.events";
+  /** What the drawer shows of a row. */
+  const SEEN = ["Type", "Reason", "Object", "Message", "Count", "First seen", "Last seen"];
 
   $effect(() => { if (ctxName) clusterStore.setActiveContext(ctxName); });
-  $effect(() => { if (registryLoaded()) columnStore.loadForGVR(EVENTS_GVR); });
 
-  // The newest events by last seen, as one window; severity narrows on the server, the rest on these rows.
-  const store = untrack(() => new ViewObjects<EventItem>({client}));
-  onDestroy(() => store.close());
-  const selectedNs = $derived(clusterStore.getSelectedNamespaces(ctxName));
+  const stream = new EventStream();
+  const store = new ViewStore({client: stream});
+  const columns = new ViewColumns();
+  onDestroy(() => { store.close(); stream.close(); });
 
-  // What a link to this page asks for.
-  const asked = untrack(() => take(ctxName, EVENTS_GVR));
-  let showWarning = $state(asked?.types?.includes("Warning") ?? true);
-  let showNormal = $state(asked?.types?.includes("Normal") ?? true);
-
-  const severityCel = $derived(showWarning === showNormal ? "" : showWarning ? "type == 'Warning'" : "type != 'Warning'");
-
+  const columnKey = $derived(JSON.stringify([preferencesStore.prefs.userColumns?.[EVENTS_GVR], slotRegistry.getListColumns(EVENTS_GVR).map((c) => c.columnId), slotRegistry.getTemplates("listColumn", EVENTS_GVR).map((c) => c.id)]));
   $effect(() => {
-    const q = {
-      context: ctxName,
-      gvr: EVENTS_GVR,
-      namespaces: [...selectedNs],
-      cel: severityCel,
-      sort: {columnId: "Last seen", descending: true},
-    };
-    if (q.context) untrack(() => store.open(q));
+    void columnKey;
+    if (registryLoaded()) untrack(() => void columns.load(EVENTS_GVR));
   });
-  const status = $derived(store.listStatus);
-  let selectedKinds = $state<string[]>([]);
-  let selectedReasons = $state<string[]>([]);
-  let search = $state(asked?.search ?? "");
-  let grouped = $state(false);
-  let timeWindow = $state<{from: number; to: number} | null>(null);
-  const rangeMs = 30 * 60_000;
+  // No event has an owner. The message takes the space that is left.
+  const own = (c: {renderType: string}) => c.renderType !== "controlledBy";
+  const visible = $derived(columns.visible.filter(own).map((c) => (c.id === "Message" ? {...c, grow: 8} : c)));
 
-  let listScrollContainer = $state<HTMLDivElement | undefined>();
-  let paused = $state(false);
+  // What a link to this page asks for, or else what it was left with.
+  let filter = $state.raw(untrack(() => {
+    const asked = take(ctxName, EVENTS_GVR);
+    const types = asked?.types ?? ["Normal", "Warning"];
+    return asked
+      ? {...ALL_EVENTS, text: asked.search, hideWarnings: !types.includes("Warning"), hideNormal: !types.includes("Normal")}
+      : (kept.get(ctxName) ?? ALL_EVENTS);
+  }));
+  $effect(() => { kept.set(ctxName, filter); });
 
-  let selectedEvent = $state<EventRow | null>(null);
-  let selectedInvolvedGVR = $state<string>("");
-  const involved = untrack(
-    () =>
-      new ObjectStore({
-        client,
-        fallback: async (t) => ((await GetResource(t.context, t.gvr, t.namespace, t.name)) as K8sObject | null) ?? undefined,
-      }),
-  );
-  onDestroy(() => involved.close());
-  const selectedInvolvedItem = $derived(selectedInvolvedGVR ? (involved.object ?? null) : null);
+  const selectedNs = $derived(clusterStore.getSelectedNamespaces(ctxName));
+  $effect(() => {
+    if (!ctxName || !columns.ready) return;
+    const q = {
+      context: ctxName, gvr: EVENTS_GVR, namespaces: [...selectedNs], terms: [], sort: columns.viewSort,
+      columnIds: [...new Set([...SEEN, ...visible.flatMap(cellIds)])], events: filter,
+    };
+    untrack(() => store.open(q));
+  });
 
-  let columnMenuOpen = $state(false);
+  const status = $derived({...store.shownStatus, ...outage(clusterStore.connectionStatus?.[ctxName], store.shownStatus.phase, "rows")});
+  const newestFirst = $derived(columns.sort?.columnId === "Last seen" && columns.sort.descending);
+  const range = $derived(filter.to > filter.from ? {from: filter.from, to: filter.to} : null);
+  const narrow = $derived(narrows(filter));
 
   let now = $state(Date.now());
-  $effect(() => {
+  onMount(() => {
     const id = setInterval(() => { now = Date.now(); }, 1000);
     return () => clearInterval(id);
   });
 
+  let columnMenuOpen = $state(false);
   $effect(() => {
     if (!columnMenuOpen) return;
     const close = () => { columnMenuOpen = false; };
     const timer = setTimeout(() => window.addEventListener("click", close, {once: true}), 0);
     return () => { clearTimeout(timer); window.removeEventListener("click", close); };
   });
-
-  const rawItems = $derived(showWarning || showNormal ? store.items : []);
-  const nsFiltered = $derived(rawItems);
-  const severityFiltered = $derived(
-    nsFiltered.filter((e) => {
-      const sev = classifySeverity(e);
-      return sev === "Warning" ? showWarning : showNormal;
-    }),
-  );
-  const kindFiltered = $derived(
-    selectedKinds.length === 0
-      ? severityFiltered
-      : severityFiltered.filter((e) => selectedKinds.includes(e.involvedObject?.kind ?? "")),
-  );
-  const reasonFiltered = $derived(
-    selectedReasons.length === 0
-      ? kindFiltered
-      : kindFiltered.filter((e) => selectedReasons.includes(e.reason ?? "")),
-  );
-  const searchFiltered = $derived.by(() => {
-    if (!search.trim()) return reasonFiltered;
-    const needle = search.toLowerCase();
-    return reasonFiltered.filter((e) => {
-      return (
-        (e.reason ?? "").toLowerCase().includes(needle) ||
-        (e.message ?? "").toLowerCase().includes(needle) ||
-        (e.involvedObject?.name ?? "").toLowerCase().includes(needle)
-      );
-    });
-  });
-  const windowFiltered = $derived.by(() => {
-    if (!timeWindow) return searchFiltered;
-    return searchFiltered.filter((e) => {
-      const ts = Date.parse(eventTimestamp(e));
-      return Number.isFinite(ts) && ts >= timeWindow!.from && ts < timeWindow!.to;
-    });
-  });
-
-  function sortKey(row: EventRow, columnName: string): {kind: "string" | "number"; value: string | number} {
-    switch (columnName) {
-      case "Type":       return {kind: "string", value: classifySeverity(row)};
-      case "Reason":     return {kind: "string", value: rowReason(row)};
-      case "Object":     return {kind: "string", value: formatObject(rowInvolvedObject(row))};
-      case "Message":    return {kind: "string", value: rowMessage(row)};
-      case "Count":      return {kind: "number", value: rowCount(row)};
-      case "First seen": return {kind: "string", value: rowFirstSeen(row)};
-      case "Last seen":  return {kind: "string", value: rowLastSeen(row)};
-      case "Namespace":  return {kind: "string", value: rowInvolvedObject(row).namespace};
-      case "Source":     return {kind: "string", value: rowSample(row).source?.component ?? ""};
-      default:           return {kind: "string", value: ""};
-    }
+  const idOf = (name: string) => columns.all.find((e) => e.col.name === name)?.col.id ?? name;
+  function move(name: string, by: number) {
+    const ids = visible.map((c) => c.id);
+    const at = ids.indexOf(idOf(name));
+    [ids[at], ids[at + by]] = [ids[at + by], ids[at]];
+    columns.reorder(ids);
   }
 
-  const sortedItems = $derived.by(() => {
-    const copy = [...windowFiltered];
-    const sortState = columnStore.sortState;
-    if (sortState) {
-      const dir = sortState.direction === "asc" ? 1 : -1;
-      copy.sort((a, b) => {
-        const ka = sortKey(a as EventRow, sortState.column);
-        const kb = sortKey(b as EventRow, sortState.column);
-        let cmp: number;
-        if (ka.kind === "number") {
-          cmp = (ka.value as number) - (kb.value as number);
-        } else {
-          cmp = String(ka.value).localeCompare(String(kb.value));
-        }
-        if (cmp === 0) {
-          cmp = (a.metadata?.uid ?? "").localeCompare(b.metadata?.uid ?? "");
-        }
-        return cmp * dir;
-      });
-    } else {
-      copy.sort((a, b) => {
-        const ta = eventTimestamp(a);
-        const tb = eventTimestamp(b);
-        if (ta !== tb) return tb.localeCompare(ta);
-        return (a.metadata?.uid ?? "").localeCompare(b.metadata?.uid ?? "");
-      });
-    }
-    return copy;
+  // The event in the drawer, as its row was, and what the row does not have.
+  let selected = $state.raw<{uid: string; name: string; namespace: string; seen: SeenEvent} | null>(null);
+  let involvedGVR = $state("");
+  const objects = () => new ObjectStore({
+    client,
+    fallback: async (t: ObjectTarget) => ((await GetResource(t.context, t.gvr, t.namespace, t.name)) as K8sObject | null) ?? undefined,
   });
+  const whole = untrack(objects);
+  const involved = untrack(objects);
+  onDestroy(() => { whole.close(); involved.close(); });
+  const involvedItem = $derived(involvedGVR ? (involved.object ?? null) : null);
+  const involvedDescriptor = $derived(involvedGVR && registryLoaded() ? descriptorRegistry.get(involvedGVR) : null);
 
-  const rows: EventRow[] = $derived(
-    grouped ? (groupEvents(sortedItems) as EventRow[]) : (sortedItems as EventRow[]),
-  );
-
-  const availableKinds = $derived.by(() => {
-    const s = new Set<string>();
-    for (const e of rawItems) {
-      const k = e.involvedObject?.kind;
-      if (k) s.add(k);
-    }
-    return Array.from(s).sort();
-  });
-  const availableReasons = $derived.by(() => {
-    const s = new Set<string>();
-    for (const e of rawItems) {
-      if (e.reason) s.add(e.reason);
-    }
-    return Array.from(s).sort();
-  });
-
-  const _kindFilteredAll = $derived(
-    selectedKinds.length === 0
-      ? nsFiltered
-      : nsFiltered.filter((e) => selectedKinds.includes(e.involvedObject?.kind ?? "")),
-  );
-  const _reasonFilteredAll = $derived(
-    selectedReasons.length === 0
-      ? _kindFilteredAll
-      : _kindFilteredAll.filter((e) => selectedReasons.includes(e.reason ?? "")),
-  );
-  const _searchFilteredAll = $derived.by(() => {
-    if (!search.trim()) return _reasonFilteredAll;
-    const needle = search.toLowerCase();
-    return _reasonFilteredAll.filter((e) =>
-      (e.reason ?? "").toLowerCase().includes(needle) ||
-      (e.message ?? "").toLowerCase().includes(needle) ||
-      (e.involvedObject?.name ?? "").toLowerCase().includes(needle)
-    );
-  });
-  const _windowFilteredAll = $derived.by(() => {
-    if (!timeWindow) return _searchFilteredAll;
-    return _searchFilteredAll.filter((e) => {
-      const ts = Date.parse(eventTimestamp(e));
-      return Number.isFinite(ts) && ts >= timeWindow!.from && ts < timeWindow!.to;
-    });
-  });
-
-  const warningCount = $derived(_windowFilteredAll.filter((e) => classifySeverity(e) === "Warning").length);
-
-  const dataTableColumns = $derived<DataTableColumn[]>(
-    columnStore.visibleColumns.map((c) => ({
-      name: c.name,
-      // The message takes the space that is left, but not that of a title.
-      width: c.width ?? 32 + 9 * c.name.length,
-      grow: c.name === "Message" ? 8 : 1,
-    })),
-  );
-
-  function cellText(row: EventRow, name: string): string {
-    switch (name) {
-      case "Reason":     return rowReason(row);
-      case "Object":     return formatObject(rowInvolvedObject(row));
-      case "Message":    return rowMessage(row);
-      case "Count":      return String(rowCount(row));
-      case "Namespace":  return rowInvolvedObject(row).namespace;
-      case "Source":     return rowSample(row).source?.component ?? "";
-      default:           return "";
-    }
-  }
-
-  function rowKey(row: EventRow): string {
-    if (isGrouped(row)) return row.key;
-    return (row as EventItem).metadata?.uid ?? `${(row as EventItem).reason ?? ""}/${(row as EventItem).metadata?.name ?? ""}`;
-  }
-
-  function openEvent(row: EventRow) {
-    selectedEvent = row;
+  function openEvent(row: Row) {
+    const text = (id: string) => cellText(store.cell(row, id));
+    const [kind, name = ""] = text("Object").split("/");
+    selected = {
+      uid: row.uid, name: row.name, namespace: row.namespace,
+      seen: {
+        severity: text("Type") === "Warning" ? "Warning" : "Normal", reason: text("Reason"), kind, name, message: text("Message"),
+        count: Number(cellValue(store.cell(row, "Count")) ?? 1), first: cellTimeMs(store.cell(row, "First seen")), last: cellTimeMs(store.cell(row, "Last seen")),
+        grouped: filter.grouped,
+      },
+    };
     showInvolved("", "", "");
+    whole.open({context: ctxName, gvr: EVENTS_GVR, namespace: row.namespace, name: row.name});
   }
   function showInvolved(gvr: string, namespace: string, name: string) {
-    selectedInvolvedGVR = gvr;
+    involvedGVR = gvr;
     if (!gvr) {
       involved.close();
       return;
     }
     involved.open({context: ctxName, gvr, namespace, name, cellIds: detailCellIds(registryLoaded() ? descriptorRegistry.get(gvr) : null)});
   }
-  function openInvolvedObject(ref: InvolvedObjectRef, gvr: string) {
-    showInvolved(gvr, ref.namespace, ref.name);
-  }
   function closeDrawer() {
-    selectedEvent = null;
+    selected = null;
+    whole.close();
     showInvolved("", "", "");
   }
   $effect(() => {
     const phase = involved.status.phase;
-    if (selectedInvolvedGVR && !involved.object && (phase === "missing" || phase === "forbidden" || phase === "failed")) {
+    if (involvedGVR && !involved.object && (phase === "missing" || phase === "forbidden" || phase === "failed")) {
       notificationStore.push(phase === "missing" ? "Involved object not found" : involved.status.message, "error");
       untrack(() => showInvolved("", "", ""));
     }
   });
 
-  function onScroll() {
-    const el = listScrollContainer;
-    if (!el) return;
-    paused = el.scrollTop > 20;
-  }
-  $effect(() => {
-    const el = listScrollContainer;
-    if (!el) return;
-    el.addEventListener("scroll", onScroll);
-    return () => el.removeEventListener("scroll", onScroll);
-  });
-  function jumpToLatest() {
-    listScrollContainer?.scrollTo({top: 0, behavior: "smooth"});
-  }
-
-  const drawerOpen = $derived(selectedEvent !== null || selectedInvolvedItem !== null);
-
   const drawerItem = $derived.by(() => {
-    if (selectedInvolvedItem) return selectedInvolvedItem;
-    if (selectedEvent) return rowSample(selectedEvent) as Record<string, unknown>;
-    return null;
+    if (involvedItem) return involvedItem;
+    if (!selected) return null;
+    const {uid, name, namespace} = selected;
+    return {kind: "Event", metadata: {uid, name, namespace}} as Record<string, unknown>;
   });
 
-  const drawerGVR = $derived(selectedInvolvedGVR || EVENTS_GVR);
-
-  const selectedDescriptor = $derived(
-    selectedInvolvedGVR && registryLoaded() ? descriptorRegistry.get(selectedInvolvedGVR) : null,
-  );
+  let list = $state<HTMLDivElement | undefined>();
+  const focusRows = () => list?.querySelector<HTMLElement>("[role=grid]")?.focus();
 </script>
 
 <div class="flex flex-col h-full">
@@ -327,114 +173,122 @@
     <h1 class="text-sm font-semibold">Event Stream</h1>
     <span class="text-xs text-muted">{clusterStore.label(ctxName)}</span>
     <div class="flex-1"></div>
-    {#if store.total > store.rows.length}
-      <span class="text-xs text-muted" data-newest>Newest {store.rows.length.toLocaleString()} of {store.total.toLocaleString()}</span>
-    {/if}
     <ViewStatusChip {status} />
   </div>
 
-  <EventSeverityTimeline
-    filteredItems={windowFiltered}
-    allItems={rawItems}
-    {rangeMs}
-    {now}
-    selectedWindow={timeWindow}
-    onBrush={(w) => { timeWindow = w; }}
-  />
+  {#if stream.answer?.timeline && store.body !== "status"}
+    <EventSeverityTimeline
+      timeline={stream.answer.timeline}
+      since={stream.answer.since}
+      {now}
+      selectedWindow={range}
+      onBrush={(w) => { filter = {...filter, from: w?.from ?? 0, to: w?.to ?? 0}; }}
+      onlabels={(n) => { stream.labels = n; }}
+      ondone={focusRows}
+    />
+  {/if}
 
   <EventToolbar
-    {showWarning}
-    {showNormal}
-    onSeverityChange={({showWarning: w, showNormal: n}) => { showWarning = w; showNormal = n; }}
-    {availableKinds}
-    {selectedKinds}
-    onKindsChange={(v) => { selectedKinds = v; }}
-    {availableReasons}
-    {selectedReasons}
-    onReasonsChange={(v) => { selectedReasons = v; }}
-    {search}
-    onSearchChange={(v) => { search = v; }}
-    {grouped}
-    onGroupedChange={(v) => { grouped = v; }}
-    {paused}
-    onJumpToLatest={jumpToLatest}
-    totalCount={windowFiltered.length}
-    {warningCount}
-    rangeLabel="last 30m"
+    {filter}
+    answer={store.body === "rows" || store.body === "empty" ? stream.answer : undefined}
+    onchange={(f) => { filter = f; }}
+    above={newestFirst ? store.top : 0}
+    onJumpToLatest={() => store.toTop()}
     {columnMenuOpen}
     onColumnMenuToggle={() => { columnMenuOpen = !columnMenuOpen; }}
-    {timeWindow}
-    onClearTimeWindow={() => { timeWindow = null; }}
+    {now}
   />
 
-  <div class="flex-1 overflow-hidden relative">
-    <DataTable
-      items={rows}
-      visibleColumns={dataTableColumns}
-      sortState={columnStore.sortState}
-      compact={columnStore.compact}
-      loading={!store.loaded}
-      error={status.blocking ? (status.message || status.label) : null}
-      emptyMessage="No events found"
-      bind:scrollContainer={listScrollContainer}
-      selectedRow={(row) => selectedEvent !== null && rowKey(row as EventRow) === rowKey(selectedEvent)}
-      onsort={(col, dir) => columnStore.setSort(col, dir)}
-      onresize={(col, width) => columnStore.resizeColumn(col, width)}
-      onrowclick={(row) => openEvent(row as EventRow)}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div
+    bind:this={list}
+    class="flex-1 overflow-hidden relative"
+    onkeydown={(e) => { if (e.key === "Escape" && range && !selected) { e.preventDefault(); filter = {...filter, from: 0, to: 0}; } }}
+  >
+    <ViewTable
+      {store}
+      columns={visible}
+      pinnedIds={columns.pinnedIds()}
+      sort={columns.sort}
+      compact={columns.compact}
+      label="events list"
+      follows={newestFirst}
+      emptyMessage={narrow ? "No events match what you filter by" : selectedNs.length > 0 ? `No events in ${selectedNs.join(", ")}` : "No events"}
+      selectedRow={(row) => row.uid === selected?.uid}
+      onrowclick={openEvent}
+      onsort={(id, descending) => columns.setSort(id, descending)}
+      onresize={(id, width) => columns.resize(id, width)}
+      onreorder={(ids) => columns.reorder(ids)}
+      onTogglePin={(id) => columns.setPinned(id, !columns.isPinned(id))}
+      onHide={(id) => columns.setVisible(id, false)}
     >
-      {#snippet cell({item, column})}
-        {@const row = item as EventRow}
-        {#if column.name === "Type"}
-          <EventTypeBadge severity={classifySeverity(row)} />
-        {:else if column.name === "First seen"}
-          <span class="text-muted">{rowFirstSeen(row) ? formatAge(rowFirstSeen(row), now) : "—"}</span>
-        {:else if column.name === "Last seen"}
-          <span class="text-muted">{rowLastSeen(row) ? formatAge(rowLastSeen(row), now) : "—"}</span>
+      {#snippet emptyAction()}
+        {#if narrow}
+          <button
+            type="button"
+            onclick={() => { filter = {...ALL_EVENTS, grouped: filter.grouped}; }}
+            class="px-3 py-1.5 text-sm border border-border rounded hover:bg-surface-hover transition-colors"
+          >Show all events</button>
         {:else}
-          <span title={cellText(row, column.name)}>{cellText(row, column.name)}</span>
+          <div class="text-xs text-muted">A cluster forgets an event some time after it was last seen.</div>
         {/if}
       {/snippet}
-    </DataTable>
+      {#snippet cell({row, column})}
+        {#if column.id === "Type"}
+          <EventTypeBadge severity={cellText(store.cell(row, "Type")) === "Warning" ? "Warning" : "Normal"} />
+        {:else}
+          <ViewCell
+            cell={store.cell(row, column.id)}
+            {column}
+            {now}
+            onnamespace={(ns) => clusterStore.setNamespaces(ctxName, [ns])}
+            pluginHost={column.plugin || column.template ? {row, store, gvr: EVENTS_GVR, context: ctxName} : undefined}
+          />
+        {/if}
+      {/snippet}
+    </ViewTable>
 
     {#if columnMenuOpen}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="absolute top-2 right-2 z-50" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()}>
         <ColumnMenu
-          visibleColumns={columnStore.visibleColumns}
-          allColumns={columnStore.allColumns}
-          compact={columnStore.compact}
-          onToggle={(name, visible) => columnStore.setColumnVisible(name, visible)}
-          onMove={(name, dir) => columnStore.moveColumn(name, dir)}
-          onReset={() => columnStore.reset()}
-          onCompactChange={(v) => columnStore.setCompact(v)}
+          visibleColumns={visible}
+          allColumns={columns.all.filter((e) => own(e.col))}
+          compact={columns.compact}
+          onToggle={(name, shown) => columns.setVisible(idOf(name), shown)}
+          onMove={(name, dir) => move(name, dir === "up" ? -1 : 1)}
+          onReset={() => columns.reset()}
+          onCompactChange={(v) => columns.setCompact(v)}
           gvr={EVENTS_GVR}
         />
       </div>
     {/if}
 
-    {#if drawerOpen && drawerItem}
+    {#if drawerItem}
       <DetailDrawer
         item={drawerItem}
         {ctxName}
-        gvr={drawerGVR}
+        gvr={involvedItem ? involvedGVR : EVENTS_GVR}
         onclose={closeDrawer}
-        onFetchResource={async () => selectedInvolvedItem}
+        onFetchResource={async () => involvedItem}
       >
         {#snippet children({obj}: {obj: Record<string, KubernetesResource>})}
-          {#if selectedInvolvedItem && selectedDescriptor}
+          {#if involvedItem && involvedDescriptor}
             <LiveResourceDetail
               store={involved}
               {obj}
-              descriptor={selectedDescriptor}
+              descriptor={involvedDescriptor}
               {ctxName}
-              gvr={selectedInvolvedGVR}
+              gvr={involvedGVR}
               onopenresource={showInvolved}
             />
-          {:else if selectedEvent}
+          {:else if selected}
             <EventDetailPanel
-              event={selectedEvent}
+              seen={selected.seen}
+              event={whole.object as EventItem | undefined}
+              gone={whole.status.phase === "missing" || whole.status.phase === "deleted"}
               {now}
-              onOpenInvolvedObject={openInvolvedObject}
+              onOpenInvolvedObject={(ref, gvr) => showInvolved(gvr, ref.namespace, ref.name)}
             />
           {/if}
         {/snippet}
