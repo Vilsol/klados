@@ -3446,7 +3446,7 @@ async function yamlChecks(browser) {
       for (const [i, leave] of leaves.entries()) {
         await leave();
         await until(`question ${i + 1}`, () => asked === i + 1, 5000);
-        assert((await hash()) === detail, `at ${await hash()} after way ${i + 1}`);
+        assert((await hash()) === `${detail}?tab=yaml`, `at ${await hash()} after way ${i + 1}`);
         assert((await main.locator(".cm-content").innerText()).includes("-typed"), `the edit is gone after way ${i + 1}`);
       }
       page.off("dialog", refuse);
