@@ -116,17 +116,17 @@ const (
 // through a channel, served first, and background jobs (enrichment keys,
 // watch deliveries) through a bounded latest-wins queue keyed by the caller.
 type WasmRuntime struct {
-	name   string
-	ctx    context.Context
+	name string
+	ctx  context.Context
 	// Parent of every guest call's deadline; Abort cancels it to stop the
 	// call in progress at once.
 	guestCtx  context.Context
 	stopGuest context.CancelFunc
-	limits Limits
-	rt     wazero.Runtime
-	cache  moduleCache
-	mod    api.Module
-	hapi   *hostAPI
+	limits    Limits
+	rt        wazero.Runtime
+	cache     moduleCache
+	mod       api.Module
+	hapi      *hostAPI
 
 	alloc, free, enrich, onEvent, command, data, action, destroy api.Function
 
@@ -136,10 +136,10 @@ type WasmRuntime struct {
 	exited chan struct{}
 
 	// mu guards everything below. Never held across a guest call.
-	mu        sync.Mutex
-	state     runtimeState
-	reason    string
-	queue     latestQueue
+	mu     sync.Mutex
+	state  runtimeState
+	reason string
+	queue  latestQueue
 	// Keys someone is looking at (EnqueueFirst), served before queue.
 	urgent    latestQueue
 	events    []eventPayload
