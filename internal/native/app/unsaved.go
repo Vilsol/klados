@@ -52,6 +52,9 @@ func (a *App) openYAML(ctx context.Context, w *gui.Window, ref realtime.ObjectRe
 			if why := a.sh.LockedIn(cluster.ContextID(ref.Context), ref.GVR); why != "" {
 				return why
 			}
+			if why := a.sh.Refused(cluster.ContextID(ref.Context), "edit", ref.GVR, realtime.ObjectKey{Namespace: ref.Namespace, Name: ref.Name}); why != "" {
+				return why
+			}
 			return a.editedElsewhere(ref, v)
 		},
 		Discard: func(w *gui.Window, then func()) { a.discard(w, v, then) },

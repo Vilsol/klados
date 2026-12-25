@@ -36,12 +36,6 @@ import type {APIResource} from "$api/github.com/Vilsol/klados/internal/cluster/i
 export type {KubeContext};
 export {ConnectionStatus};
 
-// PermissionSet mirrors internal/cluster/permissions.go — emitted via event, not a service return type.
-export interface PermissionSet {
-  rules: Array<{verbs: string[]; resources: string[]; apiGroups: string[]}> | null;
-  inferred: boolean;
-}
-
 // Settings kept under a context name that apply to no context
 // (services.ParkedContext, docs/KUBECONFIG_IDENTITY.md).
 export interface ParkedContext {
@@ -122,7 +116,6 @@ class ClusterStore {
   namespaces = $state<Record<string, string[]>>({});
   connectionStatus = $state<Record<string, ConnectionStatusType>>({});
   connectionProblem = $state<Record<string, ConnectionProblem | null>>({});
-  permissions = $state<Record<string, PermissionSet>>({});
   isReadOnly = $state<boolean>(false);
   kindGVRMap = $state<Map<string, string>>(new Map());
   kubeconfigIssues = $state<KubeconfigIssues>({errors: []});
@@ -131,7 +124,6 @@ class ClusterStore {
 
   private statusUnsubs: Array<() => void> = [];
   private metaUnsubs: Array<() => void> = [];
-  private permUnsubs: Array<() => void> = [];
   private kubeconfigsUnsub: (() => void) | null = null;
   private openUnsub: (() => void) | null = null;
   private noticeUnsub: (() => void) | null = null;
@@ -209,7 +201,7 @@ class ClusterStore {
     return this.kubeconfigIssues.parked?.find((p) => p.name === name && p.readOnly);
   }
 
-  /** Returns false when either the global read-only toggle is on or detected RBAC permits no writes. */
+  /** False on a read-only cluster. What its RBAC lets the user do is Rights' to say. */
   canMutate(): boolean {
     if (preferencesStore.prefs.readOnly || this.isReadOnly) {
       return false;
@@ -219,14 +211,7 @@ class ClusterStore {
     if (this.activeContext && preferencesStore.forContext !== this.activeContext) {
       return false;
     }
-    const perms = this.permissions[this.activeContext ?? ""];
-    if (!perms) {
-      return true; // not yet fetched — optimistic
-    }
-    if (perms.inferred) {
-      return true;
-    }
-    return (perms.rules ?? []).some((r) => r.verbs.some((v) => v === "*" || v === "delete" || v === "patch" || v === "update" || v === "create"));
+    return true;
   }
 
   async setReadOnly(enabled: boolean) {
@@ -466,10 +451,6 @@ class ClusterStore {
         u();
       }
       this.metaUnsubs = [];
-      for (const u of this.permUnsubs) {
-        u();
-      }
-      this.permUnsubs = [];
 
       for (const ctx of this.contexts) {
         const id = ctx.id;
@@ -492,11 +473,6 @@ class ClusterStore {
           this.loadContexts();
         });
         this.metaUnsubs.push(metaUnsub);
-        const permUnsub = Events.On(`cluster:${id}:permissions`, (wailsEvent: unknown) => {
-          const perms = ((wailsEvent as {data?: unknown})?.data ?? wailsEvent) as PermissionSet;
-          this.permissions[id] = perms;
-        });
-        this.permUnsubs.push(permUnsub);
         this.metaUnsubs.push(
           Events.On(`cluster:${id}:deactivated`, () => {
             // By another browser: the server keeps one state for all of them.

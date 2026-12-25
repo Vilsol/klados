@@ -338,7 +338,9 @@
     {#if !editing}
       <button
         onclick={startEdit}
-        class="text-xs px-2.5 py-1 rounded border border-border hover:bg-surface-hover transition-colors"
+        disabled={!!saveDisabledReason}
+        title={saveDisabledReason || undefined}
+        class="text-xs px-2.5 py-1 rounded border border-border hover:bg-surface-hover transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
       >Edit</button>
     {:else}
       <button

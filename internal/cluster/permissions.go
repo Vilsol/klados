@@ -9,32 +9,19 @@ import (
 	"k8s.io/client-go/kubernetes"
 )
 
-// PermissionSet holds the result of a SelfSubjectRulesReview check.
-// SelfSubjectRulesReview is namespace-scoped (checked against kube-system),
-// so this is a coarse read/write signal, not fine-grained per-resource auth.
+// rulesNamespace is whose rules klados reads of every cluster on screen: for
+// where a list may be read (RealtimeInfo.ListAccess), and for the kinds without
+// namespaces (Manager.May).
+const rulesNamespace = "kube-system"
+
+// PermissionSet holds the result of a SelfSubjectRulesReview: what the user may
+// do in one namespace, and thereby in every one.
 type PermissionSet struct {
-	Rules    []authv1.ResourceRule `json:"rules"`
-	Inferred bool                  `json:"inferred"` // true = RulesReview failed; assume full access
+	Rules    []authv1.ResourceRule
+	Inferred bool // true = RulesReview failed; assume full access
 	// Incomplete: the authorizer could not list every rule, so a missing
 	// rule proves nothing.
-	Incomplete bool `json:"incomplete,omitempty"`
-}
-
-// CanMutate returns true if the permission set allows any write verb.
-// When Inferred is true (fallback), full access is assumed.
-func (p PermissionSet) CanMutate() bool {
-	if p.Inferred {
-		return true
-	}
-	for _, rule := range p.Rules {
-		for _, verb := range rule.Verbs {
-			switch verb {
-			case "*", "delete", "patch", "update", "create":
-				return true
-			}
-		}
-	}
-	return false
+	Incomplete bool
 }
 
 // CheckAccess performs a SelfSubjectAccessReview for (verb, group, resource) in
@@ -46,16 +33,11 @@ func (m *Manager) CheckAccess(ctx context.Context, contextName, namespace, verb,
 	if err != nil {
 		return false, err
 	}
-	review := &authv1.SelfSubjectAccessReview{
-		Spec: authv1.SelfSubjectAccessReviewSpec{
-			ResourceAttributes: &authv1.ResourceAttributes{
-				Namespace: namespace,
-				Verb:      verb,
-				Group:     group,
-				Resource:  resource,
-			},
-		},
-	}
+	return conn.reviewAccess(ctx, &authv1.ResourceAttributes{Namespace: namespace, Verb: verb, Group: group, Resource: resource})
+}
+
+func (conn *Connection) reviewAccess(ctx context.Context, what *authv1.ResourceAttributes) (bool, error) {
+	review := &authv1.SelfSubjectAccessReview{Spec: authv1.SelfSubjectAccessReviewSpec{ResourceAttributes: what}}
 	result, err := conn.Clientset.AuthorizationV1().SelfSubjectAccessReviews().Create(ctx, review, metav1.CreateOptions{})
 	if err != nil {
 		return false, err
@@ -63,13 +45,13 @@ func (m *Manager) CheckAccess(ctx context.Context, contextName, namespace, verb,
 	return result.Status.Allowed, nil
 }
 
-// FetchPermissions calls SelfSubjectRulesReview in the kube-system namespace.
+// FetchPermissions calls SelfSubjectRulesReview in a namespace.
 // Any error (including 403 or unsupported API) results in Inferred: true so the
 // UI defaults to full access rather than silently locking the user out.
-func FetchPermissions(ctx context.Context, client kubernetes.Interface) PermissionSet {
+func FetchPermissions(ctx context.Context, client kubernetes.Interface, namespace string) PermissionSet {
 	review := &authv1.SelfSubjectRulesReview{
 		Spec: authv1.SelfSubjectRulesReviewSpec{
-			Namespace: "kube-system",
+			Namespace: namespace,
 		},
 	}
 

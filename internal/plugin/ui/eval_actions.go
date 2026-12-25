@@ -176,6 +176,11 @@ func (ev *ev) drawAction(n *pnode, s *bind, k string, ac actionCtx) *Action {
 	} else {
 		ev.payload(a, n, s, &e)
 	}
+	if !a.Disabled {
+		if why := ev.refused(ev.does(a, n, s)); why != "" {
+			a.Disabled, a.DisabledReason = true, ev.out(why)
+		}
+	}
 	if e.failed() {
 		if a.Disabled && !a.ReadOnly {
 			// Why it is off says more than what it could not have read to run.
@@ -185,6 +190,34 @@ func (ev *ev) drawAction(n *pnode, s *bind, k string, ac actionCtx) *Action {
 		return ev.failedAction(a, &e)
 	}
 	return a
+}
+
+// does is what an action does to what, in the words of Rights. Of a plugin's
+// command nobody knows it, and what an apply takes depends on what is there.
+func (ev *ev) does(a *Action, n *pnode, s *bind) (action string, to *Ref) {
+	patch := func(n *pnode) string {
+		if sub := n.child("patch").litString("subresource"); sub != "" {
+			return "patch:" + sub
+		}
+		return "patch"
+	}
+	switch a.Kind {
+	case "patch":
+		return patch(n), a.Target
+	case "delete":
+		return a.Kind, a.Target
+	case "command":
+		if ev.in.Host.Plugin == App {
+			return n.litString("command"), a.Target
+		}
+	case "dialog":
+		// There is no use in filling in a form that cannot be submitted.
+		submit := ev.p.root.child("dialogs").child(a.Dialog).child("submit")
+		if submit.has("patch") && !submit.has("target") {
+			return patch(submit), ev.selfRef(s)
+		}
+	}
+	return "", nil
 }
 
 // confirmReads reports whether a confirmation's texts read name.

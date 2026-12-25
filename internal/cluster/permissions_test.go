@@ -26,7 +26,7 @@ func TestFetchPermissions_Success(t *testing.T) {
 		}, nil
 	})
 
-	perms := FetchPermissions(context.Background(), client)
+	perms := FetchPermissions(context.Background(), client, "team-a")
 
 	testza.AssertFalse(t, perms.Inferred)
 	testza.AssertLen(t, perms.Rules, 2)
@@ -38,44 +38,9 @@ func TestFetchPermissions_Error_SetsInferred(t *testing.T) {
 		return true, nil, errors.NewForbidden(schema.GroupResource{Resource: "selfsubjectrulesreviews"}, "", nil)
 	})
 
-	perms := FetchPermissions(context.Background(), client)
+	perms := FetchPermissions(context.Background(), client, "team-a")
 
 	testza.AssertTrue(t, perms.Inferred)
-}
-
-func TestCanMutate_ReadOnly_Rules(t *testing.T) {
-	perms := PermissionSet{
-		Rules: []authv1.ResourceRule{
-			{Verbs: []string{"get", "list", "watch"}, Resources: []string{"pods"}},
-		},
-		Inferred: false,
-	}
-	testza.AssertFalse(t, perms.CanMutate())
-}
-
-func TestCanMutate_DeleteVerb(t *testing.T) {
-	perms := PermissionSet{
-		Rules: []authv1.ResourceRule{
-			{Verbs: []string{"get", "delete"}, Resources: []string{"pods"}},
-		},
-		Inferred: false,
-	}
-	testza.AssertTrue(t, perms.CanMutate())
-}
-
-func TestCanMutate_Inferred_AlwaysTrue(t *testing.T) {
-	perms := PermissionSet{Rules: nil, Inferred: true}
-	testza.AssertTrue(t, perms.CanMutate())
-}
-
-func TestCanMutate_WildcardVerb(t *testing.T) {
-	perms := PermissionSet{
-		Rules: []authv1.ResourceRule{
-			{Verbs: []string{"*"}, Resources: []string{"*"}},
-		},
-		Inferred: false,
-	}
-	testza.AssertTrue(t, perms.CanMutate())
 }
 
 // managerWithFakeConn returns a Manager seeded with a single connection

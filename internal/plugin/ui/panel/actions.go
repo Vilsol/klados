@@ -148,6 +148,7 @@ func given(b *ui.Bindings) *ui.Bindings {
 	if k, ok := b.Kinds.(*askedKinds); ok {
 		out.Kinds = k.Kinds
 	}
+	out.Rights = nil // the cluster says so itself
 	return &out
 }
 

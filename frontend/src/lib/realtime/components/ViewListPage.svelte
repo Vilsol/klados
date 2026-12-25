@@ -13,6 +13,7 @@
   import ColumnsOfPlugin from "$lib/plugins/ColumnsOfPlugin.svelte";
   import {renderer} from "$lib/plugins/panels/renderer.svelte";
   import {createResourceStore as globalCreateStore} from "$lib/stores/createResource.svelte";
+  import {inSelected, Rights} from "$lib/stores/rights.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import type {ControllerRef} from "$lib/utils/relationships";
   import type {RealtimeClient} from "../client";
@@ -32,6 +33,7 @@
   const ctxName = $derived(params.ctx ?? "");
   const gvr = $derived(params.gvr ?? "");
   const selectedNamespaces = $derived(clusterStore.getSelectedNamespaces(ctxName));
+  const rights = new Rights(() => (descriptor && !descriptor.isVirtual ? {context: ctxName, gvr, objects: inSelected(ctxName), actions: ["create"]} : null));
   const descriptor = $derived(registryLoaded() ? descriptorRegistry.get(gvr) : null);
 
   $effect(() => {
@@ -222,8 +224,9 @@
       <button
         type="button"
         onclick={() => globalCreateStore.openDialog({context: ctxName, gvr})}
-        class="flex items-center gap-1 text-xs px-2.5 py-1 rounded border border-border hover:bg-surface-hover transition-colors"
-        title="Create resource"
+        class="flex items-center gap-1 text-xs px-2.5 py-1 rounded border border-border hover:bg-surface-hover transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+        disabled={!!rights.why("create")}
+        title={rights.why("create") ?? "Create resource"}
       >
         <Plus size={12} />
         Create

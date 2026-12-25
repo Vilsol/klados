@@ -20,7 +20,7 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () =
 }));
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({DeleteResource: vi.fn(), GetResource: vi.fn()}));
 vi.mock("$lib/stores/cluster.svelte", () => ({
-  clusterStore: {connectionStatus: {}, canMutate: () => true, setNamespaces: vi.fn(), resolveOwnerGVR: () => undefined, label: () => "kind", contexts: []},
+  clusterStore: {canMutate: () => true, connectionStatus: {}, getSelectedNamespaces: () => [], setNamespaces: vi.fn(), resolveOwnerGVR: () => undefined, label: () => "kind", contexts: []},
 }));
 
 class FakeWebSocket {

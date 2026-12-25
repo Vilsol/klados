@@ -109,7 +109,11 @@ func (a *App) listTools() []look.Button {
 	if a.room < look.Room(narrowList) {
 		return tools
 	}
-	return append(tools, look.Button{ID: "list:create", Icon: gui.IconPlus, Says: "Create an object of this kind", Disabled: !a.kindsKnown() || a.sh.Place().GVR == helm.VirtualGVR, Do: a.createHere})
+	create := look.Button{ID: "list:create", Icon: gui.IconPlus, Says: "Create an object of this kind", Disabled: !a.kindsKnown() || a.sh.Place().GVR == helm.VirtualGVR, Do: a.createHere}
+	if a.sh.ReadOnly() == "" && !create.Disabled {
+		create.Off = a.sh.RefusedIn("create", a.sh.Place().GVR)
+	}
+	return append(tools, create)
 }
 
 // apiOf is the apiVersion of a GVR.

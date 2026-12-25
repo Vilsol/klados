@@ -196,6 +196,11 @@ type Backend interface {
 	// is now, which may be over before a Change begins: that is refused then.
 	AllowsWrites() bool
 	ReadOnly(id cluster.ContextID) bool
+	// Refused is why the cluster does not let the user do something to any of the
+	// objects (services.AppService.RefusalNow), and WatchRights runs fn when that
+	// may be another.
+	Refused(id cluster.ContextID, action, gvr string, objects ...services.ObjectName) string
+	WatchRights(ctx context.Context, id cluster.ContextID, fn func())
 	// Dependents counts what the cluster deletes along with the targets
 	// (services.Bulk.Dependents), once.
 	Dependents(ctx context.Context, id cluster.ContextID, gvr string, targets []services.BulkTarget, fn func([]services.Dependents, error))

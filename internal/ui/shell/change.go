@@ -427,7 +427,7 @@ func (c *Change) Goes() (text string, busy bool) {
 
 // CanRun says whether nothing is missing.
 func (c *Change) CanRun() bool {
-	if c.Running || c.Finished || c.wrong != "" || strings.TrimSpace(c.Typed) != c.Expected() || (c.ToTick() != "" && !c.Understood) {
+	if c.Running || c.Finished || c.Wrong() != "" || strings.TrimSpace(c.Typed) != c.Expected() || (c.ToTick() != "" && !c.Understood) {
 		return false
 	}
 	set, remove := c.pairs()

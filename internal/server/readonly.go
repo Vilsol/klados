@@ -49,6 +49,7 @@ var readOnlySafe = map[string]bool{
 	kladosv1connect.AppServiceSetReadOnlyProcedure:                    true,
 	kladosv1connect.AppServiceSetLastActiveContextProcedure:           true,
 	kladosv1connect.AppServiceGetClusterHealthProcedure:               true,
+	kladosv1connect.AppServiceGetRefusalsProcedure:                    true,
 	kladosv1connect.AppServiceGetCapabilitiesProcedure:                true,
 	kladosv1connect.AppServiceBrowseKubeconfigFileProcedure:           true,
 	kladosv1connect.AppServiceBrowseManifestFileProcedure:             true,

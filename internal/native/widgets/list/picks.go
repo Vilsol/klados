@@ -92,6 +92,7 @@ func (l *List) rowMenu(w *gui.Window) gui.View {
 			}
 			l.Focus(ctx.Window) // where the menu gives the keyboard back to
 			l.menuRow = key
+			l.menus++
 			l.again(ctx.Window)
 		},
 		Action: func(what string, ctx gui.EventCtx) {
@@ -101,6 +102,9 @@ func (l *List) rowMenu(w *gui.Window) gui.View {
 		},
 	})
 }
+
+// Menus is how many menus of rows were opened so far, the open one with them.
+func (l *List) Menus() int { return l.menus }
 
 // OpenMenu opens the menu of the selected row, or of the first one on screen.
 func (l *List) OpenMenu(w *gui.Window) {

@@ -32,6 +32,7 @@ var connectionProcedures = map[string]bool{
 // they work while it is down (cluster.Request.Local). Every other RPC that
 // names a context needs its cluster.
 var localProcedures = map[string]bool{
+	kladosv1connect.AppServiceGetRefusalsProcedure:               true,
 	kladosv1connect.ClusterServiceGetClusterInfoProcedure:        true,
 	kladosv1connect.DrainServiceCancelDrainProcedure:             true,
 	kladosv1connect.DrainServiceGetReportProcedure:               true,

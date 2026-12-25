@@ -36,6 +36,10 @@ func (a *App) ask(w *gui.Window, op services.BulkOp, objects []realtime.ObjectKe
 		a.sh.Say("Nothing was changed: no object is selected, or the list is still being filtered")
 		return
 	}
+	if why := a.sh.Refused(a.sh.Place().Context, string(op), a.sh.Place().GVR, objects...); why != "" {
+		a.sh.Say("Nothing was changed: " + why)
+		return
+	}
 	if c := a.sh.Ask(op, objects); c != nil {
 		a.openChange(w, c)
 	}
@@ -297,8 +301,10 @@ func (a *App) picksBar(c *look.Colors, l *shell.List, width float32) []gui.View 
 		b := look.Button{ID: picksID + string(op.Do), Label: op.Label, Disabled: why != "" || !l.Table.PicksKnown(), Do: func(w *gui.Window) { a.ask(w, op.Do, l.Table.Picks()) }}
 		if why != "" {
 			b.Says = op.Label + ": not possible, " + why
+		} else {
+			b.Off = a.sh.RefusedPicks(string(op.Do))
 		}
-		return b.View(c)
+		return look.Tip(a.w, b.ID, b.Off, b.View(c))
 	}
 	content = append(content, button(ops[len(ops)-1]))
 	if width < look.Room(narrowList) {
@@ -317,8 +323,26 @@ func (a *App) picksBar(c *look.Colors, l *shell.List, width float32) []gui.View 
 func (a *App) rowMenu(row realtime.ObjectKey) []gui.MenuItemCfg {
 	l := a.sh.List()
 	many := 0
+	refused := func(action string) string { return a.sh.Refused(a.sh.Place().Context, action, l.GVR, row) }
 	if l.Table.IsPicked(row.UID) {
-		many = l.Table.PickedCount()
+		many, refused = l.Table.PickedCount(), a.sh.RefusedPicks
+	}
+	// offer is the line of an action, or of why the cluster does not let the user
+	// do it. The menu stays as it was opened: a line that changes under the
+	// pointer would be missed. What is found out later is told by the action.
+	if n := a.list.Menus(); a.menuRefused.of != a.list || a.menuRefused.n != n {
+		a.menuRefused.of, a.menuRefused.n, a.menuRefused.why = a.list, n, map[string]string{}
+	}
+	offer := func(action, id, label string) gui.MenuItemCfg {
+		why, known := a.menuRefused.why[action]
+		if !known {
+			why = refused(action)
+			a.menuRefused.why[action] = why
+		}
+		if why != "" {
+			return gui.MenuSubtitle(label + ": " + why)
+		}
+		return gui.MenuItemText(id, label)
 	}
 	var items []gui.MenuItemCfg
 	if many > 1 {
@@ -335,20 +359,24 @@ func (a *App) rowMenu(row realtime.ObjectKey) []gui.MenuItemCfg {
 		items = append(items, gui.MenuSeparator(),
 			gui.MenuItemText("names", "Copy name"), gui.MenuItemText("copy-yaml", "Copy YAML"))
 		if detail.LogsOf(l.GVR) != "" {
-			items = append(items, gui.MenuSeparator(), gui.MenuItemText("logs", "Logs in the bottom panel"))
+			items = append(items, gui.MenuSeparator(), offer("logs", "logs", "Logs in the bottom panel"))
 		}
 		if l.GVR == podsGVR {
 			if of := logsOf(l.Table.Row(row.UID)); len(of) > 1 {
 				items = append(items, gui.MenuSubmenu("containers", "Logs of a container", of))
 			}
-			items = append(items, gui.MenuItemText("terminal", "Terminal in the bottom panel"))
+			if a.sh.ReadOnly() == "" {
+				items = append(items, offer("exec", "terminal", "Terminal in the bottom panel"))
+			} else {
+				items = append(items, gui.MenuItemText("terminal", "Terminal in the bottom panel"))
+			}
 		}
 	}
 	if shell.CanForward(l.GVR) && many <= 1 {
 		if off := a.sh.NoForwards(); off != "" {
 			items = append(items, gui.MenuSubtitle("Forward Port…"))
 		} else {
-			items = append(items, gui.MenuItemText(shell.Forward, "Forward Port…"))
+			items = append(items, offer(shell.Forward, shell.Forward, "Forward Port…"))
 		}
 	}
 	why := a.sh.Locked(l.GVR)
@@ -360,7 +388,10 @@ func (a *App) rowMenu(row realtime.ObjectKey) []gui.MenuItemCfg {
 		if why != "" {
 			items = append(items, gui.MenuSubtitle("Browse Volume"))
 		} else {
-			items = append(items, gui.MenuItemText(shell.Browse, "Browse Volume"), gui.MenuItemText(browseWith, "Browse Volume With…"))
+			items = append(items, offer(shell.Browse, shell.Browse, "Browse Volume"))
+			if a.menuRefused.why[shell.Browse] == "" {
+				items = append(items, gui.MenuItemText(browseWith, "Browse Volume With…"))
+			}
 		}
 	}
 	for _, op := range shell.Ops(l.GVR) {
@@ -370,7 +401,7 @@ func (a *App) rowMenu(row realtime.ObjectKey) []gui.MenuItemCfg {
 		if why != "" {
 			items = append(items, gui.MenuSubtitle(op.Label+"…"))
 		} else {
-			items = append(items, gui.MenuItemText(string(op.Do), op.Label+"…"))
+			items = append(items, offer(string(op.Do), string(op.Do), op.Label+"…"))
 		}
 	}
 	return append(items, a.menuItems(row)...)

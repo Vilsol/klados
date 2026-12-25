@@ -46,7 +46,7 @@ type Options struct {
 	ID string
 	// Refused is why no shell may be opened in the cluster on screen, "" for
 	// nothing.
-	Refused func() string
+	Refused func(pod realtime.ObjectRef) string
 	// FontSize is the one to begin with, 0 for the usual one; OnFontSize is
 	// told another one that the user wants.
 	FontSize   int
@@ -199,7 +199,7 @@ func (t *Tab) Grabs(w *gui.Window) bool {
 func (t *Tab) HasText() bool { return t.term() != nil || t.canBegin() }
 
 // Settled says whether the tab has what it is there for, or why not.
-func (t *Tab) Settled() bool { return t.HasText() || t.s.opt.Refused() != "" }
+func (t *Tab) Settled() bool { return t.HasText() || t.refused() != "" }
 
 // FocusID is what has the keyboard then.
 func (t *Tab) FocusID() string {
@@ -221,8 +221,10 @@ func (t *Tab) Types(w *gui.Window) bool {
 func (t *Tab) Escape(*gui.Window) bool               { return false }
 func (t *Tab) Shortcut(*gui.Event, *gui.Window) bool { return false }
 
+func (t *Tab) refused() string { return t.s.opt.Refused(t.Model.Ref()) }
+
 func (t *Tab) canBegin() bool {
-	return t.s.opt.Refused() == "" && t.Model.Container() != "" && !t.Model.Gone()
+	return t.refused() == "" && t.Model.Container() != "" && !t.Model.Gone()
 }
 
 // Open opens a shell without waiting for the user to ask for it.
@@ -297,7 +299,7 @@ func (t *Tab) choice(w *gui.Window, c *look.Colors) (content, more []gui.View) {
 	}, items, func(_ *gui.Window, name string) { t.Model.Choose(name) }))
 	if t.Model.Shown() != nil {
 		says := "Open another shell: " + t.next()
-		if why := t.s.opt.Refused(); why != "" {
+		if why := t.refused(); why != "" {
 			says = "No shell can be opened: " + why
 		}
 		more = append(more, look.Button{ID: t.id("begin"), Icon: gui.IconPlus, Label: "New shell", Says: says, Disabled: !t.canBegin(), Do: t.begin}.View(c))
@@ -444,7 +446,7 @@ func (t *Tab) foot(w *gui.Window, c *look.Colors, x *model.Session, on *term.Ter
 // none is the tab of a pod without a shell.
 func (t *Tab) none(c *look.Colors, sizing gui.Sizing) gui.View {
 	says, note, tone := "Nothing runs in the pod until you open a shell. What you do there changes the container.", "", list.Info
-	if why := t.s.opt.Refused(); why != "" {
+	if why := t.refused(); why != "" {
 		says = "No shell can be opened: " + why
 	} else if note = t.Model.Waits(); note != "" {
 		tone = list.Warn
@@ -453,7 +455,7 @@ func (t *Tab) none(c *look.Colors, sizing gui.Sizing) gui.View {
 	if note != "" {
 		content = append(content, wrapped(note, inkOf(c, tone), 12, 460, gui.TextAlignCenter))
 	}
-	if t.s.opt.Refused() == "" {
+	if t.refused() == "" {
 		content = append(content, look.Button{ID: t.id("begin"), Label: "Open " + t.next(), On: true, Disabled: !t.canBegin(), Do: t.begin}.View(c))
 	}
 	if there := t.Model.Elsewhere(); len(there) > 0 {

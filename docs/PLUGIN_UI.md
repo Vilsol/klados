@@ -1181,6 +1181,7 @@ lacks this one; section 9.2).
 | empty | `null`, `""` or an empty list | The `empty` text, muted | The block's `empty` (text or `emptyState`) | As text |
 | stale | Plugin output older than 2 s while a newer object is shown (3.10) | The value plus a small "updating" dot | n/a | Description "updating" |
 | read-only | The target cluster is in read-only mode | n/a | A mutating action is disabled with "Read-only mode is on for <cluster>". This is checked before the template's own `disabledWhen` [spike]. A form whose submit mutates shows a callout at the top and disables its inputs | The reason is the disabled control's description |
+| not allowed | The cluster does not let the user do it (RBAC), and has said so | n/a | A `patch` or `delete`, and a `dialog` whose form submits a patch of the object shown, is disabled with "The cluster does not let you change pods in namespace shop", after read-only and `disabledWhen`. Until the cluster has answered, and when it does not say, it stays on. What a `command` or an `apply` sends is not known beforehand, so these stay on. A template needs nothing for it | The reason is the disabled control's description |
 
 **Accessibility, for every element:**
 

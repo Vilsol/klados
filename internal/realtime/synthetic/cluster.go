@@ -398,6 +398,7 @@ type Cluster struct {
 	down      bool
 	forbidden map[int]bool
 
+	rules   atomic.Pointer[Rules] // of Restrict
 	changes atomic.Int64
 	lists   atomic.Int64
 

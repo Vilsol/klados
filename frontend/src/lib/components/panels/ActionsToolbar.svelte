@@ -30,6 +30,7 @@
   import {slotRegistry} from "$lib/plugins/slots.svelte.js";
   import {liveDetail} from "$lib/realtime/live-detail";
   import {clusterStore} from "$lib/stores/cluster.svelte";
+  import {Rights} from "$lib/stores/rights.svelte";
   import {volumeBrowserStore} from "$lib/stores/volumeBrowser.svelte";
   import type {KubernetesResource} from "$lib/types";
 
@@ -84,24 +85,19 @@
 
   const live = liveDetail();
 
+  const BROWSE = "browse-volume";
+  const rights = new Rights(() =>
+    clusterStore.canMutate() ? {context: ctxName, gvr, objects: [{namespace, name}], actions: [...actions.map((a) => a.name), BROWSE]} : null,
+  );
+  /** Why nobody may do it, whatever the object is like. */
+  const refused = (action: string) => (clusterStore.canMutate() ? rights.why(action) : "Read-only mode");
+
   function isDisabled(action: ActionDef): boolean {
-    if (!clusterStore.canMutate()) {
-      return true;
-    }
-    if (!action.disabledWhen) {
-      return false;
-    }
-    return live.actionDisabled(action.name);
+    return refused(action.name) !== undefined || (!!action.disabledWhen && live.actionDisabled(action.name));
   }
 
   function disabledReason(action: ActionDef): string | undefined {
-    if (!clusterStore.canMutate()) {
-      return "Read-only mode";
-    }
-    if (action.disabledWhen && isDisabled(action)) {
-      return action.disabledReason;
-    }
-    return;
+    return refused(action.name) ?? (isDisabled(action) ? action.disabledReason : undefined);
   }
 
   const setBusy = (v: boolean) => {
@@ -288,16 +284,31 @@
   }
 </script>
 
+<!-- One button with and without a reason, so that it stays when the reason comes. -->
+{#snippet act(action: ActionDef, look: string)}
+  {@const handler = getHandler(action.name)}
+  {@const reason = disabledReason(action)}
+  {#if handler}
+    <Tooltip content={reason ?? ""}>
+      {#snippet trigger(props: Record<string, unknown>)}
+        <button type="button" {...props} onclick={handler} disabled={isDisabled(action) || busy} class={look}>
+          {action.label}
+        </button>
+      {/snippet}
+    </Tooltip>
+  {/if}
+{/snippet}
+
 <div class="flex items-center gap-1.5 px-4 py-2 border-b border-border bg-surface flex-wrap">
   {#if gvr === 'core.v1.persistentvolumeclaims'}
-    {@const canBrowse = clusterStore.canMutate()}
-    <Tooltip content={canBrowse ? '' : 'Read-only mode'}>
+    {@const reason = refused(BROWSE)}
+    <Tooltip content={reason ?? ''}>
       {#snippet trigger(props: Record<string, unknown>)}
         <button
           type="button"
           {...props}
           onclick={(e) => void volumeBrowserStore.spawn(ctxName, namespace, name, { shiftHeld: e.shiftKey })}
-          disabled={!canBrowse || busy}
+          disabled={reason !== undefined || busy}
           class="text-xs px-2.5 py-1 rounded border border-border hover:bg-surface-hover transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
         >
           Browse Volume
@@ -306,35 +317,7 @@
     </Tooltip>
   {/if}
   {#each actions.filter(a => !destructiveActions.has(a.name)) as action}
-    {@const disabled = isDisabled(action) || busy}
-    {@const handler = getHandler(action.name)}
-    {@const reason = disabledReason(action)}
-    {#if handler}
-      {#if reason}
-        <Tooltip content={reason}>
-          {#snippet trigger(props: Record<string, unknown>)}
-            <button
-              type="button"
-              {...props}
-              onclick={handler}
-              {disabled}
-              class="text-xs px-2.5 py-1 rounded border border-border hover:bg-surface-hover transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              {action.label}
-            </button>
-          {/snippet}
-        </Tooltip>
-      {:else}
-        <button
-          type="button"
-          onclick={handler}
-          {disabled}
-          class="text-xs px-2.5 py-1 rounded border border-border hover:bg-surface-hover transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-        >
-          {action.label}
-        </button>
-      {/if}
-    {/if}
+    {@render act(action, "text-xs px-2.5 py-1 rounded border border-border hover:bg-surface-hover transition-colors disabled:opacity-40 disabled:cursor-not-allowed")}
   {/each}
 
   {#each slotRegistry.getTemplates("objectAction", gvr) as entry (entry.key)}
@@ -349,56 +332,12 @@
   <div class="flex-1"></div>
 
   {#each actions.filter(a => destructiveActions.has(a.name)) as action}
-    {@const disabled = isDisabled(action) || busy}
-    {@const handler = getHandler(action.name)}
-    {@const reason = disabledReason(action)}
-    {#if handler}
-      {#if reason}
-        <Tooltip content={reason}>
-          {#snippet trigger(props: Record<string, unknown>)}
-            {#if action.name === 'delete'}
-              <button
-                type="button"
-                {...props}
-                onclick={handler}
-                {disabled}
-                class="text-xs px-2.5 py-1 rounded bg-destructive text-destructive-fg hover:opacity-90 transition-opacity disabled:opacity-50"
-              >
-                {action.label}
-              </button>
-            {:else}
-              <button
-                type="button"
-                {...props}
-                onclick={handler}
-                {disabled}
-                class="text-xs px-2.5 py-1 rounded border border-destructive text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-40"
-              >
-                {action.label}
-              </button>
-            {/if}
-          {/snippet}
-        </Tooltip>
-      {:else if action.name === 'delete'}
-        <button
-          type="button"
-          onclick={handler}
-          {disabled}
-          class="text-xs px-2.5 py-1 rounded bg-destructive text-destructive-fg hover:opacity-90 transition-opacity disabled:opacity-50"
-        >
-          {action.label}
-        </button>
-      {:else}
-        <button
-          type="button"
-          onclick={handler}
-          {disabled}
-          class="text-xs px-2.5 py-1 rounded border border-destructive text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-40"
-        >
-          {action.label}
-        </button>
-      {/if}
-    {/if}
+    {@render act(
+      action,
+      action.name === "delete"
+        ? "text-xs px-2.5 py-1 rounded bg-destructive text-destructive-fg hover:opacity-90 transition-opacity disabled:opacity-50"
+        : "text-xs px-2.5 py-1 rounded border border-destructive text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-40",
+    )}
   {/each}
 </div>
 

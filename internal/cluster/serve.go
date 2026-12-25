@@ -28,7 +28,7 @@ import (
 //
 // Whatever its mark, no write is ever sent twice, and none is sent that was
 // not named as one: by Request.Write, or by Writing. What only tries a write out
-// (DryRuns) is none.
+// (DryRuns) is none, and neither is what asks for the user's rights (isReview).
 type manner struct {
 	failFast bool
 	op       *operation
@@ -172,13 +172,12 @@ func (o *operation) abandon(refusal error) (unwritten bool) {
 	return unwritten
 }
 
-// isWrite: access reviews are asked with POST and change nothing.
-func isWrite(req *http.Request) bool {
+func isWrite(req *http.Request, base string) bool {
 	switch req.Method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions, "":
 		return false
 	}
-	return !strings.Contains(req.URL.Path, "/apis/authorization.k8s.io/")
+	return !isReview(req, base)
 }
 
 // isDryRun: the API server is told to store nothing. What only passes through it

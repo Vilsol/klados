@@ -68,6 +68,7 @@ type inputs struct {
 	host    ui.Host
 	trouble string
 	kinds   *askedKinds
+	rights  *askedRights
 	object  *reading                 // nil for a panel about no object
 	fields  []resource.OverviewField // of the object, for a template that shows them
 	offered map[string]bool          // of tallies, whose cells the engine has
@@ -385,7 +386,7 @@ func (in *inputs) refresh(what uint32) bool {
 		f := cfg.Clusters.Facts(in.req.Context)
 		host := in.host
 		host.ClusterName, host.ReadOnly, host.Version, host.Capabilities, host.Health = f.Name, f.ReadOnly, f.Version, f.Capabilities, f.Health
-		differs = !reflect.DeepEqual(in.visible(host), in.visible(in.host)) || in.kinds.changed(cfg.Clusters.Kinds(in.req.Context))
+		differs = !reflect.DeepEqual(in.visible(host), in.visible(in.host)) || in.kinds.changed(cfg.Clusters.Kinds(in.req.Context)) || in.rights.changed()
 		in.host, in.trouble = host, f.Trouble
 	}
 	if what&changedSettings != 0 && in.readsSettings() {
@@ -514,6 +515,10 @@ func (in *inputs) bind(e *evaluation) (bound, bool) {
 	}
 	if in.kinds = askKinds(in.m.cfg.Clusters.Kinds(in.req.Context)); in.kinds != nil {
 		b.Kinds = in.kinds
+	}
+	if in.m.cfg.Rights != nil {
+		in.rights = &askedRights{Rights: in.m.cfg.Rights(in.req.Context), said: map[[4]string]string{}}
+		b.Rights = in.rights
 	}
 	if len(in.deps.Data) > 0 && !in.readData(e.ctx, b, &left) {
 		return out, false
