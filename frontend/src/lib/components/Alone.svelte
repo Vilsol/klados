@@ -1,4 +1,4 @@
-<script lang="ts" generics="Props extends Record<string, unknown>, Exports extends Record<string, unknown>">
+<script lang="ts" generics="Props extends Record<string, any>, Exports extends Record<string, any>">
   import type {Component} from "svelte";
   import Part from "./Part.svelte";
 

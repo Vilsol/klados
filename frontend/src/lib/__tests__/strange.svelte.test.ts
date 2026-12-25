@@ -138,7 +138,7 @@ async function draws(what: string, component: unknown, props: Record<string, unk
 
 afterEach(() => cleanup());
 
-const SETS = Number(process.env.STRANGE ?? 10);
+const SETS = Number(import.meta.env.VITE_STRANGE ?? 10);
 
 it("draws an object with strange fields", async () => {
   for (let i = 0; i < SETS; i++) {
