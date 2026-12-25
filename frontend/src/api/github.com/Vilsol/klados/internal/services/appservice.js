@@ -29,8 +29,8 @@ export function GetClusterHealth(connCtx) {
 
 // Why the cluster does not let the user do each of actions to any of objects
 // ({namespace, name}), by action. What is not in it may be done, or is not known.
-export function GetRefusals(contextName, gvr, objects, actions) {
-    return app.getRefusals({ context: contextName, gvr, objects, actions }).then((r) => r.refusals);
+export function GetRefusals(contextName, gvr, objects, actions, some = false) {
+    return app.getRefusals({ context: contextName, gvr, objects, actions, some }).then((r) => r.refusals);
 }
 
 export function GetCapabilities() {

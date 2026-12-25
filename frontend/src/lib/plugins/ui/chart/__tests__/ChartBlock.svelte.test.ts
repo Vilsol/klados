@@ -50,6 +50,18 @@ describe("a chart block", () => {
     expect(onselecttab).toHaveBeenCalledTimes(1);
   });
 
+  it("stays with the samples from before while another range is read, and says so", async () => {
+    const view = render(Panel, {model: model(chart("0", "CPU"))});
+    await fireEvent.keyDown(plot("CPU"), {key: "ArrowLeft"});
+    const old = {range: "6h" as const, series: [{label: "CPU", state: "pending" as const, points: points(1, 2, 3, 4)}]};
+    await view.rerender({model: model(chart("0", "CPU", old))});
+    expect(describes(plot("CPU"))).toContain("CPU: 4 at the end");
+    expect(screen.getByRole("status").textContent).toBe("As before; reading the last 6h…");
+    await view.rerender({model: model(chart("0", "CPU", {range: "6h", series: [{label: "CPU", points: points(5, 6)}]}))});
+    expect(describes(plot("CPU"))).toContain("CPU: 6 at the end");
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
   it("goes on with new samples", async () => {
     const waits = chart("0", "CPU", {series: [{label: "CPU", state: "pending"}]});
     const view = render(Panel, {model: model(waits, chart("1", "Memory"))});

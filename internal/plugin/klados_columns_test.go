@@ -89,3 +89,25 @@ func TestMergeDescriptor_AddsToThePage(t *testing.T) {
 	testza.AssertEqual(t, []string{"overview", "yaml", "conditions", "delete=Delete", "restart=Restart"}, page(r.MergeDescriptorOver("x.io.v1.things", nil,
 		&resource.Descriptor{Group: "x.io", Version: "v1", Resource: "things", DetailPanels: []string{"overview", "yaml", "events", "conditions"}, Actions: []resource.Action{{Name: "delete", Label: "Delete"}}})))
 }
+
+// The page of a custom kind does not say what a plugin took from it, so the list of the
+// plugins does.
+func TestLeavesOut(t *testing.T) {
+	descReg, err := resource.NewRegistry()
+	testza.AssertNoError(t, err)
+	r := NewRegistry(t.Context())
+	column := []resource.Column{{Name: "Ready", Expr: "status.ready"}}
+	left := []string{"drift", "yaml", "conditions", "events", "edit-yaml", "nonsense"}
+	testza.AssertNoError(t, r.Register(&LoadedPlugin{Manifest: &types.ManifestV1Json{Name: "p"}, Descriptors: []*resource.Descriptor{
+		{Group: "x.io", Version: "v1", Resource: "things", Kind: "Thing", Without: left, DetailPanels: []string{"events"}, Columns: column},
+		{Group: "x.io", Version: "v1", Resource: "others", Without: []string{"status"}},
+		{Group: "x.io", Version: "v1", Resource: "whole", DetailPanels: []string{"events"}},
+		{Version: "v1", Resource: "nodes", Without: left, Columns: column},
+	}}, descReg))
+	testza.AssertEqual(t, []string{
+		"Leaves out for Thing (x.io): the tabs Conditions and Drift, the action Edit YAML, klados' own columns of its list",
+		"Leaves out for others (x.io): the tab Status",
+	}, r.GetPlugins()[0].LeavesOut)
+	r.SetKladosColumns([]string{"x.io.v1.things"})
+	testza.AssertEqual(t, "Leaves out for Thing (x.io): the tabs Conditions and Drift, the action Edit YAML", r.GetPlugins()[0].LeavesOut[0])
+}

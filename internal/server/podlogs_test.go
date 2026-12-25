@@ -13,6 +13,7 @@ import (
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/gorilla/websocket"
+	authv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -22,6 +23,7 @@ import (
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/server"
 	"github.com/Vilsol/klados/internal/testenv"
+	"github.com/Vilsol/klados/internal/ui/boot"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
 
@@ -30,6 +32,7 @@ type logsRig struct {
 	*testing.T
 	*uitest.Machine
 	c    *uitest.Cluster
+	svc  *boot.Services
 	port int
 }
 
@@ -41,7 +44,7 @@ func newLogsRig(t *testing.T, cfg synthetic.Config) *logsRig {
 	srv := server.New(svc.App.Ctx(), svc.Hub, svc.Deps, server.Options{})
 	testza.AssertNoError(t, srv.Start(t.Context()))
 	t.Cleanup(func() { _ = srv.Stop() })
-	r := &logsRig{T: t, Machine: m, c: m.Clusters["prod"], port: srv.Port()}
+	r := &logsRig{T: t, Machine: m, c: m.Clusters["prod"], svc: svc, port: srv.Port()}
 	testza.AssertNoError(t, svc.Cluster.Connect(string(r.c.ID)))
 	testza.AssertNoError(t, svc.Cluster.Activate(string(r.c.ID)))
 	testenv.Eventually(t, "the connection", func() bool {
@@ -390,4 +393,17 @@ func TestPodLogs_ABrowserThatIsSlow(t *testing.T) {
 		}
 	}
 	testza.AssertTrue(t, most < 8<<20, fmt.Sprint("a message of ", most, " bytes"))
+}
+
+// What a user has no right to is said as the buttons say it, and not in the words of the
+// API server; when they have it, what else is wrong is.
+func TestPodLogs_WithoutTheRight(t *testing.T) {
+	r := newLogsRig(t, synthetic.Config{Count: map[string]int{synthetic.GVRPods: 1}, Namespaces: 1})
+	namespace, _ := r.c.Pod(0)
+	r.log(0, "app").Refuse(http.StatusForbidden, metav1.StatusReasonForbidden, "the kubelet does not let the API server in")
+	r.browsePod(0, "app").notice("You may not read the logs of this pod: the kubelet does not let the API server in")
+	r.c.API.Restrict(&synthetic.Rules{Everywhere: []authv1.ResourceRule{{Verbs: []string{"get", "list", "watch"}, APIGroups: []string{"*"}, Resources: []string{"pods", "events", "namespaces"}}}})
+	testza.AssertNoError(t, r.svc.Cluster.Disconnect(string(r.c.ID)))
+	testza.AssertNoError(t, r.svc.Cluster.Connect(string(r.c.ID)))
+	r.browsePod(0, "app").notice("The cluster does not let you read the logs of pods in namespace " + namespace)
 }

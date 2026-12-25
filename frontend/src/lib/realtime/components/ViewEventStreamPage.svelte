@@ -12,6 +12,7 @@
   import {descriptorRegistry} from "$lib/registry/index";
   import {registryLoaded} from "$lib/registry/loaded.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
+  import {offerCommands, type PageCommand} from "$lib/stores/page-commands.svelte";
   import {preferencesStore} from "$lib/stores/preferences.svelte";
   import {slotRegistry} from "$lib/plugins/slots.svelte.js";
   import {outage} from "$lib/utils/connection";
@@ -164,11 +165,30 @@
     return {kind: "Event", metadata: {uid, name, namespace}} as Record<string, unknown>;
   });
 
+  // The commands are those of the native client (offerEvents in internal/native/app/events.go).
+  let toolbar = $state<ReturnType<typeof EventToolbar>>();
+  let page = $state<HTMLElement>();
+  const showAll = () => { filter = {...ALL_EVENTS, grouped: filter.grouped}; };
+  const commands = $derived.by((): PageCommand[] => {
+    if (selected) return [];
+    const {answer} = stream;
+    return [
+      ...(narrow ? [{id: "all", label: "Show all events", run: showAll}] : []),
+      ...(filter.hideNormal ? [] : [{id: "warnings", label: "Show only warnings", run: () => { filter = {...filter, hideNormal: true, hideWarnings: false}; }}]),
+      ...(answer?.kinds.length ? [{id: "kinds", label: "Choose the kinds of objects of the events", run: () => toolbar?.pick("kinds")}] : []),
+      ...(answer?.reasons.length ? [{id: "reasons", label: "Choose the reasons of the events", run: () => toolbar?.pick("reasons")}] : []),
+      ...(answer?.timeline ? [{id: "time", label: "Choose a time of the events", run: () => page?.querySelector<HTMLElement>("[role=slider]")?.focus()}] : []),
+      {id: "group", label: filter.grouped ? "Show every event by itself" : "Group the events by reason and object", run: () => { filter = {...filter, grouped: !filter.grouped}; }},
+      ...(newestFirst && store.top > 0 ? [{id: "latest", label: "Jump to the latest events", run: () => store.toTop()}] : []),
+    ];
+  });
+  onMount(() => offerCommands(() => commands));
+
   let list = $state<HTMLDivElement | undefined>();
   const focusRows = () => list?.querySelector<HTMLElement>("[role=grid]")?.focus();
 </script>
 
-<div class="flex flex-col h-full">
+<div class="flex flex-col h-full" bind:this={page}>
   <div class="shrink-0 px-4 py-3 border-b border-border flex items-center gap-2">
     <h1 class="text-sm font-semibold">Event Stream</h1>
     <span class="text-xs text-muted">{clusterStore.label(ctxName)}</span>
@@ -189,6 +209,7 @@
   {/if}
 
   <EventToolbar
+    bind:this={toolbar}
     {filter}
     answer={store.body === "rows" || store.body === "empty" ? stream.answer : undefined}
     onchange={(f) => { filter = f; }}
@@ -226,7 +247,7 @@
         {#if narrow}
           <button
             type="button"
-            onclick={() => { filter = {...ALL_EVENTS, grouped: filter.grouped}; }}
+            onclick={showAll}
             class="px-3 py-1.5 text-sm border border-border rounded hover:bg-surface-hover transition-colors"
           >Show all events</button>
         {:else}

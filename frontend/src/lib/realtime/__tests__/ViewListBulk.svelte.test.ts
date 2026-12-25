@@ -99,7 +99,7 @@ describe("ViewList and the rights of the user", () => {
     expect(access.refusals).not.toHaveBeenCalled();
     await fireEvent.click(screen.getByRole("checkbox", {name: "Select pod-0000001"}));
     await flush(scheduler);
-    expect(access.refusals).toHaveBeenLastCalledWith("kind", "core.v1.pods", [{namespace: "default", name: "pod-0000001"}], ["delete", "label", "annotate", "bulk-scale"]);
+    expect(access.refusals).toHaveBeenLastCalledWith("kind", "core.v1.pods", [{namespace: "default", name: "pod-0000001"}], ["delete", "label", "annotate", "bulk-scale"], undefined);
     const button = (name: string) => [...container.querySelectorAll<HTMLButtonElement>("[data-bulk-bar] button")].find((b) => b.textContent?.trim() === name);
     expect([button("Delete")?.disabled, button("Delete")?.title, button("Labels")?.disabled]).toEqual([true, why, false]);
     fireShortcutAction("deleteSelected");
@@ -274,6 +274,18 @@ describe("the Delete key on the list", () => {
     const dialog = document.querySelector("[data-bulk-dialog=delete]");
     expect(dialog).not.toBeNull();
     expect(dialog?.querySelector("[data-bulk-count]")?.textContent).toContain("1 object");
+  });
+
+  it("says beforehand which of the objects will be refused", async () => {
+    const some = "The cluster does not let you delete pods in namespace default: 1 of these 2 objects will be refused";
+    access.refusals.mockImplementation(async (_ctx, _gvr, _objects, _actions, of) => (of ? {delete: some} : {}));
+    const {scheduler, container} = await mount(3);
+    await toggleRow(container, "pod-0000001");
+    await toggleRow(container, "pod-0000002");
+    press({key: "Delete"});
+    await flush(scheduler);
+    expect(access.refusals).toHaveBeenLastCalledWith("kind", "core.v1.pods", [{namespace: "default", name: "pod-0000001"}, {namespace: "default", name: "pod-0000002"}], ["delete"], true);
+    expect(document.querySelector("[data-bulk-refused]")?.textContent).toBe(`${some}.`);
   });
 
   it("does nothing with nothing selected", async () => {

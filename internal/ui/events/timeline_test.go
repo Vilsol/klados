@@ -1,6 +1,8 @@
 package events
 
 import (
+	"encoding/json"
+	"os"
 	"testing"
 	"time"
 
@@ -137,4 +139,65 @@ func TestAnswer_SaysHowFarBackItKnows(t *testing.T) {
 	a.status.State = realtime.StateLive
 	a.Timeline.Earlier, a.Timeline.Oldest = 2, noon.Add(-72*time.Hour)
 	testza.AssertEqual(t, "Since 11:01; 2 older events, back to 29 Oct 12:00:10, are only in the list", a.Since(noon))
+}
+
+// The web app has the rules of its own for what a template shows of the events of many
+// objects: testdata/events/timeline.json keeps the two alike.
+func TestTimelineCases(t *testing.T) {
+	data, err := os.ReadFile("../../../testdata/events/timeline.json")
+	testza.AssertNoError(t, err)
+	var file struct {
+		Cases []struct {
+			Name         string
+			Now          time.Time
+			Events       [][2]any
+			Times, Every int
+			Want         struct {
+				From, To, Oldest  time.Time
+				Step, Steps, Most int
+				Bins              [][3]int
+				Sum               int
+			}
+			Range []time.Time
+			In    int
+		}
+	}
+	testza.AssertNoError(t, json.Unmarshal(data, &file))
+	testza.AssertGreater(t, len(file.Cases), 5)
+	for _, c := range file.Cases {
+		t.Run(c.Name, func(t *testing.T) {
+			for i := range c.Times {
+				c.Events = append(c.Events, [2]any{float64(i * c.Every), "Normal"})
+			}
+			event := func(i int) (last time.Time, warning bool) {
+				if ago, says := c.Events[i][0].(float64); says {
+					last = c.Now.Add(-time.Duration(ago) * time.Second)
+				}
+				return last, c.Events[i][1] == "Warning"
+			}
+			tl := TimelineOf(len(c.Events), event, c.Now, nil)
+			testza.AssertEqual(t, []time.Time{c.Want.From, c.Want.To, c.Want.Oldest}, []time.Time{tl.From.UTC(), tl.To.UTC(), tl.Oldest.UTC()})
+			testza.AssertEqual(t, []int{c.Want.Step, c.Want.Steps, c.Want.Most}, []int{int(tl.Step / time.Second), len(tl.Bins), tl.Most})
+			bins, sum := [][3]int{}, 0
+			for i, b := range tl.Bins {
+				if testza.AssertEqual(t, b.All, b.Warnings+b.Normal); b.All > 0 {
+					bins, sum = append(bins, [3]int{i, b.Warnings, b.Normal}), sum+b.All
+				}
+			}
+			if c.Want.Bins != nil {
+				testza.AssertEqual(t, c.Want.Bins, bins)
+			} else {
+				testza.AssertEqual(t, c.Want.Sum, sum)
+			}
+			if c.Range != nil {
+				in := 0
+				for i := range c.Events {
+					if last, _ := event(i); (Range{c.Range[0], c.Range[1]}).Has(last, tl) {
+						in++
+					}
+				}
+				testza.AssertEqual(t, c.In, in)
+			}
+		})
+	}
 }

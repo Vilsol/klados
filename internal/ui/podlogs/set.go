@@ -457,7 +457,11 @@ func (v *View) noticeOfSet() Notice {
 	var out Notice
 	more := 0
 	worse := func(n Notice) {
-		if out.Text != "" {
+		switch out.Text {
+		case n.Text:
+			return // of the same namespace
+		case "":
+		default:
 			more++
 		}
 		if out.Text == "" || n.Tone > out.Tone {
@@ -478,7 +482,7 @@ func (v *View) noticeOfSet() Notice {
 		says, bad := c.Says()
 		switch {
 		case s.state == broken && apierrors.IsForbidden(s.err):
-			worse(Notice{Tone: Bad, Text: "You may not read the logs of " + s.m.ref.Name + ": " + cluster.Cause(s.err), Retry: true})
+			worse(v.forbidden(s, s.m.ref.Name))
 		case s.state == broken && hopeless(s.err):
 			worse(Notice{Tone: Bad, Text: "The log of " + whose + " cannot be read: " + cluster.Cause(s.err), Retry: true})
 		case s.state == broken && s.err != nil && !apierrors.IsBadRequest(s.err):

@@ -1684,7 +1684,8 @@ async function windowChecks(browser) {
  */
 async function metricChecks(browser) {
   const asked = [];
-  const prometheus = http.createServer((req, res) => {
+  let slow; // what the answers over a range wait for
+  const prometheus = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://prometheus");
     if (url.pathname === "/api/v1/query_range") {
       const [start, end, step] = ["start", "end", "step"].map((k) => Number(url.searchParams.get(k)));
@@ -1693,6 +1694,7 @@ async function metricChecks(browser) {
       for (let t = start; t <= end; t += step) {
         values.push([t, String(1 + (t - start) / (end - start))]);
       }
+      await slow;
       res.end(JSON.stringify({status: "success", data: {resultType: "matrix", result: [{metric: {}, values}]}}));
       return;
     }
@@ -1725,13 +1727,20 @@ async function metricChecks(browser) {
     });
 
     await check("its charts share the range, the cursor and the zoom, from the keyboard too", async () => {
-      const times = async () => (await chart.locator("text").allTextContents()).join(" ");
-      const hour = await times();
-      await tab.getByRole("button", {name: "Show the last 6h"}).click();
-      await until("the longer range", async () => requested().at(-1).minutes === 360);
-      assert((await tab.locator("[aria-pressed=true]").textContent()) === "6h", "another range is chosen");
-      await until("its samples", async () => !["", hour].includes(await times()));
       const memory = tab.getByRole("img", {name: "Memory"});
+      await memory.waitFor();
+      const place = await chart.boundingBox();
+      let answer;
+      slow = new Promise((resolve) => {
+        answer = resolve;
+      });
+      await tab.getByRole("button", {name: "Show the last 6h"}).click();
+      const reads = tab.getByRole("status").filter({hasText: "As before; reading the last 6h"});
+      await until("both charts to say so", async () => (await reads.count()) === 2);
+      assert(isDeepStrictEqual(await chart.boundingBox(), place), "the chart moved while its next samples were read");
+      answer();
+      await until("its samples", async () => (await reads.count()) === 0);
+      assert(requested().at(-1).minutes === 360, JSON.stringify(requested()));
       await chart.focus();
       await page.keyboard.press("ArrowLeft");
       await memory.locator("[data-cursor]").waitFor({state: "attached"});
@@ -2269,7 +2278,7 @@ async function drawerChecks(browser) {
 
 /** The buttons of a user who may read everything and patch deployments (RBAC). */
 async function rightsChecks(browser) {
-  const names = ["what the cluster does not let the user do is off, with the reason, and no button moves when that is known", "the menu and the selection of a list say it too"];
+  const names = ["what the cluster does not let the user do is off, with the reason, and no button moves when that is known", "the menu and the selection of a list say it too, and the tab of a shell"];
   if (args.only && !names.some((name) => new RegExp(args.only).test(name))) {
     return;
   }
@@ -2324,6 +2333,11 @@ async function rightsChecks(browser) {
       await page.keyboard.press("Escape");
       await page.getByRole("checkbox", {name: /^Select pod-/}).first().click();
       await until("the bar to be off", () => page.locator("[data-bulk-bar]").getByRole("button", {name: "Delete"}).isDisabled());
+      await page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]').click();
+      const drawer = page.locator("[role=dialog] [data-live-detail]");
+      await drawer.getByRole("button", {name: "Terminal", exact: true}).click();
+      await drawer.getByText("The cluster does not let you open a shell in pods in namespace").waitFor();
+      assert((await drawer.getByRole("button", {name: "Connect"}).count()) === 0, "a shell is offered");
     });
   } finally {
     await page.context().close();
@@ -3548,7 +3562,11 @@ async function applyChecks(page, server) {
     await open();
     await dialog.getByText("Objects without a namespace go to").waitFor();
     await focused(editor);
+    await write("apiVersion: v1\nkind: Nothing\nmetadata: {name: x}\n");
+    await dialog.locator(".cm-lintRange-error", {hasText: "kind: Nothing"}).hover();
+    await page.getByText("the cluster has no Nothing in v1").waitFor();
     await write(`${map("fresh-a", 1)}---\n${map("shared-a", 2)}`);
+    await until("no marks", async () => (await dialog.locator(".cm-lintRange-error").count()) === 0);
     await page.keyboard.press("Control+Enter");
     await said("shared-a is left out, as it would change what others manage: autoscaler: data.size", "fresh-a would be created");
     await dialog.getByRole("row", {name: 'data.size autoscaler "5" "2"'}).waitFor();

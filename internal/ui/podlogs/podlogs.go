@@ -24,6 +24,7 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/logs"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/logview"
 	"github.com/Vilsol/klados/internal/ui/pods"
@@ -798,6 +799,14 @@ type Notice struct {
 	Retry bool
 }
 
+// forbidden is said of a container whose log the cluster did not give: as every button
+// says it, if the user has no right to it.
+func (v *View) forbidden(s *source, whose string) Notice {
+	ref := s.m.ref
+	why := v.b.Refused(cluster.ContextID(ref.Context), "logs", podsGVR, services.ObjectName{Namespace: ref.Namespace, Name: ref.Name})
+	return Notice{Tone: Bad, Text: cmp.Or(why, "You may not read the logs of "+whose+": "+cluster.Cause(s.err)), Retry: true}
+}
+
 // Notice says how good the log is, and, while it has no line, why.
 func (v *View) Notice() Notice {
 	if v.set != nil {
@@ -837,7 +846,7 @@ func (v *View) Notice() Notice {
 				worse(Notice{Text: s.name + " was not restarted: there is no log of before"})
 			}
 		case s.state == broken && apierrors.IsForbidden(s.err):
-			worse(Notice{Tone: Bad, Text: "You may not read the logs of this pod: " + cluster.Cause(s.err), Retry: true})
+			worse(v.forbidden(s, "this pod"))
 		case s.state == broken && hopeless(s.err):
 			worse(Notice{Tone: Bad, Text: "The log of " + s.name + " cannot be read: " + cluster.Cause(s.err), Retry: true})
 		case s.state == broken && s.err != nil && !apierrors.IsBadRequest(s.err):

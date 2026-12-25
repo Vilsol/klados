@@ -228,14 +228,15 @@ func (k *known) item(doc *yamledit.Doc, made map[backend.KindName]backend.Kind) 
 	return item, "", ""
 }
 
-// lint is the Linter of the text.
-func (d *Draft) lint(t string) ([]editor.Diagnostic, error) {
-	if strings.TrimSpace(t) == "" {
-		return nil, nil
-	}
-	r, k := text.New(t), d.known.Load()
+// Wrong is what is wrong with a text, by line: its syntax, and what klados knows of the
+// cluster by now. When it knows more Recheck runs. It is for any goroutine.
+func (d *Draft) Wrong(t string) []yamledit.Error {
+	_, wrong := d.wrong(t, d.known.Load())
+	return wrong
+}
+
+func (d *Draft) wrong(t string, k *known) (docs []yamledit.Doc, wrong []yamledit.Error) {
 	read, wrong := yamledit.Check(t)
-	var docs []yamledit.Doc
 	for _, doc := range read {
 		items, more := yamledit.Items(doc)
 		docs, wrong = append(docs, items...), append(wrong, more...)
@@ -247,6 +248,16 @@ func (d *Draft) lint(t string) ([]editor.Diagnostic, error) {
 			d.opt.Post(func() { d.find(names) })
 		}
 	}
+	return docs, wrong
+}
+
+// lint is the Linter of the text.
+func (d *Draft) lint(t string) ([]editor.Diagnostic, error) {
+	if strings.TrimSpace(t) == "" {
+		return nil, nil
+	}
+	r, k := text.New(t), d.known.Load()
+	docs, wrong := d.wrong(t, k)
 	return schema.Validate(r, docs, wrong, func(apiVersion, kind string) *schema.Schema {
 		of, _ := k.kind(backend.KindName{APIVersion: apiVersion, Kind: kind})
 		if k.schemas[of.GVR] == nil {

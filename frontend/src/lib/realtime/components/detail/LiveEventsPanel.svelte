@@ -4,7 +4,7 @@
   import EventTypeBadge from "$lib/event/EventTypeBadge.svelte";
   import {classifySeverity, eventCount, eventTimestamp, eventFirstTimestamp} from "$lib/event/event-columns";
   import {extractMessageRefs, type MessageRef} from "$lib/event/event-refs";
-  import {timelineOf} from "$lib/event/event-timeline";
+  import {during, timelineOf} from "$lib/event/event-timeline";
   import type {EventItem, InvolvedObjectRef} from "$lib/event/event-types";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import type {RealtimeClient} from "../../client";
@@ -13,7 +13,7 @@
   import ViewStatusChip from "../ViewStatusChip.svelte";
   import EventSeverityTimeline from "$lib/components/events/EventSeverityTimeline.svelte";
   import type {ObjectsQuery} from "../../view-objects.svelte";
-  import {involvedObjectEvents, newestFirst, reach} from "./events-query";
+  import {involvedObjectEvents, newestFirst} from "./events-query";
 
   let {
     ctxName,
@@ -62,12 +62,13 @@
   const status = $derived(store.listStatus);
   const events = $derived(types ? store.items.filter((e) => types.includes(classifySeverity(e))) : store.items);
   const sorted = $derived(newestFirst(events));
-  const warningCount = $derived(events.filter((e) => classifySeverity(e) === "Warning").length);
   let brushed = $state<{from: number; to: number} | null>(null);
-  const seen = (e: EventItem) => Date.parse(eventTimestamp(e));
-  const during = $derived(brushed ? sorted.filter((e) => seen(e) >= brushed!.from && seen(e) < brushed!.to) : sorted);
-  const chosen = $derived(warningsOnly ? during.filter((e) => classifySeverity(e) === "Warning") : during);
-  const upTo = $derived(now ?? Date.now());
+  // The rules are those of the native client (events in internal/native/widgets/tmpl/host.go).
+  const upTo = $derived(now ?? (sorted && Date.now()));
+  const timeline = $derived(timelineOf(sorted, upTo));
+  const inRange = $derived(brushed ? sorted.filter((e) => during(brushed!, timeline, e)) : sorted);
+  const warnings = $derived(inRange.filter((e) => classifySeverity(e) === "Warning"));
+  const chosen = $derived(warningsOnly ? warnings : inRange);
   /** Of many objects, all there are: only the newest have been read. */
   const total = $derived(query || !types ? store.total : events.length);
   const known = $derived(query ? store.total : events.length);
@@ -116,9 +117,9 @@
   {#if o.open}<button class="text-accent hover:underline break-words text-left" onclick={o.open}>{o.text}</button>{:else}<span class="break-words">{o.text}</span>{/if}
 {/snippet}
 
-{#snippet timeline()}
+{#snippet times()}
   <div class="shrink-0" data-host-own>
-    <EventSeverityTimeline timeline={timelineOf(chosen, sorted, reach(sorted, upTo), upTo)} now={upTo} selectedWindow={brushed} onBrush={(w) => (brushed = w)} />
+    <EventSeverityTimeline {timeline} now={upTo} selectedWindow={brushed} onBrush={(w) => (brushed = w)} />
   </div>
 {/snippet}
 
@@ -134,7 +135,7 @@
   {:else if events.length === 0}
     <div class="p-4 text-sm text-muted">No events found.</div>
   {:else if compact}
-    {#if query && !short}{@render timeline()}{/if}
+    {#if query && !short}{@render times()}{/if}
     <ul class="flex flex-col gap-1.5 text-xs {status.stale ? 'opacity-60' : ''}">
       {#each visible as ev (ev.metadata?.uid ?? `${ev.reason}/${ev.metadata?.name}`)}
         {@const ts = eventTimestamp(ev)}
@@ -149,16 +150,16 @@
     </ul>
     {#if known > visible.length && !brushed}<p class="text-xs text-muted">{known - visible.length} older not shown</p>{/if}
   {:else}
-    {#if query}{@render timeline()}{/if}
+    {#if query}{@render times()}{/if}
     <div class="flex items-center gap-2 px-3 py-1.5 border-b border-border text-xs">
       {@render count()}
-      {#if warningCount > 0}
+      {#if warnings.length > 0}
         <button
           class="px-2 py-0.5 rounded border transition-colors {warningsOnly ? 'border-amber-500 bg-amber-500/10 text-amber-500' : 'border-border text-muted hover:bg-surface-hover'}"
           aria-pressed={warningsOnly}
           onclick={() => (warningsOnly = !warningsOnly)}
         >
-          Warnings {warningCount}
+          Warnings {warnings.length}
         </button>
       {/if}
       <div class="flex-1"></div>

@@ -214,4 +214,32 @@ describe("ApplyManifestDialog", () => {
     expect(Socket.last.readyState).toBe(3);
     ask.mockRestore();
   });
+
+  it("marks what the server finds wrong with the text, after a pause in the typing", async () => {
+    render(ApplyManifestDialog, {props: {open: true, ctxName: "test-ctx"}});
+    await tick();
+    expect(Socket.all).toHaveLength(0);
+    await paste("a: 1\n");
+    await paste(YAML);
+    await waitFor(() => expect(Socket.last?.sent).toHaveLength(2), {timeout: 3000});
+    expect(Socket.all).toHaveLength(1);
+    const [asked, first] = Socket.last.sent;
+    expect(asked).toEqual({context: "test-ctx", namespace: "shop", create: false, checks: true});
+    expect(first).toMatchObject({type: "text", text: YAML});
+
+    const marked = () => [...document.querySelectorAll(".cm-lintRange-error")].map((e) => e.textContent);
+    Socket.last.say({marks: {seq: Number(first.seq) - 1, marks: [{line: 1, text: "of the text before"}]}});
+    Socket.last.say({marks: {seq: first.seq, marks: []}});
+    await settle();
+    expect(marked()).toEqual([]);
+    // It knows more of the cluster now.
+    Socket.last.say({marks: {seq: first.seq, marks: [{line: 3, text: "the cluster has no Deployment"}]}});
+    await waitFor(() => expect(marked()).toEqual(["kind: Deployment"]), {timeout: 3000});
+    expect(Socket.last.sent.filter((m) => m.type === "text")).toHaveLength(1);
+
+    const checks = Socket.last;
+    await fireEvent.click(button("Check"));
+    await settle();
+    expect([Socket.all.length, checks.readyState, Socket.last.sent[0].text]).toEqual([2, 3, YAML]);
+  });
 });

@@ -8,6 +8,9 @@ const exec = vi.hoisted(() => ({
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/execservice.js", () => exec);
 
+const rights = vi.hoisted(() => ({GetRefusals: vi.fn()}));
+vi.mock("$api/github.com/Vilsol/klados/internal/services/appservice.js", async (original) => ({...(await original<object>()), ...rights}));
+
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
   GetResource: vi.fn().mockResolvedValue({}),
 }));
@@ -122,6 +125,31 @@ describe("TerminalPanel sessions", () => {
     exec.OpenExecSession.mockResolvedValueOnce("A").mockResolvedValueOnce("B");
     exec.CloseExecSession.mockReset();
     exec.CloseExecSession.mockResolvedValue(undefined);
+    rights.GetRefusals.mockReset();
+    rights.GetRefusals.mockResolvedValue({});
+  });
+
+  it("says why the cluster lets nobody in, and opens while that is not known", async () => {
+    let answer: (refusals: Record<string, string>) => void = () => undefined;
+    rights.GetRefusals.mockReturnValue(new Promise((r) => (answer = r)));
+    render(TerminalPanel, {props: {obj: podObj, ctxName: "ctx", namespace: "default", name: "mypod"}});
+    expect(screen.getByText("Connect")).toBeTruthy();
+    expect(rights.GetRefusals.mock.lastCall?.slice(0, 4)).toEqual(["ctx", "core.v1.pods", [{namespace: "default", name: "mypod"}], ["exec"]]);
+    const why = "The cluster does not let you open a shell in pods in namespace default";
+    answer({exec: why});
+    expect(await screen.findByText(why)).toBeTruthy();
+    expect(screen.queryByText("Connect")).toBeNull();
+    expect(exec.OpenExecSession).not.toHaveBeenCalled();
+  });
+
+  it("keeps the shells that are open, and opens no more", async () => {
+    let answer: (refusals: Record<string, string>) => void = () => undefined;
+    rights.GetRefusals.mockReturnValue(new Promise((r) => (answer = r)));
+    await openTwoSessions();
+    answer({exec: "not any more"});
+    const more = screen.getByLabelText("New terminal session") as HTMLButtonElement;
+    await waitFor(() => expect([more.disabled, more.title]).toEqual([true, "not any more"]));
+    expect(sessionTabs()).toHaveLength(2);
   });
 
   afterEach(() => {

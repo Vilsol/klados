@@ -1,50 +1,6 @@
 import type {EventItem} from "./event-types";
 import {classifySeverity, eventTimestamp} from "./event-columns";
 
-export interface TimelineBucket {
-  t0: number; // bucket start (ms)
-  t1: number; // bucket end (ms)
-  warn: number;
-  normal: number;
-}
-
-export const BUCKET_SIZES_MS = [
-  15_000,
-  30_000,
-  60_000,
-  300_000,
-  900_000,
-  3_600_000,
-];
-
-export function pickBucketSize(rangeMs: number, targetBuckets = 60): number {
-  const ideal = rangeMs / targetBuckets;
-  for (const size of BUCKET_SIZES_MS) {
-    if (size >= ideal) return size;
-  }
-  return BUCKET_SIZES_MS[BUCKET_SIZES_MS.length - 1];
-}
-
-export function bucketize(
-  items: EventItem[],
-  fromMs: number,
-  toMs: number,
-  bucketSizeMs: number,
-): TimelineBucket[] {
-  const buckets: TimelineBucket[] = [];
-  for (let t = fromMs; t < toMs; t += bucketSizeMs) {
-    buckets.push({t0: t, t1: Math.min(t + bucketSizeMs, toMs), warn: 0, normal: 0});
-  }
-  for (const e of items) {
-    const ts = Date.parse(eventTimestamp(e));
-    if (!Number.isFinite(ts) || ts < fromMs || ts >= toMs) continue;
-    const idx = Math.min(buckets.length - 1, Math.floor((ts - fromMs) / bucketSizeMs));
-    if (classifySeverity(e) === "Warning") buckets[idx].warn++;
-    else buckets[idx].normal++;
-  }
-  return buckets;
-}
-
 export interface TimeRange {
   from: number;
   to: number;
@@ -64,12 +20,41 @@ export interface Timeline {
   ticks: {at: number; label: string}[];
 }
 
-/** The timeline of the events that are here. */
-export function timelineOf(chosen: EventItem[], all: EventItem[], rangeMs: number, now: number): Timeline {
-  const step = pickBucketSize(rangeMs);
-  const every = bucketize(all, now - rangeMs, now, step);
-  const bins = bucketize(chosen, now - rangeMs, now, step).map((b, i) => ({warnings: b.warn, normal: b.normal, all: every[i].warn + every[i].normal}));
-  return {from: now - rangeMs, step, oldest: 0, bins, most: Math.max(1, ...bins.map((b) => b.all)), ticks: []};
+const MINUTE = 60_000;
+const STEPS = [0.5, 1, 2, 5, 10, 15, 30, 60, 180, 360, 720, 1440].map((minutes) => minutes * MINUTE);
+const FEWEST = 60; // steps
+const MOST = 100;
+/** How far the clock of a cluster may be ahead of this one's. */
+const AHEAD = 5 * MINUTE;
+
+const lastSeen = (e: EventItem) => Date.parse(eventTimestamp(e));
+
+/** The timeline of the events that are here, as events.TimelineOf has it: testdata/events/timeline.json has both do the same. */
+export function timelineOf(events: readonly EventItem[], now: number): Timeline {
+  const seen = events.map((e) => ({at: lastSeen(e), warns: classifySeverity(e) === "Warning"})).filter((e) => !Number.isNaN(e.at));
+  const times = seen.map((e) => e.at);
+  const end = Math.max(now, ...times.filter((at) => at <= now + AHEAD));
+  const oldest = times.length > 0 ? Math.min(...times) : 0;
+  // At most one in a hundred is from before the first step.
+  const step = STEPS.find((s) => times.filter((at) => end - at <= s * (MOST - 1)).length * 100 >= times.length * 99) ?? STEPS[STEPS.length - 1];
+  const to = Math.floor(end / step) * step + step;
+  const count = oldest ? Math.min(Math.max(Math.ceil((to - oldest) / step), FEWEST), MOST) : FEWEST;
+  const from = to - count * step;
+  const bins = Array.from({length: count}, () => ({warnings: 0, normal: 0, all: 0}));
+  for (const {at, warns} of seen) {
+    if (at >= from) {
+      const bin = bins[Math.min(Math.floor((at - from) / step), count - 1)];
+      bin.all++;
+      bin[warns ? "warnings" : "normal"]++;
+    }
+  }
+  return {from, step, oldest, bins, most: Math.max(...bins.map((b) => b.all)), ticks: []};
+}
+
+/** Whether an event is in the range: also one after its end, if that is the end of the timeline, as a clock is ahead. */
+export function during(r: TimeRange, t: Timeline, e: EventItem): boolean {
+  const at = lastSeen(e);
+  return at >= r.from && (at < r.to || r.to >= t.from + t.bins.length * t.step);
 }
 
 /** A range that is being chosen: from the step that it began in to the one that it is at, which may be before. */

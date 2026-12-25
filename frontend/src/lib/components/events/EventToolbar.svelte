@@ -33,6 +33,12 @@
     const gone = chosen.filter((v) => !known.some((k) => k.value === v)).map((value) => ({value, count: 0}));
     return [...known, ...gone].map(({value, count}) => ({value, label: value, hint: count.toLocaleString()}));
   }
+  /** Opens the list of the kinds or the reasons to choose from. */
+  export function pick(what: "kinds" | "reasons") {
+    bar?.querySelector<HTMLInputElement>(`[data-pick=${what}] input`)?.focus();
+    bar?.querySelector<HTMLInputElement>(`[data-pick=${what}] input`)?.click();
+  }
+  let bar = $state<HTMLElement>();
   const kinds = $derived(options(answer?.kinds ?? [], filter.kinds));
   const reasons = $derived(options(answer?.reasons ?? [], filter.reasons));
 
@@ -45,7 +51,7 @@
   });
 </script>
 
-<div class="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-border shrink-0" role="toolbar" aria-label="Filter the events">
+<div class="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-border shrink-0" role="toolbar" aria-label="Filter the events" bind:this={bar}>
   <button
     type="button"
     aria-pressed={!filter.hideWarnings}
@@ -69,11 +75,11 @@
   </button>
 
   {#if kinds.length > 0}
-    <Combobox type="multiple" options={kinds} value={filter.kinds} placeholder="All kinds" onValueChange={(v) => change({kinds: v})} size="xs" />
+    <div data-pick="kinds"><Combobox type="multiple" options={kinds} value={filter.kinds} placeholder="All kinds" onValueChange={(v) => change({kinds: v})} size="xs" /></div>
   {/if}
 
   {#if reasons.length > 0}
-    <Combobox type="multiple" options={reasons} value={filter.reasons} placeholder="All reasons" onValueChange={(v) => change({reasons: v})} size="xs" />
+    <div data-pick="reasons"><Combobox type="multiple" options={reasons} value={filter.reasons} placeholder="All reasons" onValueChange={(v) => change({reasons: v})} size="xs" /></div>
   {/if}
 
   <input

@@ -13,16 +13,38 @@ import (
 // while that is not known: ask it for what the user opened, not for every row.
 // What says ReadOnly comes first.
 func (s *Shell) Refused(id cluster.ContextID, action, gvr string, objects ...realtime.ObjectKey) string {
-	if action == string(services.BulkScale) {
-		action = "bulk-scale" // all changes of this client go through Bulk
-	}
-	why := s.b.Refused(id, action, gvr, services.Judged(objects, func(k realtime.ObjectKey) services.ObjectName {
-		return services.ObjectName{Namespace: k.Namespace, Name: k.Name}
-	})...)
+	why := s.b.Refused(id, bulkRight(action), gvr, services.Judged(objects, objectName)...)
 	if why == "" {
 		return ""
 	}
 	return strings.ToLower(why[:1]) + why[1:]
+}
+
+// bulkRight is what services.AppService.Refusal calls an action of this client: all
+// its changes go through Bulk.
+func bulkRight(action string) string {
+	if action == string(services.BulkScale) {
+		return "bulk-scale"
+	}
+	return action
+}
+
+func objectName(k realtime.ObjectKey) services.ObjectName {
+	return services.ObjectName{Namespace: k.Namespace, Name: k.Name}
+}
+
+// RefusedSome says which of many objects the cluster will refuse, and how many they
+// are, "" for none and while that is not known. If it is all of them Wrong says it.
+func (c *Change) RefusedSome() string {
+	if len(c.Objects) == 1 {
+		return ""
+	}
+	if c.names == nil {
+		for _, k := range c.Objects {
+			c.names = append(c.names, objectName(k))
+		}
+	}
+	return c.s.b.RefusedSome(c.id, bulkRight(string(c.Op)), c.gvr, c.names...)
 }
 
 // refusedHere is Refused for the cluster on screen.

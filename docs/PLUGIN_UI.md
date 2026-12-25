@@ -2375,7 +2375,9 @@ the permission for the data shown.
 - **The range.** With Prometheus the user can choose another one than the template's. The charts of a
   panel to which the template gives the same `range` share the choice, the zoom and
   the cursor; the choice stands above the first of them. The model has `rangeKey` for it, and the
-  window tells the host with its tabs (`PanelHost.tabs`): each window has its own.
+  window tells the host with its tabs (`PanelHost.tabs`): each window has its own. Until Prometheus has
+  answered, a chart keeps the samples that it had, as series that are `pending` with points, and says
+  beside its title that another range is being read.
 - **Gaps** are where a sample is missing. Values are written as everywhere in klados, times by the user's
   clock. An axis from zero has room for the markers. A series keeps its colour when others go, and lines
   are told apart by dashes, too.
