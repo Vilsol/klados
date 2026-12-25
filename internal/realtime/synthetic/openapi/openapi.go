@@ -1,12 +1,10 @@
-// Package openapi has a fake API server publish the schemas of Kubernetes' own kinds, by
-// which editors complete and check a text. They are made from the Go types, which have
-// the descriptions; what only comments say (enums, defaults, some optional fields) is
-// missing. For other kinds there is none, as for a CRD that has no schema.
+// Package openapi has the schemas of Kubernetes' own kinds for the document that a fake
+// API server publishes, by which editors complete and check a text. They are made from
+// the Go types, which have the descriptions; what only comments say (enums, defaults,
+// some optional fields) is missing.
 package openapi
 
 import (
-	"encoding/json"
-	"net/http"
 	"reflect"
 	"slices"
 	"strings"
@@ -17,17 +15,9 @@ import (
 
 type object = map[string]any
 
-// Handler answers /openapi/v3/api/v1 and /openapi/v3/apis/<group>/<version>; next has the rest.
-func Handler(next http.Handler) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /openapi/v3/api/{version}", publish)
-	mux.HandleFunc("GET /openapi/v3/apis/{group}/{version}", publish)
-	mux.Handle("/", next)
-	return mux
-}
-
-func publish(w http.ResponseWriter, r *http.Request) {
-	gv := schema.GroupVersion{Group: r.PathValue("group"), Version: r.PathValue("version")}
+// Schemas are those of a group version by name, and all that they refer to; none for
+// one that is not Kubernetes' own.
+func Schemas(gv schema.GroupVersion) map[string]map[string]any {
 	all := schemas{}
 	for kind, t := range scheme.Scheme.KnownTypes(gv) {
 		if strings.HasPrefix(t.PkgPath(), "k8s.io/api/") {
@@ -35,12 +25,7 @@ func publish(w http.ResponseWriter, r *http.Request) {
 			all[name(t)]["x-kubernetes-group-version-kind"] = []object{{"group": gv.Group, "version": gv.Version, "kind": kind}}
 		}
 	}
-	if len(all) == 0 {
-		http.NotFound(w, r)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(object{"openapi": "3.0.0", "components": object{"schemas": all}})
+	return all
 }
 
 // schemas are by name, such as io.k8s.api.core.v1.Pod.

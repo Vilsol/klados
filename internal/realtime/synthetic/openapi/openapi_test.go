@@ -2,26 +2,22 @@ package openapi
 
 import (
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
-func get(t *testing.T, path string) (int, map[string]map[string]any) {
-	w := httptest.NewRecorder()
-	Handler(http.NotFoundHandler()).ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
-	var doc struct {
-		Components struct{ Schemas map[string]map[string]any }
-	}
-	if w.Code == http.StatusOK {
-		testza.AssertNoError(t, json.Unmarshal(w.Body.Bytes(), &doc))
-	}
-	return w.Code, doc.Components.Schemas
+// published is what a client reads of them.
+func published(t *testing.T, group string) map[string]map[string]any {
+	raw, err := json.Marshal(Schemas(schema.GroupVersion{Group: group, Version: "v1"}))
+	testza.AssertNoError(t, err)
+	var all map[string]map[string]any
+	testza.AssertNoError(t, json.Unmarshal(raw, &all))
+	return all
 }
 
 func list(of any) []any {
@@ -30,11 +26,10 @@ func list(of any) []any {
 }
 
 // The schemas of a real API server, as klados got them: what is in those is here.
-func TestHandler_HasWhatARealServerPublishes(t *testing.T) {
-	for file, path := range map[string]string{"Pod": "api/v1", "Secret": "api/v1", "ConfigMap": "api/v1", "Deployment": "apis/apps/v1"} {
-		code, all := get(t, "/openapi/v3/"+path)
-		testza.AssertEqual(t, http.StatusOK, code)
-		raw, err := os.ReadFile("../../ui/editor/schema/testdata/" + file + ".schema.json")
+func TestSchemas_HaveWhatARealServerPublishes(t *testing.T) {
+	for file, group := range map[string]string{"Pod": "", "Secret": "", "ConfigMap": "", "Deployment": "apps"} {
+		all := published(t, group)
+		raw, err := os.ReadFile("../../../ui/editor/schema/testdata/" + file + ".schema.json")
 		testza.AssertNoError(t, err)
 		var real struct{ Definitions map[string]map[string]any }
 		testza.AssertNoError(t, json.Unmarshal(raw, &real))
@@ -64,11 +59,6 @@ func TestHandler_HasWhatARealServerPublishes(t *testing.T) {
 	}
 }
 
-func TestHandler_LeavesTheRestToTheNext(t *testing.T) {
-	for _, path := range []string{"/openapi/v3/apis/example.com/v1", "/openapi/v3", "/api/v1/pods"} {
-		code, _ := get(t, path)
-		testza.AssertEqual(t, http.StatusNotFound, code, path)
-	}
-	_, all := get(t, "/openapi/v3/api/v1")
-	testza.AssertTrue(t, strings.Contains(all["io.k8s.api.core.v1.Container"]["description"].(string), "container"))
+func TestSchemas_OfOthersAreNone(t *testing.T) {
+	testza.AssertLen(t, published(t, "example.com"), 0)
 }

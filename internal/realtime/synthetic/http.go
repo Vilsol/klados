@@ -28,6 +28,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/source"
+	"github.com/Vilsol/klados/internal/realtime/synthetic/openapi"
 )
 
 // ServerVersion is what the fake API server reports, so it is recognisable
@@ -131,17 +132,18 @@ func (c *Cluster) resourceList(groupVersion, group string) map[string]any {
 	return map[string]any{"kind": "APIResourceList", "apiVersion": "v1", "groupVersion": groupVersion, "resources": resources}
 }
 
-// openAPI is the document of a group and version. It has no schemas, and says of each
-// kind that the server checks the fields of what it is sent: else Helm wants the
-// schemas, to do it by itself.
+// openAPI is the document of a group and version. It says of each kind that the server
+// checks the fields of what it is sent: else Helm does it by itself, with openapi/v2.
 func (c *Cluster) openAPI(w http.ResponseWriter, r *http.Request) {
 	paths := map[string]any{}
+	var gv schema.GroupVersion
 	for i, k := range kinds {
 		at := "/api/" + k.version
 		if k.group != "" {
 			at = "/apis/" + k.apiVersion()
 		}
 		if c.serves(i) && r.URL.Path == "/openapi/v3"+at {
+			gv = schema.GroupVersion{Group: k.group, Version: k.version}
 			paths[at+"/"+k.resource+"/{name}"] = map[string]any{"patch": map[string]any{
 				"parameters":                      []any{map[string]string{"name": "fieldValidation", "in": "query"}},
 				"x-kubernetes-group-version-kind": map[string]string{"group": k.group, "version": k.version, "kind": k.kind},
@@ -152,7 +154,7 @@ func (c *Cluster) openAPI(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, apierrors.NewNotFound(schemaGR(r.URL.Path), ""))
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"openapi": "3.0.0", "paths": paths})
+	writeJSON(w, http.StatusOK, map[string]any{"openapi": "3.0.0", "paths": paths, "components": map[string]any{"schemas": openapi.Schemas(gv)}})
 }
 
 // refusedBody says why obj cannot be one of k in namespace, nil if it can.
