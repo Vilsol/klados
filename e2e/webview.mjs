@@ -1,0 +1,503 @@
+// The desktop app in its own web view, WebKitGTK, with a synthetic cluster: what
+// browser.mjs cannot see, as its pages are Chromium's. Run it through `mise run
+// e2e:webview`, which builds the app and brings the tools.
+//
+// Usage: node e2e/webview.mjs --bin <klados with the desktop> [--rounds <n>] [--keep]
+// --rounds goes n times through all pages instead of the checks, and says what the
+// processes hold after each (MB).
+//
+// The window is on a display of its own, its bus knows no service, and all of its
+// folders are in a sandbox; the run ends if a process of it is not. Keys and clicks
+// are the X server's. The page is read over WebKit's remote inspector.
+
+import {execFileSync, spawn} from "node:child_process";
+import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import net from "node:net";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {parseArgs} from "node:util";
+
+const {values: args} = parseArgs({options: {bin: {type: "string"}, rounds: {type: "string"}, keep: {type: "boolean"}}});
+if (!args.bin) {
+  throw new Error("--bin is required");
+}
+
+const PODS = "core.v1.pods";
+const MAP = "core.v1.configmaps/ns-000/config-0000000";
+const root = mkdtempSync(join(tmpdir(), "klados-webview-"));
+const bus = `unix:abstract=klados-webview-${process.pid}`;
+const started = [];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+process.on("exit", () => {
+  for (const p of started.reverse()) {
+    p.kill("SIGKILL");
+  }
+  if (!args.keep) {
+    rmSync(root, {recursive: true, force: true});
+  }
+});
+for (const sig of ["SIGINT", "SIGTERM"]) {
+  process.on(sig, () => process.exit(130));
+}
+
+function assert(cond, msg) {
+  if (!cond) {
+    throw new Error(msg);
+  }
+}
+
+/** Polls fn until it returns a truthy value; the last value goes into the error. */
+async function until(label, fn, timeout = 20_000) {
+  const end = Date.now() + timeout;
+  let last;
+  for (;;) {
+    try {
+      last = await fn();
+      if (last) {
+        return last;
+      }
+    } catch (e) {
+      last = e;
+    }
+    if (Date.now() > end) {
+      throw new Error(`timed out waiting for ${label}; last: ${last instanceof Error ? last.message : JSON.stringify(last)}`);
+    }
+    await sleep(100);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The display, the bus and the app
+
+function start(cmd, argv, env, stdio) {
+  const p = spawn(cmd, argv, {env, stdio, cwd: root});
+  started.push(p);
+  return p;
+}
+
+async function startDisplay() {
+  let n = 100 + (process.pid % 300);
+  while (existsSync(`/tmp/.X11-unix/X${n}`) || existsSync(`/tmp/.X${n}-lock`)) {
+    n++;
+  }
+  start("Xvfb", [`:${n}`, "-screen", "0", "1600x1000x24", "-dpi", "96", "-nolisten", "tcp", "-noreset"], {PATH: process.env.PATH}, "ignore");
+  await until("the display", () => existsSync(`/tmp/.X11-unix/X${n}`));
+  return `:${n}`;
+}
+
+function startBus() {
+  const conf = join(root, "bus.conf");
+  writeFileSync(conf, `<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig><type>session</type><listen>${bus}</listen><auth>EXTERNAL</auth>
+<policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>`);
+  const p = start("dbus-daemon", [`--config-file=${conf}`, "--nofork", "--print-address=1"], {PATH: process.env.PATH}, ["ignore", "pipe", "ignore"]);
+  return new Promise((ok) => p.stdout.once("data", ok));
+}
+
+const freePort = () =>
+  new Promise((ok) => {
+    const s = net.createServer();
+    s.listen(0, "127.0.0.1", () => {
+      const {port} = s.address();
+      s.close(() => ok(port));
+    });
+  });
+
+let serial = 0;
+
+/** Starts klados in a sandbox of its own and opens the cluster of --fake-cluster in it. */
+async function startApp(display, {spec, kubeconfig}) {
+  const home = join(root, `home-${++serial}`);
+  const folder = (d) => {
+    mkdirSync(join(home, d), {recursive: true, mode: 0o700});
+    return join(home, d);
+  };
+  const inspector = await freePort();
+  const env = {
+    PATH: "/usr/bin:/bin",
+    HOME: folder("."),
+    TMPDIR: folder("tmp"),
+    XDG_RUNTIME_DIR: folder("run"),
+    XDG_CONFIG_HOME: folder("config"),
+    XDG_STATE_HOME: folder("state"),
+    XDG_DATA_HOME: folder("data"),
+    XDG_CACHE_HOME: folder("cache"),
+    XDG_DATA_DIRS: process.env.XDG_DATA_DIRS ?? "",
+    LANG: "en_US.UTF-8",
+    DISPLAY: display,
+    GDK_BACKEND: "x11",
+    GSETTINGS_BACKEND: "memory",
+    NO_AT_BRIDGE: "1",
+    DBUS_SESSION_BUS_ADDRESS: bus,
+    DBUS_SYSTEM_BUS_ADDRESS: bus,
+    WEBKIT_INSPECTOR_HTTP_SERVER: `127.0.0.1:${inspector}`,
+  };
+  const state = folder("fake");
+  mkdirSync(join(state, "config/klados"), {recursive: true});
+  writeFileSync(join(state, "config/klados/config.json"), JSON.stringify({theme: "light", kubeconfigPaths: kubeconfig ? [kubeconfig] : []}));
+  const proc = start(args.bin, ["--fake-cluster", spec, "--fake-cluster-state", state], env, ["ignore", "pipe", "pipe"]);
+  let log = "";
+  for (const s of [proc.stdout, proc.stderr]) {
+    s.on("data", (d) => {
+      log += d.toString().replace(/\x1b\[[0-9;]*m/g, "");
+    });
+  }
+  const ended = new Promise((ok) => proc.once("exit", (code) => ok({code})));
+  const api = await until("the server of klados", () => /server started addr=/.test(log) && /FAKE CLUSTER.* api=(\S+)/.exec(log)?.[1], 60_000);
+  const x = (...argv) => execFileSync("xdotool", argv.map(String), {env: {PATH: process.env.PATH, DISPLAY: display}, encoding: "utf8"});
+  const app = {proc, ended, api, x, log: () => log, processes: () => processesOf(proc.pid)};
+  const alone = () => {
+    for (const {pid, name} of app.processes()) {
+      const has = Object.fromEntries(readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").map((e) => [e.split("=")[0], e.slice(e.indexOf("=") + 1)]));
+      const ok = !has.WAYLAND_DISPLAY && has.DISPLAY === display && has.DBUS_SESSION_BUS_ADDRESS === bus && ["HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR"].every((k) => has[k]?.startsWith(home));
+      if (!ok) {
+        console.error(`${name} (${pid}) is not in its sandbox`);
+        process.exit(1);
+      }
+    }
+  };
+  alone();
+  const page = await openPage(inspector);
+  alone();
+  const window = await until("the window", () => x("search", "--onlyvisible", "--name", "^Klados").trim().split("\n")[0]);
+  x("windowmove", "--sync", window, 0, 0);
+  x("windowfocus", window);
+  const ctx = await until("the cluster in the list", () => page.eval(() => [...document.querySelectorAll("[data-context-id]")].find((e) => e.textContent.includes("FAKE-"))?.dataset.contextId));
+  return Object.assign(app, {
+    page,
+    window,
+    ctx,
+    key: (...keys) => x("key", "--delay", 40, ...keys),
+    type: (text) => x("type", "--delay", 20, text),
+    /** Clicks the first visible match of a selector, with this text if one is given. */
+    async click(selector, text) {
+      const at = await until(`${selector} ${text ?? ""}`, () =>
+        page.eval(
+          (selector, text) => {
+            const e = [...document.querySelectorAll(selector)].find((e) => e.offsetWidth && (text === null || e.textContent.trim() === text));
+            e?.scrollIntoView({block: "nearest"});
+            const r = e?.getBoundingClientRect();
+            return r && [r.x + r.width / 2, r.y + r.height / 2].map(Math.round);
+          },
+          selector,
+          text ?? null,
+        ),
+      );
+      x("mousemove", ...at, "click", 1);
+    },
+    async go(path) {
+      await page.eval((h) => void (location.hash = h), path);
+      await sleep(600);
+    },
+  });
+}
+
+function processesOf(pid) {
+  const all = readdirSync("/proc").flatMap((p) => {
+    try {
+      const s = readFileSync(`/proc/${p}/stat`, "utf8");
+      const [status, parent] = s.slice(s.lastIndexOf(")") + 2).split(" ");
+      return status === "Z" ? [] : [{pid: Number(p), parent: Number(parent), name: s.slice(s.indexOf("(") + 1, s.lastIndexOf(")"))}];
+    } catch {
+      return [];
+    }
+  });
+  const of = (p) => all.filter((x) => x.parent === p).flatMap((x) => [x, ...of(x.pid)]);
+  return [...all.filter((x) => x.pid === pid), ...of(pid)];
+}
+
+/** Asks a window to close as a window manager does; there is none here, and xdotool cannot. */
+function closeWindow(app) {
+  const lib = /libX11\S* => (\S+)/.exec(execFileSync("ldd", [args.bin], {encoding: "utf8"}))[1];
+  const code = `
+import ctypes as c, sys
+x = c.CDLL(sys.argv[1]); x.XOpenDisplay.restype = c.c_void_p; x.XInternAtom.restype = c.c_ulong
+class Message(c.Structure): _fields_ = [("type", c.c_int), ("serial", c.c_ulong), ("sent", c.c_int), ("display", c.c_void_p), ("window", c.c_ulong), ("kind", c.c_ulong), ("format", c.c_int), ("data", c.c_long * 5), ("pad", c.c_long * 12)]
+d = c.c_void_p(x.XOpenDisplay(None)); w = c.c_ulong(int(sys.argv[2]))
+e = Message(type=33, window=w, kind=x.XInternAtom(d, b"WM_PROTOCOLS", 0), format=32)
+e.data[0] = x.XInternAtom(d, b"WM_DELETE_WINDOW", 0)
+x.XSendEvent(d, w, 0, c.c_long(0), c.byref(e)); x.XCloseDisplay(d)`;
+  execFileSync("python3", ["-c", code, lib, app.window], {env: {PATH: process.env.PATH, DISPLAY: app.display}});
+}
+
+// ---------------------------------------------------------------------------
+// The page, over the protocol of WebKit's inspector
+
+async function openPage(port) {
+  const path = await until("the page in the inspector", async () => /\/socket\/\d+\/\d+\/WebPage/.exec(await (await fetch(`http://127.0.0.1:${port}/`)).text())?.[0], 60_000);
+  const ws = new WebSocket(`ws://127.0.0.1:${port}${path}`);
+  const calls = new Map();
+  const said = [];
+  let target;
+  let next = 0;
+  let onMemory;
+  ws.onmessage = ({data}) => {
+    const m = JSON.parse(data);
+    if (m.method === "Target.targetCreated" && m.params.targetInfo.type === "page") {
+      target = m.params.targetInfo.targetId;
+    } else if (m.method === "Target.dispatchMessageFromTarget") {
+      const {id, error, result, method, params} = JSON.parse(m.params.message);
+      if (id) {
+        const {ok, fail} = calls.get(id);
+        calls.delete(id);
+        error ? fail(new Error(error.message)) : ok(result);
+      } else if (method === "Console.messageAdded" && params.message.level === "error") {
+        said.push(params.message.text);
+      } else if (method === "Memory.trackingUpdate") {
+        onMemory?.(params.event.categories);
+      }
+    }
+  };
+  await until("the target of the page", () => target);
+  const send = (method, params = {}) =>
+    new Promise((ok, fail) => {
+      const id = ++next;
+      calls.set(id, {ok, fail});
+      ws.send(JSON.stringify({id: -id, method: "Target.sendMessageToTarget", params: {targetId: target, message: JSON.stringify({id, method, params})}}));
+    });
+  await send("Runtime.enable");
+  await send("Console.enable");
+  return {
+    /** What the page said in its console as an error. */
+    said,
+    /** Reads the page of the process that took the place of a dead one: the inspector does not go on by itself. */
+    async again() {
+      ws.close();
+      await sleep(500);
+      Object.assign(this, await openPage(port));
+    },
+    /** What fn returns in the page, a promise too. */
+    async eval(fn, ...argv) {
+      const {result} = await send("Runtime.evaluate", {expression: `(async () => JSON.stringify(await (${fn})(...${JSON.stringify(argv)})) ?? "null")()`, objectGroup: "e2e"});
+      const got = await send("Runtime.awaitPromise", {promiseObjectId: result.objectId, returnByValue: true});
+      await send("Runtime.releaseObjectGroup", {objectGroup: "e2e"});
+      assert(!got.wasThrown, got.result.description);
+      return JSON.parse(got.result.value);
+    },
+    /** The heap of the page after a collection, in MB. */
+    async heap() {
+      await send("Heap.gc");
+      await sleep(500);
+      await send("Heap.gc");
+      const categories = new Promise((ok) => {
+        onMemory = ok;
+      });
+      await send("Memory.enable");
+      await send("Memory.startTracking");
+      const size = (await categories).find((c) => c.type === "javascript").size;
+      await send("Memory.stopTracking");
+      return size / 2 ** 20;
+    },
+  };
+}
+
+const lines = (app) => app.page.eval(() => [...document.querySelectorAll(".cm-line")].map((l) => l.textContent));
+const focused = (app) => app.page.eval(() => document.activeElement.value ?? document.activeElement.textContent.trim());
+const openYaml = async (app) => {
+  await app.go(`/c/${app.ctx}/${MAP}`);
+  await app.click("main button", "YAML");
+  await until("the YAML", async () => (await lines(app))[0] === "apiVersion: v1");
+};
+const edit = async (app) => {
+  await openYaml(app);
+  await app.click("main button", "Edit");
+  await until("the editor", () => app.page.eval(() => document.querySelector(".cm-content")?.isContentEditable));
+  await app.click(".cm-line");
+  app.key("ctrl+Home");
+};
+
+// ---------------------------------------------------------------------------
+// The checks
+
+async function checks(display) {
+  let failed = 0;
+  const app = Object.assign(await startApp(display, {spec: "pods=500,churn=0"}), {display});
+  const {page, ctx} = app;
+  const check = async (name, fn) => {
+    try {
+      await fn();
+      console.log(`PASS ${name}`);
+    } catch (e) {
+      failed++;
+      console.log(`FAIL ${name}\n     ${String(e.message).slice(0, 500)}`);
+    }
+  };
+  await app.click(`[data-context-id="${ctx}"]`);
+  await until("the overview", () => page.eval((h) => location.hash === h, `#/c/${ctx}`));
+
+  await check("every page opens without an error", async () => {
+    for (const path of ["/clusters", "/plugins", "/settings", ...["", `/${PODS}`, `/${PODS}/ns-000/pod-0000000`, `/${MAP}`, "/core.v1.nodes", "/events", "/port-forwards"].map((p) => `/c/${ctx}${p}`)]) {
+      await app.go(path);
+      await until(`something on ${path}`, () => page.eval(() => document.querySelector("main").innerText.trim().length > 20));
+    }
+    // WebKit says this of what the other engines keep to themselves.
+    const errors = page.said.filter((t) => !t.startsWith("ResizeObserver loop"));
+    assert(errors.length === 0, errors.join("\n"));
+  });
+
+  await check("the address of the window, which WebKit shows above a question, has no token", async () => {
+    const address = await page.eval(() => location.search);
+    assert(address === "", "there is something in the address");
+  });
+
+  await check("Ctrl+Shift+Z brings back in a text field what Ctrl+Z took", async () => {
+    await app.go(`/c/${ctx}/${PODS}`);
+    app.key("slash");
+    app.type("pod-00");
+    await until("the text", async () => (await focused(app)) === "pod-00");
+    app.key("ctrl+z");
+    await until("it is gone", async () => (await focused(app)) !== "pod-00");
+    app.key("ctrl+shift+z");
+    await until("it is back", async () => (await focused(app)) === "pod-00");
+  });
+
+  await check("a YAML that is only shown takes no key", async () => {
+    await openYaml(app);
+    await app.click(".cm-line");
+    app.key("ctrl+Home", "Return");
+    await sleep(300);
+    assert((await lines(app))[0] === "apiVersion: v1", (await lines(app)).slice(0, 2).join("\n"));
+  });
+
+  await check("Shift+Tab takes the indentation back in the editor", async () => {
+    await edit(app);
+    app.key("Tab");
+    await until("the indentation", async () => (await lines(app))[0] === "  apiVersion: v1");
+    app.key("shift+Tab");
+    await until("none", async () => (await lines(app))[0] === "apiVersion: v1");
+    await app.click("main button", "Cancel");
+  });
+
+  await check("Paste from Clipboard has what was copied", async () => {
+    await openYaml(app);
+    await app.click("main button", "Copy");
+    await app.go(`/c/${ctx}/${PODS}`);
+    await app.click("main button", "Create");
+    await app.click("[role=dialog] button", "Paste from Clipboard");
+    await until("the copied text", async () => (await lines(app))[1] === "data:");
+    app.key("Escape", "Return"); // discards it
+    await until("no dialog", () => page.eval(() => !document.querySelector("[role=dialog]")));
+  });
+
+  await check("a page whose process died is loaded again, where it was", async () => {
+    await app.go(`/c/${ctx}/${PODS}`);
+    const web = () => app.processes().find((p) => p.name.startsWith("WebKitWebProc"))?.pid;
+    const before = web();
+    process.kill(before, "SIGKILL");
+    await until("another process", () => web() && web() !== before);
+    await page.again();
+    await until("the list", () => page.eval((h) => location.hash === h && !!document.querySelector("[role=grid] [data-row-index]"), `#/c/${ctx}/${PODS}`), 30_000);
+  });
+
+  await check("closing asks when something is unsaved, and leaves nothing behind", async () => {
+    await edit(app);
+    app.type("# mine ");
+    await until("the text", async () => (await lines(app))[0].startsWith("# mine"));
+    closeWindow(app);
+    await sleep(1500);
+    app.key("Escape");
+    await until("the text is still there", async () => (await lines(app))[0].startsWith("# mine"));
+    const {pid} = app.proc;
+    const all = app.processes().map((p) => p.pid);
+    closeWindow(app);
+    await sleep(1500);
+    assert(app.processes().length > 0, "it closed without a question");
+    app.key("Return");
+    const end = await Promise.race([app.ended, sleep(20_000)]);
+    assert(end?.code === 0, `klados (${pid}) ended with ${JSON.stringify(end)}`);
+    await until("the end of its processes", () => all.every((p) => processesOf(p).length === 0));
+  });
+
+  console.log(failed ? `${failed} failed` : "all passed");
+  process.exitCode = failed ? 1 : 0;
+}
+
+// ---------------------------------------------------------------------------
+// The long run
+
+async function longRun(display, rounds) {
+  // A second cluster, over a proxy that can be cut.
+  let api;
+  let down = false;
+  const open = new Set();
+  const proxy = net.createServer((client) => {
+    const server = net.connect(Number(api.port), "127.0.0.1");
+    const end = () => {
+      client.destroy();
+      server.destroy();
+      open.delete(end);
+    };
+    open.add(end);
+    for (const s of [client, server]) {
+      s.on("error", end).on("close", end);
+    }
+    client.pipe(server).pipe(client);
+    if (down) {
+      end();
+    }
+  });
+  await new Promise((r) => proxy.listen(0, "127.0.0.1", r));
+  const kubeconfig = join(root, "flaky.yaml");
+  writeFileSync(kubeconfig, `apiVersion: v1\nkind: Config\nusers: [{name: u, user: {}}]\nclusters: [{name: flaky, cluster: {server: "http://127.0.0.1:${proxy.address().port}"}}]\ncontexts: [{name: flaky, context: {cluster: flaky, user: u}}]\n`);
+  const app = await startApp(display, {spec: "pods=5000,churn=50,events=2000", kubeconfig});
+  api = new URL(app.api);
+  const {page, ctx} = app;
+  const flaky = await page.eval(() => [...document.querySelectorAll("[data-context-id]")].find((e) => e.textContent.includes("flaky")).dataset.contextId);
+  const list = async (path) => {
+    await app.go(path);
+    await until(`the rows of ${path}`, () => page.eval(() => !!document.querySelector("[role=grid] [data-row-index]") && !document.querySelector("[role=grid] [data-skeleton]")), 60_000);
+    for (const f of [0.5, 1, 0]) {
+      await page.eval((f) => void (document.querySelector("[role=grid]").scrollTop = f * document.querySelector("[role=grid]").scrollHeight), f);
+      await sleep(250);
+    }
+  };
+  const tab = async (name) => {
+    await page.eval((name) => [...document.querySelectorAll("main button")].find((b) => b.textContent.trim() === name)?.click(), name);
+    await sleep(500);
+  };
+  const problem = () => page.eval(() => !!document.querySelector("[data-connection-problem]"));
+  for (const id of [ctx, flaky]) {
+    await app.go("/clusters");
+    await app.click(`[data-context-id="${id}"]`);
+    await sleep(1500);
+  }
+  const mb = (pid) => {
+    const text = readFileSync(`/proc/${pid}/smaps_rollup`, "utf8");
+    return ["Anonymous", "Swap"].reduce((sum, k) => sum + Number(new RegExp(`^${k}:\\s+(\\d+)`, "m").exec(text)[1]) / 1024, 0);
+  };
+  console.log("round  heap of the page  its process  klados");
+  for (let i = 0; i <= rounds; i++) {
+    if (i > 0) {
+      for (const kind of [PODS, "apps.v1.deployments", "core.v1.nodes", "events"]) {
+        await list(`/c/${ctx}/${kind}`);
+      }
+      for (const path of [`${PODS}/ns-000/pod-0000000`, "apps.v1.deployments/ns-000/app-0000000", "core.v1.nodes/_/node-0000000", MAP]) {
+        await app.go(`/c/${ctx}/${path}`);
+        for (const name of ["Events", "Metrics", "YAML", "Logs", "Terminal", "Connect", "Overview"]) {
+          await tab(name);
+        }
+      }
+      for (const path of [`/c/${ctx}`, "/settings", "/plugins", `/c/${flaky}`]) {
+        await app.go(path);
+      }
+      await list(`/c/${flaky}/${PODS}`);
+      down = true;
+      for (const end of open) {
+        end();
+      }
+      await until("the problem of the cluster", problem, 60_000);
+      down = false;
+      await until("the cluster is back", async () => !(await problem()), 90_000);
+    }
+    await app.go("/clusters");
+    const heap = await page.heap();
+    const web = app.processes().find((p) => p.name.startsWith("WebKitWebProc")).pid;
+    console.log([String(i).padStart(5), heap.toFixed(0).padStart(16), mb(web).toFixed(0).padStart(12), mb(app.proc.pid).toFixed(0).padStart(7)].join(" "));
+  }
+}
+
+const display = await startDisplay();
+await startBus();
+await (args.rounds ? longRun(display, Number(args.rounds)) : checks(display));
+process.exit();
