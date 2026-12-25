@@ -209,6 +209,7 @@ func TestAccessibility_Changing(t *testing.T) {
 	u.click("tab", "YAML")
 	u.click("button", "Edit")
 	u.types("x")
+	u.sees("button", "Go to the next problem")
 	u.says("yaml-edit", "group", "Deployment "+u.name())
 	u.press("Ctrl+Q")
 	u.says("yaml-unsaved", "", "")
