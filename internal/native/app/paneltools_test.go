@@ -302,8 +302,7 @@ blocks:
       items: [{label: Uid, value: metadata.uid}]
 `
 
-// What a template opens is a tab of the object's page; what this client does not
-// have yet, it says.
+// What a template opens of its object is a tab of that page.
 func TestWhereATemplateLeads(t *testing.T) {
 	u, _ := templatedAt(t, true, goingTab, 1280, 800)
 	back := func() {
@@ -338,11 +337,23 @@ func TestWhereATemplateLeads(t *testing.T) {
 	u.sees("group", "Mark of Pod "+pod(0))
 	more("The docs")
 	testza.AssertEqual(t, "https://example.com/docs", <-u.desk.opened)
+	// Of another object it is in the bottom panel, and the user stays.
 	more("Logs of another")
-	u.sees("group", "Pod "+pod(2))
-	u.sees("button", "Container: sidecar")
-	u.click("item", pod(1))
-	u.sees("button", "Container: app")
+	u.sees("tab", "Logs of "+pod(2)+", sidecar, prod")
+	u.sees("group", "Mark of Pod "+pod(0))
+}
+
+// A log in a template goes to the bottom panel, and from there into a window.
+func TestALogOfATemplateBelow(t *testing.T) {
+	u, _, name, app := toolsAt(t, false, toolsTab)
+	app.Write("hello")
+	u.click("button", "Open in the bottom panel")
+	u.sees("tab", "Logs of "+name+", app, prod")
+	u.sees("group", "Mark of Pod "+name)
+	u.press("Alt+W")
+	p := u.opened()
+	p.reads("textarea", "Log of pod "+name, "hello")
+	u.misses("group", "Bottom panel")
 }
 
 // The cluster is gone in the middle of an edit in a template: the text can still

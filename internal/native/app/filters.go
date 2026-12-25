@@ -89,7 +89,7 @@ func (a *App) filters(w *gui.Window, c *look.Colors) gui.View {
 	}
 	all := a.sh.Filters()
 	found := p.Rows(all)
-	p.Move(0, len(found))
+	p.Show(found)
 	width, height := overSize(w, len(found))
 	take := func(i int, w *gui.Window) {
 		if p.Renamed != nil {

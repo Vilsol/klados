@@ -1143,7 +1143,7 @@ Parallel: {N2.1, N2.3, N2.8}, then {N2.2, N2.4, N2.9}, {N2.5, N2.10, N2.12},
   (Vitest, over the web's `ViewColumns`) run every case. A rule that changes is
   changed there first. The columns of plugins are among those of the kind's
   descriptor, so they need nothing of their own.
-- **Where they are kept.** The client starts with what `config.json` says and
+- **Where they are kept.** The client has what `config.json` says and
   keeps what the user changes in `session-native.json`, with all other settings
   and by the rules of 7.10.2, which also says what to do when this becomes the
   main app (`columnPrefs/<gvr>`, where `null` is "reset"). `Backend.Settings` is
@@ -1180,8 +1180,8 @@ Parallel: {N2.1, N2.3, N2.8}, then {N2.2, N2.4, N2.9}, {N2.5, N2.10, N2.12},
   before: `boot.Options.AllowWrites` is what sets `Capabilities.ReadOnly`, so
   the services refuse by name and the gates refuse the rest. Whatever writes
   is there all the same, out of use and with the reason. With it a cluster
-  that `config.json` has as read-only stays so; the file is read at the start
-  only, so a cluster made read-only in the desktop app since then is not. The
+  that `config.json` has as read-only stays so, and one that the desktop app
+  makes read-only meanwhile is so here within seconds (7.10.2). The
   badge at the top, in red, says that this client changes clusters. The
   window looks for leftover volume browser pods only then, by itself (7.8.3).
 - **Selection.** Ctrl and a click, a click on the box, or Space picks a row;
@@ -1248,8 +1248,7 @@ Parallel: {N2.1, N2.3, N2.8}, then {N2.2, N2.4, N2.9}, {N2.5, N2.10, N2.12},
   (Ctrl+D or the star): from then on `session-native.json` has them. The web
   app offers them first, too, changes them in its settings only, and has none
   of the rest.
-- **Details** (load plans). The settings are those of `config.json`, read at the
-  start. The chip says "Loading details 4,000 of 10,000", "Details not loaded",
+- **Details** (load plans). The settings are those of `config.json`. The chip says "Loading details 4,000 of 10,000", "Details not loaded",
   "Filter waits for details …" or what is wrong ("Details failing"), in the
   words of the web app, with the reason beside it, and the rest as its tip.
   "Load details" is a button and a command; a sort or a `column:` filter by a
@@ -1946,7 +1945,8 @@ Toasts are the window's, so they outlive the page.
 Enter in the list goes into the tab, Ctrl+E edits the YAML from any tab.
 
 **Where a template leads.** `openPanel` with `logs`, `terminal`, `yaml` or `edit` goes to
-that tab of the page of its target, on the container it names; `open` in a `page` gives
+that tab of the page if its target is the object on screen, on the container it names,
+and else to a tab of the bottom panel, so that the user stays; `open` in a `page` gives
 the object the whole page; a link opens the browser. Port-forwards
 and the overview of a cluster are not there yet, and a toast says so.
 
@@ -2291,8 +2291,11 @@ display can show of N5.8.
   two screens; a main window on another workspace while a log runs in a second one
   (go-gui goes on with it after a second); a different scale for each screen; the taskbar
   (both windows have the class `klados-native`); input methods in the second window.
-- **Missing:** the volume browser and templates in windows of their own; the container that
-  a template's `openPanel` names, for the logs of a workload.
+- **The volume browser** has a window as any tab. **Templates** have none, as in the web
+  app: they stand on the page of their object or in a slot of the main window, where
+  their links, dialogs and tabs lead. What they show of a pod goes out through the bottom
+  panel.
+- **Missing:** the container that a template's `openPanel` names, for the logs of a workload.
 
 **Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestScreensOfWorkloadLogs`.
 
@@ -2562,14 +2565,15 @@ Not tried: a screen, a real screen reader, a change of the system's colours.
 #### 7.10.2 Settings, port-forwards and the list of clusters (N7.3 to N7.5, N7.8, N7.9)
 
 **The rule for settings** until the owner decides on the cut-over. A desktop app that
-runs beside this client saves the whole of `config.json`, so this client reads it, at
-the start, and never writes it. What is changed here is an overlay
+runs beside this client saves the whole of `config.json`, so this client reads it, again
+whenever it changes (`config.Layered.Follow`, every 2 seconds), and never writes it. What is changed here is an overlay
 (`config.Overlay`, `settings` in `session-native.json`): by context id, or `""` for
 all, and by the path of the value in `config.json`, the value that holds instead. So:
 
 - A value that nobody changed here is that of `config.json`, also when the desktop
-  app changes it later (from the next start on). One that is made what `config.json`
-  has is no change any more, and `null` says that nothing is set.
+  app changes it later: filters, favourites, columns, keys, colours, kubeconfigs, what
+  protects, in both directions. A file that cannot be read, or that a newer klados
+  wrote, changes nothing. A value that is made what `config.json` has is no change any more, and `null` says that nothing is set.
 - What protects (`readOnly`, and of the volume browser `readOnly` and
   `promptBeforeSpawn`) can only be made stricter: where `config.json` has it on, for
   the cluster or for all, only `true` counts, whatever the overlay says. The page

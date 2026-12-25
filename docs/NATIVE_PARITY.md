@@ -80,7 +80,7 @@ object that fills it, the conformance suite compares the models.
 | B01 | Row menu | yes; since now also "Show only namespace", the logs of one container and the YAML in the bottom panel, which are clicks on cells and menu items on the web | `change.go` | `TestRowMenu`, `TestRowMenu_ItsNamespaceAndItsContainers` |
 | B01 | A click on the namespace, the owner or a container in a row | otherwise: a click on a row opens the row; the three are in its menu | `change.go` | the same, `TestCells` |
 | B01 | Search language, suggestions, `column:` | yes | `ui/search`, `widgets/list/filter.go` | `TestGolden_*` (shared cases), `TestTheFilterBox*` |
-| B01 | Saved filters | partly: those of `config.json` are read, new ones are kept in this client only | `filters.go` | `TestSavedFilters` |
+| B01 | Saved filters | partly: those of `config.json` are there, also what the desktop app saves meanwhile; new ones are kept in this client only | `filters.go` | `TestSavedFilters`, `TestSettings_FollowTheDesktopApp` |
 | B01 | Export of what the filter finds, YAML and JSON | yes | `export.go` | `TestExport_*` |
 | B01 | Compact rows | yes (palette and column picker) | `keys.go` | `TestColumns` |
 | B01 | Status chip, "Load details", metadata first | yes | `ui/list/status.go` | `TestDetails_*`, `TestChecks37To41` |
@@ -117,7 +117,7 @@ object that fills it, the conformance suite compares the models.
 | D03 | Port-forwards in the sidebar | yes | `side.go`, `forwards.go` | `TestForwards_WhatBecomesOfThem` |
 | D04 | Bottom panel: logs, terminal, volume browser | yes | `bottom.go`, `ui/bottom` | `TestTabsOfTheBottomPanel`, `TestLogsInTheBottomPanel` |
 | D04 | Bottom panel: YAML | yes; edited there too, one place at a time for each object | `bottom.go`, `unsaved.go` | `TestChecks30And35`, `TestEditInTheBottomPanel`, `TestEditInOnePlace` |
-| D04 | Windows of their own | partly: logs, terminals and YAML, also while it is edited; not volumes or templates; never seen on a real display | `windows.go` | `TestLogsInAWindow`, `TestAShellInAWindow`, `TestEditInAWindow` |
+| D04 | Windows of their own | yes, every tab of the bottom panel: logs, terminals, volumes, YAML, also while it is edited. A template has none in the web app either: its log goes to the bottom panel with a button, and from there into a window. Never seen on a real display | `windows.go` | `TestLogsInAWindow`, `TestAShellInAWindow`, `TestEditInAWindow`, `TestAVolumeInAWindow…`, `TestALogOfATemplateBelow` |
 | D05 | Command palette | yes; Helm releases and the kinds that the sidebar leaves out were missing until now; objects, places and filters are more than the web has | `ui/shell/palette.go` | `TestPalette_*`, `TestChecksOfHelm` |
 | D06 | Help of the shortcuts; the user's own keys | yes, changed here too | `shortcuts.go`, `settinglists.go`, `ui/keys` | `TestKeys_*`, `TestSettings_Keys` |
 | D07 | Toasts, errors to copy, leftover volume pods | yes; news of what went well are in the status bar | `overlay.go`, `volume.go` | `TestErrors_CanBeCopied`, `TestLeftoverHelperPods` |
@@ -166,11 +166,11 @@ object that fills it, the conformance suite compares the models.
 | File dialogs | yes: portal, then zenity or kdialog, then the downloads folder | `TestExport_WithThePortal`, `TestApply_AFile` |
 | Links in the browser | yes | `TestCopyAndLinks` |
 | What the cluster does not let the user do (RBAC) is off, with the reason | yes; the menu of a row stays as it was opened, and an unknown answer comes with the click | `TestRights_OfAnObject`, `TestRights_InAList`, `TestRights_OfAShell`, `TestRights_OfALog`, `TestRights_OfSomeOfThem` |
-| Read-only clusters, while something runs too | yes; a change made in the desktop app counts after a restart | `TestAClusterThatIsReadOnly`, `TestReadOnlyEndsAShell`, `TestSettings_OfACluster` |
+| Read-only clusters, while something runs too | yes; what the desktop app sets counts here within seconds, too | `TestAClusterThatIsReadOnly`, `TestReadOnlyEndsAShell`, `TestSettings_OfACluster` |
 | Twins: contexts of one name | yes | `TestChecks47To60`, `TestCheck54`, `TestCheck56` |
 | Settings kept for a held name | yes: they protect, and the page says why | `TestSettings_ReadOnlyForAHeldName` |
 | Outages: last state, retry, no lost writes | yes | `TestAnObjectInAnOutage`, `TestStopAndAnOutage`, `TestMetrics_AnOutage` |
-| Settings shared with the desktop app | **no**, for as long as both may run: `config.json` is read at the start, and what is changed here lies over it in `session-native.json` | `TestStart_WritesNothing` |
+| Settings shared with the desktop app | **one way**, for as long as both may run: `config.json` is followed, also while the client runs, and never written; what is changed here lies over it in `session-native.json` | `TestStart_WritesNothing`, `TestStart_FollowsTheDesktopApp`, `TestSettings_FollowTheDesktopApp` |
 
 ### 1.7 What the web app got since the inventory
 
@@ -300,6 +300,10 @@ use. Those in bold came with this file.
 | The YAML of an object could not stay on screen beside others | A tab of the bottom panel |
 | Resetting the columns of a list emptied those of plugins until it was opened again | They are read as before |
 | The clicks on a namespace and on a container of a row had no counterpart | In the menu of the row |
+| Logs, a shell or the YAML of another object that a template opens took the user away from where they were | In the bottom panel, as in the web app |
+| Keys that the user changed did not reach the windows that were open | They do |
+| Another container chosen in a log: until its first line came the keyboard fell back to the list, and Ctrl+F filtered that | It waits in the log |
+| “Keep editing” after a click on another row left that row marked as the open one | The row of the open object is |
 
 Seen, and left as it is:
 
@@ -321,7 +325,7 @@ that goes on now.
 | 5 | **Input methods** (Wayland and X11) were never tried | Who writes Chinese, Japanese or Korean, or uses a compose key, may not be able to type into a filter or a text | unknown, 0 to 500 |
 | 6 | **Screen readers.** On Linux the client can be read and YAML edited over AT-SPI, which its own library confirms with the built client on a virtual display (plan 6.6); Orca was never run ([ten steps](NATIVE_ORCA.md)). On macOS and Windows texts have names and roles alone | Who cannot see the window can do on Linux what the bar of 6.4 asks for, if Orca says what it is given | 0 and what the steps find; 400 for each of the others |
 | 7 | **The patched toolkit.** Eight patches of go-gui, two of them large (plan 6.6), are applied to a copy at each build; there is no fork and nothing of it is upstream | A user sees none of it until go-gui moves on and a fix cannot be taken. A release needs a fork with a version | 50 |
-| 8 | **Smaller gaps in daily use**: volumes and templates in windows of their own, filters that the desktop app changes while this client runs | Each has a way around | 200 |
+| 8 | **Smaller gaps in daily use**: closed. Volumes have windows of their own, and what the desktop app saves in `config.json` shows here at once | | 0 |
 | 9 | **Plugins with JavaScript** show nothing of it, by decision | Somebody with such a plugin loses its views until its author writes templates. klados' own examples have them | an announcement |
 
 Little of this is code. Number 1 (with 3) is what makes it a preview, about 350

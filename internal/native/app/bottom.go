@@ -109,12 +109,21 @@ func (a *App) logsBelow(w *gui.Window, ref realtime.ObjectRef) *bottomTab {
 	return t.shows(a.readLogs(w, ref, t.id, ""))
 }
 
-// shellsBelow is the tab with the shells of a pod that are in the bottom panel.
-func (a *App) shellsBelow(ref realtime.ObjectRef) *bottomTab {
+// shellsOf is the tab of the bottom panel or a window that has the shells of a pod,
+// nil for none.
+func (a *App) shellsOf(ref realtime.ObjectRef) *bottomTab {
 	for _, t := range a.allBelow() {
 		if v, ok := t.tab.(*volumeTab); t.what == "Terminal" && t.ref == ref || ok && v.pod == ref {
 			return t
 		}
+	}
+	return nil
+}
+
+// shellsBelow is the tab with the shells of a pod that are in the bottom panel.
+func (a *App) shellsBelow(ref realtime.ObjectRef) *bottomTab {
+	if t := a.shellsOf(ref); t != nil {
+		return t
 	}
 	t := a.newTab(gui.IconTerminal, "Terminal", ref)
 	ctx, cancel := context.WithCancel(a.ctx)
@@ -157,6 +166,27 @@ func (a *App) yamlBelow(w *gui.Window, ref realtime.ObjectRef) *bottomTab {
 	t.container = func() string { return kind }
 	t.loses = func() string { return unsaved(v, kind) }
 	return t
+}
+
+// showBelow shows the logs, the shells or the YAML of an object in the bottom panel,
+// of the container if that is not "".
+func (a *App) showBelow(w *gui.Window, id string, ref realtime.ObjectRef, container string) {
+	var t *bottomTab
+	switch id {
+	case detail.YAML:
+		t = a.yamlBelow(w, ref)
+	case detail.Terminal:
+		t = a.shellsBelow(ref)
+		if v, ok := t.tab.(*podshell.Tab); ok {
+			v.Model.Choose(container)
+		}
+	default:
+		t = a.logsBelow(w, ref)
+		if container != "" && id == detail.Logs {
+			t.tab.(*podlogs.View).Model.Show(container)
+		}
+	}
+	a.goBelow(w, t)
 }
 
 // running is how many shells of a tab have not ended.
@@ -223,9 +253,12 @@ func (a *App) belowTab() tab {
 // inBottom says whether the keyboard is in the bottom panel.
 func (a *App) inBottom() bool { return strings.HasPrefix(a.w.FocusID(), bottomID) }
 
-func (a *App) belowGrabs(w *gui.Window) bool {
-	t, ok := a.belowTab().(interface{ Grabs(*gui.Window) bool })
-	return ok && t.Grabs(w)
+func (a *App) belowGrabs(w *gui.Window) bool { return grabs(a.belowTab(), w) }
+
+// grabs says whether all keys are those of a shell in t.
+func grabs(t tab, w *gui.Window) bool {
+	shell, ok := t.(interface{ Grabs(*gui.Window) bool })
+	return ok && shell.Grabs(w)
 }
 
 // belowFocus is what has the keyboard in the bottom panel.
@@ -418,17 +451,10 @@ func (a *App) belowView(w *gui.Window, c *look.Colors, width float32) gui.View {
 			},
 		})
 	}
-	var view gui.View
-	if v, ok := t.tab.(*volumeTab); ok {
-		view = v.view(w, c, width)
-	} else {
-		view = a.tabView(w, t.tab, width)
-	}
+	view := a.tabView(w, t.tab, width)
 	if a.below.entering && t.HasText() {
 		a.below.entering = false
-		if w.FocusID() == bottomPane {
-			w.QueueCommand(t.Focus)
-		}
+		focusFrom(w, bottomPane, t)
 	}
 	return view
 }

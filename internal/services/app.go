@@ -59,7 +59,7 @@ type AppService struct {
 	// tlsMu has the settings of TLS verification read and followed one at a time
 	// (FollowTLSVerify).
 	tlsMu deadlock.Mutex
-	// unfollow ends followState.
+	// unfollow ends followState, or FollowConfig.
 	unfollow func()
 }
 

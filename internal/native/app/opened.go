@@ -283,8 +283,8 @@ func (t *opened) navigate(w *gui.Window, n *model.ActionNavigate, notYet func(st
 	}
 }
 
-// openPanel goes to the tab of an object that has what the template asks for:
-// the window has no other place for it.
+// openPanel shows what the template asks for: of the object on screen in its own tab,
+// and of another one in the bottom panel, so that the user stays where they are.
 func (t *opened) openPanel(w *gui.Window, act *model.Action, notYet func(string)) {
 	a, panel, of := t.a, panelview.Or(act.Panel, ""), t.about
 	if ref := cmp.Or(act.Target, act.Ref); ref != nil {
@@ -308,12 +308,12 @@ func (t *opened) openPanel(w *gui.Window, act *model.Action, notYet func(string)
 		a.forward(w, realtime.ObjectRef{Context: t.req.Context, GVR: of.GVR, Namespace: of.Namespace, Name: of.Name}, int(panelview.Or(act.Port, 0)))
 		return
 	}
-	a.goal = goal{of: of, container: panelview.Or(act.Container, ""), edit: panel == model.ActionPanelEdit}
-	if t.page == nil || of != t.about {
-		a.chosen[of.GVR] = id
-		a.sh.OpenObject(of)
+	container := panelview.Or(act.Container, "")
+	if a.page == nil || of != a.page.o.ID {
+		a.showBelow(w, id, realtime.ObjectRef{Context: t.req.Context, GVR: of.GVR, Namespace: of.Namespace, Name: of.Name}, container)
 		return
 	}
+	a.goal = goal{of: of, container: container, edit: panel == model.ActionPanelEdit}
 	a.choose(w, id)
 	switch g := a.goal; {
 	case g.of != of: // the tab was opened with it

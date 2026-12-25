@@ -2,6 +2,7 @@ package app
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -34,6 +35,15 @@ func (u *user) opened() *user {
 	other := sit(u.TB, w)
 	other.client, other.main = u.client, u.w
 	return other
+}
+
+// shot is rig.shot at another window of the client.
+func (u *user) shot(name string) {
+	u.Helper()
+	if out := os.Getenv("NATIVE_SCREENSHOTS"); out != "" {
+		u.settle()
+		must(u, soft.RenderToPNG(u.w, 1, filepath.Join(out, name+".png")))
+	}
 }
 
 // shut is what the desktop does with a window that is to close.

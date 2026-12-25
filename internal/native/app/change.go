@@ -9,7 +9,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/Vilsol/klados/internal/native/look"
-	"github.com/Vilsol/klados/internal/native/widgets/podlogs"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/detail"
@@ -434,9 +433,7 @@ func (a *App) onRowMenu(w *gui.Window, what string, row realtime.ObjectKey) {
 	id := shell.ObjectID{GVR: l.GVR, Namespace: row.Namespace, Name: row.Name}
 	ref := realtime.ObjectRef{Context: string(a.sh.Place().Context), GVR: l.GVR, Namespace: row.Namespace, Name: row.Name}
 	if container, ok := strings.CutPrefix(what, logsOfOne); ok {
-		t := a.logsBelow(w, ref)
-		t.tab.(*podlogs.View).Model.Show(container)
-		a.goBelow(w, t)
+		a.showBelow(w, detail.Logs, ref, container)
 		return
 	}
 	switch what {

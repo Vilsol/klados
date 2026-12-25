@@ -9,9 +9,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/podlogs"
-	"github.com/Vilsol/klados/internal/native/widgets/podshell"
 	"github.com/Vilsol/klados/internal/native/widgets/yamlview"
-	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/list"
 	model "github.com/Vilsol/klados/internal/ui/podshell"
 )
@@ -37,7 +35,7 @@ type popped struct {
 // windowCommands are those for logs and windows.
 func (a *App) windowCommands() []command {
 	return []command{
-		{id: "pop-out", group: inPanel, title: "Open the logs, the terminal or the YAML of the bottom panel in a window of its own", keys: "Alt+W", when: a.canPopOut, do: a.popOut},
+		{id: "pop-out", group: inPanel, title: "Open the tab of the bottom panel, or the logs or the terminal, in a window of its own", keys: "Alt+W", when: a.canPopOut, do: a.popOut},
 		{id: "windows-back", group: inPanel, title: "Put all windows back into the bottom panel", when: func() bool { return len(a.popped) > 0 }, do: func(*gui.Window) {
 			for _, p := range slices.Clone(a.popped) {
 				p.leave()
@@ -92,8 +90,7 @@ func (a *App) allBelow() []*bottomTab {
 	return tabs
 }
 
-// windowOf is the window that a tab is in, nil for none, and windowWith the one with
-// the shells of a pod.
+// windowOf is the window that a tab is in, nil for none.
 func (a *App) windowOf(t tab) *popped {
 	if i := slices.IndexFunc(a.popped, func(p *popped) bool { return p.t.tab == t }); i >= 0 {
 		return a.popped[i]
@@ -101,23 +98,10 @@ func (a *App) windowOf(t tab) *popped {
 	return nil
 }
 
-func (a *App) windowWith(pod realtime.ObjectRef) *popped {
-	if i := slices.IndexFunc(a.popped, func(p *popped) bool { return p.t.what == "Terminal" && p.t.ref == pod }); i >= 0 {
-		return a.popped[i]
-	}
-	return nil
-}
-
 func (a *App) canPopOut() bool { return a.popsBelow() || a.canGoToBottom() }
 
-// popsBelow says whether what the bottom panel shows can have a window of its own.
-func (a *App) popsBelow() bool {
-	switch a.belowTab().(type) {
-	case *podlogs.View, *podshell.Tab, *yamlview.View:
-		return true
-	}
-	return false
-}
+// popsBelow says whether the bottom panel shows something for a window of its own.
+func (a *App) popsBelow() bool { return a.bottom.Open() && a.bottom.On() != nil }
 
 // popOut moves the tab of the bottom panel, or the logs or the shells on the page
 // when the keyboard is not in the panel, into a window of its own.
@@ -150,6 +134,11 @@ func (p *popped) init(w *gui.Window) {
 	}
 	p.w = w
 	w.SetTheme(p.a.w.Theme())
+	p.takeKeys(w)
+	w.SetView(p.view)
+}
+
+func (p *popped) takeKeys(w *gui.Window) {
 	p.a.register(w, func(w *gui.Window) bool { return p.question == nil && !p.grabs(w) }, map[string]func(){
 		"format-yaml": func() {
 			if v, ok := p.t.tab.(*yamlview.View); ok && v.Edited() != nil {
@@ -158,13 +147,9 @@ func (p *popped) init(w *gui.Window) {
 		},
 		"to-bottom": p.leave, "close-bottom-tab": func() { p.close() }, "quit": func() { p.a.quit(p.a.w) },
 	})
-	w.SetView(p.view)
 }
 
-func (p *popped) grabs(w *gui.Window) bool {
-	t, ok := p.t.tab.(*podshell.Tab)
-	return ok && t.Grabs(w)
-}
+func (p *popped) grabs(w *gui.Window) bool { return grabs(p.t.tab, w) }
 
 // dressWindows has the other windows in the colours of the main one.
 func (a *App) dressWindows() {

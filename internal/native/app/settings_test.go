@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
@@ -383,6 +384,55 @@ func TestSettings_ColumnsAndFilters(t *testing.T) {
 	u.press("Escape", "Ctrl+,")
 	u.click("button", "Delete the filter web")
 	u.misses("group", "Pod: web")
+}
+
+// What the desktop app saves shows here at once: filters, favourites, columns, keys,
+// colours, also in a window of its own. What the user typed, and has here, stays.
+func TestSettings_FollowTheDesktopApp(t *testing.T) {
+	t.Cleanup(func() { gui.SetTheme(look.ThemeDark) })
+	m := uitest.New(t, two())
+	settings(t, `{"schemaVersion":1,"theme":"dark"}`)
+	u := start(t, m)
+	u.click("item", "prod")
+	u.reads("grid", "Pods", "30 items, Live")
+	u.types("/ns:ns-000")
+	u.reads("grid", "Pods", "10 items, Live")
+	u.client.sh.SaveFilter("mine", "pod", false)
+	u.click("item", pod(0))
+	u.sees("tab", "Logs")
+	u.press("Alt+L")
+	u.sees("button", "Container: app")
+	u.press("Alt+W")
+	p := u.opened()
+	u.press("Alt+F", "Down")
+	u.types("i")
+	mine := func() string { f, _ := u.client.ownFilter(); return f.Name }
+	testza.AssertEqual(t, "mine", mine())
+
+	settings(t, `{"schemaVersion":1,"theme":"light","fontSize":15,"keybindings":{"close-bottom-tab":"Alt+x"},"savedFilters":{"core.v1.pods":[{"name":"First","search":"ns:ns-001"}]},
+		"columnPrefs":{"core.v1.pods":{"columns":{},"order":["Status","Name"]}},"clusters":{"`+string(u.client.id("prod"))+`":{"favoriteNamespaces":["ns-002"]}}}`)
+	u.sees("item", "First, ns:ns-001, all clusters, in config.json")
+	testza.AssertEqual(t, "mine", mine(), "the cursor stays at its filter")
+	u.press("Escape")
+	testza.AssertEqual(t, "ns:ns-000", strings.TrimSpace(u.client.sh.List().Table.Filter()))
+	u.until("the first column Status", func() bool { return u.titles()[0] == "Status" })
+	testza.AssertEqual(t, look.Light.Bg, u.w.Theme().Cfg.ColorBackground)
+	testza.AssertEqual(t, look.Light.Bg, p.w.Theme().Cfg.ColorBackground)
+	u.press("Alt+N")
+	u.reads("item", "ns-002…", "")
+	testza.AssertEqual(t, []string{"ns-002"}, u.client.sh.Favorites())
+	u.press("Escape")
+	p.press("Ctrl+W")
+	testza.AssertFalse(t, p.w.CloseRequested(), "that is not its key any more")
+	p.press("Alt+X")
+	p.shut()
+
+	// What is set here holds over what comes later.
+	u.client.setTheme(u.w, "dark")
+	settings(t, `{"schemaVersion":1,"theme":"light","fontSize":15}`)
+	u.until("klados' own columns", func() bool { return u.titles()[0] == "Name" })
+	testza.AssertEqual(t, look.Dark.Bg, u.w.Theme().Cfg.ColorBackground)
+	testza.AssertLen(t, u.client.sh.Favorites(), 0)
 }
 
 func TestShots_Settings(t *testing.T) {

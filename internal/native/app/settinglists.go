@@ -335,9 +335,19 @@ func (a *App) newKeys(w *gui.Window) {
 	for _, s := range a.shortcuts {
 		for _, c := range s.Chords {
 			w.UnregisterCommand(commandID(s, c))
+			for _, p := range a.popped {
+				if p.w != nil {
+					p.w.UnregisterCommand(commandID(s, c))
+				}
+			}
 		}
 	}
 	a.shortcuts = nil
 	a.commands(w)
-	w.InvalidateLayout()
+	for _, p := range a.popped {
+		if p.w != nil {
+			p.takeKeys(p.w)
+		}
+	}
+	a.redraw()
 }

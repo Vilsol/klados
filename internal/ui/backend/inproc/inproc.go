@@ -39,9 +39,6 @@ type Backend struct {
 
 	app         *services.AppService
 	clusters    *services.ClusterService
-	theirsMu    sync.Mutex
-	theirs      map[string][]config.SavedPortForward // boot.Services.TheirForwards
-	theirPaths  []string
 	resource    *services.ResourceService
 	plugin      *services.PluginService
 	hub         *server.Hub
@@ -71,7 +68,7 @@ var _ backend.Backend = (*Backend)(nil)
 // services are closed.
 func New(svc *boot.Services, post backend.Post) *Backend {
 	b := &Backend{
-		post: post, app: svc.App, clusters: svc.Cluster, theirs: svc.TheirForwards, theirPaths: svc.TheirPaths, resource: svc.Resource, plugin: svc.Plugin, hub: svc.Hub, rt: svc.Realtime, session: svc.Session, settings: svc.Settings, layers: svc.Layers,
+		post: post, app: svc.App, clusters: svc.Cluster, resource: svc.Resource, plugin: svc.Plugin, hub: svc.Hub, rt: svc.Realtime, session: svc.Session, settings: svc.Settings, layers: svc.Layers,
 		bulk: services.NewBulkForApp(svc.App), writes: svc.AllowsWrites, plugins: svc.LoadsPlugins,
 		views: svc.Realtime.Views, objects: svc.Realtime.Objects,
 		saves: saves{wake: newPoker()}, exec: svc.Exec, volumes: svc.VolumeBrowser, metrics: svc.Metrics, schema: svc.Schema,
@@ -414,6 +411,12 @@ func (b *Backend) SaveLeft(id cluster.ContextID, left backend.Left) {
 
 func (b *Backend) Setting(id cluster.ContextID, path string) config.Value {
 	return b.layers.Get(string(id), path)
+}
+
+// inFile is what config.json has at path.
+func inFile[T any](b *Backend, path string) (out T) {
+	_ = json.Unmarshal(b.layers.Get("", path).File, &out) // the config was read from it
+	return out
 }
 
 func (b *Backend) SettingPaths(id cluster.ContextID, below string) []string {
