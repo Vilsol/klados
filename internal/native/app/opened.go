@@ -315,7 +315,11 @@ func (t *opened) openPanel(w *gui.Window, act *model.Action, notYet func(string)
 		return
 	}
 	a.choose(w, id)
+	if a.page != nil && len(a.page.tabs) == 0 {
+		return // the object is read anew: the tab opens with the goal then
+	}
 	switch g := a.goal; {
+	case a.page == nil || a.page.on != id: // it has no such tab any more
 	case g.of != of: // the tab was opened with it
 	case g.edit:
 		a.editYAML(w)

@@ -418,8 +418,13 @@ func logsOf(row *list.Row) (out []gui.MenuItemCfg) {
 	if row == nil {
 		return nil
 	}
+	known := map[string]bool{"": true} // go-gui panics at two lines of one ID
 	for i := range row.Cells {
 		for _, c := range row.Cells[i].Containers {
+			if known[c.Name] {
+				continue
+			}
+			known[c.Name] = true
 			out = append(out, gui.MenuItemText(logsOfOne+c.Name, c.Name))
 		}
 	}
