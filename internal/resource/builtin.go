@@ -68,7 +68,7 @@ var builtinDescriptors = []*Descriptor{
 		DetailPanels: []string{"overview", "deployment-detail", "aggregate-logs", "labels", "events", "metrics", "yaml"},
 		Actions: []Action{
 			{Name: "pause", Label: "Pause Rollout", DisabledWhen: "spec.paused == true", DisabledReason: "Rollout is already paused"},
-			{Name: "resume", Label: "Resume Rollout", DisabledWhen: "spec.paused != true", DisabledReason: "Rollout is not paused"},
+			{Name: "resume", Label: "Resume Rollout", DisabledWhen: "!has(spec.paused) || !spec.paused", DisabledReason: "Rollout is not paused"},
 			{Name: "rollback", Label: "Rollback"},
 			{Name: "scale", Label: "Scale"},
 			{Name: "restart", Label: "Restart"},
@@ -196,7 +196,7 @@ var builtinDescriptors = []*Descriptor{
 		Actions: []Action{
 			{Name: "trigger", Label: "Trigger Now"},
 			{Name: "suspend", Label: "Suspend", DisabledWhen: "spec.suspend == true", DisabledReason: "CronJob is already suspended"},
-			{Name: "resume", Label: "Resume", DisabledWhen: "spec.suspend != true", DisabledReason: "CronJob is not suspended"},
+			{Name: "resume", Label: "Resume", DisabledWhen: "!has(spec.suspend) || !spec.suspend", DisabledReason: "CronJob is not suspended"},
 			{Name: "delete", Label: "Delete"},
 		},
 	},
@@ -340,7 +340,7 @@ var builtinDescriptors = []*Descriptor{
 		DetailPanels: []string{"overview", "node", "drain", "labels", "events", "metrics", "yaml"},
 		Actions: []Action{
 			{Name: "cordon", Label: "Cordon", DisabledWhen: "spec.unschedulable == true", DisabledReason: "Node is already cordoned"},
-			{Name: "uncordon", Label: "Uncordon", DisabledWhen: "spec.unschedulable != true", DisabledReason: "Node is not cordoned"},
+			{Name: "uncordon", Label: "Uncordon", DisabledWhen: "!has(spec.unschedulable) || !spec.unschedulable", DisabledReason: "Node is not cordoned"},
 			{Name: "drain", Label: "Drain", DisabledWhen: "status.drainPhase == 'Draining'", DisabledReason: "Node is already draining"},
 			{Name: "delete", Label: "Delete"},
 		},

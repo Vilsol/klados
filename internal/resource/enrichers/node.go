@@ -79,6 +79,9 @@ func (e *NodeEnricher) Enrich(contextName string, obj *unstructured.Unstructured
 
 	if e.DrainService != nil && e.DrainService.IsActive(contextName, obj.GetName()) {
 		_ = unstructured.SetNestedField(obj.Object, "Draining", "status", "drainPhase")
+	} else if off, _, _ := unstructured.NestedBool(obj.Object, "spec", "unschedulable"); off {
+		// It stays so after a drain, and Status says Ready.
+		_ = unstructured.SetNestedField(obj.Object, "Cordoned", "status", "drainPhase")
 	}
 
 	addresses, _, _ := nestedSlice(obj.Object, "status", "addresses")
