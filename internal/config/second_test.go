@@ -138,7 +138,7 @@ func TestSecond_CorruptOrMissingFile(t *testing.T) {
 	testza.AssertLen(t, aside, 2)
 
 	// One of a newer klados is followed as far as it is understood, and never written.
-	unchanged = writeConfig(t, `{"schemaVersion":1,"theme":"dark"}`)
+	writeConfig(t, `{"schemaVersion":1,"theme":"dark"}`)
 	c, err = LoadSecond()
 	testza.AssertNoError(t, err)
 	unchanged = writeConfig(t, `{"schemaVersion":99,"theme":"light"}`)

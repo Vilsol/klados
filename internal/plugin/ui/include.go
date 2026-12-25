@@ -316,7 +316,8 @@ func (x *expander) fill(n *node, m map[string]any, g *given) {
 	if !ok || !strings.Contains(src, nParams) {
 		return
 	}
-	out, cuts, why, fix := src, []cut(nil), "", ""
+	var out, why, fix string
+	var cuts []cut
 	switch {
 	case m["x-cel"] != nil:
 		if words, _ := m["x-words"].([]any); slices.Contains(words, any(src)) || m["x-gvr"] == true && gvrConstant.MatchString(src) {

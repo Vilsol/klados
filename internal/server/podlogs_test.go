@@ -89,7 +89,6 @@ type browser struct {
 	held  map[string]json.RawMessage
 	names map[int]string
 	state map[string]any
-	err   error
 }
 
 func (r *logsRig) browse(ask map[string]any) *browser {

@@ -329,7 +329,6 @@ type ev struct {
 	cut          bool
 	notices      []string
 	noticeSeen   map[string]bool
-	truncated    bool
 	// asked: some list shows more than the template's own number; noMore: none
 	// may, because that was too expensive.
 	asked, noMore bool

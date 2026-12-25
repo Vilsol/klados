@@ -2,7 +2,6 @@ package services
 
 import (
 	"context"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -22,10 +21,6 @@ import (
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	kfake "k8s.io/client-go/kubernetes/fake"
 )
-
-func noopLogger() *slog.Logger {
-	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError + 10}))
-}
 
 func writeTestKubeconfig(t *testing.T) string {
 	t.Helper()

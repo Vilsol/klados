@@ -75,7 +75,7 @@ func (at Place) drawing(id string, d *model.BlockGraph, s *graphed) gui.View {
 	}
 	keys := func(i int) func(gui.EventCtx) {
 		return func(ctx gui.EventCtx) {
-			to := i
+			var to int
 			switch ctx.Event.KeyCode {
 			case onward:
 				to = panelview.Along(g, i, true)
