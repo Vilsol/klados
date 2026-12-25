@@ -719,6 +719,14 @@ func (m *Manager) load(extraPaths []string) (changed, restored []string) {
 			m.contexts[i].Status, m.contexts[i].Problem = conn.Status, conn.Problem
 		}
 	}
+	var gone []ContextID
+	for id := range m.discoveredResources {
+		if !m.knowsIDLocked(id) {
+			gone = append(gone, id)
+			delete(m.discoveredResources, id)
+			delete(m.discoveryFailed, id)
+		}
+	}
 	onLoad := slices.Clone(m.onLoad)
 	m.mu.Unlock()
 	m.namesMu.Unlock()
@@ -733,6 +741,9 @@ func (m *Manager) load(extraPaths []string) (changed, restored []string) {
 	for _, d := range dropped {
 		slox.Info(m.ctx, "disconnecting context after kubeconfig change", "context", d.conn.Name, "id", d.id, "reason", d.reason)
 		m.closeConnection(d.id, d.conn)
+	}
+	for _, id := range gone {
+		m.infoChanged(id)
 	}
 	for _, fn := range onLoad {
 		fn()

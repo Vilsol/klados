@@ -116,8 +116,9 @@ type Manager struct {
 	// ports has whose each local port is (holderLocked).
 	ports map[endpoint]claim
 	// idLocks serialize "change the saved forward, then halt or ensure" per
-	// ID, so a concurrent operation never acts on a half-applied change.
-	idLocks map[string]*deadlock.Mutex
+	// ID, so a concurrent operation never acts on a half-applied change. One is
+	// here while somebody holds or awaits it.
+	idLocks map[string]*idLock
 	// emitMu orders snapshot publication so subscribers never see an older
 	// snapshot after a newer one.
 	emitMu deadlock.Mutex
@@ -149,7 +150,7 @@ func NewManager(connMgr ConnectionProvider, cfg *config.Config, emitEvent func(s
 	return &Manager{
 		forwards:    make(map[string]*forward),
 		ports:       make(map[endpoint]claim),
-		idLocks:     make(map[string]*deadlock.Mutex),
+		idLocks:     make(map[string]*idLock),
 		connMgr:     connMgr,
 		cfg:         cfg,
 		emitEvent:   emitEvent,
@@ -577,6 +578,11 @@ func (m *Manager) halt(id string) {
 	m.mu.Lock()
 	f, ok := m.forwards[id]
 	delete(m.forwards, id)
+	if ok {
+		if c := m.ports[f.spec.local()]; c.spec.ID == id && c.until.IsZero() {
+			delete(m.ports, f.spec.local())
+		}
+	}
 	m.mu.Unlock()
 	if !ok || f.sup == nil {
 		return
@@ -600,16 +606,29 @@ func (m *Manager) haltAll(ids []string) {
 	wg.Wait()
 }
 
+type idLock struct {
+	deadlock.Mutex
+	users int // under Manager.mu
+}
+
 func (m *Manager) lockID(id string) (unlock func()) {
 	m.mu.Lock()
 	l, ok := m.idLocks[id]
 	if !ok {
-		l = &deadlock.Mutex{}
+		l = &idLock{}
 		m.idLocks[id] = l
 	}
+	l.users++
 	m.mu.Unlock()
 	l.Lock()
-	return l.Unlock
+	return func() {
+		l.Unlock()
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if l.users--; l.users == 0 {
+			delete(m.idLocks, id)
+		}
+	}
 }
 
 func (m *Manager) running(id string) bool {
