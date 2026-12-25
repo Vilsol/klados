@@ -1,5 +1,5 @@
 // Whatever a cluster has in the fields that the page reads, it draws them (the native client has
-// TestStrangeObjects of internal/native/app). STRANGE=n does it with n sets of objects.
+// TestStrangeObjects of internal/native/app). VITE_STRANGE=n does it with n sets of objects.
 import {cleanup, fireEvent, render, screen} from "@testing-library/svelte";
 import type {Component} from "svelte";
 import {tick} from "svelte";
