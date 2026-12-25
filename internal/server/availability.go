@@ -19,6 +19,7 @@ import (
 // cluster: they are always answered by their handler.
 var connectionProcedures = map[string]bool{
 	kladosv1connect.ClusterServiceConnectProcedure:            true,
+	kladosv1connect.ClusterServiceVisitProcedure:              true,
 	kladosv1connect.ClusterServiceDisconnectProcedure:         true,
 	kladosv1connect.ClusterServiceActivateProcedure:           true,
 	kladosv1connect.ClusterServiceDeactivateProcedure:         true,

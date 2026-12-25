@@ -45,6 +45,7 @@ export interface KubeContext {
   clusterSourcePath?: string;
   userSourcePath?: string;
   forForwards?: boolean;
+  byHand?: boolean;
   unverified?: Unverified;
 }
 
@@ -57,6 +58,7 @@ export const ProblemKind = {
   ProblemCertificate: "certificate",
   ProblemCredentials: "credentials",
   ProblemForbidden: "forbidden",
+  ProblemKubeconfig: "kubeconfig",
   ProblemServer: "server",
   ProblemUnauthorized: "unauthorized",
   ProblemUnreachable: "unreachable",

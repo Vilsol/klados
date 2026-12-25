@@ -26,6 +26,10 @@ func (h *ClusterHandler) Connect(ctx context.Context, req *kladosv1.ContextReque
 	return emptyResponse(h.svc.Connect(req.GetContext()))
 }
 
+func (h *ClusterHandler) Visit(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.EmptyResponse, error) {
+	return emptyResponse(h.svc.Visit(req.GetContext()))
+}
+
 func (h *ClusterHandler) Disconnect(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.EmptyResponse, error) {
 	return emptyResponse(h.svc.Disconnect(req.GetContext()))
 }

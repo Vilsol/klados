@@ -35,6 +35,9 @@ const (
 	ProblemForbidden ProblemKind = "forbidden"
 	// ProblemServer: something answers with a server error.
 	ProblemServer ProblemKind = "server"
+	// ProblemKubeconfig: the kubeconfig entry cannot be used, so there is no
+	// connection. Set by services.ClusterService.
+	ProblemKubeconfig ProblemKind = "kubeconfig"
 )
 
 // Problem is what is wrong with a connection, for the user. Message never
