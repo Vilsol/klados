@@ -132,10 +132,13 @@ class DescriptorRegistry {
   }
 
   // reloadPlugins resets to builtins then re-merges from GetPluginDescriptors().
-  // Call this when the plugins:loaded event fires (hot-reload).
+  // followPlugins calls this, which may be before load() has the builtins: it then
+  // says itself when they are there.
   async reloadPlugins() {
     await this.mergePluginDescriptors();
-    setRegistryLoaded();
+    if (this.builtins.size > 0) {
+      setRegistryLoaded();
+    }
   }
 
   private async mergePluginDescriptors() {

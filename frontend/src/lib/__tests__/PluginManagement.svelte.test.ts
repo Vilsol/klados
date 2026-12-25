@@ -92,6 +92,19 @@ describe("PluginManagement — registry install", () => {
     expect(screen.getByText("active")).toBeTruthy();
   });
 
+  it("reads the plugins again when the connection to the server was gone", async () => {
+    mockListPlugins.mockResolvedValueOnce([]);
+    vi.mocked(Events.On).mockClear();
+    render(PluginManagement);
+    mockListPlugins.mockResolvedValue([{name: "p", displayName: "P", version: "1.0.0", status: "active"}]);
+    for (const [topic, open] of vi.mocked(Events.On).mock.calls) {
+      if (topic === "events:open") {
+        (open as () => void)();
+      }
+    }
+    await screen.findByText("active");
+  });
+
   it("normalises bare ref by prepending oci://", async () => {
     mockInstallPlugin.mockResolvedValue({installed: {name: "plugin", version: "1.0.0"}});
     render(PluginManagement);
