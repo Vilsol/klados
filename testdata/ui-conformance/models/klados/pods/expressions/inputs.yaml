@@ -1,0 +1,3 @@
+object: klados/deployment.json
+patch:
+  spec: {selector: {matchLabels: {app: web}, matchExpressions: [{key: tier, operator: In, values: [front, back]}, {key: legacy, operator: DoesNotExist}]}}

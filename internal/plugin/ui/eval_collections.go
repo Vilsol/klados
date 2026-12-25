@@ -7,6 +7,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/view"
 )
 
 // Collections (section 4.6).
@@ -312,18 +315,30 @@ func (ev *ev) viewQuery(vn *pnode, s *bind, e *el) (map[string]any, bool) {
 		if !e.take(r) {
 			return nil, false
 		}
-		labels, err := labelTerms(r.v)
+		labels, err := selectorTerms(r.v)
 		if err != nil {
 			e.take(ev.fail(f.expr, stError, err.Error(), "type"))
 			return nil, false
 		}
-		if err := checkNames("labelSelector", labels...); err != nil {
-			e.take(ev.fail(f.expr, stError, err.Error(), "type"))
-			return nil, false
-		}
 		for _, l := range labels {
-			ev.ident(l)
-			terms = append(terms, map[string]any{"field": "FIELD_LABEL", "value": l})
+			if err := checkNames("labelSelector", append([]string{l.Value, l.Key}, l.Values...)...); err != nil {
+				e.take(ev.fail(f.expr, stError, err.Error(), "type"))
+				return nil, false
+			}
+			term := map[string]any{"field": "FIELD_LABEL"}
+			if len(l.Values) > 0 {
+				term["key"] = ev.ident(l.Key)
+				for _, v := range l.Values {
+					ev.ident(v)
+				}
+				term["values"] = l.Values
+			} else {
+				term["value"] = ev.ident(l.Value)
+			}
+			if l.Negated {
+				term["negated"] = true
+			}
+			terms = append(terms, term)
 		}
 	}
 	if f := vn.get("ownerUid"); f != nil && f.expr != nil {
@@ -368,8 +383,21 @@ func (ev *ev) viewQuery(vn *pnode, s *bind, e *el) (map[string]any, bool) {
 	return q, true
 }
 
-// labelTerms turns an equality label selector (a map, or "a=b,c") into
-// FIELD_LABEL terms; set-based selectors have no term.
+// selectorTerms turns the label selector of a view, a map or kubectl's text, into
+// FIELD_LABEL terms.
+func selectorTerms(v any) ([]realtime.FilterTerm, error) {
+	if text, ok := v.(string); ok {
+		return view.ScopeTerms(view.TemplateScope{LabelSelector: text})
+	}
+	labels, err := labelTerms(v)
+	terms := make([]realtime.FilterTerm, len(labels))
+	for i, l := range labels {
+		terms[i] = realtime.FilterTerm{Field: realtime.FilterLabel, Value: l}
+	}
+	return terms, err
+}
+
+// labelTerms are the labels of a map, as key=value.
 func labelTerms(v any) ([]string, error) {
 	switch t := v.(type) {
 	case nil:
@@ -387,19 +415,6 @@ func labelTerms(v any) ([]string, error) {
 				return nil, err
 			}
 			out = append(out, key+"="+v)
-		}
-		return out, nil
-	case string:
-		var out []string
-		for _, part := range strings.Split(t, ",") {
-			part = strings.TrimSpace(part)
-			if part == "" {
-				continue
-			}
-			if strings.ContainsAny(part, "!()<> ") || strings.Contains(part, "==") {
-				return nil, fmt.Errorf("label selector %q: a view takes key or key=value terms only", t)
-			}
-			out = append(out, part)
 		}
 		return out, nil
 	}

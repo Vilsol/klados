@@ -1,0 +1,43 @@
+schema: ui/1.1
+slot: detailTab
+id: pods
+gvr: "*"
+label: Pods
+data:
+  # The pods of a CronJob are those of the jobs that it made.
+  jobs:
+    lookupAll: {gvr: batch.v1.jobs, namespace: metadata.namespace, ownerUid: metadata.uid}
+    max: 500
+    when: self.kind == 'CronJob'
+let:
+  names: "self.kind == 'CronJob' ? data.jobs.map(j, j.metadata.name) : []"
+  selector: "size(let.names) > 0 ? 'job-name in (' + let.names.join(',') + ')' : self.kind in ['CronJob', 'Node'] ? '' : selectorString(self.?spec.?selector.orValue({}))"
+blocks:
+  - when: let.selector != ''
+    table:
+      title: "${self.kind == 'CronJob' ? 'Pods of its jobs' : 'Pods'}"
+      view: {gvr: core.v1.pods, namespaces: "[metadata.namespace]", labelSelector: let.selector}
+      empty: No pods
+      columns:
+        - {label: Name, width: l, value: {text: metadata.name}}
+        - {label: Status, value: {badge: status.statusDisplay}}
+        - {label: Ready, width: xs, value: {text: status.readyDisplay}}
+        - {label: Restarts, value: {number: status.restartCount}}
+        - {label: Age, width: xs, value: {time: metadata.creationTimestamp}}
+        - {label: Node, width: m, value: {text: spec.nodeName}}
+  - when: "self.kind != 'Node' && let.selector == ''"
+    text: "${self.kind == 'CronJob' ? 'It has no jobs, and so no pods' : 'It selects no pods'}"
+    tone: neutral
+  - when: self.kind == 'Node'
+    table:
+      title: Pods on this node
+      # One list of all pods serves every node: the engine compares the cell.
+      view: {gvr: core.v1.pods, namespaces: "[]", filter: spec.nodeName == args.node, args: {node: metadata.name}}
+      empty: No pods
+      columns:
+        - {label: Name, width: l, value: {text: metadata.name}}
+        - {label: Status, value: {badge: status.statusDisplay}}
+        - {label: Ready, width: xs, value: {text: status.readyDisplay}}
+        - {label: Restarts, value: {number: status.restartCount}}
+        - {label: Age, width: xs, value: {time: metadata.creationTimestamp}}
+        - {label: Namespace, width: m, value: {text: metadata.namespace}}

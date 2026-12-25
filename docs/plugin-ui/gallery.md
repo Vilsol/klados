@@ -7866,6 +7866,85 @@ No node takes the pod. The message counts what keeps each one from it: free capa
 
 </details>
 
+### pods
+
+[pods.yaml](../../internal/plugin/ui/builtin/pods.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/pods/cronjob">cronjob</a></summary>
+
+```text
+detailTab "Pods"
+  table "Pods of its jobs": Name | Status | Ready | Restarts | Age | Node
+    rows: of core.v1.pods
+    button "Open": open
+  when empty: No pods
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/pods/deployment">deployment</a></summary>
+
+```text
+detailTab "Pods"
+  table "Pods": Name | Status | Ready | Restarts | Age | Node
+    rows: of core.v1.pods
+    button "Open": open
+  when empty: No pods
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/pods/expressions">expressions</a></summary>
+
+```text
+detailTab "Pods"
+  table "Pods": Name | Status | Ready | Restarts | Age | Node
+    rows: of core.v1.pods
+    button "Open": open
+  when empty: No pods
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/pods/jobs-pending">jobs-pending</a></summary>
+
+```text
+detailTab "Pods"
+  table: loading
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/pods/no-jobs">no-jobs</a></summary>
+
+```text
+detailTab "Pods"
+  text: It has no jobs, and so no pods
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/pods/no-selector">no-selector</a></summary>
+
+```text
+detailTab "Pods"
+  text: It selects no pods
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/pods/node">node</a></summary>
+
+```text
+detailTab "Pods"
+  table "Pods on this node": Name | Status | Ready | Restarts | Age | Namespace
+    rows: of core.v1.pods
+    button "Open": open
+  when empty: No pods
+```
+
+</details>
+
 ### resourcequota
 
 [resourcequota.yaml](../../internal/plugin/ui/builtin/resourcequota.yaml)

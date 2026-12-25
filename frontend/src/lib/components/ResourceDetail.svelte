@@ -45,6 +45,7 @@
     overview: "Overview",
     yaml: "YAML",
     events: "Events",
+    pods: "Pods",
     "deployment-detail": "Details",
     logs: "Logs",
     terminal: "Terminal",
@@ -94,8 +95,8 @@
     onopenresource,
     deleted = false,
     waiting,
-  }: {
     tab = $bindable(),
+  }: {
     obj: Record<string, KubernetesResource>;
     descriptor: DescriptorDef;
     ctxName: string;
@@ -106,9 +107,9 @@
     deleted?: boolean;
     /** Stands in the Overview until it is there. */
     waiting?: Snippet;
-  } = $props();
     /** The tab that the user chose. While the object lacks it, the first one shows. */
     tab?: string;
+  } = $props();
 
   const splittablePanels = new Set<string>(["logs", "terminal", "aggregate-logs", "yaml"]);
 

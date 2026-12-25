@@ -87,6 +87,7 @@ object that fills it, the conformance suite compares the models.
 | B01 | Cells: badge, age, progress, containers, owner, plugin states | yes | `ui/list/cell.go`, `widgets/list` | `TestCells`, `TestEveryCell` |
 | B02 | Events of an object | yes | `ui/detail/events.go` | `TestCheck7`, `TestEventsBlock` |
 | B03 | Related objects | yes | `ui/detail` | `TestRelated`, `TestTabsOfKinds` |
+| B03 | The pods of a workload and those on a node | yes, one template | `plugin/ui/builtin/pods.yaml` | `TestThePodsOfAWorkload`, `TestThePodsOnANode` |
 | B04 | Event stream | yes; filters are not kept between runs, as on the web | `events.go`, `ui/events` | `TestEvents_*` |
 | B05 | YAML: read, search, fold, wrap, managed fields, copy, save to a file | yes | `ui/yamlview`, `widgets/editor` | `TestCheck6`, `TestAWholeSession`, `TestExportOfYAML` |
 | B05 | YAML: edit, conflict, completion, hover | yes; merges by line where the web only moves the version | `unsaved.go`, `ui/yamledit` | `TestEditAndSave`, `TestEditOfWhatChanges`, `TestEdit_Completes` |

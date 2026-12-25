@@ -1942,7 +1942,7 @@ A view:
 |---|---|---|
 | `gvr` | GVR | required |
 | `namespaces` | `CEL<list<string>>` | `host.namespaces` |
-| `labelSelector` | `CEL<string or map>` | none |
+| `labelSelector` | `CEL<string or map>`: a map of labels, or a text in kubectl's syntax without `<` and `>` | none |
 | `ownerUid` | `CEL<string>` | none |
 | `names` | `CEL<list<string>>` | none |
 | `fieldSelector` | only the selectors the engine allow-lists (`involvedObject.uid=…` for Events) | none |

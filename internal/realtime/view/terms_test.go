@@ -37,8 +37,15 @@ func TestScopeTerms(t *testing.T) {
 		testza.AssertTrue(t, term.Matches(rec), term)
 	}
 
+	// One label with one of several values.
+	terms, err = view.ScopeTerms(view.TemplateScope{LabelSelector: "zone in (b,c)"})
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, []realtime.FilterTerm{{Field: realtime.FilterLabel, Key: "zone", Values: []string{"b", "c"}}}, terms)
+	testza.AssertTrue(t, terms[0].Matches(rec))
+	testza.AssertFalse(t, terms[0].Matches(&realtime.Record{Labels: map[string]string{"zone": "a"}}))
+	testza.AssertFalse(t, terms[0].Matches(&realtime.Record{}))
+
 	for _, bad := range []view.TemplateScope{
-		{LabelSelector: "env in (a,b)"},
 		{LabelSelector: "n>3"},
 		{LabelSelector: "=="},
 		{LabelSelector: 3},
