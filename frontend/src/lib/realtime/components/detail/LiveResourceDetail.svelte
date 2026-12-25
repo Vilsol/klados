@@ -1,7 +1,9 @@
 <script lang="ts">
   import ResourceDetail from "$lib/components/ResourceDetail.svelte";
   import type {DescriptorDef} from "$lib/registry/index";
+  import {clusterStore} from "$lib/stores/cluster.svelte";
   import type {KubernetesResource} from "$lib/types";
+  import {outage} from "$lib/utils/connection";
   import {createLiveDetail, setLiveDetail} from "../../live-detail";
   import type {ObjectStore} from "../../object-store.svelte";
   import type {RowPreview} from "../../row-preview";
@@ -29,12 +31,15 @@
   // svelte-ignore state_referenced_locally
   setLiveDetail(createLiveDetail(store, () => ({context: ctxName, gvr})));
 </script>
+  const {phase, message} = $derived(store.status);
+  const notice = $derived(outage(clusterStore.connectionStatus[ctxName], phase, "state")?.message ?? (phase === "live" || phase === "deleted" ? "" : message));
+
 
 {#snippet row()}{#if preview}<RowFields kind={descriptor.kind ?? ""} {preview} />{/if}{/snippet}
 
 <div class="flex flex-col h-full overflow-hidden" data-live-detail>
-  {#if store.status.phase !== "live" && store.status.phase !== "deleted" && store.status.message}
-    <div role="status" class="shrink-0 px-4 py-1.5 text-xs border-b border-border text-muted">{store.status.message}</div>
+  {#if notice}
+    <div role="status" class="shrink-0 px-4 py-1.5 text-xs border-b border-border text-muted">{notice}</div>
   {/if}
   <div class="flex-1 overflow-hidden {store.status.stale && !store.deleted ? 'opacity-70' : ''}">
     <ResourceDetail

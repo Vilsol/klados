@@ -52,7 +52,12 @@ func (f *Followed) See(o backend.Object) {
 	}
 }
 
-const disconnected = "The cluster is disconnected; showing the last known state"
+// An outage has the word that the connection has for it, too. Without a connection the
+// cluster is disconnected.
+const (
+	unreachable  = "The cluster is unreachable; showing the last known state"
+	disconnected = "The cluster is disconnected; showing the last known state"
+)
 
 // State says how it stands, and what to tell the user of it, "" for nothing.
 // down: the connection knows that the cluster is unreachable, which a watch
@@ -66,7 +71,7 @@ func (f *Followed) State(down bool) (Phase, string) {
 		return message
 	}
 	if down && (f.status.State == realtime.StateDisconnected || f.status.State == realtime.StateError) {
-		return Behind, disconnected // why is said of the connection
+		return Behind, unreachable // why is said of the connection
 	}
 	switch f.status.State {
 	case realtime.StateForbidden:
@@ -82,7 +87,7 @@ func (f *Followed) State(down bool) (Phase, string) {
 	}
 	switch {
 	case down:
-		return Behind, disconnected
+		return Behind, unreachable
 	case f.there && f.status.State != realtime.StateRelisting && f.status.State != realtime.StateUnspecified:
 		return Live, ""
 	case f.status.State == realtime.StateSyncing, f.status.State == realtime.StateRelisting, f.status.State == realtime.StateUnspecified:

@@ -178,7 +178,7 @@ func TestRelated(t *testing.T) {
 	testza.AssertLen(t, h.Related, 1)
 	testza.AssertEqual(t, 3, h.Related[0].Total)
 	testza.AssertEqual(t, "web-0", h.Related[0].Rows[0].Name)
-	testza.AssertEqual(t, "Cluster disconnected", h.Related[0].Rest.Now(true).Label)
+	testza.AssertEqual(t, "Cluster unreachable", h.Related[0].Rest.Now(true).Label)
 	c.State = "forbidden"
 	c.Changed()
 	settle(loop)

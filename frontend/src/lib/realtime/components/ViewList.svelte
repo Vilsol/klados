@@ -8,6 +8,7 @@
   import {ObjectFidelity, type Row, ViewQuerySchema} from "../../../gen/klados/v1/realtime_pb";
   import {DeleteResource, GetResource, GetResourceRaw} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {paths} from "$lib/paths";
+  import {outage} from "$lib/utils/connection";
   import {serverMessage} from "$lib/utils/errors";
   import {openLink} from "$lib/utils/links";
   import ColumnPicker from "$lib/components/ColumnPicker.svelte";
@@ -127,7 +128,7 @@
   const isPod = $derived(gvr === "core.v1.pods");
   const canViewLogs = $derived(isPod || POD_OWNER_GVRS.has(gvr));
   const canOpenTerminal = $derived(isPod && canMutate);
-  const status = $derived(store.shownStatus);
+  const status = $derived({...store.shownStatus, ...outage(clusterStore.connectionStatus[contextName], store.shownStatus.phase, "rows")});
   const details = $derived(store.details);
   // For metadata-only rows only (Row.fidelity): a server that does not send
   // it leaves every pending cell neutral rather than guess why it waits.

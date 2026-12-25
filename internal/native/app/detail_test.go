@@ -425,3 +425,13 @@ func TestScreensOfPages(t *testing.T) {
 		}
 	}
 }
+
+// One word for one state: the bar and the object say the same.
+func TestAnOutageHasOneWord(t *testing.T) {
+	u, prod, _ := workload(t, 1)
+	prod.Net.Refuse()
+	u.sees("button", "Connection: unreachable. What can be done")
+	u.sees("text", "The cluster is unreachable; showing the last known state")
+	prod.Net.Restore()
+	u.misses("text", "The cluster is unreachable; showing the last known state")
+}

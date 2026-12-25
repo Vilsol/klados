@@ -35,6 +35,7 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", ()
 vi.mock("$lib/stores/cluster.svelte", () => ({
   clusterStore: {
     canMutate: () => true,
+    connectionStatus: {},
     setNamespaces: vi.fn(),
     resolveOwnerGVR: () => undefined,
     // The list's context ("kind") has a same-named twin listed first.
