@@ -62,7 +62,7 @@ jobs:
           key: ci-go-${{ runner.os }}-${{ hashFiles('mise.lock', 'go.sum') }}
           restore-keys: ci-go-${{ runner.os }}-
 
-      - name: go vet (desktop and headless tags)
+      - name: buf lint, go vet (desktop and headless tags)
         run: mise run ci:go-vet
 
       - name: go test -race

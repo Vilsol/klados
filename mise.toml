@@ -308,9 +308,10 @@ wait_for = ["ci:frontend-build"]
 run = "mkdir -p frontend/dist && [ -n \"$(ls -A frontend/dist)\" ] || touch frontend/dist/.placeholder"
 
 [tasks."ci:go-vet"]
-description = "go vet with the default (desktop) and headless build tags"
+description = "buf lint, and go vet with the default (desktop) and headless build tags"
 depends = ["generate:proto", "ci:embed-placeholder"]
 run = [
+  "buf lint",
   "go vet ./...",
   "go vet -tags headless ./...",
 ]
