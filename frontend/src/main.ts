@@ -3,6 +3,7 @@ import {mount} from "svelte";
 import App from "./App.svelte";
 import "@fontsource/jetbrains-mono";
 import "./app.css";
+import {followPlugins} from "$lib/plugins/slots.svelte.js";
 import {streamingStore} from "$lib/stores/streaming.svelte.js";
 
 // Patch console so all output is forwarded to the terminal via the streaming server.
@@ -103,6 +104,7 @@ new MutationObserver((mutations) => {
   attributeFilter: ["contenteditable"],
 });
 
+followPlugins();
 const app = mount(App, {target: document.getElementById("app") as HTMLElement});
 
 export default app;

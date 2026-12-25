@@ -1,4 +1,3 @@
-import {Events} from "@wailsio/runtime";
 import type {Component} from "svelte";
 import {notificationStore} from "$lib/stores/notification.svelte.js";
 import {serverMessage} from "$lib/utils/errors";
@@ -29,18 +28,12 @@ export async function loadPluginComponent(pluginName: string, componentPath: str
   }
 }
 
-if (typeof window !== "undefined") {
-  Events.On("plugin:reloading", (wailsEvent: unknown) => {
-    const ev = wailsEvent as {data?: {name?: string}; name?: string} | undefined;
-    const name = ev?.data?.name ?? ev?.name;
-    if (!name) {
-      return;
+/** Has the components of a plugin that is loaded anew loaded anew, too. */
+export function forgetPlugin(name: string): void {
+  versions.set(name, Date.now());
+  for (const key of moduleCache.keys()) {
+    if (key.includes(`/${name}/`)) {
+      moduleCache.delete(key);
     }
-    versions.set(name, Date.now());
-    for (const key of moduleCache.keys()) {
-      if (key.includes(`/${name}/`)) {
-        moduleCache.delete(key);
-      }
-    }
-  });
+  }
 }

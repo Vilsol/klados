@@ -7,7 +7,7 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/pluginservice.js", asyn
   ListPlugins,
 }));
 
-import {slotRegistry} from "../slots.svelte.js";
+import {followPlugins, slotRegistry} from "../slots.svelte.js";
 import {placed, templateEntries} from "../template-entry";
 
 const plugin = (name: string, slots: {slot: string; id: string; gvr?: string; order?: number}[], status = "active") => ({name, status, ui: {slots}});
@@ -35,6 +35,7 @@ describe("placed", () => {
 });
 
 describe("slotRegistry.templates", () => {
+  followPlugins();
   const on = vi.mocked(Events.On).mock.calls.map(([topic, fn]) => [topic, fn] as unknown as [string, (e: unknown) => void]);
   const emit = (topic: string, data?: unknown) => on.find(([t]) => t === topic)?.[1]({name: topic, data});
   const keys = () => slotRegistry.getTemplates("detailTab", "core.v1.pods").map((t) => t.id);
