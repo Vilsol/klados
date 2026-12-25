@@ -1,15 +1,15 @@
 // Command vuln fails for a known vulnerability in what klados calls:
 //
-//	go run ./build/vuln           # the three Go programs
+//	go run ./build/vuln           # all of it
 //	go run ./build/vuln native    # one of server, desktop, native, web
 //
 // For the Go programs it runs govulncheck, which counts only functions that can be
 // reached. It fetches the list of all modules from vuln.go.dev and then
 // vulnerabilities by their number, and sends nothing.
 //
-// The npm packages of the web app are looked up only when it is named, because the
-// npm registry gets their names and versions for that. It gets nothing else:
-// `pnpm audit` would send the folders of the workspace and who depends on whom.
+// For the web app it sends the names and versions of its npm packages to the npm
+// registry, and nothing else: `pnpm audit` would send the folders of the
+// workspace and who depends on whom.
 //
 // allowed.txt has those that wait for a fix. Without a network there is no
 // answer, which is a failure in CI alone.
@@ -54,7 +54,7 @@ var parts = map[string]func(context.Context) ([]found, error){
 func main() {
 	names := os.Args[1:]
 	if len(names) == 0 {
-		names = []string{"server", "desktop", "native"}
+		names = []string{"server", "desktop", "native", "web"}
 	}
 	if err := run(names); err != nil {
 		fmt.Fprintln(os.Stderr, "vuln:", err)

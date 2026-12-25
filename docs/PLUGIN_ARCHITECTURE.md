@@ -549,7 +549,7 @@ export default {
 }
 ```
 
-The host's import map provides `svelte` and its internals at runtime. Nothing else is shared: `@klados/plugin-ui` (`sdk/js-ui`) is not provided by the host, so a plugin that imports it fails to load. Plugins style themselves with the host's Tailwind tokens (`bg`, `fg`, `muted`, `border`, `accent`, `surface`, `destructive`), which are in scope because plugin components render in the host document.
+The host's import map provides `svelte` and its internals at runtime, in the version of `pnpm-lock.yaml`, now 5.55. Build with that one: what a newer Svelte compiles calls functions that the host does not have (`only_child`, from 5.57). Nothing else is shared: `@klados/plugin-ui` (`sdk/js-ui`) is not provided by the host, so a plugin that imports it fails to load. Plugins style themselves with the host's Tailwind tokens (`bg`, `fg`, `muted`, `border`, `accent`, `surface`, `destructive`), which are in scope because plugin components render in the host document.
 
 ### Component Mounting
 

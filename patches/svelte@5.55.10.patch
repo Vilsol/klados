@@ -17,7 +17,7 @@ diff --git a/src/internal/client/error-handling.js b/src/internal/client/error-h
 diff --git a/src/internal/client/reactivity/effects.js b/src/internal/client/reactivity/effects.js
 --- a/src/internal/client/reactivity/effects.js
 +++ b/src/internal/client/reactivity/effects.js
-@@ -452,6 +452,10 @@
+@@ -447,6 +447,10 @@
  		set_active_reaction(null);
  		try {
  			teardown.call(null);

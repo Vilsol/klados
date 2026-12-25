@@ -1,5 +1,6 @@
 <script lang="ts">
   import {tick} from "svelte";
+  import {apart} from "$lib/utils/apart.svelte";
   import ConfirmAction from "../actions/ConfirmAction.svelte";
   import {ActionRunner} from "../actions/runner.svelte";
   import DialogView from "../dialog/DialogView.svelte";
@@ -40,7 +41,7 @@
   const states = new Map<string, unknown>();
   function kept<T>(k: string, make: () => T): T {
     if (!states.has(k)) {
-      states.set(k, make());
+      states.set(k, apart(make));
     }
     return states.get(k) as T;
   }

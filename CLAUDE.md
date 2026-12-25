@@ -89,9 +89,9 @@ mise run --continue-on-error ci
 # its reason in .golangci.yml, no nolint comment. `main`: only what differs from it.
 mise run ci:lint
 mise run ci:lint main
-# Known vulnerabilities in what klados calls; those that may wait, and until when,
-# are in build/vuln/allowed.txt. Needs a network: without one it says so and passes.
-# Go only; `web` asks the npm registry about the packages of the web app.
+# Known vulnerabilities in what klados calls, and in the npm packages of the web app,
+# whose names and versions the npm registry gets for that; those that may wait, and until
+# when, are in build/vuln/allowed.txt. Needs a network: without one it says so and passes.
 mise run ci:vuln
 
 # The Go tests of ci and native:check run through internal/testenv/gotest.sh: it
@@ -326,7 +326,7 @@ This repo uses plain git. At the end of every unit of work (bugfix, feature, sma
 
 ## Conventions
 
-- **Svelte 5 runes** (`$state`, `$derived`, `$effect`, `$props`) — class-based stores exported as singletons. Never use `.svelte.ts` extension for non-reactive files (the Vite Svelte plugin treats any `.svelte.*` import as a component).
+- **Svelte 5 runes** (`$state`, `$derived`, `$effect`, `$props`) — class-based stores exported as singletons. Never use `.svelte.ts` extension for non-reactive files (the Vite Svelte plugin treats any `.svelte.*` import as a component). A `$derived` ends with the component or effect in which it was made and keeps its old value then: what outlives that, such as a state that a panel keeps for its blocks, is made with `apart` (`$lib/utils/apart.svelte`).
 - **Tailwind v4** custom tokens: `bg`, `fg`, `muted`, `border`, `accent`, `surface`, `surface-hover`, `destructive`. Dark mode via `.dark` on `<html>`.
 - **What fails costs its part**, which stands in a `Part` (`$lib/components/Part.svelte`) with the name that the user reads: so does each new page, tab and dialog, and what is `mount`ed beside the page (`Alone.svelte`). That catches drawing and effects only: a message of a socket is handled within `keeping`, and what nobody catches ends at `uncaught` (both `$lib/caught.ts`). An editor hands what was typed to `trackUnsavedEdits`, and takes it back with `takeTyped`; a form says it with `endedWith` when it goes. Log an error with `log` of `caught.ts`, never its message, which may quote a Secret. In a test a `Part` hides nothing, unless `failsOnPurpose` is there.
 - **Requests of one click have no order**, and an answer can come after a newer one or after an event. What reads the same state again uses `Order` (`$lib/utils/order`); what depends on a connection is made right when that comes, not only asked for once. A test holds the answers back by hand (`cluster.svelte.test.ts`, `overtaken_test.go`).

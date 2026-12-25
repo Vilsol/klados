@@ -353,10 +353,10 @@ depends = ["generate:proto", "ci:embed-placeholder"]
 run = "build/lint.sh"
 
 # What may wait, and until when: build/vuln/allowed.txt. Without a network it says so
-# and passes, but for CI. `mise run ci:vuln web` asks the npm registry about the
-# packages of the web app, which is not a part of ci.
+# and passes, but for CI. The npm registry gets the names and versions of the packages
+# of the web app, and nothing else goes out.
 [tasks."ci:vuln"]
-description = "Known vulnerabilities in the Go functions that klados reaches: server, desktop app, native client (`mise run ci:vuln native` for one of them)"
+description = "Known vulnerabilities in the Go functions that klados reaches (server, desktop app, native client) and in the npm packages of the web app (`mise run ci:vuln native` or `web` for one of them)"
 depends = ["generate:proto", "ci:embed-placeholder"]
 run = "go run ./build/vuln"
 

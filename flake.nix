@@ -67,7 +67,7 @@
 
                 src = lib.cleanSource ./.;
 
-                vendorHash = "sha256-X8Ab34Emp3d32WrUVlqVULY99TkSFr35gwhK+zA0spA=";
+                vendorHash = "sha256-P7Ssi11x0VQ7R3pFqFYZ2aHutW9MlA9vdKYBBc26pW0=";
 
                 # Wails' webview2 package has Windows-only `//go:embed`
                 # directives that trip `go mod download`'s embed resolver on
@@ -103,7 +103,7 @@
                 pnpmDeps = fetchPnpmDeps {
                   inherit (finalAttrs) pname version src;
                   inherit pnpm;
-                  hash = "sha256-d4UYl/qAN21M5/jg3+NRNNL/YTnu2IAHMKBoCd9Fcmg=";
+                  hash = "sha256-1MPBDpS48czajqrI84X53klDja3wdAxX+OEwvhylDSE=";
                   fetcherVersion = 3;
                 };
 
@@ -223,7 +223,7 @@
                 };
                 modRoot = "internal/native";
 
-                vendorHash = "sha256-986NBR0eSgCRNB7Ha+/4DGmkCpFeU+uFlOHQJVHXnT0=";
+                vendorHash = "sha256-SQYUpko6uOOoFKW+NhnwBNk4gIzM4rCAP7MdMxIo/QM=";
                 # build/notices reads the licences of whole modules.
                 proxyVendor = true;
                 overrideModAttrs = _: { preBuild = ""; };

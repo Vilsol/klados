@@ -4,6 +4,12 @@ packages:
   - 'apps/*'
 allowBuilds:
   esbuild: false
+overrides:
+  # 2.2.13 writes the `?` of TypeScript's `f(x?)`, which svelte 5.55 leaves to it: that is no JavaScript.
+  esrap: 2.2.9
 patchedDependencies:
   '@sudorandom/connect-bidi-web@0.3.0': patches/@sudorandom__connect-bidi-web@0.3.0.patch
-  svelte@5.55.1: patches/svelte@5.55.1.patch
+  bits-ui@2.17.0: patches/bits-ui@2.17.0.patch
+  # No newer one yet: with 5.63.0 the page ends in the drain check of `mise run e2e:browser -- --group panels`
+  # ("Cannot read properties of undefined (reading 'e')", in svelte's {#each}).
+  svelte@5.55.10: patches/svelte@5.55.10.patch
