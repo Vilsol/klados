@@ -44,3 +44,16 @@ func Of(word string) string {
 	}
 	return words[word]
 }
+
+// Rolling says whether a condition is that of a rollout which is under way. Once it is
+// done, the condition of a Deployment stays True, for another reason.
+func Rolling(condition map[string]any) bool {
+	if condition["type"] != "Progressing" || condition["status"] != "True" {
+		return false
+	}
+	switch condition["reason"] {
+	case "NewReplicaSetCreated", "FoundNewReplicaSet", "ReplicaSetUpdated":
+		return true
+	}
+	return false
+}
