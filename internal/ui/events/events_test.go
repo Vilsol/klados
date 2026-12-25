@@ -13,7 +13,7 @@ import (
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/ui/backend"
-	"github.com/Vilsol/klados/internal/ui/uitest"
+	"github.com/Vilsol/klados/internal/ui/uitest/loop"
 )
 
 var columns = realtime.NewColumnSet(1, []string{"Type", "Namespace", "Reason", "Object", "Message", "Count", "First seen", "Last seen", "Source"})
@@ -35,7 +35,7 @@ func (e event) record() *realtime.Record {
 
 // engine is the list of a cluster with these events, the newest first.
 type engine struct {
-	loop    *uitest.Loop
+	loop    *loop.Loop
 	now     time.Time
 	recs    []*realtime.Record
 	status  realtime.Status
@@ -78,7 +78,7 @@ func (e *engine) set(events ...event) {
 }
 
 func openStream(t *testing.T, events ...event) (*Stream, *engine) {
-	e := &engine{loop: uitest.NewLoop(), now: noon, status: realtime.Status{State: realtime.StateLive}}
+	e := &engine{loop: loop.New(), now: noon, status: realtime.Status{State: realtime.StateLive}}
 	s := Open(t.Context(), backend.Query{Sort: Newest}, Options{
 		Open: func(ctx context.Context, q backend.Query, changed func()) backend.List {
 			l := &fakeList{e: e, ctx: ctx, q: q, changed: changed}
@@ -173,6 +173,42 @@ func TestStream_Groups(t *testing.T) {
 	testza.AssertEqual(t, int64(5), c.Int(), "the Records are shared")
 }
 
+func TestStream_GroupsAreSortedByWhatTheyShow(t *testing.T) {
+	s, e := openStream(t, some...)
+	about := func() (out []string) {
+		for _, rec := range s.Window(realtime.WindowRequest{Limit: 10}).Records {
+			c, _ := rec.Cell(reason)
+			out = append(out, c.Str())
+		}
+		return out
+	}
+	// The fake engine has them by last seen, whatever is asked: only the groups are sorted here.
+	for _, tt := range []struct {
+		by   realtime.Sort
+		want []string
+	}{
+		{realtime.Sort{ColumnID: count, Descending: true}, []string{"BackOff", "Pulled", "NodeNotReady", "ScalingReplicaSet"}},
+		{realtime.Sort{ColumnID: count}, []string{"NodeNotReady", "ScalingReplicaSet", "Pulled", "BackOff"}},
+		{realtime.Sort{ColumnID: firstSeen}, []string{"BackOff", "ScalingReplicaSet", "NodeNotReady", "Pulled"}},
+		{realtime.Sort{ColumnID: lastSeen}, []string{"ScalingReplicaSet", "NodeNotReady", "Pulled", "BackOff"}},
+		{realtime.Sort{ColumnID: kindOf, Descending: true}, []string{"BackOff", "NodeNotReady", "Pulled", "ScalingReplicaSet"}},
+	} {
+		s.SetQuery(backend.Query{Sort: tt.by})
+		s.SetFilter(Filter{Grouped: true})
+		e.answered(t, s)
+		testza.AssertEqual(t, tt.want, about(), tt.by.ColumnID, tt.by.Descending)
+	}
+}
+
+func TestStream_FindsATextOfAnyLanguage(t *testing.T) {
+	s, e := openStream(t, event{uid: "a", message: "Kļūda: Ошибка чтения"}, event{uid: "b", message: "Read error"})
+	for text, want := range map[string][]string{"ошибка": {"a"}, "KĻŪDA": {"a"}, "ERROR": {"b"}} {
+		s.SetFilter(Filter{Text: text})
+		e.answered(t, s)
+		testza.AssertEqual(t, want, uids(s), text)
+	}
+}
+
 func TestStream_HoldsAnchorsWhileEventsCome(t *testing.T) {
 	s, e := openStream(t, some...)
 	w := s.Window(realtime.WindowRequest{Offset: 1, Limit: 2, Anchors: []realtime.Anchor{{UID: "gone", Pos: 0}, {UID: "c", Pos: 1}}})
@@ -250,6 +286,23 @@ func TestStream_AtRestItWakesForTheNextStepOnly(t *testing.T) {
 	testza.AssertTrue(t, s.looking)
 	e.answered(t, s)
 	testza.AssertTrue(t, s.Answer().Timeline.To.After(tl.To))
+}
+
+func TestStream_LooksForATenthOfTheTimeAtTheMost(t *testing.T) {
+	s, e := openStream(t, some...)
+	s.took = 60 * time.Millisecond
+	news := func(after time.Duration) bool {
+		e.now = s.lookedAt.Add(after)
+		e.set(some...)
+		e.loop.Drain()
+		return s.looking
+	}
+	testza.AssertFalse(t, news(500*time.Millisecond))
+	testza.AssertTrue(t, news(600*time.Millisecond))
+	e.answered(t, s)
+	s.took = time.Minute
+	s.SetFilter(Filter{HideNormal: true})
+	testza.AssertTrue(t, s.looking, "what the user asks for waits for nothing")
 }
 
 func TestStream_NoEventHasAnOwner(t *testing.T) {

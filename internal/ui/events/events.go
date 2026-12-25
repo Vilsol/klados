@@ -26,8 +26,13 @@ const GVR = "core.v1.events"
 // Newest is the order in which the page follows what happens.
 var Newest = realtime.Sort{ColumnID: lastSeen, Descending: true}
 
-// pace is the least time between two looks at events that change.
-const pace = 200 * time.Millisecond
+const (
+	// pace is the least time between two looks at events that change.
+	pace = 200 * time.Millisecond
+	// share is how much of the time a Stream looks at them at the most, one part in so
+	// many: 100,000 events take longer than what changes among them is worth.
+	share = 10
+)
 
 // Filter is what the user wants to see. The zero Filter is everything.
 type Filter struct {
@@ -99,6 +104,7 @@ type Stream struct {
 	// looking: a look is under way. news came since it began.
 	looking, news bool
 	lookedAt      time.Time
+	took          time.Duration // the last look
 	timer         *time.Timer
 	scratch       []int64 // of the look that is under way
 }
@@ -164,6 +170,9 @@ func (s *Stream) look() {
 	}
 	now := s.opt.Now()
 	wait := s.lookedAt.Add(pace).Sub(now)
+	if !s.out.reading() {
+		wait = max(wait, s.lookedAt.Add(share*s.took).Sub(now))
+	}
 	if s.out.asked != s.asked {
 		wait = 0
 	} else if !s.news {
@@ -175,12 +184,14 @@ func (s *Stream) look() {
 		return
 	}
 	s.looking, s.news, s.lookedAt = true, false, now
-	in := question{status: s.src.Status(), filter: s.filter, asked: s.asked, now: now, before: s.out.Timeline, scratch: s.scratch}
+	began := time.Now()
+	in := question{status: s.src.Status(), sort: s.query.Sort, filter: s.filter, asked: s.asked, now: now, before: s.out.Timeline, scratch: s.scratch}
 	in.win = s.src.Window(realtime.WindowRequest{Limit: everything})
 	go func() {
 		out, scratch := in.answer()
+		took := time.Since(began)
 		s.opt.Post(func() {
-			s.looking, s.scratch = false, scratch
+			s.looking, s.scratch, s.took = false, scratch, took
 			if s.src == nil || s.ctx.Err() != nil {
 				return
 			}
@@ -247,7 +258,7 @@ func (s *Stream) Window(req realtime.WindowRequest) realtime.WindowResult {
 	rows := s.out.rows
 	w := realtime.WindowResult{Version: s.out.win.Version, Total: len(rows), Offset: req.Offset, Provisional: s.out.win.Provisional}
 	for _, a := range req.Anchors {
-		if i := find(rows, a.UID, req.Offset+a.Pos); i >= 0 {
+		if i := place(rows, a.UID, req.Offset+a.Pos); i >= 0 {
 			w.AnchorUID, w.Offset = a.UID, max(i-a.Pos, 0)
 			break
 		}
@@ -261,9 +272,9 @@ func (s *Stream) Window(req realtime.WindowRequest) realtime.WindowResult {
 	return w
 }
 
-// find is where the row with uid is, or -1. It looks around where the row was
+// place is where the row with uid is, or -1. It looks around where the row was
 // first: most have hardly moved.
-func find(rows []row, uid string, near int) int {
+func place(rows []row, uid string, near int) int {
 	near = min(max(near, 0), len(rows))
 	for d := 0; near-d >= 0 || near+d < len(rows); d++ {
 		if i := near + d; i < len(rows) && rows[i].uid() == uid {
