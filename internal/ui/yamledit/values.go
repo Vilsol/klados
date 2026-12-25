@@ -9,20 +9,22 @@ import (
 	"k8s.io/apimachinery/pkg/util/json"
 )
 
-// mostAliased is how many nodes may come of aliases: a few lines of them can be
-// billions.
+// mostAliased is how many nodes of a text may come of aliases: a few lines of them
+// can be billions.
 const mostAliased = 400_000
 
 // valuesOf is the object of a node, with the first of what is there twice. It is
-// nil for what is none, or cannot be walked through.
-func valuesOf(root *yaml.Node) (map[string]any, []Error) {
+// nil for what is none, or cannot be walked through. aliased counts the nodes of the
+// text that came of aliases.
+func valuesOf(root *yaml.Node, aliased *int) (map[string]any, []Error) {
 	if root.Kind != yaml.MappingNode {
 		return nil, []Error{{root.Line, "this is not an object"}}
 	}
 	asStrings(root)
-	d := decoder{open: map[*yaml.Node]bool{}}
+	before := *aliased
+	d := decoder{open: map[*yaml.Node]bool{}, aliased: aliased}
 	data, err := json.Marshal(d.value(root))
-	if d.aliased > mostAliased {
+	if *aliased > max(before, mostAliased) {
 		return nil, []Error{{Text: "document contains excessive aliasing"}}
 	}
 	if d.endless {
@@ -57,7 +59,7 @@ func asStrings(n *yaml.Node) {
 type decoder struct {
 	wrong   []Error
 	open    map[*yaml.Node]bool // the anchors whose aliases are being followed
-	aliased int
+	aliased *int
 	endless bool // an anchor has itself in it
 }
 
@@ -67,7 +69,7 @@ func (d *decoder) say(n *yaml.Node, format string, args ...any) {
 
 func (d *decoder) value(n *yaml.Node) any {
 	if len(d.open) > 0 {
-		if d.aliased++; d.aliased > mostAliased {
+		if *d.aliased++; *d.aliased > mostAliased {
 			return nil
 		}
 	}
@@ -138,7 +140,7 @@ func (d *decoder) object(n *yaml.Node) map[string]any {
 	}
 	for _, m := range from {
 		more, is := d.value(m).(map[string]any)
-		if !is && !d.endless && d.aliased <= mostAliased {
+		if !is && !d.endless && *d.aliased <= mostAliased {
 			d.say(m, "only an object can be merged into another")
 		}
 		for k, v := range more {
