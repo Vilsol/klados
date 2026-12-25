@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -175,9 +176,8 @@ func copyFile(src, dest string) error {
 	if err != nil {
 		return err
 	}
-	defer out.Close()
 	_, err = io.Copy(out, in)
-	return err
+	return cmp.Or(err, out.Close()) // a full disk may say so only then
 }
 
 // Remove deletes the folder of a plugin. It goes in one step first, so that

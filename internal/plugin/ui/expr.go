@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -237,9 +238,8 @@ func parseIssue(err error, src string) *celIssue {
 	msg := strings.ReplaceAll(err.Error(), LetVariable, nLet)
 	offset := -1
 	if m := errPrefix.FindStringSubmatchIndex(msg); m != nil {
-		var line, col int
-		fmt.Sscan(msg[m[2]:m[3]], &line)
-		fmt.Sscan(msg[m[4]:m[5]], &col)
+		line, _ := strconv.Atoi(msg[m[2]:m[3]])
+		col, _ := strconv.Atoi(msg[m[4]:m[5]])
 		offset = offsetOf(src, line, col)
 		msg = msg[m[1]:]
 	}

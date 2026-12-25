@@ -105,7 +105,7 @@ func (p *PrometheusProvider) probe(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("GET /-/ready: %w", withoutURL(err))
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if resp.StatusCode == http.StatusOK {
 		return nil
 	}
@@ -120,7 +120,7 @@ func (p *PrometheusProvider) probe(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("GET /api/v1/status/config: %w", withoutURL(err))
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if resp.StatusCode == http.StatusOK {
 		return nil
 	}

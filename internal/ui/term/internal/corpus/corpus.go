@@ -137,7 +137,7 @@ func Write(w io.Writer, cases []Case) error {
 				fmt.Fprintf(bw, "|%s|\n", r)
 			}
 		}
-		bw.WriteString("\n")
+		fmt.Fprintln(bw)
 	}
 	return bw.Flush()
 }
