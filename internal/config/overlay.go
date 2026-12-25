@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -35,7 +38,9 @@ var kept = []string{"clusters", "legacyContexts", "heldContextNames", "heldConte
 // around says whether path is another way to what protects: to what holds it, or
 // in another spelling, as config.json is read in any.
 func around(id, path string) bool {
-	is := func(s string) bool { return strings.EqualFold(s, path) || len(path) > len(s) && strings.EqualFold(s+"/", path[:len(s)+1]) }
+	is := func(s string) bool {
+		return strings.EqualFold(s, path) || len(path) > len(s) && strings.EqualFold(s+"/", path[:len(s)+1])
+	}
 	return id == "" && slices.ContainsFunc(kept, is) || slices.ContainsFunc(slices.Concat(protects, exposes), func(p string) bool {
 		return p != path && (is(p) || len(p) > len(path) && strings.EqualFold(p[:len(path)+1], path+"/"))
 	})
@@ -53,6 +58,9 @@ type Layered struct {
 	mu   sync.Mutex
 	file map[string]any
 	over Overlay
+	// theirs is what the klados that writes config.json had in it as of seen, the
+	// file's text.
+	theirs, seen []byte
 }
 
 // Layer puts over on cfg, which is as config.json has it. What cannot be used of
@@ -62,6 +70,7 @@ func Layer(cfg *Config, over Overlay) (*Layered, error) {
 	cfg.mu.Lock()
 	file, err := cfg.treeLocked()
 	cfg.layers = l
+	l.theirs, l.seen = cfg.loaded, cfg.seen
 	cfg.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -69,7 +78,7 @@ func Layer(cfg *Config, over Overlay) (*Layered, error) {
 	l.file = file
 	for _, id := range slices.Sorted(maps.Keys(over)) {
 		for _, path := range slices.Sorted(maps.Keys(over[id])) {
-			if err := l.Set(id, path, over[id][path]); err != nil {
+			if err := l.hold(id, path, over[id][path]); err != nil {
 				slox.Warn(context.Background(), "a setting of this client cannot be used", "context", id, "path", path, "error", err)
 			}
 		}
@@ -77,10 +86,82 @@ func Layer(cfg *Config, over Overlay) (*Layered, error) {
 	return l, nil
 }
 
+// Follow takes in what the klados that writes config.json saved there since the last
+// time, and says whether that was anything. The Overlay stays over it, but for what
+// config.json protects from by now. The port-forwards of the Config stay: they are
+// not those of the file.
+func (l *Layered) Follow() (bool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	data, err := os.ReadFile(l.cfg.path)
+	if errors.Is(err, fs.ErrNotExist) || err == nil && bytes.Equal(data, l.seen) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	fresh, err := LoadDetached()
+	if err != nil {
+		return false, err
+	}
+	if l.seen = data; fresh.raw == nil || fresh.writeBlocked != nil {
+		return false, nil // it cannot be read, or a newer klados wrote it
+	}
+	l.seen = fresh.raw
+	c := l.cfg
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ofFile := func(id, path string, _ json.RawMessage) json.RawMessage { return raw(find(l.file, at(id, path))) }
+	// Without the Overlay, or what that changed would keep what the file has no more.
+	if err := l.layAllLocked(ofFile); err != nil {
+		return false, err
+	}
+	forwards := c.PortForwards
+	theirs, err := c.mergeLocked(l.theirs, fresh, false)
+	if err != nil {
+		return false, err
+	}
+	c.PortForwards = forwards
+	if err := l.changeFileLocked(func(file *Config) error {
+		_, err := file.mergeLocked(l.theirs, fresh, false)
+		return err
+	}); err != nil {
+		return false, err
+	}
+	l.theirs = theirs
+	if err := l.layAllLocked(func(id, path string, own json.RawMessage) json.RawMessage {
+		if l.refuses(id, path, own) == nil {
+			return own
+		}
+		delete(l.over[id], path)
+		return ofFile(id, path, nil)
+	}); err != nil {
+		return false, err
+	}
+	return true, c.saveLocked()
+}
+
+// layAllLocked has the Config have a value at each path of the Overlay.
+func (l *Layered) layAllLocked(value func(id, path string, own json.RawMessage) json.RawMessage) error {
+	return l.cfg.changeTreeLocked(func(tree map[string]any) error {
+		for id, values := range l.over {
+			for path, own := range values {
+				if err := lay(tree, id, path, value(id, path, own)); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
 // changeFile does with what is known of config.json what was done with the Config.
 func (l *Layered) changeFile(change func(*Config) error) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	return l.changeFileLocked(change)
+}
+
+func (l *Layered) changeFileLocked(change func(*Config) error) error {
 	data, err := json.Marshal(l.file)
 	if err != nil {
 		return err
@@ -132,28 +213,42 @@ func (l *Layered) Set(id, path string, value any) error {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if err := l.hold(id, path, text); err != nil {
+		return err
+	}
+	if file := raw(find(l.file, at(id, path))); bytes.Equal(file, text) || file == nil && string(text) == "null" && !strings.HasPrefix(path, columns) {
+		delete(l.over[id], path)
+	}
+	return nil
+}
+
+func (l *Layered) hold(id, path string, value json.RawMessage) error {
+	if err := l.refuses(id, path, value); err != nil {
+		return err
+	}
+	if err := l.put(id, path, value); err != nil {
+		return err
+	}
+	if l.over[id] == nil {
+		l.over[id] = map[string]json.RawMessage{}
+	}
+	l.over[id][path] = value
+	return nil
+}
+
+// refuses says why the Overlay may not have the value, nil if it may.
+func (l *Layered) refuses(id, path string, value json.RawMessage) error {
 	if around(id, path) {
 		return fmt.Errorf("%s is no setting of its own", path)
 	}
 	if l.locked(id, path) {
 		switch exposing := slices.Contains(exposes, path); {
-		case exposing && string(text) != "false" && string(text) != "null":
+		case exposing && string(value) != "false" && string(value) != "null":
 			return fmt.Errorf("config.json does not have %s on", path)
-		case !exposing && string(text) != "true":
+		case !exposing && string(value) != "true":
 			return fmt.Errorf("config.json has %s on", path)
 		}
 	}
-	if err := l.put(id, path, text); err != nil {
-		return err
-	}
-	if file := raw(find(l.file, at(id, path))); bytes.Equal(file, text) || file == nil && string(text) == "null" && !strings.HasPrefix(path, columns) {
-		delete(l.over[id], path)
-		return nil
-	}
-	if l.over[id] == nil {
-		l.over[id] = map[string]json.RawMessage{}
-	}
-	l.over[id][path] = text
 	return nil
 }
 
@@ -203,31 +298,42 @@ func (l *Layered) locked(id, path string) bool {
 }
 
 func (l *Layered) put(id, path string, value json.RawMessage) error {
+	l.cfg.mu.Lock()
+	defer l.cfg.mu.Unlock()
+	if err := l.cfg.changeTreeLocked(func(tree map[string]any) error { return lay(tree, id, path, value) }); err != nil {
+		return err
+	}
+	return l.cfg.saveLocked()
+}
+
+// lay places a value of an Overlay in tree, nil for that there is none.
+func lay(tree map[string]any, id, path string, value json.RawMessage) error {
 	var v any
 	if value != nil {
 		if err := decode(value, &v); err != nil {
 			return err
 		}
 	}
-	c := l.cfg
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	place(tree, at(id, path), v)
+	if name, ok := strings.CutPrefix(path, columns); ok && string(value) == "null" {
+		place(tree, at(id, "columnPrefs"), withNull(find(tree, at(id, "columnPrefs")), name))
+	}
+	return nil
+}
+
+func (c *Config) changeTreeLocked(change func(tree map[string]any) error) error {
 	tree, err := c.treeLocked()
 	if err != nil {
 		return err
 	}
-	place(tree, at(id, path), v)
-	if name, ok := strings.CutPrefix(path, columns); ok && string(value) == "null" {
-		place(tree, at(id, "columnPrefs"), withNull(find(tree, at(id, "columnPrefs")), name))
+	if err := change(tree); err != nil {
+		return err
 	}
 	data, err := json.Marshal(tree)
 	if err != nil {
 		return err
 	}
-	if err := c.replaceLocked(data); err != nil {
-		return err
-	}
-	return c.saveLocked()
+	return c.replaceLocked(data)
 }
 
 func (c *Config) treeLocked() (map[string]any, error) {

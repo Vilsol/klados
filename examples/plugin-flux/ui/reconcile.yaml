@@ -1,0 +1,11 @@
+schema: ui/1.1
+slot: objectAction
+id: reconcile
+kinds:
+  - kustomize.toolkit.fluxcd.io.v1.kustomizations
+  - helm.toolkit.fluxcd.io.v2.helmreleases
+  - source.toolkit.fluxcd.io.v1.gitrepositories
+  - source.toolkit.fluxcd.io.v1.ocirepositories
+  - source.toolkit.fluxcd.io.v1.helmrepositories
+  - source.toolkit.fluxcd.io.v1.helmcharts
+action: {include: reconcile, params: {of: self}}

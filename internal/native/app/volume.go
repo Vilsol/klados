@@ -32,15 +32,16 @@ const (
 // there is to say until it runs. The pod goes with the tab.
 type volumeTab struct {
 	noTab
-	id string
-	v  *volume.Browser
+	id    string
+	width float32
+	v     *volume.Browser
 	// Once the pod runs: what it is, and its shells until end is called.
 	pod    realtime.ObjectRef
 	shells *podshell.Tab
 	end    context.CancelFunc
 	mount  string
 	again  func()
-	close  func(*gui.Window)
+	close  func()
 }
 
 // browse opens the volume of a claim in the bottom panel, if there is none yet. It
@@ -118,7 +119,22 @@ func (a *App) openVolume(w *gui.Window, claim realtime.ObjectRef, with config.Vo
 		mount += ", read-only"
 	}
 	t := a.newTab(gui.IconFolder, browser, claim)
-	v := &volumeTab{id: t.id, mount: mount, close: func(w *gui.Window) { a.closeBelow(w, t) }}
+	v := &volumeTab{id: t.id, mount: mount}
+	v.close = func() {
+		if p := a.windowOf(v); p != nil {
+			p.close()
+		} else {
+			a.closeBelow(w, t)
+		}
+	}
+	// enter gives it the keyboard, as what had that is gone.
+	enter := func() {
+		if p := a.windowOf(v); p != nil {
+			p.entering = true
+		} else {
+			a.enterBelow(w)
+		}
+	}
 	drop := func() {
 		if v.shells != nil {
 			v.shells.Close()
@@ -129,7 +145,7 @@ func (a *App) openVolume(w *gui.Window, claim realtime.ObjectRef, with config.Vo
 	v.again = func() {
 		drop()
 		v.v.Again()
-		a.enterBelow(w) // the button is gone
+		enter()
 	}
 	t.tab, t.container = v, func() string { return "" }
 	t.end = func() {
@@ -144,13 +160,13 @@ func (a *App) openVolume(w *gui.Window, claim realtime.ObjectRef, with config.Vo
 	}
 	v.v = volume.Open(a.ctx, a.b, claim, volume.Options{
 		With:    with,
-		Changed: w.InvalidateLayout,
+		Changed: a.redraw,
 		Ready: func(pod realtime.ObjectRef, container string) {
 			ctx, end := context.WithCancel(a.ctx)
 			v.pod, v.end, v.shells = pod, end, a.term.shells.Docked(ctx, pod, t.id)
 			v.shells.Open("sh", container)
-			if a.inBottom() && a.belowTab() == tab(v) {
-				a.enterBelow(w)
+			if a.windowOf(v) != nil || a.inBottom() && a.belowTab() == tab(v) {
+				enter()
 			}
 		},
 		Lost: func(pod string, err error) {
@@ -176,11 +192,12 @@ func (v *volumeTab) Focus(w *gui.Window)      { w.SetFocus(v.FocusID()) }
 func (v *volumeTab) Grabs(w *gui.Window) bool { return v.shells != nil && v.shells.Grabs(w) }
 func (v *volumeTab) Types(w *gui.Window) bool { return v.shells != nil && v.shells.Types(w) }
 
-func (v *volumeTab) view(w *gui.Window, c *look.Colors, width float32) gui.View {
+func (v *volumeTab) View(w *gui.Window) gui.View {
+	c := look.Current()
 	says, tone := v.v.Says()
 	retry := look.Button{ID: v.id + ":again", Label: "Try again", Says: "Try again with another helper pod", On: true, Do: func(*gui.Window) { v.again() }}
 	if v.shells == nil {
-		cancel := look.Button{ID: v.id + ":cancel", Label: "Cancel", Says: "Cancel, and delete the helper pod", Do: v.close}
+		cancel := look.Button{ID: v.id + ":cancel", Label: "Cancel", Says: "Cancel, and delete the helper pod", Do: func(*gui.Window) { v.close() }}
 		buttons := []gui.View{cancel.View(c)}
 		if tone == list.Bad {
 			buttons = append(buttons, retry.View(c))
@@ -205,7 +222,7 @@ func (v *volumeTab) view(w *gui.Window, c *look.Colors, width float32) gui.View 
 			A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{look.Small(says+", in the helper pod "+v.pod.Name, c.Muted)},
 		})
 	}
-	v.shells.Width = width
+	v.shells.Width = v.width
 	return gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true,
 		Content: []gui.View{line, look.Rule(c), v.shells.View(w)},

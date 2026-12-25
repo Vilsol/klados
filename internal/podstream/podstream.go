@@ -28,9 +28,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/gorilla/websocket"
@@ -219,12 +221,23 @@ func (u *upgrade) NewConnection(resp *http.Response) (httpstream.Connection, err
 	return u.upgrader.NewConnection(resp)
 }
 
+// begun is a Status up to its message, or into it: of an answer to a WebSocket the
+// library keeps the first 1024 bytes.
+var begun = regexp.MustCompile(`^{"kind":"Status".*?"message":("(?:[^"\\]|\\[^u]|\\u[0-9a-fA-F]{4})*)("?)`)
+
 // refusal is what a server says that opens nothing: the API server with a Status,
 // the kubelet in plain words.
 func refusal(resp *http.Response) error {
 	text := said(resp)
 	var status metav1.Status
 	if json.Unmarshal([]byte(text), &status) == nil && status.Kind == "Status" && status.Message != "" {
+		return &apierrors.StatusError{ErrStatus: status}
+	}
+	if m := begun.FindStringSubmatch(text); m != nil && json.Unmarshal([]byte(m[1]+`"`), &status.Message) == nil && status.Message != "" {
+		if m[2] == "" {
+			status.Message += "…"
+		}
+		status.Code = int32(resp.StatusCode)
 		return &apierrors.StatusError{ErrStatus: status}
 	}
 	return errors.New(cmp.Or(strings.TrimSpace(text), "the server answered "+resp.Status))
@@ -242,18 +255,23 @@ type dialer struct {
 const bufferSize = 32<<10 + 1<<10 // what is copied at once, and what is in front of it
 
 func (d *dialer) RoundTrip(req *http.Request) (*http.Response, error) {
+	ctx := req.Context()
 	answered := func() bool { return true }
 	defer func() { answered() }()
-	ctx := httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{GotConn: func(got httptrace.GotConnInfo) {
-		// The library waits for an answer whatever becomes of ctx.
-		answered = context.AfterFunc(req.Context(), func() { _ = got.Conn.Close() })
-	}})
+	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+		if err == nil {
+			// The library waits for an answer, of a proxy too, whatever becomes of ctx.
+			answered = context.AfterFunc(ctx, func() { _ = conn.Close() })
+		}
+		return conn, err
+	}
 	header := req.Header.Clone()
 	header.Del(httpstream.HeaderProtocolVersion)
 	at := *req.URL
 	at.Scheme = strings.Replace(at.Scheme, "http", "ws", 1)
 	ws, resp, err := (&websocket.Dialer{
-		Proxy: d.proxy, TLSClientConfig: d.tls, Subprotocols: []string{d.protocol}, ReadBufferSize: bufferSize, WriteBufferSize: bufferSize,
+		NetDialContext: dial, Proxy: d.proxy, TLSClientConfig: d.tls, Subprotocols: []string{d.protocol}, ReadBufferSize: bufferSize, WriteBufferSize: bufferSize,
 	}).DialContext(ctx, at.String(), header)
 	switch {
 	case errors.Is(err, websocket.ErrBadHandshake) && resp.StatusCode != http.StatusSwitchingProtocols:

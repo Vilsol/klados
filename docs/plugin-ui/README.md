@@ -16,6 +16,8 @@ them with their own components.
 
 Whole plugins to read: [`plugin-argocd`](../../examples/plugin-argocd) has a page, a tab, columns,
 actions and cases for kinds of its own, and no program;
+[`plugin-flux`](../../examples/plugin-flux) has the same for six kinds at once, with a page of
+all that failed, whatever its kind;
 [`plugin-node-annotator`](../../examples/plugin-node-annotator) has something in every slot, and a
 Wasm module.
 

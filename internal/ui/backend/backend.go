@@ -347,8 +347,8 @@ type Backend interface {
 	SaveLeft(id cluster.ContextID, left Left)
 
 	// Settings are those of the user for the context, "" for the ones that
-	// hold for all: as config.json had them at the start, and what the
-	// functions below changed since then, also in the runs before.
+	// hold for all: as config.json has them, and over that what the functions
+	// below changed, also in the runs before.
 	Settings(id cluster.ContextID) config.ResolvedPrefs
 	// Setting is one of them, by its path in config.json (config.Overlay), and
 	// where it comes from. SettingPaths are the paths below one that have a value.
@@ -369,9 +369,8 @@ type Backend interface {
 	SaveFavorites(id cluster.ContextID, namespaces []string)
 	SaveRecent(id cluster.ContextID, namespaces []string)
 
-	// Filters are the saved filters of a kind: those of config.json, as it was
-	// at the start, and the ones that SaveFilters keeps, for all contexts and
-	// then for this one.
+	// Filters are the saved filters of a kind: those of config.json, and the ones
+	// that SaveFilters keeps, for all contexts and then for this one.
 	Filters(id cluster.ContextID, gvr string) []Filter
 	// FilteredKinds are the GVRs of the kinds that have any.
 	FilteredKinds(id cluster.ContextID) []string

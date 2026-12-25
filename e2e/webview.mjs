@@ -377,7 +377,8 @@ const ends = async (app, how) => {
   how();
   const end = await Promise.race([app.ended, sleep(20_000)]);
   assert(end?.code === 0, `klados (${pid}) ended with ${JSON.stringify(end)}`);
-  await until("the end of its processes", () => all.every((p) => processesOf(p).length === 0));
+  // A page that is in a loop then ends after 10 s of the processor, by a limit of WebKit's own.
+  await until("the end of its processes", () => all.every((p) => processesOf(p).length === 0), 90_000);
 };
 
 // ---------------------------------------------------------------------------
@@ -545,6 +546,24 @@ async function checks(display) {
     await ends(third, () => closeWindow(third));
     const {x, y, width, height, maximised} = session();
     assert(JSON.stringify([x, y, width, height, maximised]) === "[350,175,900,650,true]", JSON.stringify(session()));
+  });
+
+  const fourth = await startApp(display, {spec: "pods=500,churn=0", home});
+  await check("a page that asks without end does not keep its window open", async () => {
+    await fourth.page.eval(() => void setTimeout(() => {
+      for (;;) {
+        alert("again");
+      }
+    }, 100));
+    await sleep(500);
+    const answers = setInterval(() => {
+      try {
+        fourth.key("Return");
+      } catch {
+        // The window is gone.
+      }
+    }, 500);
+    await ends(fourth, () => closeWindow(fourth)).finally(() => clearInterval(answers));
   });
 
   console.log(failed ? `${failed} failed` : "all passed");

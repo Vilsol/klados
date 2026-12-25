@@ -13,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/Vilsol/klados/internal/plugin/ui"
@@ -144,7 +145,15 @@ func (w *world) OnChange(func(string)) func() { return func() {} }
 
 // The world as ui.Kinds.
 
-func (w *world) Resolve(group, kind string) (string, bool) { return resolve(w.kinds, group, kind) }
+func (w *world) Resolve(group, kind string) (string, bool) {
+	gvr, ok := resolve(w.kinds, group, kind)
+	if !ok && !w.known && group != "" {
+		// It may be there, in a version that nothing says here.
+		plural, _ := meta.UnsafeGuessKindToResource(schema.GroupVersionKind{Group: group, Version: "v1", Kind: kind})
+		return plural.Group + "." + plural.Version + "." + plural.Resource, true
+	}
+	return gvr, ok
+}
 
 func resolve(kinds map[string]kindOf, group, kind string) (string, bool) {
 	var found []string
@@ -223,7 +232,9 @@ func (w *world) List(ctx context.Context, q ui.ListQuery) (out []map[string]any,
 
 // bind reads what is not given of what the cluster has: lookups and views.
 func (w *world) bind(ctx context.Context, t *ui.Template, b *ui.Bindings, perms ui.Permissions) {
-	if w.known {
+	// What follows references has to find the kinds of the objects by name. Links
+	// are drawn as they are written while nobody says what the cluster serves.
+	if w.known || slices.ContainsFunc(t.Uses, func(u ui.Use) bool { return u.GVR == ui.AnyKind }) {
 		b.Kinds = w
 	}
 	if w.absent {

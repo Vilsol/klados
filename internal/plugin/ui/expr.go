@@ -48,6 +48,8 @@ type Expr struct {
 	// expression names the object a feature reads or an action changes: the
 	// evaluator and RunAction accept no other kind (CheckTarget, CheckObject).
 	Target string `json:"target,omitempty"`
+	// Among are the GVRs it did so for where the reference may be to any of them.
+	Among []string `json:"among,omitempty"`
 	// Compared, for the filter of a view with args, are its comparisons with them,
 	// and Rest is what else has to be true, "" for nothing: only that is one of the
 	// kind's cells, and never the filter as a whole.
@@ -565,6 +567,14 @@ func identChains(a *cel.Ast, f func(chain []string, id int64, optional bool)) {
 		}
 		f(chain, e.ID(), opt)
 	}))
+}
+
+// namesGroup tells whether a refOf in a gives the group, which only later klados take.
+func namesGroup(a *cel.Ast) (found bool) {
+	ast.PostOrderVisit(a.NativeRep().Expr(), ast.NewExprVisitor(func(e ast.Expr) {
+		found = found || e.Kind() == ast.CallKind && e.AsCall().FunctionName() == "refOf" && len(e.AsCall().Args()) > 2
+	}))
+	return found
 }
 
 // readsHostNow reports whether the expression reads host.now.

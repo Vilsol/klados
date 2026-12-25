@@ -230,6 +230,7 @@
                                                   "text": "web-data",
                                                   "ref": {
                                                     "gvr": "core.v1.persistentvolumeclaims",
+                                                    "kind": "PersistentVolumeClaim",
                                                     "namespace": "shop",
                                                     "name": "web-data",
                                                     "text": "web-data",
@@ -272,6 +273,7 @@
                                                   "text": "site",
                                                   "ref": {
                                                     "gvr": "core.v1.configmaps",
+                                                    "kind": "ConfigMap",
                                                     "namespace": "shop",
                                                     "name": "site",
                                                     "text": "site",

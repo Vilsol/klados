@@ -1,0 +1,19 @@
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: infrastructure, namespace: flux-system, uid: k1}
+status: {conditions: [{type: Ready, status: "False", reason: BuildFailed, message: "kustomize build failed: no such file", lastTransitionTime: "2026-12-20T11:50:00Z"}]}
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata: {name: podinfo, namespace: shop, uid: h1}
+spec: {suspend: true, chart: {spec: {chart: podinfo, sourceRef: {kind: Bucket, name: charts, namespace: flux-system}}}}
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: Bucket
+metadata: {name: charts, namespace: flux-system, uid: b1}
+status: {conditions: [{type: Ready, status: "False", reason: AuthenticationFailed, message: "access denied", lastTransitionTime: "2026-12-20T10:00:00Z"}]}
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata: {name: flux-system, namespace: flux-system, uid: g1}
+status: {conditions: [{type: Ready, status: "True", reason: Succeeded, message: "stored artifact", lastTransitionTime: "2026-12-20T10:00:00Z"}]}

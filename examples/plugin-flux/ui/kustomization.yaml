@@ -1,0 +1,65 @@
+schema: ui/1.1
+slot: detailTab
+id: kustomization
+label: Flux
+icon: layers
+gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations
+data:
+  source:
+    lookup:
+      ref: refOf(spec.sourceRef, metadata.namespace)
+      kinds: [source.toolkit.fluxcd.io.v1.gitrepositories, source.toolkit.fluxcd.io.v1.ocirepositories, source.toolkit.fluxcd.io.v1.buckets]
+  dependents:
+    lookupAll:
+      gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations
+      filter: "item.?spec.?dependsOn.orValue([]).exists(d, d.name == args.name && d.?namespace.orValue(item.metadata.namespace) == args.namespace)"
+    args: {name: metadata.name, namespace: metadata.namespace}
+let:
+  applied: "status.?lastAppliedRevision.orValue('')"
+  offered: "data.source.?status.?artifact.?revision.orValue('')"
+blocks:
+  - include: trouble
+  - fields:
+      layout: inline
+      items:
+        - {label: Status, value: {include: state, params: {of: self}}}
+        - {label: Applied, value: {include: revision, params: {of: let.applied}}}
+        - label: Its source has
+          when: "!(let.offered in ['', let.applied])"
+          value: {include: revision, params: {of: let.offered}}
+        - {label: Interval, value: {duration: spec.interval}}
+  - tabs:
+      - id: overview
+        label: Overview
+        blocks:
+          - fields:
+              items:
+                - {label: Source, value: {ref: "refOf(spec.sourceRef, metadata.namespace, 'source.toolkit.fluxcd.io')", showKind: true}}
+                - {label: Status of the source, value: {include: state, params: {of: data.source}}}
+                - {label: Path, value: {text: "spec.?path.orValue('./')", mono: true}}
+                - {label: Prune, value: {bool: "spec.?prune.orValue(false)"}}
+                - {label: Waits until all is ready, value: {bool: "spec.?wait.orValue(false)"}}
+                - {label: Target namespace, when: has(spec.targetNamespace), value: spec.targetNamespace}
+                - {label: Decryption, when: has(spec.decryption), value: spec.decryption.provider}
+                - {label: Service account, when: has(spec.serviceAccountName), value: {ref: "ref('core.v1.serviceaccounts', metadata.namespace, spec.serviceAccountName)"}}
+          - include: conditions
+      - id: inventory
+        label: Inventory
+        badge: {number: "size(status.?inventory.?entries.orValue([]))"}
+        blocks:
+          - {include: inventory, params: {entries: "status.?inventory.?entries.orValue([])"}}
+      - id: dependencies
+        label: Dependencies
+        badge: {number: "size(spec.?dependsOn.orValue([])) + size(data.dependents)"}
+        blocks:
+          - {include: dependencies, params: {gvr: "'kustomize.toolkit.fluxcd.io.v1.kustomizations'", dependents: data.dependents}}
+      - id: history
+        label: History
+        blocks:
+          - timeline:
+              items: "status.?history.orValue([])"
+              item:
+                time: item.lastReconciled
+                title: "${item.?metadata.?revision.orValue(item.digest)}"
+                body: "${item.lastReconciledStatus}, ${plural(item.?totalReconciliations.orValue(1), 'time')}"
+                tone: "item.lastReconciledStatus == 'ReconciliationSucceeded' ? 'ok' : 'error'"

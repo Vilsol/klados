@@ -362,7 +362,8 @@
                   role="gridcell"
                   tabindex={stopCol === leads + cells.length ? 0 : -1}
                   class="{CELL} py-1.5 {isBelow(ACTIONS) ? '' : 'whitespace-nowrap'}"
-                  style:grid-column={isBelow(ACTIONS) ? "1 / -1" : undefined}><ActionBar actions={row.actions ?? []} inline={2} small align="end" more="More actions for {rowName(row, i)}" /></td
+                  style:grid-row={folded && !isBelow(ACTIONS) ? 1 : undefined}
+                  style:grid-column={isBelow(ACTIONS) ? "1 / -1" : folded ? "-2 / -1" : undefined}><ActionBar actions={row.actions ?? []} inline={2} small align="end" more="More actions for {rowName(row, i)}" /></td
                 >
               {/if}
             </tr>

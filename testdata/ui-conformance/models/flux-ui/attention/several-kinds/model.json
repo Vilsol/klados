@@ -1,0 +1,200 @@
+{
+  "model": "model/1.0",
+  "slot": "page",
+  "template": "attention",
+  "label": "Needs attention",
+  "blocks": [
+    {
+      "t": "table",
+      "k": "0",
+      "source": "rows",
+      "title": "Failing or suspended (3)",
+      "total": 3,
+      "columns": [
+        {
+          "id": "kind",
+          "label": "Kind",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "state",
+          "label": "State",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "message",
+          "label": "Message",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "k1",
+          "cells": [
+            {
+              "t": "text",
+              "text": "Kustomization",
+              "sort": "Kustomization"
+            },
+            {
+              "t": "ref",
+              "text": "infrastructure",
+              "ref": {
+                "gvr": "kustomize.toolkit.fluxcd.io.v1.kustomizations",
+                "group": "kustomize.toolkit.fluxcd.io",
+                "kind": "Kustomization",
+                "namespace": "flux-system",
+                "name": "infrastructure",
+                "text": "infrastructure"
+              },
+              "sort": "infrastructure"
+            },
+            {
+              "t": "badge",
+              "text": "Failed",
+              "tone": "error",
+              "sort": "Failed"
+            },
+            {
+              "t": "text",
+              "text": "kustomize build failed: no such file",
+              "maxLines": 0,
+              "sort": "kustomize build failed: no such file"
+            }
+          ],
+          "actions": [
+            {
+              "t": "action",
+              "k": "0[k1]:resume",
+              "id": "resume",
+              "label": "Resume",
+              "kind": "patch",
+              "intent": "default",
+              "mutates": true,
+              "disabled": true,
+              "disabledReason": "It is not suspended",
+              "target": {
+                "gvr": "kustomize.toolkit.fluxcd.io.v1.kustomizations",
+                "namespace": "flux-system",
+                "name": "infrastructure",
+                "served": true
+              }
+            }
+          ]
+        },
+        {
+          "k": "h1",
+          "cells": [
+            {
+              "t": "text",
+              "text": "HelmRelease",
+              "sort": "HelmRelease"
+            },
+            {
+              "t": "ref",
+              "text": "podinfo",
+              "ref": {
+                "gvr": "helm.toolkit.fluxcd.io.v2.helmreleases",
+                "group": "helm.toolkit.fluxcd.io",
+                "kind": "HelmRelease",
+                "namespace": "shop",
+                "name": "podinfo",
+                "text": "podinfo"
+              },
+              "sort": "podinfo"
+            },
+            {
+              "t": "badge",
+              "text": "Suspended",
+              "tone": "warn",
+              "sort": "Suspended"
+            },
+            {
+              "t": "text",
+              "state": "empty",
+              "maxLines": 0,
+              "empty": "—"
+            }
+          ],
+          "actions": [
+            {
+              "t": "action",
+              "k": "0[h1]:resume",
+              "id": "resume",
+              "label": "Resume",
+              "kind": "patch",
+              "intent": "default",
+              "mutates": true,
+              "target": {
+                "gvr": "helm.toolkit.fluxcd.io.v2.helmreleases",
+                "namespace": "shop",
+                "name": "podinfo",
+                "served": true
+              }
+            }
+          ]
+        },
+        {
+          "k": "b1",
+          "cells": [
+            {
+              "t": "text",
+              "text": "Bucket",
+              "sort": "Bucket"
+            },
+            {
+              "t": "ref",
+              "text": "charts",
+              "ref": {
+                "gvr": "source.toolkit.fluxcd.io.v1.buckets",
+                "group": "source.toolkit.fluxcd.io",
+                "kind": "Bucket",
+                "namespace": "flux-system",
+                "name": "charts",
+                "text": "charts"
+              },
+              "sort": "charts"
+            },
+            {
+              "t": "badge",
+              "text": "Failed",
+              "tone": "error",
+              "sort": "Failed"
+            },
+            {
+              "t": "text",
+              "text": "access denied",
+              "maxLines": 0,
+              "sort": "access denied"
+            }
+          ],
+          "actions": [
+            {
+              "t": "action",
+              "k": "0[b1]:resume",
+              "id": "resume",
+              "label": "Resume",
+              "kind": "patch",
+              "intent": "default",
+              "mutates": true,
+              "disabled": true,
+              "disabledReason": "Bucket is not one of the kinds that this is for"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "Nothing failed"
+    }
+  ]
+}

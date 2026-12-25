@@ -205,6 +205,7 @@
                                                   "text": "features",
                                                   "ref": {
                                                     "gvr": "core.v1.configmaps",
+                                                    "kind": "ConfigMap",
                                                     "namespace": "shop",
                                                     "name": "features",
                                                     "text": "features",
@@ -239,6 +240,7 @@
                                                   "text": "keys",
                                                   "ref": {
                                                     "gvr": "core.v1.secrets",
+                                                    "kind": "Secret",
                                                     "namespace": "shop",
                                                     "name": "keys",
                                                     "text": "keys",
@@ -300,6 +302,7 @@
                                                   "text": "db",
                                                   "ref": {
                                                     "gvr": "core.v1.secrets",
+                                                    "kind": "Secret",
                                                     "namespace": "shop",
                                                     "name": "db",
                                                     "text": "db",
@@ -334,6 +337,7 @@
                                                   "text": "site",
                                                   "ref": {
                                                     "gvr": "core.v1.configmaps",
+                                                    "kind": "ConfigMap",
                                                     "namespace": "shop",
                                                     "name": "site",
                                                     "text": "site",

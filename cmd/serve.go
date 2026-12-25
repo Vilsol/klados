@@ -32,6 +32,7 @@ func newServeCmd(assets embed.FS) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Run klados as a headless web server (Kubernetes/remote hosting)",
+		Long:  "Run klados as a headless web server (Kubernetes/remote hosting).\n\n--fake-cluster: " + fakecluster.Usage + ".",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			for _, host := range allowedHosts {
 				if host == "" || strings.ContainsAny(host, "/:*") {

@@ -35,6 +35,8 @@ type List struct {
 	filter string
 	top    float64
 	added  []panelview.PluginColumn
+	// prefs are what the user set for its columns, nil for nothing.
+	prefs *config.GVRColumnPrefs
 	// usage is what the rows use, nil for a kind without.
 	usage *usage.Rows
 }
@@ -118,7 +120,10 @@ func (s *Shell) openList(gvr string, snap *state.Snapshot) *List {
 			l.Table.SetLayout(columns)
 		} else {
 			options.Layout, options.RowHeight, options.Query, options.Top = columns, s.rowHeight(prefs.CompactRows), l.ask, l.top
-			options.Save = func(p *config.GVRColumnPrefs) { s.b.SaveColumns(snap.Active, gvr, p) }
+			options.Save = func(p *config.GVRColumnPrefs) {
+				s.b.SaveColumns(snap.Active, gvr, p)
+				l.prefs = s.b.Settings(snap.Active).ColumnPrefs[gvr]
+			}
 			if l.usage != nil {
 				options.Seen = func(now time.Time, rows []realtime.ObjectKey) time.Time {
 					if !usage.Shown(l.Table.Layout()) {
@@ -169,7 +174,8 @@ func (s *Shell) layout(l *List, prefs config.ResolvedPrefs) list.Layout {
 	if l.usage != nil {
 		d = l.usage.Columns(d)
 	}
-	return list.Columns(d, prefs.ColumnPrefs[l.GVR])
+	l.prefs = prefs.ColumnPrefs[l.GVR]
+	return list.Columns(d, l.prefs)
 }
 
 // dress completes a column whose cells are not the server's.
@@ -221,12 +227,16 @@ func (s *Shell) SetRowHeights(row, compact float32) {
 	s.SettingsChanged()
 }
 
-// SettingsChanged takes in what is set for the rows of the lists.
+// SettingsChanged takes in what is set for the rows and the columns of the lists.
 func (s *Shell) SettingsChanged() {
-	compact := s.b.Settings(s.Snapshot().Active).CompactRows
+	prefs := s.b.Settings(s.Snapshot().Active)
 	for _, l := range s.lists {
-		if l.Table != nil {
-			l.Table.SetRowHeight(s.rowHeight(compact))
+		if l.Table == nil {
+			continue
+		}
+		l.Table.SetRowHeight(s.rowHeight(prefs.CompactRows))
+		if !reflect.DeepEqual(l.prefs, prefs.ColumnPrefs[l.GVR]) {
+			l.Table.SetLayout(s.layout(l, prefs))
 		}
 	}
 }

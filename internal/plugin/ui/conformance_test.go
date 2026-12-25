@@ -3,6 +3,7 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -40,15 +41,16 @@ func TestConformanceTemplatesLoadClean(t *testing.T) {
 			}
 			ys, _ := filepath.Glob(filepath.Join(base, name, "*.yaml"))
 			set := conformanceSet(t, name)
-			testza.AssertEqual(t, len(ys), len(set.Templates))
-			total += len(set.Templates)
+			testza.AssertEqual(t, len(ys), len(set.Files))
+			testza.AssertFalse(t, slices.ContainsFunc(set.Files, func(f FileStatus) bool { return !f.Loaded }))
+			total += len(set.Files)
 			for _, tm := range set.Templates {
 				testza.AssertNotNil(t, tm.Doc)
 				testza.AssertTrue(t, len(tm.Exprs) > 0, tm.File)
 			}
 		})
 	}
-	testza.AssertEqual(t, 42, total)
+	testza.AssertEqual(t, 44, total)
 }
 
 // The complete plugin of section 13 loads clean, with its manifest.

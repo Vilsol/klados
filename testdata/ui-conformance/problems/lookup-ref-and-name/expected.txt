@@ -1,0 +1,1 @@
+ui/tab.yaml:7:61: /data/a/lookup/name: `name` is not allowed here; remove it

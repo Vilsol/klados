@@ -131,7 +131,7 @@ func harmless(t *testing.T, opt Options) {
 	// The desktop app's last cluster is not connected to.
 	_, err = s.App.ClusterManager().GetConnection(n.id)
 	testza.AssertNotNil(t, err)
-	testza.AssertLen(t, s.TheirForwards[n.id], 1, "shown, and not started")
+	testza.AssertContains(t, string(s.Layers.Get("", "portForwards/"+n.id).File), `"localPort":0`, "shown, and not started")
 	testza.AssertLen(t, s.Plugin.ListPlugins(), 0)
 	// Its settings are used.
 	testza.AssertEqual(t, "auto", s.Settings.ResolveForCluster(n.id).VolumeBrowser.OrphanCleanupOnStartup)
@@ -186,6 +186,38 @@ func TestStart_WithPluginsBesideTheDesktopApp(t *testing.T) {
 		delete(after, own)
 	}
 	testza.AssertEqual(t, before, after)
+}
+
+// What the desktop app saves meanwhile counts here too: a cluster that it makes
+// read-only, a kubeconfig that it adds.
+func TestStart_FollowsTheDesktopApp(t *testing.T) {
+	n := newNeighbour(t)
+	s, err := Start(context.Background(), Options{AllowWrites: true})
+	testza.AssertNoError(t, err)
+	defer s.Close()
+	testza.AssertNoError(t, s.Cluster.Connect(n.id))
+	followed := make(chan struct{}, 1)
+	defer s.Hub.On("config:followed", func([]byte) { followed <- struct{}{} })()
+
+	more := filepath.Join(n.home, "kube", "more")
+	testza.AssertNoError(t, synthetic.WriteKubeconfig(more, "another", "http://127.0.0.1:1"))
+	desktop, err := config.Load()
+	testza.AssertNoError(t, err)
+	on := true
+	testza.AssertNoError(t, desktop.Update(func(c *config.Config) {
+		c.Clusters[n.id] = &config.ClusterPrefs{ReadOnly: &on}
+		c.KubeconfigPaths = []string{more}
+	}))
+	<-followed
+	testza.AssertLen(t, s.Cluster.ListContexts(), 2)
+	testza.AssertErrorIs(t, s.Resource.DeleteResource(n.id, synthetic.GVRPods, "ns-000", "pod-0000000"), services.ErrReadOnly)
+	testza.AssertEqual(t, int32(0), n.writes.Load())
+
+	off := false
+	testza.AssertNoError(t, desktop.Update(func(c *config.Config) { c.Clusters[n.id].ReadOnly, c.KubeconfigPaths = &off, nil }))
+	<-followed
+	testza.AssertLen(t, s.Cluster.ListContexts(), 1)
+	testza.AssertNoError(t, s.Resource.DeleteResource(n.id, synthetic.GVRPods, "ns-000", "pod-0000000"))
 }
 
 // Both ways a write can come: through a service, and past them all straight

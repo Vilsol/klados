@@ -24,17 +24,16 @@ func (b *Backend) forwards() *portforward.Manager { return b.app.PortForwardMana
 func (b *Backend) WatchForwards(ctx context.Context, id cluster.ContextID, fn func([]backend.Forward)) {
 	b.watch(ctx, func(ctx context.Context) {
 		p := newPoker()
-		defer b.hub.On(fmt.Sprintf("portforward:%s:updated", id), func([]byte) { p.poke() })()
+		for _, topic := range []string{fmt.Sprintf("portforward:%s:updated", id), "config:followed"} {
+			defer b.hub.On(topic, func([]byte) { p.poke() })()
+		}
 		p.poke()
 		follow(ctx, b, p, func() []backend.Forward {
 			var out []backend.Forward
 			for _, f := range b.forwards().ForwardStates(string(id)) {
 				out = append(out, backend.Forward{ForwardSpec: f, Own: true})
 			}
-			b.theirsMu.Lock()
-			theirs := b.theirs[string(id)]
-			b.theirsMu.Unlock()
-			for _, f := range theirs {
+			for _, f := range inFile[[]config.SavedPortForward](b, "portForwards/"+string(id)) {
 				out = append(out, backend.Forward{ForwardSpec: portforward.ForwardSpec{
 					ID: f.ID, ContextName: string(id), Namespace: f.Namespace, TargetKind: portforward.TargetKind(f.TargetKind), TargetName: f.TargetName, TargetGVR: f.TargetGVR,
 					LocalPort: f.LocalPort, Address: f.Address, RemotePort: f.RemotePort, Enabled: f.Enabled, Status: portforward.StatusStopped,

@@ -78,6 +78,13 @@ func (a *objectAPI) hook(before func(*http.Request)) {
 	a.before = before
 }
 
+// written are the writes so far, also while requests come in.
+func (a *objectAPI) written() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.writes)
+}
+
 func (a *objectAPI) allSent() []sentWrite {
 	a.mu.Lock()
 	defer a.mu.Unlock()

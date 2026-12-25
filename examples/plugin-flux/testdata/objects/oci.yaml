@@ -1,0 +1,10 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata: {name: tenants, namespace: flux-system, uid: oci-tenants, creationTimestamp: "2026-06-01T08:00:00Z", generation: 1}
+spec: {interval: 5m0s, url: "oci://registry.example.com/platform/tenants", ref: {semver: ">=1.0.0", semverFilter: ".*-rc.*"}, provider: generic}
+status:
+  observedGeneration: 1
+  conditions:
+    - {type: Stalled, status: "True", reason: OCIArtifactPullFailed, message: "failed to determine artifact digest: GET https://registry.example.com/v2/platform/tenants: UNAUTHORIZED", lastTransitionTime: "2026-12-19T09:00:00Z", observedGeneration: 1}
+    - {type: FetchFailed, status: "True", reason: AuthenticationFailed, message: "UNAUTHORIZED", lastTransitionTime: "2026-12-19T09:00:00Z", observedGeneration: 1}
+    - {type: Ready, status: "False", reason: AuthenticationFailed, message: "failed to determine artifact digest: GET https://registry.example.com/v2/platform/tenants: UNAUTHORIZED", lastTransitionTime: "2026-12-19T09:00:00Z", observedGeneration: 1}

@@ -20,6 +20,7 @@ import (
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/plugin/types"
+	"github.com/Vilsol/klados/internal/testenv"
 )
 
 var guest struct {
@@ -429,7 +430,8 @@ func TestCommand_SendsNothingAfterItsAnswer(t *testing.T) {
 	rt, _ := d.svc.runtime("pp")
 	_, err := rt.Action(t.Context(), plugin.ActionCall{ID: "act-echo", Context: d.id})
 	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, []string{"PATCH " + podPath("web")}, d.api.writes)
+	testenv.Eventually(t, "the server to be done with the write that nobody waits for", func() bool { return len(d.api.written()) > 0 })
+	testza.AssertEqual(t, []string{"PATCH " + podPath("web")}, d.api.written())
 }
 
 // What klados says of a change is what it sent.

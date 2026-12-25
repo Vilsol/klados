@@ -189,7 +189,7 @@ var (
 		"AppService": "Startup Shutdown Second Serve Admit ContextID StateContextID ReadOnly CheckWritable ForceReadOnly DisablePortForwarding ForwardOnlyWhenAsked ImportInto Imported Emit On Ctx " +
 			"Config ClusterManager LogStreamer ExecManager PortForwardManager VolumeBrowserManager PluginService SetPluginService " +
 			"SetVolumeBrowserService GetSession SaveUIState LogFrontend SetReadOnly SetLastActiveContext " +
-			"ApplyParked DiscardParked PreviewParked FollowTLSVerify",
+			"ApplyParked DiscardParked PreviewParked FollowTLSVerify FollowConfig",
 		"ClusterService": "Startup Shutdown For SetVolumeBrowserService SetHelmService ListContexts Connect Disconnect Activate Deactivate " +
 			"SwitchNamespace GetActiveNamespace AddKubeconfigPath ImportKubeconfigContent RemoveKubeconfigPath ListKubeconfigIssues " +
 			"ApplyParkedState DiscardParkedState PreviewParkedState DismissTLSNotice",

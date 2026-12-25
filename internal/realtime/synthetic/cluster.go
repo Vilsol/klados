@@ -184,6 +184,9 @@ type Config struct {
 	// a PUT or a merge patch gives them a body. With 0 the cluster does not
 	// serve these kinds.
 	BareKinds int
+	// Objects is a file or a folder with objects that are served besides these
+	// (package fakecluster/objects).
+	Objects string
 }
 
 // ParseSpec reads "pods=100000,churn=1000" style specs. Keys: pods,
@@ -193,7 +196,7 @@ type Config struct {
 // ignore metadata requests), fail_full (a resource whose full lists and
 // watches fail), hold_full (a resource whose full lists and watches wait for
 // ReleaseFull), twin_kubeconfig (true: a second kubeconfig, see
-// TwinKubeconfig), tls (true: see TLS), bare_kinds (objects of each kind of BareKinds), churn,
+// TwinKubeconfig), tls (true: see TLS), objects (see Objects), bare_kinds (objects of each kind of BareKinds), churn,
 // history, ttfb_ms, bytes_per_s, link_bytes_per_s. Kinds not named default to sizes derived from pods;
 // Secrets default to none. Lists are gzip-compressed.
 func ParseSpec(spec string) (Config, error) {
@@ -213,6 +216,13 @@ func ParseSpec(spec string) (Config, error) {
 				return Config{}, fmt.Errorf("fake cluster spec %q: want partial=true or partial=false", part)
 			}
 			cfg.IgnoreMetadata = !honour
+			continue
+		}
+		if key == "objects" {
+			if val == "" {
+				return Config{}, fmt.Errorf("fake cluster spec %q: want objects=<file or folder>", part)
+			}
+			cfg.Objects = val
 			continue
 		}
 		if key == "twin_kubeconfig" {
@@ -277,8 +287,8 @@ func ParseSpec(spec string) (Config, error) {
 			cfg.Count[gvr] = n
 		}
 	}
-	if !set["pods"] {
-		return Config{}, errors.New("fake cluster spec: pods=<count> is required")
+	if !set["pods"] && cfg.Objects == "" {
+		return Config{}, errors.New("fake cluster spec: pods=<count> or objects=<file or folder> is required")
 	}
 	pods := cfg.Count[GVRPods]
 	for key, n := range map[string]int{
@@ -335,6 +345,9 @@ func (c Config) String() string {
 	}
 	if c.BareKinds > 0 {
 		parts = append(parts, fmt.Sprintf("bare_kinds=%d", c.BareKinds))
+	}
+	if c.Objects != "" {
+		parts = append(parts, "objects="+c.Objects)
 	}
 	parts = append(parts, fmt.Sprintf("churn=%d/s", c.Churn))
 	if c.TTFB > 0 {

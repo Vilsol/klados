@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/Vilsol/klados/internal/plugin/types"
+	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/resource"
 )
 
@@ -61,7 +62,8 @@ func Grants(p *LoadedPlugin, keys, had []string) []Grant {
 		g := Grant{Text: text, Level: level, Keys: keys, Uses: says, rank: rank}
 		g.New = slices.ContainsFunc(keys, func(k string) bool { return !slices.Contains(had, k) })
 		for _, k := range keys {
-			if !hidden && !uses.used[k] {
+			_, verb, _ := strings.Cut(k, ":")
+			if !hidden && !uses.used[k] && !uses.used[ui.AnyKind+":"+verb] {
 				g.Unused = append(g.Unused, k)
 			}
 		}

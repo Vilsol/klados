@@ -1,0 +1,6 @@
+group: helm.toolkit.fluxcd.io
+version: v2
+resource: helmreleases
+kind: HelmRelease
+columns: [{name: Age, expr: metadata.creationTimestamp, renderType: age}]
+without: [conditions]

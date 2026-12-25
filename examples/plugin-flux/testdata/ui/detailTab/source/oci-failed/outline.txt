@@ -1,0 +1,13 @@
+detailTab "Flux"
+  field "Status": Failed (error) {failed to determine artifact digest: GET https://registry.example.com/v2/platform/tenants: UNAUTHORIZED}
+  field "Revision": —
+  field "Fetched": —
+  field "Size": —
+  field "Interval": 5m
+  field "URL": oci://registry.example.com/platform/tenants
+  field "Reference": [semver >=1.0.0] [semverFilter .*-rc.*]
+  table "Used by": Kind | Name | Namespace | Status
+    row: Kustomization | tenants | flux-system | Suspended (warn)
+  condition "Stalled": True, OCIArtifactPullFailed, failed to determine artifact digest: GET https://registry.example.com/v2/platform/tenants: UNAUTHORIZED, 2026-12-19T09:00:00Z
+  condition "FetchFailed": True, AuthenticationFailed, UNAUTHORIZED, 2026-12-19T09:00:00Z
+  condition "Ready": False, AuthenticationFailed, failed to determine artifact digest: GET https://registry.example.com/v2/platform/tenants: UNAUTHORIZED, 2026-12-19T09:00:00Z

@@ -123,7 +123,7 @@ func (s *PluginService) checkUndo(ctx context.Context, req *ActionRequest, asked
 		return nil, err
 	}
 	id, _, _ := strings.Cut(req.Template, "#")
-	if lp.UI.Template(req.Slot, id) != u.template {
+	if lp.UI.TemplateFor(req.Slot, id, u.template.GVR) != u.template {
 		return nil, refusal(RefusedReloaded, "plugin %q was loaded anew", req.Plugin)
 	}
 	c := &checkedAction{

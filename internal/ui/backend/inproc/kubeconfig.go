@@ -40,7 +40,12 @@ func (b *Backend) DecideKept(ctx context.Context, name string, into cluster.Cont
 		}
 		own := b.forwardsOf(into)
 		err := b.clusters.ApplyParkedState(name, string(into))
-		b.keepTheirs(into, own)
+		// Those that were kept are config.json's, which shows them.
+		_ = b.settings.Update(func(c *config.Config) {
+			if delete(c.PortForwards, string(into)); own != nil {
+				c.PortForwards[string(into)] = own
+			}
+		})
 		b.connections.changed.poke()
 		return err
 	}, fn)
@@ -54,25 +59,6 @@ func (b *Backend) DismissTLSNotice() {
 func (b *Backend) forwardsOf(id cluster.ContextID) (out []config.SavedPortForward) {
 	b.settings.Read(func(c *config.Config) { out = slices.Clone(c.PortForwards[string(id)]) })
 	return out
-}
-
-// keepTheirs has the port-forwards that came to own be with those of config.json,
-// where they are from.
-func (b *Backend) keepTheirs(id cluster.ContextID, own []config.SavedPortForward) {
-	now := b.forwardsOf(id)
-	if len(now) == len(own) {
-		return
-	}
-	came := slices.DeleteFunc(now, func(f config.SavedPortForward) bool {
-		return slices.ContainsFunc(own, func(o config.SavedPortForward) bool { return o.ID == f.ID })
-	})
-	b.theirsMu.Lock()
-	if b.theirs == nil {
-		b.theirs = map[string][]config.SavedPortForward{}
-	}
-	b.theirs[string(id)] = append(slices.Clone(b.theirs[string(id)]), came...)
-	b.theirsMu.Unlock()
-	_ = b.settings.Update(func(c *config.Config) { c.PortForwards[string(id)] = own })
 }
 
 func (b *Backend) AddKubeconfig(ctx context.Context, from backend.NewKubeconfig, fn func(int, error)) {
@@ -116,14 +102,11 @@ func (b *Backend) OwnKubeconfig(path string) (own, imported bool) {
 // keepPaths keeps the files that config.json does not have, and has the contexts read
 // again.
 func (b *Backend) keepPaths() {
-	var own []string
-	b.settings.Read(func(c *config.Config) {
-		for _, p := range c.KubeconfigPaths {
-			if !slices.Contains(b.theirPaths, p) {
-				own = append(own, p)
-			}
-		}
+	var all []string
+	b.settings.Read(func(c *config.Config) { all = slices.Clone(c.KubeconfigPaths) })
+	theirs := inFile[[]string](b, "kubeconfigPaths") // with those that were added here before the start
+	b.session.Update(func(s *session.Session) {
+		s.KubeconfigPaths = slices.DeleteFunc(all, func(p string) bool { return slices.Contains(theirs, p) && !slices.Contains(s.KubeconfigPaths, p) })
 	})
-	b.session.Update(func(s *session.Session) { s.KubeconfigPaths = own })
 	b.connections.changed.poke()
 }

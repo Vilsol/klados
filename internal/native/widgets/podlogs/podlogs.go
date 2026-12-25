@@ -61,6 +61,8 @@ type Options struct {
 	// OnSave has all of the logs that the view shows saved, or only the lines that
 	// there are to see in it; nil for not here.
 	OnSave func(w *gui.Window, v *View, whole bool)
+	// Below shows the log in the bottom panel, nil for not from here.
+	Below func(w *gui.Window)
 }
 
 // View is the widget. It belongs to the UI goroutine.
@@ -191,7 +193,8 @@ func (v *View) View(w *gui.Window) gui.View {
 			message = append(message, v.retry(c))
 		}
 		content = append(content, gui.Column(gui.ContainerCfg{
-			ID: v.id("message"), Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PadAll(24), Spacing: gui.SpacingPx(12),
+			// The keyboard that was in the text stays while another one is read.
+			ID: v.FocusID(), Focusable: true, FocusSkip: true, Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PadAll(24), Spacing: gui.SpacingPx(12),
 			SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), HAlign: gui.HAlignCenter, VAlign: gui.VAlignMiddle,
 			A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: n.Text}, Content: message,
 		}))
@@ -269,6 +272,9 @@ func (v *View) toolbar(w *gui.Window, c *look.Colors, n model.Notice) gui.View {
 	first = append(first,
 		look.Button{ID: v.id("find"), Label: "Find", Says: "Search the log", Disabled: !v.HasText(), Do: v.log.OpenFind}.View(c),
 	)
+	if v.opt.Below != nil {
+		first = append(first, look.Button{ID: v.id("below"), Icon: gui.IconArrowDown, Says: "Open in the bottom panel", Bare: true, Do: v.opt.Below}.View(c))
+	}
 	toggles := []gui.View{
 		toggle("previous", "Previous", v.Model.Previous(), v.Model.SetPrevious),
 		toggle("times", "Timestamps", log.Timestamps(), v.setTimestamps),

@@ -33,7 +33,9 @@ func (t *opened) tools() tmpl.Tools {
 	a := t.a
 	return tmpl.Tools{
 		Logs: func(ctx context.Context, w *gui.Window, id string, of realtime.ObjectRef, d *model.BlockLogs) tmpl.Tool {
-			return logsTool{podlogs.Open(ctx, w, a.b, of, a.logsOf(w, id, d)), a}
+			opt := a.logsOf(w, id, d)
+			opt.Below = func(w *gui.Window) { a.showBelow(w, detail.Logs, of, opt.Container) }
+			return logsTool{podlogs.Open(ctx, w, a.b, of, opt), a}
 		},
 		LogsOf: func(ctx context.Context, w *gui.Window, id, context string, d *model.BlockLogs) tmpl.Tool {
 			return logsTool{podlogs.OpenSelected(ctx, w, a.b, context, d.Selector.Namespace, d.Selector.Labels, a.logsOf(w, id, d)), a}

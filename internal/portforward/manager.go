@@ -720,7 +720,7 @@ func (m *Manager) supervise(ctx context.Context, sup *supervisor, id string) {
 				return
 			}
 			slox.Warn(m.ctx, "port-forward target not resolved", "id", id, "error", err, "retryIn", backoff)
-			m.setStatus(sup, id, attempt, StatusReconnecting, err.Error())
+			m.setStatus(sup, id, attempt, StatusReconnecting, cluster.Cause(err))
 			if !m.wait(ctx, sup, backoff) {
 				return
 			}

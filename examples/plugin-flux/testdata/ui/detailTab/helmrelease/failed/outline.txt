@@ -1,0 +1,13 @@
+detailTab "Flux"
+  field "Status": Failed (error) {Helm upgrade failed for release shop/podinfo with chart podinfo@6.5.4: context deadline exceeded}
+  field "Chart": podinfo 6.5.4
+  field "App version": 6.5.4
+  field "Failures": 3 (error)
+  field "Interval": 5m
+  tab "Overview"
+  tab "Values"
+  tab "Inventory": 0
+  tab "Dependencies": 1
+  tab "History": open
+    entry "Revision 2: podinfo 6.5.4": 2026-12-20T11:35:00Z, failed, error
+    entry "Revision 1: podinfo 6.5.3": 2026-12-01T08:01:00Z, deployed, ok

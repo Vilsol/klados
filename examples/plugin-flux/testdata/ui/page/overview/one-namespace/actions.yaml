@@ -1,0 +1,64 @@
+- effect:
+    navigate:
+      gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations
+      to: list
+  key: 0:0:show-them
+  kind: navigate
+  label: Show them
+- effect:
+    navigate:
+      gvr: helm.toolkit.fluxcd.io.v2.helmreleases
+      to: list
+  key: 0:1:show-them
+  kind: navigate
+  label: Show them
+- effect:
+    navigate:
+      gvr: source.toolkit.fluxcd.io.v1.gitrepositories
+      to: list
+  key: 0:2:show-them
+  kind: navigate
+  label: Show them
+- effect:
+    navigate:
+      gvr: source.toolkit.fluxcd.io.v1.ocirepositories
+      to: list
+  key: 0:3:show-them
+  kind: navigate
+  label: Show them
+- effect:
+    navigate:
+      gvr: source.toolkit.fluxcd.io.v1.helmrepositories
+      to: list
+  key: 0:4:show-them
+  kind: navigate
+  label: Show them
+- effect:
+    navigate:
+      gvr: source.toolkit.fluxcd.io.v1.helmcharts
+      to: list
+  key: 0:5:show-them
+  kind: navigate
+  label: Show them
+- disabled: Read-only mode is on for test
+  key: 1[hr-podinfo]:reconcile
+  kind: patch
+  label: Reconcile now
+  mutates: true
+  onSuccess:
+    toast: Asked Flux to reconcile podinfo
+  target:
+    gvr: helm.toolkit.fluxcd.io.v2.helmreleases
+    name: podinfo
+    namespace: shop
+- disabled: Read-only mode is on for test
+  key: 1[hr-podinfo]:suspend
+  kind: patch
+  label: Suspend
+  mutates: true
+  onSuccess:
+    toast: Suspended podinfo
+  target:
+    gvr: helm.toolkit.fluxcd.io.v2.helmreleases
+    name: podinfo
+    namespace: shop

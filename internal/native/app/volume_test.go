@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -130,6 +131,94 @@ func TestBrowseAVolume(t *testing.T) {
 	u.misses("group", "Bottom panel")
 	u.until("the end of the pod", func() bool { return u.helpers() == 0 })
 	testza.AssertEqual(t, []string{pod}, deleted(u.client.m.Clusters["prod"]))
+}
+
+// A volume in a window of its own, from before its pod runs to the end.
+func TestAVolumeInAWindow(t *testing.T) {
+	u, claim := browsing(t, true)
+	tab := "Volume browser of " + claim.Name + ", prod"
+	u.click("button", "Browse Volume")
+	pod := u.helper()
+	u.isAt("button", "Cancel, and delete the helper pod")
+	u.click("button", "Open the tab in a window of its own")
+	p := u.opened()
+	testza.AssertEqual(t, tab+". "+Title(true), p.w.Config.Title)
+	u.misses("group", "Bottom panel")
+	p.isAt("button", "Cancel, and delete the helper pod")
+	p.sees("group", "Waiting for the helper pod to start…")
+
+	// The keyboard goes to the shell in the window that it is in.
+	u.podIs(claim, pod, helperRuns())
+	sh := "sh in browser of pod " + pod
+	p.isAt("terminal", sh)
+	p.sees("group", "The volume is at /mnt/volume")
+	p.types("echo mounted")
+	p.press("Enter")
+	p.press("Ctrl+W")
+	testza.AssertFalse(t, p.w.CloseRequested(), "all keys are the shell's")
+
+	// It is found from the main window, and comes back with what runs in it.
+	u.press("Alt+S")
+	u.sees("item", "sh in browser, Open "+pod+", prod, in a window of its own")
+	u.press("Escape")
+	u.click("button", "Browse Volume")
+	p.shut()
+	u.isAt("terminal", sh)
+	testza.AssertEqual(t, 1, u.helpers())
+	testza.AssertEqual(t, 1, u.client.m.Clusters["prod"].Shells.Running())
+
+	u.press("Ctrl+Shift+M", "Alt+W")
+	p = u.opened()
+	p.isAt("terminal", sh)
+	p.press("Ctrl+Shift+M", "Ctrl+W")
+	p.sees("dialog", "Close "+tab+"?")
+	u.misses("dialog", "…")
+	p.press("Escape")
+	p.isAt("terminal", sh)
+	p.press("Ctrl+Shift+M", "Ctrl+W", "Tab", "Enter")
+	p.shut()
+	u.until("the end of the pod", func() bool { return u.helpers() == 0 })
+	testza.AssertEqual(t, []string{pod}, deleted(u.client.m.Clusters["prod"]))
+}
+
+// Cancelled in its window, the pod does not stay; one that ends says so there, and
+// another one takes its place.
+func TestAVolumeInAWindowEnds(t *testing.T) {
+	u, claim := browsing(t, true)
+	u.click("button", "Browse Volume")
+	first := u.helper()
+	u.press("Alt+W")
+	p := u.opened()
+	p.isAt("button", "Cancel, and delete the helper pod")
+	u.podIs(claim, first, corev1.PodStatus{Phase: corev1.PodFailed})
+	p.click("button", "Try again with another helper pod")
+	p.isAt("button", "Cancel, and delete the helper pod")
+	v := u.client.popped[0].t.tab.(*volumeTab)
+	u.until("another pod", func() bool { return v.v.Pod() != "" && v.v.Pod() != first })
+	p.press("Enter")
+	p.shut()
+	u.until("the end of the pods", func() bool { return u.helpers() == 0 })
+	testza.AssertLen(t, u.client.popped, 0)
+}
+
+// The main window says what ends with it; without its cluster the window says so.
+func TestAVolumeInAWindowWithoutItsCluster(t *testing.T) {
+	u, claim := browsing(t, true)
+	u.click("button", "Browse Volume")
+	u.podIs(claim, u.helper(), helperRuns())
+	u.isAt("terminal", "sh in browser…")
+	u.press("Ctrl+Shift+M", "Alt+W")
+	p := u.opened()
+	p.sees("terminal", "sh in browser…")
+	gui.DispatchCloseRequest(u.w)
+	u.sees("dialog", "Quit klados?")
+	u.press("Escape")
+	u.client.m.WriteKubeconfig(t, "staging")
+	p.sees("group", "The shell ended with the connection to its cluster")
+	p.sees("text", "Volume browser of "+claim.Name+", prod (not in your kubeconfigs any more)")
+	p.press("Ctrl+W")
+	p.shut()
+	testza.AssertLen(t, u.client.popped, 0)
 }
 
 // The pod is made for a user who changed their mind, and does not stay.
@@ -322,7 +411,20 @@ func TestScreensOfVolumes(t *testing.T) {
 	u.podIs(claim, pod, helperRuns())
 	u.isAt("terminal", "sh in browser of pod "+pod)
 	u.client.shot("volume-shell-dark", 1)
-	u.press("Ctrl+Shift+M", "Alt+C")
+	u.press("Ctrl+Shift+M", "Alt+W")
+	p := u.opened()
+	p.isAt("terminal", "sh in browser of pod "+pod)
+	p.types("help")
+	p.press("Enter")
+	for theme, of := range map[string]gui.Theme{"dark": look.ThemeDark, "light": look.ThemeLight} {
+		u.client.w.SetTheme(of)
+		u.settle()
+		for _, width := range []int{1280, 700} {
+			p.w.EventFn(&gui.Event{Type: gui.EventResized, WindowWidth: width, WindowHeight: 600})
+			p.shot(fmt.Sprintf("volume-window-%s-%d", theme, width))
+		}
+	}
+	u.press("Alt+C")
 	u.types("staging")
 	u.press("Enter")
 	u.sees("group", "1 volume browser pod in staging may be left over…")

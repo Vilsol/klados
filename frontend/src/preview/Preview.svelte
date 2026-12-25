@@ -69,7 +69,7 @@
             }}
           >
             {t.label || t.template.split("/")[1]}
-            <span class="block text-xs text-muted">{t.slot}</span>
+            <span class="block truncate text-xs text-muted">{[t.slot, ...(t.gvrs ?? []).map((g) => g.split(".").at(-1))].join(" ")}</span>
           </button>
         </li>
       {/each}

@@ -253,7 +253,6 @@ diff: Last applied → Live
     |     matchLabels:
     |       app: web
     |   sourceRef:
-    |     apiVersion: source.toolkit.fluxcd.io/v1
     |     kind: GitRepository
     |     name: flux-system
     |   strategy:
@@ -577,7 +576,7 @@ Kubernetes conditions with a polarity-aware tone per type; draws as a table. A p
 | Field | Type | Default | |
 |---|---|---|---|
 | `conditions` | CEL → list or null | `status.?conditions.orValue([])` | The conditions; null (an empty value) means status.?conditions.orValue([]). |
-| `polarity` | object |  | Polarity by condition type, on top of the host's maps (Ready, Synced, Healthy positive; Stalled, Drifted negative). |
+| `polarity` | object |  | positive, negative or neutral by condition type, on top of the host's maps (Ready, Synced, Healthy positive; Stalled, Drifted negative): a negative one is bad when it is True, as FetchFailed. |
 | `show` | `all` \| `problems` | `all` | Show only conditions that are not in their good state. |
 | `columns` | list of `type` \| `status` \| `reason` \| `message` \| `lastTransitionTime` \| `lastUpdateTime` \| `observedGeneration` | `[type, status, reason, message, lastTransitionTime]` | The columns shown. |
 
@@ -972,7 +971,7 @@ A row of buttons: the first three as buttons (a primary one first), the rest in 
 ```yaml
 actions:
   - label: Open source
-    open: refOf(spec.sourceRef, metadata.namespace)
+    open: refOf(spec.sourceRef, metadata.namespace, 'source.toolkit.fluxcd.io')
 ```
 
 ```text

@@ -1,0 +1,1 @@
+ui/tab.yaml:7:14: /blocks/0/text: unknown function nope; docs/plugin-ui/functions.md lists them

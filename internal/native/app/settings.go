@@ -94,6 +94,13 @@ func (a *App) settingsChanged(w *gui.Window) {
 	w.InvalidateLayout()
 }
 
+// settingsFollowed has what the desktop app saved in config.json take effect.
+func (a *App) settingsFollowed(w *gui.Window) {
+	a.clusters.table = nil // it is made of them
+	a.settingsChanged(w)
+	a.newKeys(w)
+}
+
 func (a *App) settingsOf() string {
 	if kc, ok := a.sh.Snapshot().Context(a.prefs.Of); ok {
 		return kc.DisplayName

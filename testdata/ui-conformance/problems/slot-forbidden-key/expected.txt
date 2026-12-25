@@ -1,1 +1,1 @@
-ui/tab.yaml:5:1: /value: `value` does not belong in a detailTab template; a detailTab template holds gvr and blocks
+ui/tab.yaml:5:1: /value: `value` does not belong in a detailTab template; a detailTab template holds gvr or kinds, and blocks

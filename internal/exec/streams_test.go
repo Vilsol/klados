@@ -4,6 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha1"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -19,12 +22,14 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/Vilsol/slox"
 	"github.com/gorilla/websocket"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd/api"
@@ -349,11 +354,12 @@ func TestStreams_WhatWasNotSentChangesNothing(t *testing.T) {
 		at, err := url.Parse(noProxy.URL)
 		testza.AssertNoError(t, err)
 		for want, cfg := range map[string]*rest.Config{
-			"connection refused":       {Host: closed.URL},
-			"certificate":              {Host: tls.URL},
-			http.StatusText(502):       {Host: tls.URL, Proxy: http.ProxyURL(at)},
-			context.Canceled.Error():   {Host: "http://" + silentServer(t)},
-			"context canceled, in TLS": {Host: "https://" + silentServer(t)},
+			"connection refused":           {Host: closed.URL},
+			"certificate":                  {Host: tls.URL},
+			http.StatusText(502):           {Host: tls.URL, Proxy: http.ProxyURL(at)},
+			context.Canceled.Error():       {Host: "http://" + silentServer(t)},
+			"context canceled, in TLS":     {Host: "https://" + silentServer(t)},
+			"context canceled, in a proxy": {Host: tls.URL, Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: silentServer(t)})},
 		} {
 			clients, err := kubernetes.NewForConfig(cfg)
 			testza.AssertNoError(t, err)
@@ -361,8 +367,8 @@ func TestStreams_WhatWasNotSentChangesNothing(t *testing.T) {
 			conn.WebSocketFirst.Store(first)
 			sh, err := newTestManager(&fakeProvider{conn: conn}).Open(t.Context(), "ctx", "ns", "pod", "c", "sh")
 			testza.AssertNoError(t, err)
-			if want, inTLS := strings.CutSuffix(want, ", in TLS"); inTLS || want == context.Canceled.Error() {
-				if !inTLS && !first {
+			if want, in, _ := strings.Cut(want, ", in "); want == context.Canceled.Error() {
+				if in != "TLS" && !first {
 					continue // client-go's SPDY waits for the answer whatever comes
 				}
 				time.AfterFunc(50*time.Millisecond, sh.Close)
@@ -489,6 +495,73 @@ func connectTunnel(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(client, "HTTP/1.1 200 OK\r\n\r\n")
 	go func() { _, _ = io.Copy(server, client); _ = server.Close() }()
 	go func() { _, _ = io.Copy(client, server); _ = client.Close() }()
+}
+
+// What a server says at length is read to its end, or to where it is cut, and not as JSON.
+func TestStreams_ALongRefusal(t *testing.T) {
+	for _, message := range []string{
+		strings.Repeat("the policy says no. ", 100),
+		strings.Repeat("\"ž🐈<\n", 300),
+		"short",
+	} {
+		body, err := json.Marshal(metav1.Status{
+			TypeMeta: metav1.TypeMeta{Kind: "Status", APIVersion: "v1"}, Status: metav1.StatusFailure, Message: message,
+			Reason: metav1.StatusReasonForbidden, Details: &metav1.StatusDetails{Name: strings.Repeat("x", 2000)}, Code: http.StatusForbidden,
+		})
+		testza.AssertNoError(t, err)
+		s := newSite(t, func(h http.Handler) http.Handler {
+			return clustertest.Without(clustertest.SPDY, clustertest.OnUpgrade(clustertest.WebSocket, says(403, string(body)), h))
+		})
+		_, err = s.run(hello)
+		got, cut := strings.CutSuffix(cluster.Cause(err), "…")
+		testza.AssertTrue(t, len(got) >= min(len(message), 400) && strings.HasPrefix(message, got), "%q", got)
+		testza.AssertEqual(t, len(got) < len(message), cut)
+	}
+}
+
+// A server that says something where it has nothing to say holds up neither the output nor the end.
+func TestStreams_WhatNobodyReads(t *testing.T) {
+	s := newSite(t, answering(clustertest.WebSocket, func(w http.ResponseWriter, r *http.Request) {
+		conn, err := (&websocket.Upgrader{Subprotocols: []string{"v5.channel.k8s.io"}}).Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		for _, message := range []string{"", "\x04sizes", "\x02errors", "\x00input", "\xff\x01", "\x09x", "\x01hello", "\x03" + `{"status":"Success"}`} {
+			_ = conn.WriteMessage(websocket.BinaryMessage, []byte(message))
+		}
+	}))
+	s.webSocketFirst(true)
+	sh := s.open()
+	time.AfterFunc(10*time.Second, sh.Close)
+	out, err := io.ReadAll(sh)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, "hello", string(out))
+}
+
+// A program that reads nothing for a while has not lost its shell, however much was typed.
+func TestChannels_APingWaitsForRoom(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		near, far := net.Pipe() // which has room for nothing
+		go func() {
+			req, err := http.ReadRequest(bufio.NewReader(far))
+			if err != nil {
+				return
+			}
+			key := sha1.Sum([]byte(req.Header.Get("Sec-WebSocket-Key") + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
+			_, _ = fmt.Fprintf(far, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n",
+				base64.StdEncoding.EncodeToString(key[:]))
+		}()
+		ws, _, err := (&websocket.Dialer{NetDialContext: func(context.Context, string, string) (net.Conn, error) { return near, nil }}).Dial("ws://cluster/", nil)
+		testza.AssertNoError(t, err)
+		c, err := newChannels(ws)
+		testza.AssertNoError(t, err)
+		time.Sleep(time.Minute)
+		go func() { _, _ = io.Copy(io.Discard, far) }()
+		testza.AssertNoError(t, c.(*channels).send([]byte{0}, []byte("ls\n")))
+		testza.AssertNoError(t, c.Close())
+		_ = far.Close()
+	})
 }
 
 // A credential plugin runs once to get in and once more after a 401, as with SPDY alone.

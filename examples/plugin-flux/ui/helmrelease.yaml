@@ -1,0 +1,72 @@
+schema: ui/1.1
+slot: detailTab
+id: helmrelease
+label: Flux
+icon: package
+gvr: helm.toolkit.fluxcd.io.v2.helmreleases
+data:
+  dependents:
+    lookupAll:
+      gvr: helm.toolkit.fluxcd.io.v2.helmreleases
+      filter: "item.?spec.?dependsOn.orValue([]).exists(d, d.name == args.name && d.?namespace.orValue(item.metadata.namespace) == args.namespace)"
+    args: {name: metadata.name, namespace: metadata.namespace}
+let:
+  release: "status.?history[?0].orValue({})"
+  chart: "status.?helmChart.orValue('').split('/')"
+blocks:
+  - include: trouble
+  - fields:
+      layout: inline
+      items:
+        - {label: Status, value: {include: state, params: {of: self}}}
+        - {label: Chart, value: {text: "let.release.?chartVersion.hasValue() ? let.release.chartName + ' ' + let.release.chartVersion : ''", mono: true}}
+        - {label: App version, value: "let.release.?appVersion.orValue('')"}
+        - {label: Attempted, when: "status.?lastAttemptedRevision.orValue('') != let.release.?chartVersion.orValue('')", value: {text: "status.?lastAttemptedRevision.orValue('')", mono: true, tone: warn}}
+        - {label: Failures, when: "status.?failures.orValue(0) > 0", value: {number: status.failures, tone: error}}
+        - {label: Interval, value: {duration: spec.interval}}
+  - tabs:
+      - id: overview
+        label: Overview
+        blocks:
+          - fields:
+              items:
+                - {label: Source, value: {ref: "refOf(has(spec.chartRef) ? spec.chartRef : spec.chart.spec.sourceRef, metadata.namespace, 'source.toolkit.fluxcd.io')", showKind: true}}
+                - {label: Helm chart, when: size(let.chart) == 2, value: {ref: "ref('source.toolkit.fluxcd.io.v1.helmcharts', let.chart[0], let.chart[1])"}}
+                - {label: Wanted version, when: has(spec.chart), value: {text: "spec.chart.spec.?version.orValue('*')", mono: true}}
+                - {label: Release, value: "spec.?releaseName.orValue((has(spec.targetNamespace) ? spec.targetNamespace + '-' : '') + metadata.name)"}
+                - {label: Target namespace, value: "spec.?targetNamespace.orValue(metadata.namespace)"}
+                - {label: Drift, value: "spec.?driftDetection.?mode.orValue('disabled')"}
+          - include: conditions
+      - id: values
+        label: Values
+        blocks:
+          - table:
+              title: From
+              rows: "spec.?valuesFrom.orValue([])"
+              columns:
+                - {label: Kind, value: row.kind}
+                - {label: Name, value: {ref: "ref(row.kind == 'Secret' ? 'core.v1.secrets' : 'core.v1.configmaps', metadata.namespace, row.name)"}}
+                - {label: Key, value: {text: "row.?valuesKey.orValue('values.yaml')", mono: true}}
+                - {label: Optional, value: {bool: "row.?optional.orValue(false)"}}
+              empty: No values from elsewhere
+          - {title: In the HelmRelease, code: "spec.?values.orValue({})"}
+      - id: inventory
+        label: Inventory
+        badge: {number: "size(status.?inventory.?entries.orValue([]))"}
+        blocks:
+          - {include: inventory, params: {entries: "status.?inventory.?entries.orValue([])"}}
+      - id: dependencies
+        label: Dependencies
+        badge: {number: "size(spec.?dependsOn.orValue([])) + size(data.dependents)"}
+        blocks:
+          - {include: dependencies, params: {gvr: "'helm.toolkit.fluxcd.io.v2.helmreleases'", dependents: data.dependents}}
+      - id: history
+        label: History
+        blocks:
+          - timeline:
+              items: "status.?history.orValue([])"
+              item:
+                time: item.lastDeployed
+                title: "Revision ${item.version}: ${item.chartName} ${item.chartVersion}"
+                body: "${item.status}"
+                tone: "item.status == 'failed' ? 'error' : item.status == 'deployed' ? 'ok' : 'neutral'"

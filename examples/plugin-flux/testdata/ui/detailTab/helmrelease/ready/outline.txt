@@ -1,0 +1,18 @@
+detailTab "Flux"
+  field "Status": Ready (ok) {Helm upgrade succeeded for release ingress-nginx/ingress-nginx.v3 with chart ingress-nginx@4.12.1}
+  field "Chart": ingress-nginx 4.12.1
+  field "App version": 1.12.1
+  field "Interval": 30m
+  tab "Overview": open
+    field "Source": HelmRepository/ingress-nginx
+    field "Helm chart": ingress-nginx-ingress-nginx
+    field "Wanted version": 4.x
+    field "Release": ingress-nginx
+    field "Target namespace": ingress-nginx
+    field "Drift": warn
+    condition "Ready": True, UpgradeSucceeded, Helm upgrade succeeded for release ingress-nginx/ingress-nginx.v3 with chart ingress-nginx@4.12.1, 2026-12-10T10:05:00Z
+    condition "Released": True, UpgradeSucceeded, Helm upgrade succeeded, 2026-12-10T10:05:00Z
+  tab "Values"
+  tab "Inventory": 3
+  tab "Dependencies": 1
+  tab "History"

@@ -1,0 +1,3 @@
+objectAction
+  read-only: Read-only mode is on for test
+  button "Suspend": patch, disabled Read-only mode is on for test, asks Suspend apps?

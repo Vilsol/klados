@@ -1,0 +1,1 @@
+ui/tab.yaml:8:9: /blocks/0/actions/0: kinds needs target next to it; add target, or remove kinds

@@ -1,7 +1,10 @@
 package cmd
 
 import (
+	"embed"
 	"encoding/json"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -48,6 +51,33 @@ func TestPluginInstall_UnrecognisedFormat(t *testing.T) {
 	if !strings.Contains(err.Error(), "unrecognised format") {
 		t.Fatalf("expected 'unrecognised format' in error, got: %s", err.Error())
 	}
+}
+
+// What is said of a synthetic cluster is not to end in the user's own klados.
+func TestPluginInstall_ForAFakeCluster(t *testing.T) {
+	t.Cleanup(func() { fakeClusterSpec, fakeClusterState = "", ""; xdg.Reload() })
+	for _, key := range []string{"XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"} {
+		t.Setenv(key, t.TempDir())
+	}
+	xdg.Reload()
+	own, state := os.Getenv("XDG_DATA_HOME"), t.TempDir()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "manifest.json"), `{"schemaVersion": 1, "name": "one", "version": "0.1.0", "displayName": "One", "minHostVersion": "0.1.0"}`)
+	run := func(args ...string) error {
+		root := newRoot(embed.FS{})
+		root.SetOut(io.Discard)
+		root.SetIn(strings.NewReader("y\n"))
+		root.SetArgs(append([]string{"plugin", "install", dir}, args...))
+		return root.Execute()
+	}
+	testza.AssertContains(t, fmt.Sprint(run("--fake-cluster", "pods=1")), "--fake-cluster-state")
+	fakeClusterSpec = ""
+	testza.AssertNoError(t, run("--fake-cluster-state", state))
+	_, err := os.Stat(filepath.Join(state, "data", "klados", "plugins", "one"))
+	testza.AssertNoError(t, err)
+	left, err := os.ReadDir(own)
+	testza.AssertNoError(t, err)
+	testza.AssertLen(t, left, 0)
 }
 
 func install(t *testing.T, answers string, args ...string) (string, error) {

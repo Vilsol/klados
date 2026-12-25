@@ -1,1 +1,1 @@
-ui/tab.yaml:1:1: /: a detailTab template needs gvr, the kind it attaches to (as apps.v1.deployments); a detailTab template holds gvr and blocks
+ui/tab.yaml:1:1: /: a detailTab template needs gvr, the kind it attaches to (as apps.v1.deployments), or kinds, several of them; a detailTab template holds gvr or kinds, and blocks

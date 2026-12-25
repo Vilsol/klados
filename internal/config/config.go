@@ -376,6 +376,8 @@ type Config struct {
 	// theirs is what the klados that has the file saved last, as of seen, the file's
 	// text; nil unless this is a second one (LoadSecond).
 	theirs, seen []byte
+	// loaded is what LoadDetached read, for a Layered that follows the file.
+	loaded []byte
 	// owner says before each save whether the file is this klados' (askOwnerLocked),
 	// and mark whether it was since the last one. Without an owner it is.
 	owner *statefile.Owner
@@ -405,12 +407,20 @@ func Load() (*Config, error) { return load(false) }
 // LoadDetached reads config.json as Load does, for a process that runs beside
 // the klados that owns the file: the file is never written, backed up or moved
 // aside. A change (a migration, the id memory, Update) applies to this process
-// only and succeeds, so that everything works as usual until it exits. It does
-// not follow what the owner writes later.
+// only and succeeds, so that everything works as usual until it exits. What the
+// owner writes later comes in with Layered.Follow only.
 //
 // Two owners would undo each other's changes: a save writes the whole config
 // as this process knows it.
-func LoadDetached() (*Config, error) { return load(true) }
+func LoadDetached() (*Config, error) {
+	c, err := load(true)
+	if err != nil {
+		return nil, err
+	}
+	c.seen = c.raw
+	c.loaded, err = c.currentLocked()
+	return c, err
+}
 
 func load(detached bool) (*Config, error) {
 	p, err := configPath()

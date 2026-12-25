@@ -23,6 +23,7 @@ import (
 	"github.com/Vilsol/klados/internal/native/widgets/tmpl"
 	"github.com/Vilsol/klados/internal/native/widgets/usage"
 	"github.com/Vilsol/klados/internal/native/widgets/yamlview"
+	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/session"
 	uibackend "github.com/Vilsol/klados/internal/ui/backend"
@@ -240,6 +241,7 @@ func (a *App) init(w *gui.Window) {
 	a.newBottom()
 	a.newRestore()
 	a.commands(w)
+	a.b.OnTopics(ctx, []string{"config:followed"}, func(realtime.TopicEvent) { a.settingsFollowed(w) })
 	w.SetView(a.view)
 }
 
@@ -283,9 +285,7 @@ func (a *App) changed(w *gui.Window) {
 		}
 	}
 	a.showPage(w)
-	if a.listOf != nil && a.listOf.Table != nil && a.page == nil {
-		a.listOf.Table.SetOpened("")
-	}
+	a.markOpened()
 	if p := a.sh.Place(); p != a.seen {
 		if a.arrived(w, a.seen, p); a.seen.Context != p.Context {
 			a.dress(w) // the cluster may have an accent of its own
@@ -295,6 +295,18 @@ func (a *App) changed(w *gui.Window) {
 	a.comeBackBelow(w)
 	a.sh.Keep()
 	a.redraw()
+}
+
+// markOpened has the row of the open object stand out. One that was clicked does by
+// itself, until it is known whether the user stays with another object.
+func (a *App) markOpened() {
+	switch l := a.listOf; {
+	case l == nil || l.Table == nil:
+	case a.page == nil:
+		l.Table.SetOpened("")
+	case a.page.o.ID.GVR == l.GVR && a.page.o.Seen.Record != nil:
+		l.Table.SetOpened(a.page.o.Seen.Record.UID)
+	}
 }
 
 // Close ends the client after its window w: first what is on screen, then the

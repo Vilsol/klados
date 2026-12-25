@@ -452,9 +452,15 @@ func (h *humanizer) union(e *jsonschema.ValidationError) {
 		slices.Sort(keys)
 		keys = slices.Compact(keys)
 		def := defOf(fragmentOf(e.SchemaURL))
-		h.add(schemaErr{loc: e.InstanceLocation, class: "oneof",
-			msg: fmt.Sprintf("needs exactly one of: %s", listWords(keys)),
-			fix: fmt.Sprintf("%s takes one of these keys to say what it is", h.s.describe(def))})
+		fix := fmt.Sprintf("%s takes one of these keys to say what it is", h.s.describe(def))
+		if def == "SlotRules" {
+			if slices.Contains(keys, "gvr") {
+				h.required(e.InstanceLocation, "gvr", fragmentOf(e.SchemaURL))
+				return
+			}
+			fix = slotContent(h.slot)
+		}
+		h.add(schemaErr{loc: e.InstanceLocation, class: "oneof", msg: fmt.Sprintf("needs exactly one of: %s", listWords(keys)), fix: fix})
 		return
 	}
 	for _, c := range deep {
@@ -478,8 +484,11 @@ func (h *humanizer) multiple(e *jsonschema.ValidationError) {
 	if len(present) > 1 {
 		msg = fmt.Sprintf("has both %s", strings.Join(present, " and "))
 	}
-	h.add(schemaErr{loc: e.InstanceLocation, class: "multiple", msg: msg,
-		fix: fmt.Sprintf("%s takes exactly one of them; split it in two", h.s.describe(def))})
+	fix := fmt.Sprintf("%s takes exactly one of them; split it in two", h.s.describe(def))
+	if slices.Contains(present, "kinds") {
+		fix = "write gvr for one kind, or kinds for several"
+	}
+	h.add(schemaErr{loc: e.InstanceLocation, class: "multiple", msg: msg, fix: fix})
 }
 
 func (h *humanizer) add(e schemaErr) { h.out = append(h.out, e) }
@@ -632,15 +641,15 @@ func slotContent(slot string) string {
 	case "page", "overviewCard", "listBanner", "settings":
 		return fmt.Sprintf("a %s template holds blocks", slot)
 	case "detailTab", "detailBanner":
-		return fmt.Sprintf("a %s template holds gvr and blocks", slot)
+		return fmt.Sprintf("a %s template holds gvr or kinds, and blocks", slot)
 	case "overviewField":
-		return "an overviewField template holds gvr and value"
+		return "an overviewField template holds gvr or kinds, and value"
 	case "listColumn":
-		return "a listColumn template holds gvr, value, and optionally sortBy, width, align and hidden"
+		return "a listColumn template holds gvr or kinds, value, and optionally sortBy, width, align and hidden"
 	case "contextMenu":
-		return "a contextMenu template holds gvr, and action or actions, and optionally group"
+		return "a contextMenu template holds gvr or kinds, action or actions, and optionally group"
 	case "objectAction":
-		return "an objectAction template holds gvr and action"
+		return "an objectAction template holds gvr or kinds, and action"
 	case "command":
 		return "a command template holds action, and optionally keywords, target and gvr"
 	case "statusBar", "headerWidget":
@@ -658,6 +667,9 @@ func (h *humanizer) required(loc []string, missing, frag string) {
 		switch missing {
 		case "gvr":
 			why = ", the kind it attaches to (as apps.v1.deployments)"
+			if h.slot != "createForm" {
+				why += ", or kinds, several of them"
+			}
 		}
 		h.add(schemaErr{loc: loc, class: "required", msg: fmt.Sprintf("a %s template needs %s%s", h.slot, missing, why), fix: slotContent(h.slot)})
 		return

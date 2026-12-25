@@ -1,0 +1,2 @@
+sidebarEntry
+  entry "Overview": in Flux, 2 (error) {Kustomizations and Helm releases that failed}, opens overview

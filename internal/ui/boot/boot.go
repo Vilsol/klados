@@ -9,14 +9,15 @@
 //     server.Capabilities.ReadOnly is the one switch: AppService refuses each
 //     write by name, and the gate of every connection refuses whatever is not a
 //     read, so nothing that forgets to ask gets through either; that holds for
-//     what plugins do, too. With AllowWrites a cluster that config.json has as read-only stays so, as the
-//     file was at the start.
-//   - config.json is read once and never written (config.LoadDetached): each
-//     process saves the whole file, so the older one would undo the other's
-//     changes. What is changed here is in the session, as an overlay over
+//     what plugins do, too. With AllowWrites a cluster that config.json has as
+//     read-only stays so, and one that it gets as read-only meanwhile becomes it.
+//   - config.json is never written (config.LoadDetached): each process saves the
+//     whole file, so the older one would undo the other's changes. It is followed
+//     (config.Layered.Follow): what the desktop app saves there counts here within
+//     seconds. What is changed here is in the session, as an overlay over
 //     config.json value by value (Services.Layers, config.Overlay): a value that
-//     nobody changed here is that of config.json, as the file was at the start,
-//     and what protects can only be made stricter. What the user decided here of
+//     nobody changed here is that of config.json, and what protects can only be
+//     made stricter. What the user decided here of
 //     settings that config.json keeps under a context name is in the session too,
 //     and done again at each start (session.ParkedChoice). Once this client is the one
 //     that owns config.json, writing Layers' values into it and taking them out of
@@ -25,8 +26,9 @@
 //   - session.json is not used; the state of this client is in
 //     session-native.json (session.LoadNative). So the clusters it connects
 //     to by itself at start are those it was left with, not the desktop app's.
-//   - Port-forwards: those of config.json are shown and never started, as they
-//     would fight for the local ports. This client has its own, in its session,
+//   - Port-forwards: those of config.json (Layers has them) are shown and never
+//     started, as they would fight for the local ports. This client has its own,
+//     in Settings and its session,
 //     which run only from when the user starts them until the cluster is
 //     disconnected (portforward.Manager.OnlyWhenAsked). None without AllowWrites:
 //     a tunnel changes no object, but the gate of the connections lets nothing out
@@ -80,15 +82,12 @@ type Services struct {
 	// (config:updated is emitted under the config's), once per event: it must
 	// not call a service, only pass the news on.
 	Hub *server.Hub
-	// Settings is config.json as it was at the start (detached).
+	// Settings has the values that hold (detached): those of config.json with Layers
+	// over them, and of the port-forwards and kubeconfigs also this client's own.
 	Settings *config.Config
-	// Layers is what this client has over Settings, value by value.
+	// Layers is what this client has over config.json, value by value, and what that
+	// has.
 	Layers *config.Layered
-	// TheirForwards are the port-forwards of config.json, by context id. Those of
-	// this client are in Settings instead, and in its session.
-	TheirForwards map[string][]config.SavedPortForward
-	// TheirPaths are the kubeconfigs that config.json lists.
-	TheirPaths []string
 	// Session is session-native.json.
 	Session *session.Session
 	// AllowsWrites is Options.AllowWrites.
@@ -120,12 +119,8 @@ func Start(ctx context.Context, opt Options) (*Services, error) {
 	if err != nil {
 		return nil, fmt.Errorf("loading session: %w", err)
 	}
-	var theirPaths []string
 	sess.Read(func(s *session.Session) {
-		_ = cfg.Update(func(c *config.Config) {
-			theirPaths = c.KubeconfigPaths
-			c.KubeconfigPaths = slices.Concat(theirPaths, s.KubeconfigPaths)
-		})
+		_ = cfg.Update(func(c *config.Config) { c.KubeconfigPaths = slices.Concat(c.KubeconfigPaths, s.KubeconfigPaths) })
 	})
 	ctx, cancel := context.WithCancel(ctx)
 	hub := server.NewHub(ctx)
@@ -159,9 +154,9 @@ func Start(ctx context.Context, opt Options) (*Services, error) {
 	// What this client has checked is checked from here on (AppService has seen to
 	// it for the connection that was made meanwhile).
 	deps.App.FollowTLSVerify()
-	var theirs map[string][]config.SavedPortForward
-	_ = cfg.Update(func(c *config.Config) { theirs, c.PortForwards = c.PortForwards, forwards })
-	return &Services{Deps: deps, Hub: hub, Settings: cfg, Layers: layers, TheirForwards: theirs, TheirPaths: theirPaths, Session: sess, AllowsWrites: opt.AllowWrites, LoadsPlugins: opt.Plugins, cancel: cancel}, nil
+	_ = cfg.Update(func(c *config.Config) { c.PortForwards = forwards })
+	deps.App.FollowConfig(layers.Follow)
+	return &Services{Deps: deps, Hub: hub, Settings: cfg, Layers: layers, Session: sess, AllowsWrites: opt.AllowWrites, LoadsPlugins: opt.Plugins, cancel: cancel}, nil
 }
 
 // Close stops the services in reverse start order, which disconnects every

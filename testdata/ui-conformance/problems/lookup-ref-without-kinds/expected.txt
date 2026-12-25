@@ -1,0 +1,1 @@
+ui/tab.yaml:7:15: /data/a/lookup: a lookup needs kinds; add kinds

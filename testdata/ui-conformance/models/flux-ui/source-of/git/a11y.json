@@ -1,0 +1,11 @@
+[
+  {"role":"field","name":"Source","children":[
+    {"role":"link","name":"GitRepository/flux-system"},
+    {"role":"button","name":"Copy GitRepository/flux-system"}
+  ]},
+  {"role":"field","name":"State","children":[
+    "Ready",
+    {"role":"button","name":"Copy Ready"}
+  ]},
+  {"role":"button","name":"Reconcile the source","description":"Changes gitrepositories flux-system at once"}
+]

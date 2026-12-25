@@ -315,7 +315,8 @@ plugins/flux-ui/
 | `id` | `^[a-z0-9][a-z0-9-]{0,62}$` | required | Unique per plugin and slot |
 | `label` | text | per slot | Tab title, column header, menu label, page title |
 | `icon` | icon name (section 4.3.14) | none | Where the slot shows icons |
-| `gvr` | GVR | required for per-object slots | The kind it attaches to. `*` means every kind, which needs decision 5 |
+| `gvr` | GVR | required for per-object slots | The kind it attaches to. `*` means every kind: such a template reads its own object alone, so it has no lookups, views or patches, and it is no list column |
+| `kinds` **(1.1)** | list of GVR, at most 16 | instead of `gvr` | The same for each of these kinds, as if the file stood there once for each: for the slots of an object and `listBanner`. The permissions it needs, it needs for each |
 | `when` | CEL | `true` | Whether the contribution appears at all, for this object or page |
 | `order` | int | 100 | Position among contributions to the slot; built-ins use multiples of 100 |
 | `let` | map of name → CEL | none | Named values, evaluated once per update, readable everywhere below |
@@ -387,6 +388,7 @@ A template's `data` map names the inputs that are not the object itself.
 |---|---|---|---|---|
 | `fn` | `{fn: clusterHealth, args: {ns: metadata.namespace}}` | The Wasm data function's JSON result (section 6.1) | On `ui.invalidate`, on `refresh`, on target change if `dependsOn: object` | A Wasm module with `plugin_data` |
 | `lookup` | `{lookup: {gvr: core.v1.secrets, namespace: metadata.namespace, name: spec.secretName}}` | The other object (stripped), or `null` | Yes, through an object watch | `get` on that GVR |
+| `lookup` by reference **(1.1)** | `{lookup: {ref: "refOf(spec.sourceRef, metadata.namespace)", kinds: [source.toolkit.fluxcd.io.v1.gitrepositories, source.toolkit.fluxcd.io.v1.ocirepositories]}}` | The object that a reference names, of one of `kinds`; `null` for an empty reference, unavailable for one to another kind | Yes | `get` on each of `kinds` |
 | `lookupAll` | `{lookupAll: {gvr: apps.v1.replicasets, namespace: …, ownerUid: metadata.uid}, max: 100}` | A list of objects, at most `max` (≤ 500); with a `filter`, of those it wants (3.4.1) | Yes, through a View | `list` and `watch` on that GVR |
 | `metric` | `{metric: {query: 'ALERTS{alertname="${spec.alert}"}', type: instant}}` | Prometheus instant or range result, or metrics-server usage | Re-queried every `refresh` (default 30 s, minimum 10 s) | `permissions.metrics` for a query; the cluster's Prometheus (3.4.2) |
 | `const` | `{const: {...}}` | The literal | n/a | nothing |
@@ -399,6 +401,11 @@ Rules:
   computed at ingest must depend only on its own object.
 - **A failed source** sets the block that reads it to its error state. The
   rest of the template still draws.
+- **Several kinds (1.1).** `lookupAll` takes `kinds: [GVR]` instead of `gvr`, at most 8: the
+  objects of each, one kind after the other, in one list of at most `max`. A kind that the
+  cluster does not serve has none. One that cannot be read is said to be missing, below the
+  view and in `sources.<name>`. The filter is asked about the objects of all, so it says
+  `item.?spec.?sourceRef` where not all have the field.
 - **`when` on a source.** A source may have a `when` (CEL over the object
   and `host`). When it is false the source is not fetched, and `data.<name>`
   is `null`.
@@ -2950,7 +2957,8 @@ Where an action goes, the include of a fragment with an action goes **(1.1)** (3
 | `when` | `CEL<bool>` | `true`; hides the action |
 | `disabledWhen` + `disabledReason` | `CEL<bool>` + text; both or neither | none |
 | `confirm` | text, or `{title, body: text, confirmLabel, typeToConfirm: CEL<string>, preview: bool}` | none; `delete` always confirms |
-| `target` | `CEL<ref>`; a `text` in it is dropped | the panel's object; `row` in row actions |
+| `target` | `CEL<ref>`; a `text` in it is dropped. Of a patch or a delete its kind is a constant, or one of `kinds` | the panel's object; `row` in row actions |
+| `kinds` **(1.1)** | patch and delete: list of GVR, at most 16, that `target` may be of: a reference from the object, or a row that may be of several kinds. The manifest needs the verb on each | none. For a target of another kind the action is off, and says why |
 | `mutates` | bool | derived: `true` for `patch`, `apply`, `delete`. **Required** on `command` |
 | `onSuccess` | `{toast?: text, refresh?: [data names], navigate?: action, close?: bool, stay?: bool}`; `result` bound. `navigate` takes `open` or `navigate`: a link opens on a click only | a toast `"<label>: done"` |
 
@@ -3928,15 +3936,17 @@ Example: 4.8.3.
 
 ### 5.2 Libraries
 
+All are there, in templates and in the `expr` of a descriptor alike.
+
 | Library | Status | Gives |
 |---|---|---|
-| `ext.Strings`, `ext.Bindings`, `cel.OptionalTypes` | In the Projector today [code] | `split`, `join`, `format`, `replace`…; `cel.bind`; `?.`, `[?k]`, `orValue`, `optional.of` |
+| `ext.Strings`, `ext.Bindings`, `cel.OptionalTypes` | In the Projector today [code] | `split`, `join`, `format`, `replace`…; `cel.bind`; `?.`, `[?k]`, `or`, `orValue`, `hasValue`, `optional.of` |
 | `ext.Lists` | Add | `slice`, `flatten`, `distinct`, `sort`, `sortBy`, `reverse`, `lists.range` [source] |
 | `ext.Math` | Add | `math.greatest`, `math.least`, `math.round`, `math.abs`… [source] |
 | `ext.Sets` | Add | `sets.contains`, `sets.intersects` [source] |
 | `ext.Encoders` | Add | `base64.decode`, `base64.encode` [source] |
 | `ext.TwoVarComprehensions` | Add | `all(k, v, …)`, `transformMap`, `transformList` [source] |
-| `ext.Regex` | Add | `regex.extract`, `regex.replace` [source] |
+| `ext.Regex` | Add | `regex.extract(text, pattern)`, an optional; `regex.replace(text, pattern, by)`, where `\\1` in `by` is the first group. In YAML's double quotes that is `'\\\\1'` [source] |
 | Kubernetes `quantity`, `url`, `format`, `semver` | Add, from `k8s.io/apiserver/pkg/cel/library` | `quantity('512Mi')`, `.isGreaterThan`, `.asApproximateFloat()`; `url(...)`; `format.dns1123Label()`; `semver(...)` [source] |
 | klados helpers | Add (5.3) | Time, quantities, conditions, tones, formatting, references |
 
@@ -4019,7 +4029,7 @@ Its code is `internal/tone`, which the native client's list and panels use too:
 | Signature | Example | Result |
 |---|---|---|
 | `ref(string gvr, string ns, string name) -> map` | `ref('core.v1.secrets', metadata.namespace, spec.secretName)` | a ref |
-| `refOf(map ownerRefOrTypedRef, string ns = '') -> map` | `refOf(spec.issuerRef, metadata.namespace)` | from `apiVersion`/`kind`/`name`, or `group`/`kind`/`name`; the host resolves the GVR |
+| `refOf(map ownerRefOrTypedRef, string ns = '', string group = '') -> map` | `refOf(spec.issuerRef, metadata.namespace)` | from `apiVersion`/`kind`/`name`, or `group`/`kind`/`name`; the host resolves the GVR. `ns` and, since 1.1, `group` are for a reference that does not say its own: `refOf(spec.sourceRef, metadata.namespace, 'source.toolkit.fluxcd.io')` |
 | `controllerRef(metadata) -> map or null` | existing | |
 | `selectorString(map) -> string` | `selectorString(spec.selector.matchLabels)` | `"app=web,tier=fe"` |
 | `matchesSelector(map labels, dyn selector) -> bool` | `matchesSelector(row.metadata.labels, spec.selector)` | supports `matchLabels` and `matchExpressions` |
@@ -4207,9 +4217,11 @@ Decisions T3 and T4 took where 5.2 and 5.3 were open, ambiguous or wrong
   `humanize` uses k, M, G, T, P, E.
 - **Kubernetes.** `ref` gives `{gvr, namespace, name}`. `refOf` gives
   `{apiVersion | group, kind, name, namespace?, text}`; it also accepts
-  `apiGroup`, the reference's own `namespace` wins over the argument, and
-  it adds no defaults. The host resolves the GVR and the scope, so
-  cert-manager's issuer refs, which omit the group, come out without one.
+  `apiGroup`, the reference's own `namespace` and group win over the arguments, and
+  it adds no other defaults. The host resolves the GVR and the scope. Many custom
+  resources omit the group of what they name (`sourceRef` of Flux, `issuerRef` of
+  cert-manager): without the third argument that is a kind of the core group, which no
+  cluster has, and it is drawn as plain text. Beside `kinds` it can be left out.
   `selectorString` and `matchesSelector` also take a selector string. A
   null selector matches nothing and `{}` matches everything, as in
   Kubernetes. `parseImage` defaults the registry to `docker.io` (the
@@ -4246,10 +4258,7 @@ Decisions T3 and T4 took where 5.2 and 5.3 were open, ambiguous or wrong
 - **Keys.** A map with two keys that are the same as text (`{1: a, '1': b}`)
   is an error wherever it is written as JSON or YAML.
 - **`controllerRef` and `health`** now also accept map literals.
-- **`self` in cells.** The Projector binds free identifiers to an object's
-  top-level fields only, so a cell that reads `self` (`readiness(self)`)
-  gets null there today. Binding `self` in the Projector is part of cells
-  mode (T11, T12).
+- **`self` in cells** is the whole object, as in a panel, without the output of plugins.
 
 ---
 
@@ -5484,7 +5493,7 @@ How sure each part is:
 | # | UI | Elements | Wasm | Verdict | Proof |
 |---|---|---|---|---|---|
 | 25 | cert-manager chain (`cmctl status`): CertificateRequest, Order, Challenge | tables of views by `ownerUid`; conditions; `ref`; certificate fields decoded from the Secret | x509 decoding (needs `get` on Secrets) | Fits (1.1: a source that reads another one, `accessories` of a node, events of what is owned) | `cert-manager-ui/chain` |
-| 26 | Flux HelmRelease | `readiness()`; history `timeline` (`status.history`); failure counters; reconcile, force and reset annotations and suspend as `patch`; paged inventory | no | Fits | `flux-ui/helmrelease` |
+| 26 | Flux HelmRelease | `readiness()`; history `timeline` (`status.history`); failure counters; reconcile, force and reset annotations and suspend as `patch`; paged inventory | no | Fits | `flux-ui/helmrelease`; as a plugin, `examples/plugin-flux` |
 | 27 | Argo CD Application | sync and health badges; operation state as `steps` and fields; `status.resources` as a table of refs; history `timeline`; refresh (annotation `patch`); sync (`patch` of `operation`, `confirm.preview`); managed-resource graph | no | Fits (1.1: graph with `references` and `owned`). The live tree with pod health and the desired-state diff come from the Argo CD API server, not the cluster [source]. No plugin can reach them without network access; that is not a UI gap | `argo-ui/application`; as a plugin, `examples/plugin-argocd` |
 | 28 | Argo Rollouts Rollout | `steps` (canary steps by `currentStepIndex`); `meter` for weights; abort, retry and promote (`patch` on `status`); restart (`patch spec.restartAt`); revisions tree | no | Fits (1.1: tree `ownership`) | `argo-ui/rollout` |
 | 29 | Kyverno PolicyReport | summary `stats`; results as a paged table with severity tone; `ref` to the scope; namespace and cluster summaries over thousands of reports | no | Fits (1.1: a sum by a value, a facet of a list). Failures by policy are counted for reports of up to about 65 results; a larger one costs more than a cell may, and is counted as left out | `kyverno-ui/report`, `kyverno-ui/overview` |
@@ -5548,8 +5557,16 @@ Writing rows 11 to 38 showed ten gaps. All are closed, in `ui/1.1`:
 | 9 | A time in prose | 33, 35 | `${time(…)}` (5.3) | The host keeps it up to date and not the renderer: a text stays a text everywhere |
 | 10 | "Loading" beside an own word for "failed" | 32 | `sources.<name>.failed` (3.4.1) | A field that waits for the answer, instead of klados guessing from what `state` is compared with |
 
-What is known to be missing: a view cannot be scoped by the result of a data source, and
-the events of an object that is gone already are not found by `ownedBy`.
+Writing `examples/plugin-flux` from the documentation alone showed four more, all closed in
+`ui/1.1`: a template for several kinds (`kinds`, 3.2), an object whose kind only a reference
+tells (`lookup` by `ref`, 3.4), a list of several kinds (`lookupAll` with `kinds`, 3.4), and an
+action on either (`kinds` beside `target`, 4.10.1).
+
+What is known to be missing: a view cannot be scoped by the result of a data source;
+the events of an object that is gone already are not found by `ownedBy`; an action does one
+thing to one object, so "ask the source, then the release" is two buttons; the rows of a
+`rows` table cannot be selected for an action on all of them; and a reference to an object of
+any kind cannot show how that object is.
 
 ---
 
@@ -5557,7 +5574,8 @@ the events of an object that is gone already are not found by `ownedBy`.
 
 A Flux plugin with no Wasm at all: a list column, a detail tab with live
 inventory and actions, and an overview page. Everything here follows
-sections 3 to 10.
+sections 3 to 10. The whole of it, for all six kinds and with cases, is
+[`examples/plugin-flux`](../examples/plugin-flux).
 
 ### 13.1 `manifest.json`
 
@@ -5572,7 +5590,8 @@ sections 3 to 10.
   "permissions": {
     "resources": [
       {"group": "kustomize.toolkit.fluxcd.io", "version": "v1", "resource": "kustomizations", "verbs": ["list", "watch", "get", "patch"]},
-      {"group": "source.toolkit.fluxcd.io", "version": "v1", "resource": "gitrepositories", "verbs": ["get"]}
+      {"group": "source.toolkit.fluxcd.io", "version": "v1", "resource": "gitrepositories", "verbs": ["get"]},
+      {"group": "source.toolkit.fluxcd.io", "version": "v1", "resource": "ocirepositories", "verbs": ["get"]}
     ]
   },
   "extensions": {
@@ -5601,7 +5620,7 @@ any descriptor column.
 ### 13.3 `ui/ks-tab.yaml`: detail tab
 
 ```yaml
-schema: ui/1.0
+schema: ui/1.1
 slot: detailTab
 id: kustomization-status
 label: Flux
@@ -5609,10 +5628,8 @@ gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations
 data:
   source:
     lookup:
-      gvr: source.toolkit.fluxcd.io.v1.gitrepositories
-      namespace: "spec.sourceRef.?namespace.orValue(metadata.namespace)"
-      name: spec.sourceRef.name
-    when: "spec.sourceRef.kind == 'GitRepository'"
+      ref: refOf(spec.sourceRef, metadata.namespace)
+      kinds: [source.toolkit.fluxcd.io.v1.gitrepositories, source.toolkit.fluxcd.io.v1.ocirepositories]
 blocks:
   - fields:
       layout: inline
@@ -5627,7 +5644,7 @@ blocks:
             mono: true
             tone: "data.source.?status.?artifact.?revision.orValue('') == status.?lastAppliedRevision.orValue('') ? 'ok' : 'warn'"
             tooltip: "'Revision of the source artifact; warn when it is not applied yet'"
-        - {label: Source, value: {ref: "refOf(spec.sourceRef, metadata.namespace)", showKind: true}}
+        - {label: Source, value: {ref: "refOf(spec.sourceRef, metadata.namespace, 'source.toolkit.fluxcd.io')", showKind: true}}
         - {label: Interval, value: {duration: spec.interval}}
   - when: "readiness(self).state == 'Failed'"
     callout: {title: "Reconciliation failed", body: "${readiness(self).message}", tone: error}
@@ -5652,12 +5669,17 @@ blocks:
               title: "${plural(total, 'object')}"
               rows: "status.?inventory.entries.orValue([])"
               paged: true
+              # <namespace>_<name>_<group>_<kind>, with __ for a colon in the name of an RBAC object.
               let: {p: "row.id.split('_')"}
               columns:
-                - {label: Kind, value: {text: "let.p[3]"}}
-                - {label: Name, value: {ref: "{'group': let.p[2], 'kind': let.p[3], 'namespace': let.p[0], 'name': let.p[1]}"}}
+                - {label: Kind, value: {text: "let.p[size(let.p) - 1]"}}
+                - label: Name
+                  value:
+                    ref: >-
+                      {'group': let.p[size(let.p) - 2], 'kind': let.p[size(let.p) - 1], 'namespace': let.p[0],
+                       'name': let.p.slice(1, size(let.p) - 2).join('_').replace('__', ':')}
                 - {label: Namespace, value: {text: "let.p[0]", tone: neutral}}
-                - {label: API version, value: {text: "let.p[2] == '' ? row.v : let.p[2] + '/' + row.v", tone: neutral}}
+                - {label: API version, value: {text: "(let.p[size(let.p) - 2] == '' ? '' : let.p[size(let.p) - 2] + '/') + row.v", tone: neutral}}
               empty: Nothing applied yet
       - id: events
         label: Events
@@ -5676,7 +5698,7 @@ blocks:
       - label: Resume
         when: "spec.?suspend.orValue(false)"
         patch: {body: "{'spec': {'suspend': false}}"}
-      - {label: Open source, open: "refOf(spec.sourceRef, metadata.namespace)"}
+      - {label: Open source, open: "refOf(spec.sourceRef, metadata.namespace, 'source.toolkit.fluxcd.io')"}
 ```
 
 `host.now` in an action body is read when the action runs, so it needs no

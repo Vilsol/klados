@@ -1,0 +1,21 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata: {name: podinfo, namespace: shop, uid: hr-podinfo, creationTimestamp: "2026-12-01T08:00:00Z", generation: 3}
+spec:
+  interval: 5m0s
+  releaseName: podinfo
+  chart: {spec: {chart: podinfo, version: 6.5.x, sourceRef: {kind: HelmRepository, name: podinfo}}}
+  dependsOn: [{name: ingress-nginx, namespace: ingress-nginx}]
+status:
+  observedGeneration: 3
+  helmChart: shop/shop-podinfo
+  lastAttemptedRevision: 6.5.4
+  lastAttemptedReleaseAction: upgrade
+  failures: 3
+  upgradeFailures: 1
+  conditions:
+    - {type: Ready, status: "False", reason: UpgradeFailed, message: "Helm upgrade failed for release shop/podinfo with chart podinfo@6.5.4: context deadline exceeded", lastTransitionTime: "2026-12-20T11:40:00Z", observedGeneration: 3}
+    - {type: Released, status: "False", reason: UpgradeFailed, message: "Helm upgrade failed for release shop/podinfo with chart podinfo@6.5.4: context deadline exceeded", lastTransitionTime: "2026-12-20T11:40:00Z", observedGeneration: 3}
+  history:
+    - {name: podinfo, namespace: shop, version: 2, status: failed, chartName: podinfo, chartVersion: 6.5.4, appVersion: 6.5.4, configDigest: "sha256:e3b0", digest: "sha256:bb01", firstDeployed: "2026-12-01T08:01:00Z", lastDeployed: "2026-12-20T11:35:00Z"}
+    - {name: podinfo, namespace: shop, version: 1, status: deployed, chartName: podinfo, chartVersion: 6.5.3, appVersion: 6.5.3, configDigest: "sha256:e3b0", digest: "sha256:bb02", firstDeployed: "2026-12-01T08:01:00Z", lastDeployed: "2026-12-01T08:01:00Z"}

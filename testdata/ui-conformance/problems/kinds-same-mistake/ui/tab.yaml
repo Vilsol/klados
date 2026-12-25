@@ -1,0 +1,7 @@
+schema: ui/1.1
+slot: detailTab
+id: a
+label: A
+kinds: [apps.v1.deployments, core.v1.pods]
+blocks:
+  - text: "${nope(spec)}"

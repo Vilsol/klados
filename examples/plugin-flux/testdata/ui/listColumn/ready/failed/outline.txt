@@ -1,0 +1,2 @@
+listColumn "Ready"
+  value: Failed (error) {kustomize build failed: accumulating resources: accumulation err='accumulating resources from 'cert-manager.yaml': open /tmp/kustomization-1/infrastructure/cert-manager.yaml: no such file or directory'}

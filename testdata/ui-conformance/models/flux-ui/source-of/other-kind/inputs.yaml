@@ -1,0 +1,8 @@
+object: helmrelease.yaml
+patch: {spec: {chartRef: null, chart: {spec: {chart: podinfo, sourceRef: {kind: Bucket, name: charts, namespace: flux-system}}}}}
+objects: [flux-objects.yaml]
+kinds:
+  kustomize.toolkit.fluxcd.io.v1.kustomizations: {kind: Kustomization, namespaced: true}
+  helm.toolkit.fluxcd.io.v2.helmreleases: {kind: HelmRelease, namespaced: true}
+  source.toolkit.fluxcd.io.v1.gitrepositories: {kind: GitRepository, namespaced: true}
+  source.toolkit.fluxcd.io.v1.buckets: {kind: Bucket, namespaced: true}

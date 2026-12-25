@@ -196,6 +196,24 @@ installed hello-pods 0.1.0
 
 Without `--allow` it asks. Now open a pod in klados.
 
+### Without a cluster
+
+klados can make up a cluster, and take the objects of your cases into it, whatever their
+kinds are. So you see the lists, menus and buttons, too, and can click them. It keeps all
+of it in a folder of its own, apart from your klados:
+
+```sh
+klados plugin install . --fake-cluster-state ../look --allow core.v1.pods:delete
+```
+
+```sh preview
+klados --fake-cluster pods=5,objects=testdata --fake-cluster-state ../look
+```
+
+`klados serve` with the same shows it in the browser. A `CustomResourceDefinition` among the
+objects says the columns, the names and the scope of a kind; without one klados takes the
+usual plural.
+
 ## What trips people up
 
 - **Quotes.** Inside `{ }` and `[ ]` an expression with a `?`, a comma or `: ` in it
@@ -212,7 +230,11 @@ Without `--allow` it asks. Now open a pod in klados.
 - **Tones.** A badge knows the [usual words](functions.md#tones-and-formatting). For a
   word of your project give the `tone`, and for its conditions the `polarity`.
 - **References.** An object is found by its group and kind. A `sourceRef` or `targetRef`
-  without an `apiVersion` needs the group from you: `{'group': 'example.com', 'kind': …}`.
+  without an `apiVersion` needs the group from you: `refOf(spec.sourceRef, metadata.namespace, 'example.com')`.
+- **Several kinds.** The same column, tab or button for more than one kind is one file with
+  `kinds: […]` instead of `gvr`. So is a [lookup](shapes.md#lookup) of an object whose kind only
+  a reference tells, a [lookupAll](shapes.md#lookupall) over several, and the `target` of a
+  [patch](actions.md#patch).
 - **Cost.** `x in let.list` looks at the whole list for each row. `let.byName[?x]`, after
   a `groupBy`, does not. `check` reckons with lists of 100 items; have a case with the
   longest one that you know of. What many places read, and what walks a long list, goes

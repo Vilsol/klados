@@ -411,3 +411,22 @@ func TestScreensOfWorkloadLogs(t *testing.T) {
 		}
 	}
 }
+
+// The keyboard waits in a log for the lines of the container that the user went to.
+func TestTheKeyboardStaysWhileALogIsRead(t *testing.T) {
+	u, prod, app := logReader(t)
+	namespace, name := prod.Pod(0)
+	sidecar, log := prod.Logs.Container(namespace, name, "sidecar"), "Log of pod "+name
+	app.Write("hello")
+	u.click("item", name)
+	u.sees("tab", "Logs")
+	u.press("Alt+L")
+	u.isAt("textarea", log)
+	u.click("button", "Container: app")
+	u.press("Down", "Enter")
+	u.misses("textarea", log)
+	sidecar.Write("proxy")
+	u.isAt("textarea", log)
+	u.press("Ctrl+F")
+	u.isAt("textbox", "Search the log")
+}

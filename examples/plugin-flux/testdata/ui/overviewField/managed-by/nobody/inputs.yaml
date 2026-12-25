@@ -1,0 +1,2 @@
+object: ../../../../objects/service.yaml
+patch: {metadata: {labels: null}}
