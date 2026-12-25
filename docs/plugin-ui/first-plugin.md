@@ -55,7 +55,8 @@ klados plugin test .
 ```
 
 A case is a folder in `testdata/ui/<slot>/<id>/`: `inputs.yaml` says what the template
-reads, and `outline.txt` what it is to tell the user.
+reads, and `outline.txt` what it is to tell the user. [Test cases](test-cases.md) has all
+that can stand in it: other objects of the cluster, an open tab or dialog, a read-only cluster.
 
 ## 4. A value of your own
 
@@ -213,7 +214,13 @@ Without `--allow` it asks. Now open a pod in klados.
 - **References.** An object is found by its group and kind. A `sourceRef` or `targetRef`
   without an `apiVersion` needs the group from you: `{'group': 'example.com', 'kind': …}`.
 - **Cost.** `x in let.list` looks at the whole list for each row. `let.byName[?x]`, after
-  a `groupBy`, does not.
+  a `groupBy`, does not. `check` reckons with lists of 100 items; have a case with the
+  longest one that you know of. What many places read, and what walks a long list, goes
+  into the `let` of the template.
+- **Lists of a custom resource** have the printer columns of its CRD already. To have only
+  yours there, add a [descriptor](../PLUGIN_ARCHITECTURE.md#descriptor-registration).
+- **Tabs and dialogs.** The preview as text has the first tab open: `--tab <id>` opens
+  another, `--dialog <id>` a dialog.
 
 ## Further
 
@@ -222,4 +229,6 @@ Without `--allow` it asks. Now open a pod in klados.
   them (`uitest`).
 - [Templates and slots](templates.md) says where else a template can go: a page of its
   own, cards, menus, commands, the status bar.
-- The [gallery](gallery.md) has whole templates to start from.
+- The [gallery](gallery.md) has whole templates to start from, and
+  [`examples/plugin-argocd`](../../examples/plugin-argocd) is a whole plugin for the kinds of
+  another project.

@@ -11,7 +11,13 @@ them with their own components.
   with what it tells the user.
 - [Data, views, dialogs and other parts](shapes.md).
 - [Functions](functions.md) of expressions.
+- [Test cases](test-cases.md): what a case can say that a template reads.
 - [Gallery](gallery.md): whole templates and what they show, case by case.
+
+Whole plugins to read: [`plugin-argocd`](../../examples/plugin-argocd) has a page, a tab, columns,
+actions and cases for kinds of its own, and no program;
+[`plugin-node-annotator`](../../examples/plugin-node-annotator) has something in every slot, and a
+Wasm module.
 
 [PLUGIN_UI.md](../PLUGIN_UI.md) is the specification, and
 [PLUGIN_ARCHITECTURE.md](../PLUGIN_ARCHITECTURE.md) has the manifest, permissions, the
@@ -31,7 +37,7 @@ None of them needs a cluster, reads klados' settings or changes an installed plu
 `check` and `test` end with status 0 when all is well, 1 when something is wrong with
 the plugin and 2 when there was nothing to look at.
 
-All pages but this one and the first plugin are written by `mise run docs:plugin-ui`
+All pages but this one, the first plugin and the test cases are written by `mise run docs:plugin-ui`
 from the schema (`schemas/ui.v1.json`), the specification and the conformance suite;
 a test in CI fails when they are behind. Every example in them was loaded and
 evaluated on the way.
