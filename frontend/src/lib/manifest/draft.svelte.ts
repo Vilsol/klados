@@ -64,6 +64,8 @@ export interface DraftShown {
   diff?: string;
   says?: string;
   fields?: DraftField[];
+  /** What is shown is without the values of a Secret, or, if shown, has them. */
+  values?: {shown?: boolean; says: string};
 }
 
 /** The one object that was created, to be opened. */
@@ -139,6 +141,11 @@ export class ManifestDraft {
     this.#say({type: "show", id});
   }
 
+  /** Asks for the values of one Secret, or has them hidden again. Until then the server has not sent them. */
+  reveal(id: number, on: boolean) {
+    this.#say({type: "values", id, on});
+  }
+
   choose(choice: number, ids: number[]) {
     this.#say({type: "choose", choice, ids});
   }
@@ -170,6 +177,9 @@ export class ManifestDraft {
       return;
     }
     this.close();
+    if (this.shown?.values?.shown) {
+      this.shown = undefined; // nobody could hide them any more
+    }
     if (this.#sent) {
       this.lost = this.page.stage !== "done";
     } else {

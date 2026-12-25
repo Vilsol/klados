@@ -62,18 +62,18 @@ func TryManifest(s *services.ResourceService, id string, m Manifest) (Trial, err
 	}
 	is := kept(t.Live)
 	if untried, no := errors.AsType[*services.UntriedError](err); no {
-		sent, err := yamledit.Whole(m.Object)
-		return Trial{Untried: untried.Why, Exists: t.Live != nil, Lines: sent, Kept: is}, err
+		sent, values, err := yamledit.Whole(m.Object)
+		return Trial{Untried: untried.Why, Exists: t.Live != nil, Lines: sent, Values: values, Kept: is}, err
 	}
 	if err != nil {
 		return Trial{}, err
 	}
-	before, err := settings(t.Live)
-	if err != nil {
-		return Trial{}, err
+	var before map[string]any
+	if t.Live != nil {
+		before = services.Settings(t.Live)
 	}
-	after, err := settings(t.Result)
-	return Trial{Exists: t.Live != nil, Lines: yamledit.Compare(before, after, false), Conflicts: t.Conflicts, Ticket: t.Ticket, Kept: is}, err
+	lines, values, err := yamledit.Objects(before, services.Settings(t.Result))
+	return Trial{Exists: t.Live != nil, Lines: lines, Values: values, Conflicts: t.Conflicts, Open: t.Open, Ticket: t.Ticket, Kept: is}, err
 }
 
 // SendManifest is Backend.Send.
@@ -86,14 +86,6 @@ func SendManifest(s *services.ResourceService, id string, m Manifest, ticket str
 		stored, err = s.ApplyObject(id, m.GVR, runtime.DeepCopyJSON(m.Object), services.ManifestAnswer{Ticket: ticket, Left: m.Left})
 	}
 	return kept(stored), err
-}
-
-// settings is the YAML of an object without what the cluster writes in it.
-func settings(obj map[string]any) (string, error) {
-	if obj == nil {
-		return "", nil
-	}
-	return yamledit.Encode(services.Settings(obj))
 }
 
 func (m Manifest) namespace() string {

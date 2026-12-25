@@ -312,7 +312,10 @@ func TestApply_SecretOfOthers(t *testing.T) {
 	w.checked()
 	testza.AssertEqual(t, []services.FieldConflict{{Field: "data.password", Manager: "vault", Hidden: true}}, w.Items[0].Fields())
 	w.chosen(LeaveFields, w.Items[0])
-	testza.AssertEqual(t, []string{"+mine: eA=="}, changes(w.Items[0]))
+	testza.AssertEqual(t, []string{"+mine: (hidden)"}, changes(w.Items[0]))
+	testza.AssertEqual(t, []services.FieldConflict{{Field: "data.password", Manager: "vault", Hidden: true}}, w.Detail(w.Items[0]).Fields)
+	w.Reveal(w.Items[0], true)
+	testza.AssertEqual(t, []services.FieldConflict{{Field: "data.password", Manager: "vault", From: `"dGhlaXJz"`, To: `"b3Vycw=="`}}, w.Detail(w.Items[0]).Fields)
 	w.sent()
 	testza.AssertEqual(t, "1 changed", w.Summary())
 }

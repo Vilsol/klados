@@ -29,7 +29,8 @@ const draftRequestSize = 32 << 20
 // browser, and a textPanel helps with writing it. When the connection ends, no more
 // is sent than what is on its way.
 //
-// The messages have the values of Secrets. They are not for logs.
+// The text has the values of Secrets, and so have the messages about one whose values the
+// browser asked for, and no other. They are not for logs.
 type draftPanel struct {
 	*panelLoop
 	d *manifest.Draft
@@ -57,13 +58,15 @@ type draftRequest struct {
 	Create bool `json:"create"`
 }
 
-// panelDraftMessage is of the types "show" (an item), "choose" (what becomes of the
-// fields of others in some), "send" (what message Seq has) and "stop".
+// panelDraftMessage is of the types "show" (an item), "values" (of a Secret, shown if On),
+// "choose" (what becomes of the fields of others in some), "send" (what message Seq has)
+// and "stop".
 type panelDraftMessage struct {
 	ID     int             `json:"id"`
 	IDs    []int           `json:"ids"`
 	Choice manifest.Choice `json:"choice"`
 	Seq    int             `json:"seq"`
+	On     bool            `json:"on"`
 }
 
 type draftFrame struct {
@@ -112,9 +115,10 @@ type draftItem struct {
 type draftShown struct {
 	ID int `json:"id"`
 	// Diff has a line for each, which begins with "+", "-", " ", or "@" for a gap.
-	Diff   string       `json:"diff,omitempty"`
-	Says   string       `json:"says,omitempty"`
-	Fields []draftField `json:"fields,omitempty"`
+	Diff   string           `json:"diff,omitempty"`
+	Says   string           `json:"says,omitempty"`
+	Fields []draftField     `json:"fields,omitempty"`
+	Values *manifest.Values `json:"values,omitempty"`
 }
 
 type draftField struct {
@@ -128,11 +132,11 @@ type draftField struct {
 
 // draftKey tells one draftShown from another.
 type draftKey struct {
-	id    int
-	asks  bool
-	says  string
-	lines *yamledit.Line
-	field *string
+	id      int
+	reveals bool
+	says    string
+	lines   *yamledit.Line
+	field   *string
 }
 
 func (s *Server) serveManifest(conn *websocket.Conn) {
@@ -186,6 +190,12 @@ func (p *draftPanel) heard(msg panelMessage) {
 	switch msg.Type {
 	case "show":
 		p.at = msg.ID
+	case "values":
+		for _, item := range p.d.Items {
+			if item.ID == msg.ID {
+				p.d.Reveal(item, msg.On)
+			}
+		}
 	case "choose":
 		var items []*manifest.Item
 		for _, item := range p.d.Asked() {
@@ -257,23 +267,21 @@ func itemJSON(i *manifest.Item, asked bool) json.RawMessage {
 
 // detail is nil if the browser has it.
 func (p *draftPanel) detail(i *manifest.Item) *draftShown {
-	asks, changes, says := p.d.Detail(i)
-	key := draftKey{id: i.ID, asks: asks, says: says}
-	if changes != nil {
-		key.lines = &changes[0]
+	now := p.d.Detail(i)
+	key := draftKey{id: i.ID, reveals: now.Values != nil && now.Values.Shown, says: now.Says}
+	if now.Changes != nil {
+		key.lines = &now.Changes[0]
 	}
-	if asks {
-		key.field = &i.Fields()[0].Field
+	if now.Fields != nil {
+		key.field = &now.Fields[0].Field
 	}
 	if key == p.shown {
 		return nil
 	}
 	p.shown = key
-	out := &draftShown{ID: i.ID, Says: says, Diff: diffText(changes)}
-	if asks {
-		for _, c := range i.Fields() {
-			out.Fields = append(out.Fields, draftField{Field: visible.Name(c.Field), Manager: visible.Name(c.Manager), From: visible.Name(c.From), To: visible.Name(c.To), Why: manifest.Unshown(c)})
-		}
+	out := &draftShown{ID: i.ID, Says: now.Says, Diff: diffText(now.Changes), Values: now.Values}
+	for _, c := range now.Fields {
+		out.Fields = append(out.Fields, draftField{Field: visible.Name(c.Field), Manager: visible.Name(c.Manager), From: visible.Name(c.From), To: visible.Name(c.To), Why: manifest.Unshown(c)})
 	}
 	return out
 }

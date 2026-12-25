@@ -100,7 +100,8 @@ func (i *Item) tried(t backend.Trial, err error) {
 	refused := i.refused
 	i.refused = nil
 	if err != nil {
-		i.State, i.Err = Barred, i.doc.Locate(err)
+		i.State = Barred
+		i.fails(err)
 		return
 	}
 	if t.Untried != "" && refused != nil {

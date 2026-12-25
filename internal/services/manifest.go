@@ -33,6 +33,8 @@ type Trial struct {
 	// answer that they are to be taken over (OthersError).
 	Conflicts []FieldConflict
 	Ticket    string
+	// Open are the Conflicts of a Secret with its values, for a user who asks for them.
+	Open []FieldConflict
 }
 
 // FieldConflict is a field, as "spec.replicas", and who manages it.
@@ -105,6 +107,9 @@ func (s *ResourceService) TryApply(contextName, gvr string, obj map[string]any) 
 	err = try(false)
 	if q := questionOf(gvr, live, obj, err); q != nil {
 		t.Conflicts, t.Ticket = q.Conflicts, q.Ticket
+		if gvr == gvrSecrets {
+			t.Open = opened(q.Conflicts, live, obj)
+		}
 		err = try(true)
 	}
 	return t, err
@@ -313,6 +318,19 @@ func questionOf(gvr string, live, obj map[string]any, err error) *OthersError {
 	_ = json.NewEncoder(mac).Encode([]any{gvr, namespace, name, uid, all})
 	q.Ticket = hex.EncodeToString(mac.Sum(nil))
 	return q
+}
+
+// opened are conflicts with the values that a Secret has and would have.
+func opened(conflicts []FieldConflict, live, obj map[string]any) []FieldConflict {
+	out := slices.Clone(conflicts)
+	for i := range out {
+		c := &out[i]
+		is, becomes := fieldValue(live, "."+c.Field), fieldValue(obj, "."+c.Field)
+		if c.Hidden = is == nil && becomes == nil; !c.Hidden {
+			c.From, c.To = shown(is, becomes)
+		}
+	}
+	return out
 }
 
 func conflictsOf(err error) []FieldConflict {

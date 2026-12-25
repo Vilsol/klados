@@ -138,6 +138,82 @@ func TestApply_AnswersForAll(t *testing.T) {
 	testza.AssertLen(t, prod.Writes(), 0)
 }
 
+// refusesSecret answers for one Secret as the API server does for a value that it does not
+// take, which it quotes.
+func refusesSecret(value string) func(http.Handler) http.Handler {
+	return func(api http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPatch || !strings.HasSuffix(r.URL.Path, "/secrets/refused") {
+				api.ServeHTTP(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = fmt.Fprintf(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Invalid","code":422,"message":"no %[1]s","details":{"causes":[{"reason":"FieldValueInvalid","message":"Invalid value: %[1]s: too short","field":"data[password]"}]}}`, value)
+		})
+	}
+}
+
+// The values of a Secret are in nothing that the window shows, says or gives to be copied
+// before the user asks for those of that one, nor after they hid them.
+func TestApply_HidesTheValuesOfSecrets(t *testing.T) {
+	const theirs, ours = "dGhlaXJz", "b3Vycy1wbDRudGVk" // ours-pl4nted
+	u, prod := ofOthers(t)
+	prod.Wrap(refusesSecret("ours-pl4nted"))
+	said := func() string {
+		out := u.outline()
+		for _, h := range u.look() {
+			out += "\n" + h.Label + " " + h.Value + " " + h.Description
+		}
+		return out
+	}
+	nothing := func() {
+		t.Helper()
+		for _, value := range []string{theirs, ours, "ours-pl4nted"} {
+			testza.AssertNotContains(t, said(), value)
+		}
+	}
+	refused := strings.Replace(secretOfNs, "name: s", "name: refused", 1) + "stringData: {password: ours-pl4nted}\n"
+	u.desk.clipboard = secretOfNs + "stringData: {password: ours-pl4nted, added: ours-pl4nted}\n---\n" + refused
+	u.press("Ctrl+O", "Ctrl+V", "Ctrl+Enter")
+	u.reads("item", "Secret ns-000/refused", "is left out: data[password]: what the cluster said of this is hidden")
+	u.click("item", "Secret ns-000/refused")
+	u.sees("button", "Reveal values of Secret ns-000/refused")
+	nothing()
+	u.click("button", "Reveal values of Secret ns-000/refused")
+	u.sees("group", "Secret ns-000/refused is left out: data[password]: Invalid value: ours-pl4nted: too short")
+
+	u.click("item", "Secret ns-000/s")
+	u.sees("group", "data.password, managed by vault. They differ. The values are not shown.")
+	testza.AssertNotContains(t, said(), theirs)
+	u.click("button", "Reveal values of Secret ns-000/s")
+	u.sees("group", `data.password, managed by vault, now "`+theirs+`", would become "`+ours+`"`)
+	u.click("button", "Hide values of Secret ns-000/s")
+	u.click("button", "Secret ns-000/s: Take them over")
+	copied := func() string {
+		u.click("textarea", "Changes of Secret ns-000/s")
+		u.press("Ctrl+A", "Ctrl+C")
+		return u.desk.clipboard
+	}
+	testza.AssertContains(t, copied(), "password: (hidden)\n  added: (hidden)\n  password: (hidden, changed)\n")
+	testza.AssertNotContains(t, said(), theirs)
+	testza.AssertNotContains(t, said(), ours)
+	u.click("button", "Reveal values of Secret ns-000/s")
+	testza.AssertContains(t, copied(), "password: "+theirs+"\n  added: "+ours+"\n  password: "+ours+"\n")
+	testza.AssertContains(t, said(), ours)
+	u.click("button", "Hide values of Secret ns-000/s")
+	u.click("item", "Secret ns-000/refused")
+	u.click("button", "Hide values of Secret ns-000/refused")
+	nothing()
+
+	u.click("item", "Secret ns-000/s")
+	u.click("button", "Reveal values of Secret ns-000/s")
+	u.click("button", "Back to the text")
+	u.press("Ctrl+Enter")
+	u.sees("button", "Reveal values of Secret ns-000/…")
+	nothing()
+}
+
 func TestScreensOfOthers(t *testing.T) {
 	if os.Getenv("NATIVE_SCREENSHOTS") == "" {
 		t.Skip("needs NATIVE_SCREENSHOTS")
@@ -173,6 +249,13 @@ func TestScreensOfOthers(t *testing.T) {
 		u.client.shot("others-taken-"+c.name, 1)
 		u.tabTo("Changes of ConfigMap ns-000/web")
 		u.client.shot("others-diff-"+c.name, 1)
+		if c.name != "least" {
+			u.click("item", "Secret ns-000/s")
+			u.click("button", "Secret ns-000/s: Take them over")
+			u.client.shot("secret-hidden-"+c.name, 1)
+			u.click("button", "Reveal values of Secret ns-000/s")
+			u.client.shot("secret-shown-"+c.name, 1)
+		}
 		u.client.close()
 	}
 }
