@@ -90,6 +90,10 @@ func (s *Shell) toldForward(f, before backend.Forward) {
 		if before.Status != f.Status && s.opt.ForwardEnded != nil {
 			s.opt.ForwardEnded(f)
 		}
+	case portforward.StatusStopped: // by the user, unless it says why
+		if f.Error != "" && f.Error != before.Error && before.ID != "" && s.opt.ForwardEnded != nil {
+			s.opt.ForwardEnded(f)
+		}
 	default:
 		return
 	}

@@ -379,7 +379,10 @@ this running whenever klados runs". The manager reconciles toward it:
   forwards are its own, in `session-native.json`; one runs from when the user
   starts it until they stop it, disconnect the cluster or quit, and no start and no
   connect starts one. An outage is no disconnect: the forward comes back with the
-  cluster. The forwards of `config.json` are only shown.
+  cluster. When klados connects a cluster anew, as its kubeconfig or its TLS
+  verification changed, the forward ends too, and the user is told which one and why
+  (`Manager.EndContext`); in the other clients it goes on with the new connection. The
+  forwards of `config.json` are only shown.
 - **A second klados** beside the one that has `config.json`
   (`config.LoadSecond`, `docs/ARCHITECTURE.md`) has all saved forwards off: the
   first one listens on their ports. One that the user starts there runs as

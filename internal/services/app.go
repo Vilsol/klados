@@ -409,6 +409,15 @@ func (a *AppService) GetClusterHealth(ctx context.Context, connCtx string) (clus
 	return cluster.CheckHealth(ctx, conn), nil
 }
 
+const kubeconfigChanged = "The kubeconfig of its cluster changed."
+
+// endForwards is for before klados connects a context anew (portforward.Manager.EndContext).
+func (a *AppService) endForwards(id, why string) {
+	if a.portForwardManager != nil {
+		a.portForwardManager.EndContext(id, why+" Start it again when you need it.")
+	}
+}
+
 // reconnectChangedContexts refreshes live connections whose kubeconfig entry
 // changed on disk (cert rotation, server change), or whose TLS verification did. Disconnect and Connect
 // signal the realtime Sources, which relist on the new connection.
@@ -421,16 +430,18 @@ func (a *AppService) reconnectChangedContexts(names []string) {
 		activated := a.clusterMgr.IsActivated(name)
 		was, now := conn.Unverified != "", a.clusterMgr.Unverified(name) != ""
 		slox.Info(a.ctx, "reconnecting with what is configured now", "context", name)
+		state := map[bool]string{true: "off", false: "on"}[now]
+		if was != now {
+			a.endForwards(name, fmt.Sprintf("TLS verification was turned %s for its cluster.", state))
+		} else {
+			a.endForwards(name, kubeconfigChanged)
+		}
 		if err := a.clusterMgr.Disconnect(name); err != nil {
 			slox.Warn(a.ctx, "reconnect: disconnect failed", "context", name, "error", err)
 			continue
 		}
 		// A shell has a connection of its own, which outlives new credentials.
 		if was != now {
-			state := "on"
-			if now {
-				state = "off"
-			}
 			a.execManager.EndContext(name, fmt.Sprintf("shell closed: TLS verification was turned %s for cluster %q", state, a.clusterMgr.DisplayName(name)))
 		}
 		if err := a.clusterMgr.Connect(a.ctx, name); err != nil {

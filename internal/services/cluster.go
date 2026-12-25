@@ -446,6 +446,7 @@ func (c *ClusterService) ImportKubeconfigContent(content string) ([]cluster.Kube
 			continue
 		}
 		ref := string(id)
+		c.appService.endForwards(ref, kubeconfigChanged)
 		if err := c.manager().Disconnect(ref); err != nil {
 			slox.Warn(c.ctx, "import: reconnect disconnect failed", "id", id, "error", err)
 			continue

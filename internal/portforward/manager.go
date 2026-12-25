@@ -139,6 +139,8 @@ type Manager struct {
 	portGrace time.Duration
 	// onlyAsked is OnlyWhenAsked.
 	onlyAsked bool
+	// ended is why a stopped forward no longer runs (EndContext).
+	ended map[string]string
 }
 
 // OnlyWhenAsked has a forward run only from the moment a user starts it until its
@@ -151,6 +153,7 @@ func NewManager(connMgr ConnectionProvider, cfg *config.Config, emitEvent func(s
 		forwards:    make(map[string]*forward),
 		ports:       make(map[endpoint]claim),
 		idLocks:     make(map[string]*idLock),
+		ended:       make(map[string]string),
 		connMgr:     connMgr,
 		cfg:         cfg,
 		emitEvent:   emitEvent,
@@ -229,6 +232,9 @@ func (m *Manager) Enable(ctxID, id string) (ForwardSpec, error) {
 	if err := m.updateSaved(ctxID, id, func(f *config.SavedPortForward) { f.Enabled = true }); err != nil {
 		return ForwardSpec{}, err
 	}
+	m.mu.Lock()
+	delete(m.ended, id)
+	m.mu.Unlock()
 	m.ensure(ctxID, id)
 	m.retryNow(id)
 	m.publish(ctxID, id)
@@ -364,7 +370,7 @@ func (m *Manager) stateLocked(ctxID string, s config.SavedPortForward, connErr e
 	spec := specFromSaved(ctxID, s)
 	switch {
 	case !s.Enabled:
-		spec.Status = StatusStopped
+		spec.Status, spec.Error = StatusStopped, m.ended[s.ID]
 	case connErr != nil:
 		spec.Status = StatusWaiting
 		spec.Error = "cluster not connected"
@@ -421,6 +427,23 @@ func (m *Manager) DisconnectContext(ctxID string) {
 	}
 	m.haltAll(ids)
 	m.publish(ctxID)
+}
+
+// EndContext is for a context that klados is about to connect anew: under
+// OnlyWhenAsked its forwards end with that, and each says why. Otherwise they start
+// again with the connection.
+func (m *Manager) EndContext(ctxID, why string) {
+	if !m.onlyAsked {
+		return
+	}
+	m.mu.Lock()
+	for id, f := range m.forwards {
+		if f.spec.ContextName == ctxID && f.sup != nil {
+			m.ended[id] = why
+		}
+	}
+	m.mu.Unlock()
+	m.DisconnectContext(ctxID)
 }
 
 // KickContext runs when the cluster recovers from a failed health check.
