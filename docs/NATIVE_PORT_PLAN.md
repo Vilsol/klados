@@ -545,12 +545,11 @@ module of its own, with the binary's `main.go` in it (no `cmd/native.go`);
 services. Why: go-gui in the main `go.mod`, even behind a tag, would raise the
 versions of `golang.org/x/sys`, `text`, `sync` and more for the shipped app,
 change Nix's `vendorHash` and add its modules to every download, for a client
-that may still be a no-go. And the patches need a generated modfile until the
-fork exists, which the main module must not depend on. The price:
-`internal/native/go.mod` repeats the main module's requirements and wants a
-`go mod tidy` after they change (`native:check` fails until then). The fork
-later is one `replace` line in that file (`internal/native/gogui.sh` then
-patches nothing); merging the modules at the cut-over is deleting the file.
+that may still be a no-go. The price: `internal/native/go.mod` repeats the main
+module's requirements and wants a `go mod tidy` after they change
+(`native:check` fails until then). The forks (5.2) are two `replace` lines in
+that file; merging the modules at the cut-over is deleting it and taking those
+lines over.
 
 The proposal was one Go module, as today, with a build tag that selects the
 frontend:
@@ -664,8 +663,8 @@ has them, and the build is as it was.
 
 **Without a GPU** the client draws with the CPU, and says so: a message at each start,
 until it is closed, with what helps on this system, and a link in the status bar and a
-line in the settings that stay (`app/cpudraw.go`; go-gui's `Window.CPURenderer` is of
-klados' patch 0008). The same patch draws, and hands to the screen, only what differs
+line in the settings that stay (`app/cpudraw.go`; `Window.CPURenderer` is of klados'
+fork, 5.2). The same change of it draws, and hands to the screen, only what differs
 from the frame before. A frame of 1,000 pods, in ms of drawing, without the upload
 (`BenchmarkCPURenderer`, and Xvfb; Ryzen 5 7600X):
 
@@ -687,8 +686,7 @@ for amd64, in `bin/packages`. nfpm, squashfs-tools and the AppImage runtime come
 from nixpkgs or by checksum through Nix; nothing needs root. What to know:
 
 - The binary is linked with nothing but glibc, and asks for no version of a
-  symbol of it. It says nothing of the machine that built it (`-trimpath`, and
-  `gogui.sh` replaces modules by relative paths).
+  symbol of it. It says nothing of the machine that built it (`-trimpath`).
 - What it opens at run time (`dlopen`) is declared as dependencies: libwayland-client,
   libwayland-egl, libxkbcommon and libEGL; libdecor, `xdg-open` and `gsettings` are
   recommended. The rpm names sonames, which Fedora and openSUSE both provide.
@@ -760,15 +758,38 @@ days through October and November, then a pause until 22 December; two bugs
 hit in one day of spike work, neither reported. The second contributor
 lowers the bus-factor risk. It does not lower the churn risk.
 
-### 5.2 Fork policy [proposed]
+### 5.2 The forks
 
 | Question | Policy |
 |---|---|
-| Where | A fork repository (`Vilsol/go-gui`) with a `klados` branch: an upstream tag plus carried patches, tagged `vX.Y.Z-klados.N`, used through a `replace` in `go.mod`. Nix and CI fetch it like any module. Needs one push by the owner (decision 5) |
-| What is carried | Only bug fixes and hooks klados needs, each also sent upstream as an issue or a pull request. Today: the Wayland initial-configure fix and the presented-frame hook (`spikes/nativeui/gogui/patches/`), what is in `internal/native/patches`, and fonts of the application in go-glyph (6.5), which wants a fork of its own. The largest are the two for AT-SPI (6.6). Goal: zero carried patches |
+| Where | **Since 26 December 2026:** [Vilsol/go-gui](https://github.com/Vilsol/go-gui) and [Vilsol/go-glyph](https://github.com/Vilsol/go-glyph), each with a branch `klados`: an upstream tag plus one commit for each change of klados, tagged `vX.Y.Z-klados.N`. `replace` lines in `internal/native/go.mod` name the tags, and Nix, CI and every tool fetch them like any module. The spikes stay on their own patches |
+| What is carried | Only bug fixes and hooks klados needs, each also to be sent upstream as an issue or a pull request (none is yet). go-gui, 11 commits: first size on Wayland, presented frames, AT-SPI registration, mouse back and forward, name of a dialog, password, AT-SPI protocol, text for screen readers, colour of rich text, panics contained, the CPU renderer. The largest are the two for AT-SPI (6.6). go-glyph, one: fonts of the application (6.5). Goal: none |
 | Settings klados forces | No network access from the toolkit: go-gui's markdown fetches mermaid diagrams from a remote service by default (`gui/markdown_mermaid.go`, plugin UI spec 1.4); klados turns that off and a test checks it |
-| Taking upstream | Not on every release. One task per upgrade, about every 4 to 6 weeks or when a fix is needed: rebase the branch on the new tag, read the breaking entries of the changelog against the widget surface lists (the editor and terminal READMEs list every go-gui API they touch), run the native checks, the conformance suite and the toolkit-free test, regenerate the screenshot gallery |
+| Taking upstream | Not on every release. One task per upgrade, about every 4 to 6 weeks or when a fix is needed: rebase the branch on the new tag (below), read the breaking entries of the changelog against the widget surface lists (the editor and terminal READMEs list every go-gui API they touch), run the native checks, the conformance suite and the toolkit-free test, regenerate the screenshot gallery |
 | Who reviews | An independent review agent reads the upstream diff for the touched surface and for anything that opens network, file or process access. The owner reads the summary and runs a 4K smoke test before the bump merges |
+| Known vulnerabilities | `mise run ci:vuln native` asks about the modules by the names of the forks, under which nobody reports any: look at go-gui's and go-glyph's own advisories with each upgrade |
+
+**To change go-gui** (go-glyph is the same):
+
+1. Clone the fork outside of klados' checkout and commit on its branch `klados`.
+2. Try it in klados, from `internal/native`:
+   `go mod edit -replace github.com/go-gui-org/go-gui=/path/to/the/clone`. The
+   `native:*` tasks, `ci:lint`, `ci:vuln` and `ci:notices` all take the folder.
+   Never commit that line. Two things refuse it: `native:check` at its end, as
+   `go.sum` still has the tag, and the Nix build, which cannot see the folder.
+   `git checkout go.mod` takes it back.
+3. Tag the commit `vX.Y.Z-klados.N+1` and push branch and tag, **by the owner's word
+   only**.
+4. Put the tag into `go.mod`, run `go mod tidy` there, and give `packages.native` in
+   `flake.nix` its new `vendorHash`.
+
+**For a new release of go-gui:** rebase `klados` on its tag, drop the commits that it
+has made needless, tag `-klados.1` on the new version, and go on with step 3. The
+`require` line in `go.mod` gets the new version too.
+
+**A tag is never moved or used again**, not even a minute after the push: Go's checksum
+database keeps the first content for ever, and every build with another one fails. A
+mistake gets the next number.
 
 #### 5.2.1 From 0.101.0 to 0.102.0 (24 December 2026)
 
@@ -797,7 +818,8 @@ its own window; the frame's buffers are kept in large windows. Nothing of klados
 could go for it. `DialogCfg.CurtainColor` could dim the window behind a dialog as
 `App.scrim` does, but would be set in six places for one function of nine lines.
 
-**The patches.** All eight of go-gui are still needed.
+**klados' changes**, by the names that they had as patches before there was a fork. All
+eight of go-gui are still needed.
 
 | Patch | On 0.102.0 |
 |---|---|
@@ -938,9 +960,8 @@ one.
   character.
 - Everything is drawn **and measured** with them, whatever is installed; a font
   of the system comes in for a character that they lack (CJK, emoji, icons of a
-  Nerd Font). go-glyph cannot do that by itself, so there is a patch of it
-  (`internal/native/patches/go-glyph`, applied by `gogui.sh` as those of go-gui
-  are): fonts in memory that come first and take part in the fallback; the scan of the
+  Nerd Font). go-glyph cannot do that by itself, but klados' fork of it can
+  (5.2): fonts in memory that come first and take part in the fallback; the scan of the
   system's fonts in the background, for which only the first text that needs one
   waits; links to directories are followed, and the directories in
   fontconfig's files are read (on NixOS nothing else says where fonts are); a hook
@@ -963,14 +984,14 @@ one.
 other names, references and rectangles went out as loose values, events with an
 interface and a signature that libatspi throws away, a button had the number of a
 progress bar, there was no window and so no active one, and an object was the index
-of a node, another one after each change. Two patches in `internal/native/patches`,
-each for upstream:
+of a node, another one after each change. Two commits of klados' fork (5.2), each for
+upstream:
 
-- `0004-atspi-protocol`: the interfaces, signatures and numbers of at-spi2-core. An
+- The protocol: the interfaces, signatures and numbers of at-spi2-core. An
   object keeps its path as long as its widget is there (`A11yNode.ID`). The bridge goes
   to the bus in the background, builds its tree when a client asks or listens, and
   tells of a name or a state only who asked for it. An icon is no node.
-- `0005-a11y-text`: `gui.A11yText`, what a widget says of its text: length, a range,
+- Texts: `gui.A11yText`, what a widget says of its text: length, a range,
   caret and selection, the row and the place of a character, the character at a
   point, replacing a range, what changed. go-gui's inputs have one, a container
   takes one (`ContainerCfg.A11YText`), `gui.A11yString` is most of one for a text that
@@ -1126,7 +1147,7 @@ safe on real clusters before the read-only guard moves (3.2).
 | N1.4 | **Done.** List core into the product from `spikes/nativeui/core` (`Table`, `Rows`, `Selection`, cell text) with its tests | `internal/ui/list/` | N1.1 |
 | N1.5 | **Done** (package comment of `widgets/list`; the shell of N1.7 wires it): rows on canvases instead of a tree of cells, anchored rows, column resize. `mise run native:bench` measures it. List widget into the product from the spike: sort, filter, keyboard, live rows | `internal/native/widgets/list/` | N1.4 |
 | N1.6 | **Done**, with folding, indent guides and word wrap, which stage 3 had (N3.2, N3.3), autoscroll while selecting (N3.5) and the copy button (N3.4). Editor core moved, widget in read-only mode, viewer of one object. `completion.go` and `schema` moved in N3.8; `diff` moved, because a refresh finds the reader's place with it | `internal/ui/editor/…`, `internal/ui/yamlview/`, `internal/native/widgets/editor/`, `internal/native/widgets/yamlview/`, `internal/native/look/` | N1.1 |
-| N1.7 | **Done.** Shell v0: cluster list, sidebar of kinds, list screen, object view with YAML, status bar; also a command palette, cluster and namespace pickers, back and forward, links to the owner and the namespace. `mise run native:bench` measures the whole window too. The mouse's back and forward buttons need a go-gui patch (`internal/native/patches`) | `internal/ui/shell/`, `internal/native/app/` | N1.3, N1.5, N1.6 |
+| N1.7 | **Done.** Shell v0: cluster list, sidebar of kinds, list screen, object view with YAML, status bar; also a command palette, cluster and namespace pickers, back and forward, links to the owner and the namespace. `mise run native:bench` measures the whole window too. The mouse's back and forward buttons need klados' fork of go-gui | `internal/ui/shell/`, `internal/native/app/` | N1.3, N1.5, N1.6 |
 | N1.8 | **Done** (8.4). Native check harness and checks 1 to 6; also one session that uses everything the client has, writes to no cluster and leaves the files of the desktop app byte for byte as they were | `internal/native/app/user_test.go`, `checks_test.go`, `session_test.go` | N1.7 |
 | N1.9 | **Done** (3.7, 8.5). Nix `packages.native` with the libraries, fonts, `gsettings`, a menu entry and an icon; `mise run native:startup` measures the start of that package. A restart had the last cluster asked everything twice (discovery, access, the search for Prometheus), which `TestStart_AsksWhatItNeeds` now rules out | `flake.nix`, `internal/native/startup.sh`, `internal/native/app/startup.go` | N1.7 |
 
@@ -1240,7 +1261,7 @@ Parallel: {N2.1, N2.3, N2.8}, then {N2.2, N2.4, N2.9}, {N2.5, N2.10, N2.12},
   inside the window.
 - **The dialog** is go-gui's modal one with content of the client's own. The
   keyboard starts on Cancel, or in the field to fill in, stays inside, and goes
-  back to where it was. `patches/0002-dialog-name.patch` gives it a name.
+  back to where it was. Its name is of klados' fork of go-gui.
 - **Otherwise than in the web app, on purpose:** an object that leaves the list,
   deleted or not matching the filter any more, leaves the selection, so nothing
   is done to what the user cannot see (the web keeps it, also across another
@@ -1779,7 +1800,7 @@ panel.Reopened()                 // the panel was opened again: it gets what was
   template disables stays off, for which klados gives its reason and not that of the
   cluster.
 - **A secret** is bullets on the screen and for a screen reader (go-gui gave the text
-  itself to the accessibility bus: `patches/0003-password-name.patch`), and is not
+  itself to the accessibility bus, klados' fork does not), and is not
   copied while it is hidden. The eye shows it for a minute.
 - **Typed and not sent**: a form in a tab is asked about before the object is closed
   (`App.stays`), as an edit of the YAML is; the web drops it.
@@ -2865,11 +2886,11 @@ only in `list.txt`, and rows after the second are left out. 33 screens: clusters
 the list and what opens over it, every tab of a pod, a deployment with its
 dialogs, an edit, events, applying, creating, plugins, a shell and the bottom
 panel. A lost role or name, or a button that went, is a line that changes. After a
-change that is meant: `go test -run TestAccessibility -modfile "$(./gogui.sh)"
-./app -update` in `internal/native`, and read the diff. Texts on a button or a tab
-are not in them, as its name counts, and neither are icons, which are characters for
-private use and no nodes any more (6.6). Still without a golden:
-the volume browser, drains, windows of their own.
+change that is meant: `go test -run TestAccessibility ./app -update` in
+`internal/native`, and read the diff. Texts on a button or a tab are not in them, as
+its name counts, and neither are icons, which are characters for private use and no
+nodes any more (6.6). Still without a golden: the volume browser, drains, windows of
+their own.
 
 ### 8.5 Performance budgets [proposed, from measured numbers]
 
@@ -2943,7 +2964,7 @@ Ranked by how likely they are times how much they would cost.
 | # | Risk | What would retire it |
 |---|---|---|
 | 1 | **Accessibility regresses.** The list, editor, terminal and log view are custom canvases. On Linux a screen reader can read them (6.6), by two patches that are not upstream; on macOS and Windows it has names and roles alone | The shell spike's research; N8.1 as an early prototype (it can move to stage 3 if the shell spike finds it hard); Orca on the owner's machine |
-| 2 | **Toolkit churn and longevity.** A breaking release every few weeks; two local patches; bugs in common paths. Better since a second contributor arrived | The fork policy (5.2); the surface lists; toolkit-free cores; the frozen web app as the exit |
+| 2 | **Toolkit churn and longevity.** A breaking release every few weeks; a fork with 11 changes; bugs in common paths. Better since a second contributor arrived | The fork policy (5.2); the surface lists; toolkit-free cores; the frozen web app as the exit |
 | 3 | **Coupling to the plugin UI plan.** Stage 4 waits on about 12 plugin UI tasks; the panel manager may be built Session-only | Ask now for an in-process panel API in T11; schedule stage 4 after T11, T16, T29 merge |
 | 4 | **IME** on Wayland is untested (no surrounding text) | The owner's 15-minute fcitx5 test before stage 2 |
 | 5 | **Untested platforms and hardware:** macOS (arm64 only), Windows, AMD and Intel GPUs, X11, fractional scale, mixed-scale monitors | N8.7 runs on each; ask for testers; the webview build stays the release until then |
@@ -2971,9 +2992,7 @@ Ranked by how likely they are times how much they would cost.
 3. In process, (a).
 4. Yes, (a): all 27 simple object panels become built-in templates, the web
    app included.
-5. A fork, (a). It needs one push by the owner; until then the two patches
-   stay in-tree under `spikes/nativeui/gogui/patches` and
-   `spikes/nativeui/shell/patches`.
+5. A fork, (a). **Done 2026-12-26**, and one of go-glyph (5.2).
 6. As recommended, (a): the bar of 6.4 before anyone else gets a native
    build.
 7. As recommended, (a): Linux, macOS on Apple silicon, Windows.
