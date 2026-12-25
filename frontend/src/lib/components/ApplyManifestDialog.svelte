@@ -46,9 +46,7 @@
     }
   }
 
-  // As in the native client (App.namespaceNow).
-  const chosen = $derived(clusterStore.getSelectedNamespaces(ctxName));
-  const namespace = $derived(chosen.length === 1 ? chosen[0] : "default");
+  const namespace = $derived(clusterStore.homeNamespace(ctxName));
 </script>
 
 <ManifestDialog bind:open {ctxName} title="Apply Manifest to" {namespace} {text}>

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -61,12 +62,15 @@ type draft struct {
 	loses func(*gui.Window)
 }
 
-// namespaceNow is that of an object that says none.
+// namespaceNow is that of an object that says none: the one that is selected, or the
+// context's own, as for kubectl. The web app has the same (homeNamespace).
 func (a *App) namespaceNow() string {
-	if selected := a.sh.Snapshot().Selected; len(selected) == 1 {
-		return selected[0]
+	snap := a.sh.Snapshot()
+	if len(snap.Selected) == 1 {
+		return snap.Selected[0]
 	}
-	return "default"
+	kc, _ := snap.Context(snap.Active)
+	return cmp.Or(kc.Namespace, "default")
 }
 
 // kindsKnown: it was found out what the cluster on screen serves.

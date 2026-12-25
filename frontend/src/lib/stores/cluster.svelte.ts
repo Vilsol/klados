@@ -174,9 +174,13 @@ class ClusterStore {
     return contextLabel(this.byId(id));
   }
 
-  /** Where something new goes: the namespace chosen in the header, or else the context's own. */
+  /**
+   * Where something goes that says no namespace: the one chosen in the header, if that is one, or
+   * else the context's own, as for kubectl. The native client has the same (App.namespaceNow).
+   */
   homeNamespace(id: string): string {
-    return this.getSelectedNamespaces(id)[0] || this.byId(id)?.namespace || "default";
+    const chosen = this.getSelectedNamespaces(id);
+    return (chosen.length === 1 && chosen[0]) || this.byId(id)?.namespace || "default";
   }
 
   /** What a context reference from a URL or stored state means. */
