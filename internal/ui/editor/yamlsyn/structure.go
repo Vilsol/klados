@@ -193,6 +193,10 @@ type Position struct {
 	Prefix      string
 	PrefixStart int
 	Suffix      string
+	// Quote is the one that the word begins with, before PrefixStart, 0 for none; Closed:
+	// it ends right after Suffix, too.
+	Quote  byte
+	Closed bool
 	// Named: a ":" follows the word.
 	Named bool
 	// Siblings are the other keys that the mapping already has.
@@ -212,7 +216,7 @@ func (h *Highlighter) At(off int) Position {
 	if ind := indentOf(s); st.Block() && (ind < len(s) && !structural(st, s) || ind == len(s) && col > st.blockParent()) {
 		return Position{InScalar: true}
 	}
-	toks, _ := Lex(s, st, nil)
+	toks, after := Lex(s, st, nil)
 	// The token the cursor is in or at the end of.
 	cur := -1
 	for i, t := range toks {
@@ -221,23 +225,28 @@ func (h *Highlighter) At(off int) Position {
 		}
 	}
 	prefixStart := col
+	pos := Position{}
 	if cur >= 0 {
 		switch t := toks[cur]; t.Kind {
 		case Comment, BlockText, Directive, DocMarker, Anchor, Alias, Tag:
 			return Position{InScalar: true}
-		case String:
-			if col < t.End {
-				return Position{InScalar: true}
-			}
-			prefixStart = t.Start
 		case Punct:
 			// Right after "-", "[", ":" and the like: nothing typed yet.
 		default:
+			if cur == 0 && st.Quoted() {
+				return Position{InScalar: true} // of a line above
+			}
 			prefixStart = t.Start
+			if closed := cur < len(toks)-1 || !after.Quoted(); (s[t.Start] == '"' || s[t.Start] == '\'') && (col < t.End || !closed) {
+				pos.inQuotes(s, t, col, closed)
+			}
 		}
 	}
-	pos := Position{Prefix: s[prefixStart:col], PrefixStart: start + prefixStart}
-	if cur >= 0 && prefixStart < col {
+	if pos.Quote == 0 {
+		pos.Prefix = s[prefixStart:col]
+	}
+	pos.PrefixStart = start + col - len(pos.Prefix)
+	if pos.Quote == 0 && prefixStart < col {
 		end := toks[cur].End
 		pos.Suffix, _, _ = strings.Cut(s[col:end], " ")
 		pos.Named = toks[cur].Kind == Key && col+len(pos.Suffix) == end
@@ -277,12 +286,64 @@ func (h *Highlighter) At(off int) Position {
 	return pos
 }
 
+// inQuotes describes col in the string t of the line s. A quote further on may be that
+// of another word, while this one has none yet: a word has no space in it.
+func (p *Position) inQuotes(s string, t Token, col int, closed bool) {
+	p.Quote, p.Prefix = s[t.Start], s[t.Start+1:col]
+	rest := s[col:t.End]
+	if closed {
+		rest = rest[:len(rest)-1]
+	}
+	p.Suffix = rest
+	if i := strings.IndexAny(rest, " \t,:{}[]"); i >= 0 {
+		p.Suffix, closed = rest[:i], false
+	}
+	p.Closed, p.Named = closed, closed && t.Kind == Key
+}
+
 // flow is a collection in braces, or in brackets, that is open at some place.
 type flow struct {
 	braces bool
 	keys   []string
 	value  bool // of the last key
 	index  int
+}
+
+type flows []flow
+
+// take goes past the i-th token of the line s.
+func (o *flows) take(s string, toks []Token, i int) {
+	word, last := s[toks[i].Start:toks[i].End], len(*o)-1
+	switch {
+	case toks[i].Kind == Punct && (word == "{" || word == "["):
+		*o = append(*o, flow{braces: word == "{"})
+	case last < 0:
+	case toks[i].Kind == Key:
+		(*o)[last].keys = append((*o)[last].keys, Unquote(word))
+	case toks[i].Kind != Punct:
+	case word == "}" || word == "]":
+		*o = (*o)[:last]
+	case word == ":":
+		if i == 0 || toks[i-1].Kind != Key { // of none, or of one that is no word on this line
+			(*o)[last].keys = append((*o)[last].keys, "")
+		}
+		(*o)[last].value = true
+	case word == ",":
+		(*o)[last].value = false
+		(*o)[last].index++
+	}
+}
+
+// path leads from the outermost to what comes next.
+func (o flows) path() (path Path) {
+	for _, f := range o {
+		if !f.braces {
+			path = append(path, PathElem{Index: f.index})
+		} else if f.value {
+			path = append(path, PathElem{Key: f.keys[len(f.keys)-1]})
+		}
+	}
+	return path
 }
 
 // inFlow describes a place in braces or brackets, if it is in some: that of a word
@@ -295,7 +356,7 @@ func (h *Highlighter) inFlow(line, from, to int, pos *Position) bool {
 		}
 		top--
 	}
-	var open []flow
+	var open flows
 	var path Path // to the outermost
 	before := ""  // the token before the place, if it is punctuation
 	there := func() bool {
@@ -303,15 +364,9 @@ func (h *Highlighter) inFlow(line, from, to int, pos *Position) bool {
 			return false
 		}
 		pos.InScalar = !strings.Contains("{[,:", before)
-		for i, f := range open {
-			if !f.braces {
-				path = append(path, PathElem{Index: f.index})
-			} else if f.value {
-				path = append(path, PathElem{Key: f.keys[len(f.keys)-1]})
-			}
-			pos.Value = f.braces && f.value && i == len(open)-1
-		}
-		pos.Path = path
+		last := open[len(open)-1]
+		pos.Value = last.braces && last.value
+		pos.Path = append(path, open.path()...)
 		return true
 	}
 	st, _ := h.StateAt(top)
@@ -334,43 +389,30 @@ func (h *Highlighter) inFlow(line, from, to int, pos *Position) bool {
 				}
 			}
 			word := s[t.Start:t.End]
-			if t.Kind == Key {
-				if key = &toks[i]; len(open) > 0 {
-					open[len(open)-1].keys = append(open[len(open)-1].keys, Unquote(word))
-				}
-			}
-			if before = "none"; t.Kind != Punct {
-				if t.Kind == Anchor || t.Kind == Tag {
-					before = ""
-				}
-				continue
-			}
-			before = word
 			switch {
-			case word == "{" || word == "[":
+			case t.Kind == Key:
+				key, before = &toks[i], "none"
+			case t.Kind == Anchor || t.Kind == Tag:
+				before = ""
+			case t.Kind != Punct:
+				before = "none"
+			default:
+				before = word
 				if len(open) == 0 && key != nil {
 					path = append(h.lineAncestors(k, key.Start), PathElem{Key: Unquote(s[key.Start:key.End])})
 				} else if len(open) == 0 {
 					path = h.lineAncestors(k, t.Start)
 				}
-				open = append(open, flow{braces: word == "{"})
-			case len(open) == 0:
-			case word == "}" || word == "]":
-				if inner == len(open) {
+				if (word == "}" || word == "]") && inner > 0 && inner == len(open) {
 					pos.Siblings = open[inner-1].keys
 					slices.Sort(pos.Siblings)
 					return true
 				}
-				open = open[:len(open)-1]
-			case word == ":":
-				if i == 0 || toks[i-1].Kind != Key { // of none, or of one that is no word on this line
-					open[len(open)-1].keys = append(open[len(open)-1].keys, "")
-				}
-				open[len(open)-1].value = true
-			case word == ",":
-				open[len(open)-1].value = false
-				open[len(open)-1].index++
 			}
+			open.take(s, toks, i)
+		}
+		if k == line && pos.Quote != 0 && !pos.Closed {
+			st = st.unquoted()
 		}
 		if k == line && inner == 0 {
 			if !there() {
@@ -383,6 +425,34 @@ func (h *Highlighter) inFlow(line, from, to int, pos *Position) bool {
 		pos.Siblings = open[inner-1].keys
 	}
 	return inner > 0
+}
+
+// FlowField is the scalar that key has in the mapping that path leads to, in the
+// document of line, if that is in braces, as JSON is: "" without one.
+func (h *Highlighter) FlowField(key string, path Path, line int) string {
+	first, end := h.Document(line)
+	var open flows
+	var toks []Token
+	st, _ := h.StateAt(first)
+	for k := first; k < end; k++ {
+		s := h.r.Line(k)
+		toks, st = Lex(s, st, toks[:0])
+		for i, t := range toks {
+			switch t.Kind {
+			case Plain, String:
+				if n := len(open); n == len(path)+1 && open[n-1].braces && open[n-1].value && slices.Equal(open.path(), append(path[:n-1:n-1], PathElem{Key: key})) {
+					return Unquote(s[t.Start:t.End])
+				}
+			}
+			if open.take(s, toks, i); len(open) == 0 && t.Kind != Comment && t.Kind != DocMarker {
+				return ""
+			}
+		}
+		if k == line {
+			st = st.unquoted() // of the word that is being written
+		}
+	}
+	return ""
 }
 
 // lineAncestors is Ancestors plus the "- " items on the line itself left
