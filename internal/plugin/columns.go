@@ -60,25 +60,20 @@ func (e ListColumnEntry) Column() resource.Column {
 	}
 }
 
-// MergeDescriptor is the descriptor the realtime Projector uses for gvr: the
-// columns of an active plugin descriptor for gvr replace the built-in ones and
-// its overview fields follow the built-in ones (as the frontend merges them),
-// and every active plugin list column for gvr is appended. builtin may be nil.
-// The result is a copy.
+// MergeDescriptor is the descriptor of gvr with what active plugins have for it:
+// their descriptors, and every list column for the kind. Of a kind with a built-in
+// descriptor their columns take the place of klados' own, and the rest is added, as
+// the frontend does it. builtin may be nil. The result is a copy.
 func (r *Registry) MergeDescriptor(gvr string, builtin *resource.Descriptor) *resource.Descriptor {
-	return r.MergeDescriptorOver(gvr, builtin, resource.FallbackColumns)
+	return r.MergeDescriptorOver(gvr, builtin, nil)
 }
 
-// MergeDescriptorOver is MergeDescriptor with klados' own columns of a kind that
-// has no built-in descriptor.
-func (r *Registry) MergeDescriptorOver(gvr string, builtin *resource.Descriptor, own []resource.Column) *resource.Descriptor {
+// MergeDescriptorOver is MergeDescriptor with what discovery says of a kind that
+// has no built-in descriptor, nil if it says nothing.
+func (r *Registry) MergeDescriptorOver(gvr string, builtin, own *resource.Descriptor) *resource.Descriptor {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	var out *resource.Descriptor
-	if builtin != nil {
-		c := *builtin
-		out = &c
-	}
+	var of []*resource.Descriptor
 	for _, p := range r.plugins {
 		if p.Status != StatusActive {
 			continue
@@ -87,24 +82,32 @@ func (r *Registry) MergeDescriptorOver(gvr string, builtin *resource.Descriptor,
 			if d.GVR() != gvr {
 				continue
 			}
-			d = r.shown(d)
-			fields := slices.Clone(d.OverviewFields)
-			for i := range fields {
-				fields[i].Plugin = p.Manifest.Name
+			c := *r.shown(d)
+			c.OverviewFields = slices.Clone(c.OverviewFields)
+			for i := range c.OverviewFields {
+				c.OverviewFields[i].Plugin = p.Manifest.Name
 			}
-			if out == nil {
-				c := *d
-				c.OverviewFields = fields
-				if out = &c; len(d.Columns) == 0 {
-					out.Columns = slices.Clone(own)
-				}
-			} else {
-				if len(d.Columns) > 0 {
-					out.Columns, out.Plugin = d.Columns, d.Plugin
-				}
-				out.OverviewFields = append(slices.Clone(out.OverviewFields), fields...)
-			}
+			of = append(of, &c)
 		}
+	}
+	var out *resource.Descriptor
+	switch {
+	case builtin != nil:
+		c := *builtin
+		out = &c
+		for _, d := range of {
+			if len(d.Columns) > 0 {
+				out.Columns, out.Plugin = d.Columns, d.Plugin
+			}
+			out.OverviewFields = append(slices.Clone(out.OverviewFields), d.OverviewFields...)
+			out.DetailPanels = resource.AddPanels(out.DetailPanels, d.DetailPanels)
+			out.Actions = resource.AddActions(out.Actions, d.Actions)
+		}
+	case len(of) > 0:
+		out = resource.WithPlugins(gvr, own, of)
+	case own != nil:
+		c := *own
+		out = &c
 	}
 	var extra []resource.Column
 	for _, lc := range r.listColumns {
@@ -117,7 +120,7 @@ func (r *Registry) MergeDescriptorOver(gvr string, builtin *resource.Descriptor,
 		return out
 	}
 	if out == nil {
-		out = &resource.Descriptor{Columns: slices.Clone(own)}
+		out = &resource.Descriptor{Columns: resource.FallbackColumns}
 	}
 	out.Columns = append(slices.Clone(out.Columns), extra...)
 	return out
@@ -228,7 +231,7 @@ func collectTemplateCells(p *LoadedPlugin, load string) []templateCell {
 			seen[k] = true
 			if count[gvr] >= MaxTemplateCellsPerKind {
 				if over[gvr] == nil {
-					over[gvr] = &ui.Problem{File: t.File, Line: e.Line, Column: e.Col, Path: key, Severity: ui.SeverityWarning, Pass: 5,
+					over[gvr] = &ui.Problem{File: e.File, Line: e.Line, Column: e.Col, Path: key, Severity: ui.SeverityWarning, Pass: 5,
 						Fix: "share expressions between tables, or move some columns to a rows table"}
 				}
 				over[gvr].Message = fmt.Sprintf("the templates compute more than %d distinct cells for %s (%d); the cells past the limit, from this one on, show as unavailable",

@@ -1,0 +1,5 @@
+schema: ui/1.1
+params: {of: {type: map}}
+value:
+  chips: "params.of.?ports.orValue([])"
+  item: {text: "params.of.name + string(item.containerPort)"}

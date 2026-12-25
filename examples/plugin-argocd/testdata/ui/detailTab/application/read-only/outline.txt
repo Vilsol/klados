@@ -10,7 +10,7 @@ detailTab "Argo CD"
   button "Sync with options": dialog
   button "Refresh past the cache": patch, disabled Read-only mode is on for test
   section "Last sync": collapsed
-    field "State": Succeeded (ok)
+    field "State": Succeeded (ok) {successfully synced (all tasks run)}
     field "Started": 2026-12-20T11:40:00Z
     field "Took": 12s
     field "By": Argo CD itself

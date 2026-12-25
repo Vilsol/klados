@@ -1,0 +1,2 @@
+schema: ui/1.1
+value: {badge: status.phase}

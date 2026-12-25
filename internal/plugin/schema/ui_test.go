@@ -142,7 +142,11 @@ func TestConformanceTemplatesValidate(t *testing.T) {
 	for _, f := range files {
 		rel, _ := filepath.Rel(dir, f)
 		t.Run(rel, func(t *testing.T) {
-			for _, v := range validate(t, UIName, fromYAML(t, readFile(t, f))) {
+			name := UIName
+			if fragment(f) {
+				name += "#/$defs/Fragment"
+			}
+			for _, v := range validate(t, name, fromYAML(t, readFile(t, f))) {
 				t.Error(v)
 			}
 		})

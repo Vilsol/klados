@@ -22,7 +22,7 @@
           "value": {
             "t": "number",
             "state": "error",
-            "error": "ui/node-usage.yaml:24:46: ui/node-usage.yaml:10:27: Prometheus refuses the query: 1:5: parse error"
+            "error": "ui/node-usage.yaml:10:27: Prometheus refuses the query: 1:5: parse error"
           }
         }
       ]

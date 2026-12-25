@@ -609,6 +609,11 @@ func (h *humanizer) falseSchema(loc []string, frag, def string) {
 	parent, key := loc[:len(loc)-1], loc[len(loc)-1]
 	switch {
 	case strings.HasSuffix(frag, "/unevaluatedProperties"):
+		// The fields of the definition's base count as unevaluated as soon as one of
+		// them is wrong, which is said of that one.
+		if slices.Contains(h.s.propertyNames(h.s.defs[def]), key) {
+			return
+		}
 		h.unknown(parent, key, def, h.s.defs[def], true)
 	case def == "SlotRules":
 		h.add(schemaErr{loc: parent, key: key, class: "slot", msg: fmt.Sprintf("%s does not belong in a %s template", quoteWord(key), h.slot), fix: slotContent(h.slot)})

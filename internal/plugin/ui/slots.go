@@ -1,6 +1,9 @@
 package ui
 
-import "context"
+import (
+	"context"
+	"strings"
+)
 
 // Slot is where a template goes and what is known of it without evaluating it
 // for an object.
@@ -67,7 +70,7 @@ func (t *Template) slot() Slot {
 	return s
 }
 
-// constant is a text field without expressions.
+// constant is a text field without expressions, but for words.
 func constant(f *field) (string, bool) {
 	if f == nil {
 		return "", false
@@ -76,7 +79,11 @@ func constant(f *field) (string, bool) {
 		out := ""
 		for _, p := range f.text.Parts {
 			if p.Expr != nil {
-				return "", false
+				word := strings.Trim(p.Expr.Source, "'")
+				if p.Expr.Source != "'"+word+"'" || strings.ContainsAny(word, `'\\`) {
+					return "", false
+				}
+				out += word // what an include gave
 			}
 			out += p.Literal
 		}

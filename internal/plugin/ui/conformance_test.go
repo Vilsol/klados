@@ -48,7 +48,7 @@ func TestConformanceTemplatesLoadClean(t *testing.T) {
 			}
 		})
 	}
-	testza.AssertEqual(t, 41, total)
+	testza.AssertEqual(t, 42, total)
 }
 
 // The complete plugin of section 13 loads clean, with its manifest.
@@ -130,7 +130,7 @@ var specSnippets = map[string]specSnippet{
 func TestSpecExamplesLoadClean(t *testing.T) {
 	seen := 0
 	for _, f := range specFences(t) {
-		if f.Lang != "yaml" || strings.HasPrefix(f.Name, "13.") {
+		if f.Lang != "yaml" || strings.HasPrefix(f.Name, "13.") || strings.HasPrefix(f.Name, "3.9#") { // a fragment is no template
 			continue
 		}
 		sn, ok := specSnippets[f.Name]

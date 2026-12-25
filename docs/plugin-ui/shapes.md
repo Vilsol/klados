@@ -273,7 +273,7 @@ to:
 
 ## Fragment
 
-A fragment file, ui/fragments/<name>.yaml (section 3.9): a block tree with declared params, used as {include: <name>, params: {...}}. Includes expand at load, at most 4 deep.
+A fragment file, ui/fragments/<name>.yaml (section 3.9): blocks, one value or one action with declared params, used as {include: <name>, params: {...}} where such a thing goes. Includes expand at load, at most 4 deep.
 
 | Field | Type | Default | |
 |---|---|---|---|
@@ -281,6 +281,8 @@ A fragment file, ui/fragments/<name>.yaml (section 3.9): a block tree with decla
 | `description` | string |  | What the fragment draws. |
 | `params` | map of name → object |  | The parameters, read as params.<name>. |
 | `blocks` | [blocks](blocks.md) |  | The blocks the include expands to. |
+| `value` | [value](values.md) |  | Instead of blocks: the value that an include in the place of a value is. Since 1.1. |
+| `action` | [action](actions.md) |  | Instead of blocks: the action that an include in the place of an action is. Since 1.1. |
 
 ```yaml
 schema: ui/1.0
@@ -293,6 +295,28 @@ blocks:
         - label: Source
           value:
             ref: refOf(params.ref, metadata.namespace)
+```
+
+```yaml
+schema: ui/1.1
+params:
+  word:
+    type: string
+value:
+  badge: params.word
+  tone: "params.word == 'Degraded' ? 'error' : toneOf(params.word)"
+```
+
+```yaml
+schema: ui/1.1
+params:
+  of:
+    type: map
+action:
+  label: Suspend
+  target: params.of
+  patch:
+    body: "{'spec': {'suspend': true}}"
 ```
 
 ## Include
@@ -308,6 +332,37 @@ A fragment used as a block (section 3.9); expands at load. Sibling form.
 include: source-ref
 params:
   ref: spec.sourceRef
+```
+
+## ValueInclude
+
+A fragment with a value, in the place of a value (section 3.9). It stands alone: what differs from place to place is a parameter.
+
+| Field | Type | Default | |
+|---|---|---|---|
+| `include` | [FragmentName](shapes.md#fragmentname) |  | The fragment. |
+| `params` | map of name → CEL |  | Its parameters. Each stands in the fragment's expressions as it is written here. |
+
+```yaml
+include: health
+params:
+  word: status.health.status
+```
+
+## ActionInclude
+
+A fragment with an action, in the place of an action (section 3.9). It stands alone: what differs from place to place is a parameter.
+
+| Field | Type | Default | |
+|---|---|---|---|
+| `include` | [FragmentName](shapes.md#fragmentname) |  | The fragment. |
+| `params` | map of name → CEL |  | Its parameters. Each stands in the fragment's expressions as it is written here. |
+| `id` | [Id](shapes.md#id) |  | Instead of the id that the fragment gives the action, where it stands twice. |
+
+```yaml
+include: sync
+params:
+  app: row
 ```
 
 ## Small types

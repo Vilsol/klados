@@ -1,0 +1,11 @@
+# Argo CD takes the annotation away when it has looked again.
+schema: ui/1.1
+params:
+  app: {type: map}
+action:
+  label: Refresh
+  icon: rotate-ccw
+  patch: {body: "{'metadata': {'annotations': {'argocd.argoproj.io/refresh': 'normal'}}}"}
+  disabledWhen: "'argocd.argoproj.io/refresh' in params.app.metadata.?annotations.orValue({})"
+  disabledReason: Argo CD was asked to refresh it already
+  onSuccess: {toast: "Asked Argo CD to compare ${params.app.metadata.name} with its source again"}

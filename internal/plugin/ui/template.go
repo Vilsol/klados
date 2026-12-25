@@ -5,8 +5,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-
-	"github.com/Vilsol/klados/internal/celenv"
 )
 
 // tstate is what one template's walk shares across its file and the
@@ -73,15 +71,19 @@ func (w *tw) isBad(path []string) bool { return w.schemaBad[w.file+"\x00"+pointe
 
 // problem records a problem at node n (offset off inside its text, or -1).
 func (w *tw) problem(n *node, off int, path []string, pass int, sev Severity, msg, fix string) {
+	file, from := w.file, w.includedFrom
 	line, col := 0, 0
 	if n != nil {
 		line, col = w.pos(n, off)
+		if o := n.origin; o != nil {
+			file, path = o.frag.file, o.path(path)
+			if from = o.from; w.includedFrom != "" {
+				from += " via " + w.includedFrom
+			}
+		}
 	}
-	if w.includedFrom != "" {
-		msg += " (included from " + w.includedFrom + ")"
-	}
-	p := Problem{File: w.file, Line: line, Column: col, Path: pointer(path), Message: msg, Fix: fix, Severity: sev, Pass: pass}
-	k := p.String()
+	p := Problem{File: file, Line: line, Column: col, Path: pointer(path), Message: msg, Fix: fix, Severity: sev, Pass: pass, from: from}
+	k := p.String() + "\x00" + from
 	if w.seen[k] {
 		return
 	}
@@ -410,37 +412,12 @@ func (w *tw) include(n *node, path []string, sc scope) {
 			fmt.Sprintf("fragment %s has problems", name), "fix "+frag.file+" first")
 		return
 	}
-	// Parameters: known, required ones given, types that fit.
-	given := n.get("params")
-	if given != nil && given.kind == mapNode {
-		for _, k := range given.keys {
-			if strings.HasPrefix(k.raw, "x-") {
-				continue
-			}
-			if _, ok := frag.params[k.raw]; !ok {
-				w.keyProblem(given, k.raw, append(slices.Clone(path), "params"), 4, SeverityError,
-					fmt.Sprintf("fragment %s has no parameter %s", name, k.raw), orHint(didYouMean(k.raw, sortedKeys(frag.params)), "its parameters are: "+strings.Join(sortedKeys(frag.params), ", ")))
-			}
-		}
+	if !frag.root.has("blocks") {
+		w.problem(n.get("include"), -1, append(slices.Clone(path), "include"), 4, SeverityError,
+			fmt.Sprintf("fragment %s has no blocks, and here stands a block", name), "include it where its value or its action goes, as value: {include: "+name+"}")
+		return
 	}
-	for _, pn := range sortedKeys(frag.params) {
-		decl := frag.params[pn]
-		if decl.required && decl.def == "" && given.get(pn) == nil {
-			w.problem(n, -1, path, 4, SeverityError, fmt.Sprintf("fragment %s needs the parameter %s", name, pn), fmt.Sprintf("add params: {%s: <expression>}", pn))
-			continue
-		}
-		if g := given.get(pn); g != nil {
-			if src, ok := g.str(); ok {
-				if w.p.cache.compiles >= MaxPluginCompiles && !w.p.cache.cached(src, celenv.PanelScalarCostLimit) {
-					continue // reported where the argument is compiled
-				}
-				if c := w.p.cache.compile(src, celenv.PanelScalarCostLimit); c.err == nil && !typeFits(paramType(decl.typ), c.out) {
-					w.problem(g, -1, append(slices.Clone(path), "params", pn), 4, SeverityError,
-						fmt.Sprintf("parameter %s of fragment %s is %s, but this expression gives %s", pn, name, decl.typ, typeName(c.out)), typeFixFor(paramType(decl.typ)))
-				}
-			}
-		}
-	}
+	w.arguments(n, path, frag, name)
 	fsc := sc
 	fsc.fragParams = map[string]string{}
 	for pn, d := range frag.params {

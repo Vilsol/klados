@@ -426,7 +426,7 @@ func missing(msg string) bool {
 // the author's file, and the panel's diagnostics list it once per place
 // and kind.
 func (ev *ev) fail(e *Expr, st status, msg, kind string) res {
-	pos := fmt.Sprintf("%s:%d:%d", ev.t.File, e.Line, e.Col)
+	pos := e.place()
 	if i := strings.IndexByte(msg, '\n'); i >= 0 {
 		msg = msg[:i]
 	}
@@ -443,11 +443,13 @@ func (ev *ev) fail(e *Expr, st status, msg, kind string) res {
 				ev.diagSeen = map[string]bool{}
 			}
 			ev.diagSeen[k] = true
-			ev.diags = append(ev.diags, Diagnostic{File: ev.t.File, Line: e.Line, Column: e.Col, Expr: e.Source, Kind: kind, Message: msg})
+			ev.diags = append(ev.diags, Diagnostic{File: e.File, Line: e.Line, Column: e.Col, Expr: e.Source, Kind: kind, Message: msg})
 		}
 	}
 	return res{st: st, msg: full}
 }
+
+func (e *Expr) place() string { return fmt.Sprintf("%s:%d:%d", e.File, e.Line, e.Col) }
 
 // maxErrorText bounds an error's text: a message may quote its arguments.
 const maxErrorText = 500
@@ -544,18 +546,18 @@ func (ev *ev) dataBlocked(e *Expr, name string) (res, bool) {
 	return ev.relay(e, res{st: r.st, msg: r.msg, source: r.source}), true
 }
 
-// relay passes an input's state on to an expression that reads it: an
-// error is positioned at the reading expression too. That a source failed says
-// itself why, and is read by users: its place is for the diagnostics only.
+// relay passes an input's state on to an expression that reads it. A let that
+// failed has said so itself; that a source did is said of the first that reads it,
+// and its text has no place in the template, as users read it.
 func (ev *ev) relay(e *Expr, r res) res {
-	if r.st == stError {
-		if r.source {
+	switch r.st {
+	case stError:
+		if k := "source\x00" + r.msg; r.source && !ev.diagSeen[k] {
 			ev.fail(e, stError, r.msg, "input")
-			return r
+			ev.diagSeen[k] = true
 		}
-		return ev.fail(e, stError, r.msg, "input")
-	}
-	if r.st == stUnavailable {
+		return r
+	case stUnavailable:
 		return res{st: stUnavailable, msg: r.msg, source: r.source}
 	}
 	return res{st: r.st}

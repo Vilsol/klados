@@ -13,6 +13,9 @@ import (
 	"github.com/Vilsol/klados/internal/plugin/ui/types"
 )
 
+// fragment tells a fragment's file from a template's.
+func fragment(file string) bool { return filepath.Base(filepath.Dir(file)) == "fragments" }
+
 // TestGeneratedTypesDecode checks that the generated Go types accept what
 // the schemas accept: every conformance template and complete spec
 // template decodes into types.UiV1Json, and the model examples into the
@@ -21,7 +24,7 @@ func TestGeneratedTypesDecode(t *testing.T) {
 	var docs [][]byte
 	dir := filepath.Join(repoRoot(t), "testdata", "ui-conformance", "templates")
 	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
-		if err == nil && strings.HasSuffix(p, ".yaml") {
+		if err == nil && strings.HasSuffix(p, ".yaml") && !fragment(p) {
 			docs = append(docs, readFile(t, p))
 		}
 		return err

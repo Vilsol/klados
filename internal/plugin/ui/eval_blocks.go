@@ -65,7 +65,7 @@ func (ev *ev) failed(b *Block, e *el) *Block {
 	if !e.failed() {
 		return b
 	}
-	return &Block{T: b.T, K: b.K, State: e.st.state(), Error: ev.out(e.msg)}
+	return &Block{T: b.T, K: b.K, State: e.st.state(), Error: ev.why(e.msg)}
 }
 
 // maxKey bounds the text an item gives its key: keys repeat in the keys of
@@ -105,13 +105,13 @@ func (ev *ev) block(n *pnode, s *bind, parent, k string, keys map[string]bool) *
 				return nil
 			}
 			ev.untold = string(r.st.state()) + r.msg
-			return &Block{T: t, K: k, State: r.st.state(), Error: ev.out(r.msg)}
+			return &Block{T: t, K: k, State: r.st.state(), Error: ev.why(r.msg)}
 		}
 	}
 	if f := n.get("key"); f != nil && f.expr != nil && t != "repeat" {
 		r := ev.eval(f.expr, s)
 		if !r.ok() {
-			return &Block{T: t, K: k, State: r.st.state(), Error: ev.out(r.msg)}
+			return &Block{T: t, K: k, State: r.st.state(), Error: ev.why(r.msg)}
 		}
 		if !isEmpty(r.v) {
 			key := uniqueKey(keys, ev.textOf(r.v))
@@ -357,7 +357,7 @@ func (ev *ev) fields(f *pnode, s *bind, k string) *Block {
 				continue
 			}
 			if !r.ok() {
-				items = append(items, FieldItem{Label: ev.label(it, s), Value: &Value{T: valueTypeOf(it.get("value")), State: r.st.state(), Error: ev.out(r.msg)}})
+				items = append(items, FieldItem{Label: ev.label(it, s), Value: &Value{T: valueTypeOf(it.get("value")), State: r.st.state(), Error: ev.why(r.msg)}})
 				continue
 			}
 		}
@@ -370,7 +370,7 @@ func (ev *ev) fields(f *pnode, s *bind, k string) *Block {
 		if r := ev.text(it.get("label"), s); e.take(r) {
 			fi.Label = ev.out(r.str())
 		} else {
-			fi.Value = &Value{T: v.T, State: e.st.state(), Error: ev.out(e.msg)}
+			fi.Value = &Value{T: v.T, State: e.st.state(), Error: ev.why(e.msg)}
 		}
 		if hf := it.get("help"); hf != nil {
 			if r := ev.text(hf, s); r.ok() {
@@ -434,7 +434,7 @@ func (ev *ev) stats(f *pnode, s *bind, k string) *Block {
 			var se el
 			ev.sparklineValue(spv, sp, s, &se)
 			if se.failed() {
-				spv = &Value{T: "sparkline", State: se.st.state(), Error: ev.out(se.msg)}
+				spv = &Value{T: "sparkline", State: se.st.state(), Error: ev.why(se.msg)}
 			}
 			si.Sparkline = spv
 		}
@@ -442,7 +442,7 @@ func (ev *ev) stats(f *pnode, s *bind, k string) *Block {
 			si.OnClick = ev.action(oc, s, k+":"+strconv.Itoa(i), actionCtx{})
 		}
 		if e.failed() {
-			si.Value = &Value{T: v.T, State: e.st.state(), Error: ev.out(e.msg)}
+			si.Value = &Value{T: v.T, State: e.st.state(), Error: ev.why(e.msg)}
 		}
 		items = append(items, si)
 	}
@@ -705,7 +705,7 @@ func (ev *ev) repeat(n *pnode, s *bind, k string) *Block {
 		if kf := n.get("key"); kf != nil && kf.expr != nil {
 			kr := ev.eval(kf.expr, is)
 			if !kr.ok() {
-				return &Block{T: "repeat", K: k, State: kr.st.state(), Error: ev.out(kr.msg)}
+				return &Block{T: "repeat", K: k, State: kr.st.state(), Error: ev.why(kr.msg)}
 			}
 			if !isEmpty(kr.v) {
 				key = ev.textOf(kr.v)

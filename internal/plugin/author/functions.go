@@ -386,8 +386,8 @@ func (p *Plugin) Call(ctx context.Context, c Call) (any, error) {
 		return nil, err
 	}
 	var in CallInputs
-	if err := strictly(src, &in); err != nil {
-		return nil, fmt.Errorf("%s: %w", path.Join(c.Dir, inputsFile), err)
+	if err := strictly(path.Join(c.Dir, inputsFile), src, &in); err != nil {
+		return nil, err
 	}
 	if _, err := fs.Stat(p.files, path.Join(c.Dir, objectFile)); err == nil && in.Object == "" {
 		in.Object = objectFile

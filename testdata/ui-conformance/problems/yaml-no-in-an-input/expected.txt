@@ -1,0 +1,1 @@
+ui/tab.yaml:10:33: /blocks/0/form/inputs/0/label: `N` is read as the boolean false (YAML 1.1), but this field takes text; quote it: label: "N"

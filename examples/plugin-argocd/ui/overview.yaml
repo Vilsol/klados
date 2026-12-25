@@ -80,34 +80,13 @@ blocks:
                       - {label: Namespace, value: {text: metadata.namespace}, hidden: true}
                       - {label: Project, value: {text: "spec.?project.orValue('') == '' ? 'default' : spec.project"}}
                       - {label: Sync, value: {badge: "status.?sync.status.orValue('') == '' ? 'Unknown' : status.sync.status"}}
-                      - label: Health
-                        value:
-                          badge: "status.?health.status.orValue('') == '' ? 'Unknown' : status.health.status"
-                          tone: "{'Healthy': 'ok', 'Progressing': 'info', 'Degraded': 'error', 'Missing': 'warn'}[?status.?health.status.orValue('')].orValue('neutral')"
-                          tooltip: "status.?health.message.orValue('')"
-                      - label: Last sync
-                        value:
-                          badge: "status.?operationState.phase.orValue('')"
-                          tone: "status.?operationState.phase.orValue('') == 'Running' ? 'info' : toneOf(status.?operationState.phase.orValue(''))"
-                          tooltip: "status.?operationState.message.orValue('')"
-                          empty: never
+                      - {label: Health, value: {include: health, params: {word: "status.?health.status.orValue('')", why: "status.?health.message.orValue('')"}}}
+                      - {label: Last sync, value: {include: operation}}
                       - {label: Finished, width: s, value: {time: "status.?operationState.finishedAt.orValue('')"}}
                       - {label: Destination, width: s, value: {text: "spec.?destination.server.orValue('') == 'https://kubernetes.default.svc' ? 'in-cluster' : spec.?destination.name.orValue(spec.?destination.server.orValue(''))"}}
                     rowActions:
-                      - label: Sync
-                        icon: refresh-cw
-                        patch:
-                          body: >-
-                            {'operation': {'initiatedBy': {'username': 'klados'},
-                             'sync': {'syncStrategy': {'hook': {}}, 'syncOptions': row.spec.?syncPolicy.syncOptions.orValue([])}}}
-                        disabledWhen: "has(row.operation) || row.?status.operationState.phase.orValue('') in ['Running', 'Terminating']"
-                        disabledReason: An operation is running
-                        confirm: {title: "Sync ${row.metadata.name}?", confirmLabel: Sync}
-                        onSuccess: {toast: "Asked Argo CD to sync ${row.metadata.name}"}
-                      - label: Refresh
-                        icon: rotate-ccw
-                        patch: {body: "{'metadata': {'annotations': {'argocd.argoproj.io/refresh': 'normal'}}}"}
-                        onSuccess: {toast: "Asked Argo CD to compare ${row.metadata.name} with its source again"}
+                      - {include: sync, params: {app: row}}
+                      - {include: refresh, params: {app: row}}
             - id: projects
               label: Projects
               badge: {number: views.projects.count}

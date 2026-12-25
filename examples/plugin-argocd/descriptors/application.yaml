@@ -6,8 +6,6 @@ resource: applications
 kind: Application
 columns:
   - {name: Age, expr: metadata.creationTimestamp, renderType: age}
-overviewFields:
-  - {label: Age, expr: metadata.creationTimestamp, renderType: age}
-detailPanels: [overview, yaml, events, metadata, related, drift]
-actions:
-  - {name: delete, label: Delete}
+# Those of Argo CD have no status, by which klados' own tab tells good from bad: the
+# plugin has a tab for them.
+without: [conditions]

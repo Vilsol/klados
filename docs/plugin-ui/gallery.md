@@ -3809,7 +3809,7 @@ blocks:
 ```text
 detailTab "Usage"
   field "Load": (error: ui/node-usage.yaml:10:27: Prometheus refuses the query: 1:5: parse error)
-  field "Load now": (error: ui/node-usage.yaml:24:46: ui/node-usage.yaml:10:27: Prometheus refuses the query: 1:5: parse error)
+  field "Load now": (error: ui/node-usage.yaml:10:27: Prometheus refuses the query: 1:5: parse error)
   chart: area, auto, 6h
     series "CPU": 2 points
     series "Requested": 0 points, error: ui/node-usage.yaml:29:38: Prometheus refuses the query: 1:5: parse error
@@ -4000,6 +4000,97 @@ listColumn "Taints"
 ```text
 listColumn "Taints"
   value: 3 taints (error) {NotReady:KubeletNotReady}
+```
+
+</details>
+
+## parts-ui: pod
+
+```yaml
+# A value and an action of a fragment, wherever one goes.
+schema: ui/1.1
+slot: detailTab
+id: pod
+label: Parts
+gvr: core.v1.pods
+let:
+  containers: "status.?containerStatuses.orValue([])"
+blocks:
+  - fields:
+      items:
+        - {label: Phase, value: {include: state, params: {word: status.phase}}}
+        - {label: Ready, value: {include: state, params: {word: "status.conditions.filter(c, c.type == 'Ready')[?0].status.orValue('')"}}}
+  - table:
+      rows: let.containers
+      empty: No containers yet
+      columns:
+        - {label: Container, value: {text: row.name}}
+        - label: State
+          value:
+            include: state
+            params:
+              word: "has(row.state.running) ? 'Running' : has(row.state.waiting) ? 'Waiting' : 'Terminated'"
+              why: "row.state.?waiting.reason.orValue(row.state.?terminated.reason.orValue(''))"
+  - actions:
+      - {include: mark, params: {of: self, as: "'seen'"}}
+      - {include: mark, id: broken, params: {of: self, as: "'broken'"}}
+```
+
+Its fragment `mark`:
+
+```yaml
+schema: ui/1.1
+params:
+  of: {type: map}
+  as: {type: string}
+action:
+  label: "Mark as ${params.as}"
+  target: params.of
+  patch: {body: "{'metadata': {'annotations': {'example.com/mark': params.as}}}"}
+  disabledWhen: "params.of.metadata.?annotations[?'example.com/mark'].orValue('') == params.as"
+  disabledReason: "It is marked as ${params.as}"
+  confirm: "Mark ${params.of.metadata.name} as ${params.as}?"
+```
+
+Its fragment `state`:
+
+```yaml
+# How this plugin shows the state of anything: its word, its tone and why.
+schema: ui/1.1
+params:
+  word: {type: string}
+  why: {type: string, required: false, default: "''"}
+value:
+  badge: "params.word == '' ? 'Unknown' : params.word"
+  tone: "{'Running': 'ok', 'True': 'ok', 'Waiting': 'warn', 'Terminated': 'error'}[?params.word].orValue('neutral')"
+  tooltip: params.why
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/parts-ui/pod/in-trouble">in-trouble</a></summary>
+
+```text
+detailTab "Parts"
+  field "Phase": Pending
+  field "Ready": Unknown
+  table: Container | State
+    row: web | Waiting (warn) {ImagePullBackOff}
+    row: sidecar | Running (ok)
+  button "Mark as seen": patch, asks Mark web-7d9f8 as seen?
+  button "Mark as broken": patch, disabled It is marked as broken, asks Mark web-7d9f8 as broken?
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/parts-ui/pod/ready">ready</a></summary>
+
+```text
+detailTab "Parts"
+  field "Phase": Running (ok)
+  field "Ready": True (ok)
+  table: Container | State
+  empty: No containers yet
+  button "Mark as seen": patch, asks Mark web-7d9f8 as seen?
+  button "Mark as broken": patch, asks Mark web-7d9f8 as broken?
 ```
 
 </details>
@@ -8657,7 +8748,7 @@ detailTab
     field "Status": a second field of that name
     field "Image": registry.example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb@sha256:0f3c
     field "Docs": <https://example.com/docs/pods>
-    field "Bad link": click me <javascript:alert(1)>
+    field "Bad link": click me
   section "Update strategy"
     field "Status": Running (ok)
     field "Node": worker-a, Where the pod runs

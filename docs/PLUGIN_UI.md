@@ -672,16 +672,58 @@ The renderer receives a tree of nodes. It evaluates nothing.
 
 ### 3.9 Fragments
 
-A fragment is a named block tree in `ui/fragments/<name>.yaml` with
-declared `params`. A template uses it as a block:
-`{include: source-ref, params: {ref: spec.sourceRef}}`.
+A fragment is a file `ui/fragments/<name>.yaml` with declared `params` and one of
+`blocks`, `value` or `action` **(1.1)**. It stands where such a thing goes:
 
-- Includes expand at load time. The host checks each fragment once against
-  its parameter types.
+```yaml
+# ui/fragments/health.yaml
+schema: ui/1.1
+params:
+  word: {type: string}
+value: {badge: params.word, tone: "params.word == 'Degraded' ? 'error' : toneOf(params.word)"}
+```
+
+`- {include: source-ref, params: {ref: spec.sourceRef}}` among blocks,
+`value: {include: health, params: {word: status.health.status}}` for a value, and
+`rowActions: [{include: sync, params: {app: row}}]` for an action.
+
+- Includes expand at load time. The host checks each fragment against its
+  parameter types at every place that includes it.
 - Expansion depth is at most 4, cycles are an error, and an expanded
   template is still subject to the limits in 5.6.
 - Fragments are the reuse mechanism. There are no plugin-defined
   components.
+
+**A value or an action** is put into the template as if it were written there: what an
+include gives a parameter stands in the fragment's expressions in the place of
+`params.<name>`, in parentheses. So all that holds for a value or an action in that place
+holds for that of the fragment, and nothing else does:
+
+- **Where.** Wherever a value or an action goes, also inside another fragment: the cell of
+  a list column or a view table, which knows no `params` at run time, an accessory of a
+  tree, the entries of a menu, `rowActions`, `onClick`, `submit`. What the place does not
+  take, it does not take from a fragment: a patch as `onClick` is a problem of the include.
+- **Scope.** The fragment reads what is bound at the include: the object, `let`, `row`.
+  What it gets by `params` it needs no names for, so one that is to stand in a panel and
+  in a table takes the object (`params: {app: self}`, `params: {app: row}`).
+- **It stands alone.** An include has `include` and `params`, one of an action also `id`.
+  A tooltip, a `when` or a label that differs from place to place is a parameter.
+- **Ids of actions** are those of the fragment: its `id`, or its label with the parameters
+  in it, slugged. One that stands twice in one place needs an `id` at the include.
+- **Permissions.** The summary (7.4) and the verbs that a template needs are those of the
+  expanded action, its target, its patch paths and a computed key that is constant once
+  the parameter is there included.
+- **Costs.** A parameter costs in each place where the fragment reads it, and counts to the
+  limits of that expression: 4,096 characters with the parameters in it, and its cost.
+  What is long goes into a `let`. An expression of a fragment counts once for each include
+  among the 1,000 of a template, and what includes put in counts to the 2 MiB of the
+  plugin's templates.
+- **Names.** An argument means what it means at the include. Where the fragment has a name
+  of its own for something else, the item of a macro or `item` of chips, an argument that
+  reads that name is refused, not taken for the other one. `has(params.x)`, `params[x]` and
+  `params` as a whole are refused, too.
+- **Problems** in a fragment are told once, at the fragment, with the first place that
+  includes it and how many more there are; what is wrong with an argument at the include.
 
 ### 3.10 Fixes the experiment asked for
 
@@ -1223,7 +1265,8 @@ nothing for it.
 ### 4.3 Value types
 
 Value types appear in `fields`, table cells, `stats`, chips, overview
-fields, list columns, the status bar and the header.
+fields, list columns, the status bar and the header. Where one goes, the
+include of a fragment with a value goes **(1.1)** (3.9).
 
 #### 4.3.1 `text`
 
@@ -1432,8 +1475,8 @@ An external URL.
 | `text` | text | the URL's host and path |
 
 - **Schemes:** only `https:` and `http:`. Any other scheme (`javascript:`,
-  `file:`, a custom scheme) draws as plain text, and the error is logged
-  once.
+  `file:`, a custom scheme) draws as plain text. That is no failure: an address
+  for git or of a registry is what many objects have.
 - **Opening:** the desktop opens the URL in the system browser through the
   host. `klados serve` uses `window.open` with `noopener,noreferrer`.
   Nothing opens without a click.
@@ -2894,6 +2937,8 @@ it came from:
 
 #### 4.10.1 Fields on every action
 
+Where an action goes, the include of a fragment with an action goes **(1.1)** (3.9).
+
 | Field | Type | Default |
 |---|---|---|
 | `id` | identifier, its own among the actions beside it | the label, slugged; required when the label has no letter a-z or digit |
@@ -4035,7 +4080,7 @@ roughly in proportion is [inferred].
 | Work of one panel expression | 33,554,432 units, about 30 ms | same |
 | Cost of one whole panel evaluation, the arguments of its data sources and views included | 2,000,000, with 40 units of work counting as one of cost | The panel shows "This view is too expensive to draw", naming the plugin. After 3 such evaluations in a row the template is switched off until the plugin is reloaded, and the plugin page shows why |
 | Time of one whole panel evaluation | 20 ms of wall time, twice as much after each one that was late, up to 640 ms | It says nothing about the template, as a busy machine does it too, so it is never switched off for it. The panel is `STALE` or `LOADING` and tried again after 0.1 s, then after twice as long each time, up to a minute, whatever changes; after 6 in a row it says that it is slow. One that is done but took more than 20 ms is followed by a rest of ten times as long |
-| Expression length | 4,096 characters | Load error |
+| Expression length | 4,096 characters, with the parameters of a fragment in it (3.9) | Load error |
 | Expressions per template (after fragments) | 1,000 | Load error |
 | Parser recursion | 32 (`cel.ParserRecursionLimit`) | Load error |
 | Parts of an expression, macros expanded | 10,000 (every expression, the Projector's too) | Load error |
@@ -4053,7 +4098,7 @@ roughly in proportion is [inferred].
 | One text of `code`, all of a panel's long ones | 1 MiB, 4 MiB; in the model 16 and 128 KiB | Fetched when it is shown (4.4.7); past 1 MiB truncated with a notice |
 | Queries of metrics | 3.4.2 | It says so |
 | Markdown | 32 KiB unless `maxLength` says more, 12 levels, and what it takes goldmark (4.4.2) | Cut with a notice; shown as it is written |
-| Template file | 256 KiB; 2 MiB and 256 files of templates and fragments per plugin | Load error |
+| Template file | 256 KiB; 2 MiB and 256 files of templates and fragments per plugin, what includes of values and actions put in included | Load error |
 
 - **Static estimates.** At load, `Env.EstimateCost` with a size estimator
   (lists assumed at their caps) flags expressions whose worst case exceeds
@@ -4066,6 +4111,10 @@ roughly in proportion is [inferred].
 
 - A failing expression puts its own element in the error state (4.2) and
   nothing else.
+- **One mistake in a `let` is told once.** The first element that reads the let has the
+  whole of it, with its place; every other one says `let.<name> failed` and that place. A
+  let that only reads the failed one is no failure of its own, nor is an expression that
+  does. The same of a data source: the first that reads it stands for all.
 - Each distinct failure is logged once per (template, expression, error
   kind) at WARN, with the plugin, the template file and the line. The plugin
   page lists it under "Problems", with a count.
@@ -5007,7 +5056,8 @@ schema decided as follows. These notes are part of the contract.
     `command` with `target: picker` needs `gvr`.
 11. **Fragments** (3.9) have their own definition, `$defs/Fragment`:
     `schema`, `params` (each with `type`, `required`, `default`,
-    `description`) and `blocks`. Pages and dialogs declare no params;
+    `description`) and one of `blocks`, `value` and `action`. The include of
+    a value is `ValueInclude`, that of an action `ActionInclude`. Pages and dialogs declare no params;
     `params.<name>` is `dyn` there.
 12. **Loader checks, not schema checks:** which values, blocks and actions a
     slot or an `on*` field allows; limits with units (`tick` ≥ 5 s, metric
@@ -5221,7 +5271,10 @@ templates, one mistake each with the exact message, is
   when the action runs or the form opens.
 - **Fragments** expand per include site, in that site's scope, so a scope
   mistake is reported for each use; their expressions are kept under
-  `<site>/@<fragment>`. Arguments are checked against the declared
+  `<site>/@<fragment>`. Those of values and actions are put into the tree
+  before the walk (`include.go`), so their expressions have the pointers and
+  sources that they would have in the template, and the file, line and column
+  of the fragment. Arguments are checked against the declared
   parameters: unknown, missing required ones, and types where the
   argument's type is known. An unused fragment is a warning; a broken one
   refuses every template that includes it.

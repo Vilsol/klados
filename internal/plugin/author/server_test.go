@@ -225,6 +225,23 @@ func TestPreview_States(t *testing.T) {
 	testza.AssertNotNil(t, v.With(t.Context(), Look{Template: "detailTab/node", Subject: "Node n3"}, func(*Panel) error { return nil }))
 }
 
+// The tab that a case opens is only the first: what somebody clicks then is shown.
+func TestPreview_TabOfACase(t *testing.T) {
+	v := NewPreview(open(t, folder(t, map[string]string{
+		"manifest.json": nodesManifest,
+		"ui/nodes.yaml": "schema: ui/1.0\nslot: page\nid: nodes\nlabel: Nodes\nblocks:\n  - tabs:\n      - {id: one, label: One, blocks: [{text: first}]}\n      - {id: two, label: Two, blocks: [{text: second}]}\n",
+		"testdata/ui/page/nodes/late/inputs.yaml": "tab: two\n",
+	})), PreviewOptions{Now: now})
+	for want, chosen := range map[string]map[string]string{"two": nil, "one": {"0": "one"}} {
+		testza.AssertNoError(t, v.With(t.Context(), Look{Template: "page/nodes", Subject: "case late", Tabs: chosen}, func(p *Panel) error {
+			got, err := p.Print(t.Context(), Look{Tabs: chosen})
+			testza.AssertEqual(t, map[string]string{"0": want}, got.Tabs)
+			testza.AssertContains(t, got.Outline, strings.ToUpper(want[:1])+want[1:]+"\": open")
+			return err
+		}))
+	}
+}
+
 func TestFakeObjects(t *testing.T) {
 	objects, err := FakeObjects(t.Context(), "pods=3,nodes=2")
 	testza.AssertNoError(t, err)

@@ -127,7 +127,7 @@
   }
 
   const visiblePanels = $derived.by(() => {
-    const all = descriptor.detailPanels.filter((p) => p in panelLabels);
+    const all = descriptor.detailPanels.filter((p) => Object.hasOwn(panelLabels, p));
     if (getLastAppliedConfig(obj)) return all;
     return all.filter((p) => p !== "drift");
   });

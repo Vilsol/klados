@@ -219,6 +219,10 @@ Without `--allow` it asks. Now open a pod in klados.
   into the `let` of the template.
 - **Lists of a custom resource** have the printer columns of its CRD already. To have only
   yours there, add a [descriptor](../PLUGIN_ARCHITECTURE.md#descriptor-registration).
+- **The same thing twice.** A value or an action that stands in several files is a
+  fragment, `ui/fragments/health.yaml` with `params` and a `value`, and each place has
+  `value: {include: health, params: {word: status.health.status}}`
+  ([3.9](../PLUGIN_UI.md#39-fragments)).
 - **Tabs and dialogs.** The preview as text has the first tab open: `--tab <id>` opens
   another, `--dialog <id>` a dialog.
 

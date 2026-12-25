@@ -10,8 +10,6 @@ gvr: argoproj.io.v1alpha1.applications
 order: 150
 let:
   sync: "status.?sync.status.orValue('') == '' ? 'Unknown' : status.sync.status"
-  health: "status.?health.status.orValue('') == '' ? 'Unknown' : status.health.status"
-  tones: "{'Healthy': 'ok', 'Progressing': 'info', 'Degraded': 'error', 'Missing': 'warn'}"
   phase: "status.?operationState.phase.orValue('')"
   running: "has(self.operation) || let.phase in ['Running', 'Terminating']"
   cluster: "spec.?destination.server.orValue('') == 'https://kubernetes.default.svc' ? 'in-cluster' : spec.?destination.name.orValue(spec.?destination.server.orValue(''))"
@@ -79,13 +77,8 @@ blocks:
       layout: inline
       items:
         - {label: Sync, value: {badge: let.sync}}
-        - label: Health
-          value:
-            badge: let.health
-            tone: "let.tones[?let.health].orValue('neutral')"
-            tooltip: "status.?health.message.orValue('')"
-        - label: Project
-          value: {ref: "{'gvr': 'argoproj.io.v1alpha1.appprojects', 'namespace': status.?controllerNamespace.orValue(metadata.namespace), 'name': spec.?project.orValue('') == '' ? 'default' : spec.project}"}
+        - {label: Health, value: {include: health, params: {word: "status.?health.status.orValue('')", why: "status.?health.message.orValue('')"}}}
+        - {label: Project, value: {include: project}}
         - {label: Cluster, value: {text: let.cluster}}
         - {label: Namespace, value: {text: "spec.?destination.namespace.orValue('')"}}
         - label: Syncs by itself
@@ -109,7 +102,7 @@ blocks:
         - fields:
             layout: inline
             items:
-              - {label: State, value: {badge: let.phase, tone: "let.phase == 'Running' ? 'info' : toneOf(let.phase)"}}
+              - {label: State, value: {include: operation}}
               - {label: Started, value: {time: "status.operationState.?startedAt.orValue('')"}}
               - label: Took
                 when: "has(status.operationState.finishedAt)"
@@ -129,7 +122,7 @@ blocks:
             empty: Nothing was applied
             columns:
               - {label: Kind, value: {text: row.kind}}
-              - {label: Name, value: {ref: "let.here ? {'group': row.?group.orValue(''), 'kind': row.kind, 'namespace': row.?namespace.orValue(''), 'name': row.name} : {}", empty: "${row.name}"}}
+              - {label: Name, value: {include: managed, params: {of: row}}}
               - label: Result
                 value:
                   badge: "row.?status.orValue(row.?hookPhase.orValue(''))"
@@ -161,7 +154,7 @@ blocks:
                 label: "${item.?title.orValue((item.?namespace.orValue('') in ['', spec.?destination.namespace.orValue('')] ? '' : item.namespace + '/') + item.?name.orValue('?'))}"
                 value: {badge: "item.?status.orValue('')", when: "item.?status.orValue('') != ''"}
                 accessories:
-                  - {badge: "item.?health.status.orValue('')", tone: "let.tones[?item.?health.status.orValue('')].orValue('neutral')", tooltip: "item.?health.message.orValue('')"}
+                  - {include: health, params: {word: "item.?health.status.orValue('')", why: "item.?health.message.orValue('')", unknown: "''"}}
                   - {badge: "'to be pruned'", tone: warn, when: "item.?requiresPruning.orValue(false)"}
                 ref: "let.here && has(item.name) && has(item.kind) ? {'group': item.?group.orValue(''), 'kind': item.kind, 'namespace': item.?namespace.orValue(''), 'name': item.name} : {}"
               expandDepth: 2
@@ -178,13 +171,9 @@ blocks:
               columns:
                 - {label: Kind, value: {text: "row.?kind.orValue('')"}}
                 - {label: Namespace, value: {text: "row.?namespace.orValue('')"}}
-                - {label: Name, value: {ref: "let.here && has(row.name) && has(row.kind) ? {'group': row.?group.orValue(''), 'kind': row.kind, 'namespace': row.?namespace.orValue(''), 'name': row.name} : {}", empty: "${row.?name.orValue('')}"}}
+                - {label: Name, value: {include: managed, params: {of: row}}}
                 - {label: Sync, value: {badge: "row.?status.orValue('')"}}
-                - label: Health
-                  value:
-                    badge: "row.?health.status.orValue('')"
-                    tone: "let.tones[?row.?health.status.orValue('')].orValue('neutral')"
-                    tooltip: "row.?health.message.orValue('')"
+                - {label: Health, value: {include: health, params: {word: "row.?health.status.orValue('')", why: "row.?health.message.orValue('')", unknown: "''"}}}
       - id: history
         label: History
         badge: {number: "size(status.?history.orValue([]))"}
@@ -208,8 +197,7 @@ blocks:
                   blocks:
                     - fields:
                         items:
-                          - {label: Repository, when: "source.repoURL.startsWith('http')", value: {link: source.repoURL}}
-                          - {label: Repository, when: "!source.repoURL.startsWith('http')", value: {text: source.repoURL}}
+                          - {label: Repository, value: {link: source.repoURL}}
                           - {label: Path, when: has(source.path), value: {text: source.path, mono: true}}
                           - {label: Chart, when: has(source.chart), value: {text: source.chart}}
                           - {label: Named, when: has(source.ref), value: {text: "'$' + source.ref", mono: true}}

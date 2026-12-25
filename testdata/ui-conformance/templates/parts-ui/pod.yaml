@@ -1,0 +1,27 @@
+# A value and an action of a fragment, wherever one goes.
+schema: ui/1.1
+slot: detailTab
+id: pod
+label: Parts
+gvr: core.v1.pods
+let:
+  containers: "status.?containerStatuses.orValue([])"
+blocks:
+  - fields:
+      items:
+        - {label: Phase, value: {include: state, params: {word: status.phase}}}
+        - {label: Ready, value: {include: state, params: {word: "status.conditions.filter(c, c.type == 'Ready')[?0].status.orValue('')"}}}
+  - table:
+      rows: let.containers
+      empty: No containers yet
+      columns:
+        - {label: Container, value: {text: row.name}}
+        - label: State
+          value:
+            include: state
+            params:
+              word: "has(row.state.running) ? 'Running' : has(row.state.waiting) ? 'Waiting' : 'Terminated'"
+              why: "row.state.?waiting.reason.orValue(row.state.?terminated.reason.orValue(''))"
+  - actions:
+      - {include: mark, params: {of: self, as: "'seen'"}}
+      - {include: mark, id: broken, params: {of: self, as: "'broken'"}}

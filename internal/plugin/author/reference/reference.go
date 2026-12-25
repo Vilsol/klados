@@ -43,9 +43,9 @@ func Pages(ctx context.Context, root string) (map[string]string, error) {
 	}{
 		{"templates.md", "Templates and slots", g.templates},
 		{"blocks.md", "Blocks", g.elements("Block", "A block is a part of a panel, one under the other. Its type is the key that it has.")},
-		{"values.md", "Values", g.elements("Value", "A value stands in a field, a tile, a cell, a badge. Its type is the key that it has.")},
+		{"values.md", "Values", g.elements("Value", "A value stands in a field, a tile, a cell, a badge. Its type is the key that it has. One that stands in several places is a [fragment](shapes.md#fragment), and goes where a value goes: `value: {include: health, params: {word: status.health.status}}` ([ValueInclude](shapes.md#valueinclude)), since 1.1.")},
 		{"inputs.md", "Inputs", g.elements("Input", "An input of a form or a dialog. `type` says which; expressions read it as `input.<id>`.")},
-		{"actions.md", "Actions", g.elements("Action", "What a button, a menu entry or a click does. Its type is the key that it has.")},
+		{"actions.md", "Actions", g.elements("Action", "What a button, a menu entry or a click does. Its type is the key that it has. One that stands in several places is a [fragment](shapes.md#fragment), and goes where an action goes: `rowActions: [{include: sync, params: {app: row}}]` ([ActionInclude](shapes.md#actioninclude)), since 1.1.")},
 		{"shapes.md", "Data, views, dialogs and other parts", g.shapes},
 		{"functions.md", "Functions", g.functions},
 		{"gallery.md", "Gallery", g.gallery},

@@ -187,7 +187,7 @@ func (v *Preview) look(ctx context.Context, l Look) (*Panel, error) {
 		in.Params = l.Params
 	}
 	if l.Tabs != nil {
-		in.Tabs = l.Tabs
+		in.Tabs, in.Tab = l.Tabs, "" // a case only says which are open at first
 	}
 	if l.Tab != "" {
 		in.Tab = l.Tab
@@ -465,6 +465,9 @@ func (p *Panel) Print(ctx context.Context, l Look) (*Print, error) {
 		return nil, err
 	}
 	out := &Print{Look: l, Model: p.JSON, Now: p.bindings.Host.Now, Hidden: p.Hidden, Message: p.Message, Outline: outline, Actions: p.Actions(ctx), Failed: p.Diagnostics}
+	if out.Tabs == nil {
+		out.Tabs = p.bindings.Tabs
+	}
 	if out.Actions == nil {
 		out.Actions = []Action{}
 	}
