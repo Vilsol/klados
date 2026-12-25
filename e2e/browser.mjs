@@ -4500,7 +4500,8 @@ async function identityChecks(browser) {
         const c = f.clusters?.[a.id];
         return c?.readOnly === true && c.favoriteNamespaces?.includes("ns-007") && f;
       }, 10_000);
-      assert(file.clusters?.[b.id] === undefined && file.clusters?.[CTX] === undefined, `settings stored elsewhere too: ${JSON.stringify(Object.keys(file.clusters))}`);
+      const twins = Object.keys(file.clusters[b.id] ?? {}); // an entry stays when its last setting is cleared
+      assert(twins.length === 0 && file.clusters[CTX] === undefined, `settings stored elsewhere too: ${twins}, of ${Object.keys(file.clusters)}`);
       await go(`/settings/clusters/${b.id}`);
       await page.getByRole("heading", {name: `Cluster: ${b.displayName}`}).waitFor({timeout: 20_000});
       await loaded.waitFor({timeout: 20_000});
