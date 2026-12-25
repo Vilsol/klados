@@ -52,8 +52,8 @@ func TestOutline_SaysWhatRenderersSay(t *testing.T) {
 				!slices.ContainsFunc(own, func(w string) bool { return strings.HasPrefix(name, w) }) && !strings.Contains(out, name) && !(role == "tab" && strings.Contains(out, strings.TrimRight(name, " 0123456789"))) {
 				t.Errorf("%s: %s %q is not in the outline:\n%s", dir, role, name, out)
 			}
-			if strings.HasPrefix(name, "Events of ") {
-				return
+			if strings.HasPrefix(name, "Events of ") || strings.HasPrefix(name, "Related to ") {
+				return // a host block
 			}
 			for _, c := range list(n, "children") {
 				walk(c)
