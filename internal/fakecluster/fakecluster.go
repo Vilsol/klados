@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -21,6 +22,7 @@ import (
 	certutil "k8s.io/client-go/util/cert"
 
 	"github.com/Vilsol/klados/internal/fakecluster/kubelet"
+	"github.com/Vilsol/klados/internal/fakecluster/objects"
 	"github.com/Vilsol/klados/internal/fakecluster/openapi"
 	"github.com/Vilsol/klados/internal/fakecluster/podexec"
 	"github.com/Vilsol/klados/internal/fakecluster/podforward"
@@ -30,6 +32,9 @@ import (
 
 // Context is the only context klados sees with --fake-cluster.
 const Context = "FAKE-synthetic-cluster"
+
+// Brief is the help of --fake-cluster where it is not the point of the command.
+const Brief = `a synthetic cluster instead of your kubeconfigs, e.g. "pods=1000,churn=10"; klados serve --help has the keys`
 
 // Usage is the help of --fake-cluster, which sets Start's spec.
 const Usage = `serve a synthetic cluster instead of your kubeconfigs, e.g. "pods=100000,churn=1000" ` +
@@ -41,6 +46,7 @@ const Usage = `serve a synthetic cluster instead of your kubeconfigs, e.g. "pods
 	`bare_kinds=<count> also serves that many of each kind with a detail panel, empty but for metadata until a PUT (volume claims are bound); ` +
 	`hold_full=<resource> holds its full lists and watches until POST /klados-fake/release-full; ` +
 	`ttfb_ms delays the first byte of requests that need a fresh read, bytes_per_s throttles every response, link_bytes_per_s is one link all responses share). ` +
+	`objects=<file or folder> also serves the objects there (YAML or JSON), of any kind, with the CustomResourceDefinitions among them, and takes changes to them. ` +
 	`Config and state go to a temporary directory and no real cluster is reachable`
 
 // StateUsage is the help of --fake-cluster-state, which sets Start's dir.
@@ -66,19 +72,16 @@ func Start(ctx context.Context, specText, dir string) (stop func(), err error) {
 			return nil, err
 		}
 		cleanup = func() { _ = os.RemoveAll(dir) }
+	} else if dir, err = filepath.Abs(dir); err != nil {
+		return nil, err
 	} else if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	for key, sub := range map[string]string{
-		"XDG_CONFIG_HOME": "config", "XDG_STATE_HOME": "state", "XDG_DATA_HOME": "data", "XDG_CACHE_HOME": "cache",
-	} {
-		if err := os.Setenv(key, filepath.Join(dir, sub)); err != nil {
-			cleanup()
-			return nil, err
-		}
+	if err := Home(dir); err != nil {
+		cleanup()
+		return nil, err
 	}
 	_ = os.Unsetenv("KUBERNETES_SERVICE_HOST")
-	xdg.Reload()
 
 	api, stopAPI, err := serve(ctx, spec)
 	if err != nil {
@@ -125,6 +128,24 @@ func Start(ctx context.Context, specText, dir string) (stop func(), err error) {
 	return stop, nil
 }
 
+// Home has this process keep config, state, data and cache in dir, as Start does.
+func Home(dir string) error {
+	// Of a relative path the user's own folders would be taken instead.
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	for key, sub := range map[string]string{
+		"XDG_CONFIG_HOME": "config", "XDG_STATE_HOME": "state", "XDG_DATA_HOME": "data", "XDG_CACHE_HOME": "cache",
+	} {
+		if err := os.Setenv(key, filepath.Join(dir, sub)); err != nil {
+			return err
+		}
+	}
+	xdg.Reload()
+	return nil
+}
+
 // serve serves a synthetic cluster of spec on loopback until stop.
 func serve(ctx context.Context, spec synthetic.Config) (url string, stop func(), err error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -145,7 +166,18 @@ func serve(ctx context.Context, spec synthetic.Config) (url string, stop func(),
 	}
 	c := synthetic.New(spec)
 	logs := podlogs.New()
-	srv := &http.Server{Handler: podforward.Handler(podexec.New().Handler(logs.Handler(kubelet.Handler(openapi.Handler(handler(c, logs)))))), ReadHeaderTimeout: 10 * time.Second}
+	api := handler(c, logs)
+	if spec.Objects != "" {
+		more, err := objects.Read(spec.Objects)
+		if err == nil {
+			api, err = objects.Handler(api, more)
+		}
+		if err != nil {
+			_ = ln.Close()
+			return "", nil, fmt.Errorf("fake cluster objects: %w", err)
+		}
+	}
+	srv := &http.Server{Handler: podforward.Handler(podexec.New().Handler(logs.Handler(kubelet.Handler(openapi.Handler(api))))), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			slox.Error(ctx, "fake cluster API server failed", "error", err)

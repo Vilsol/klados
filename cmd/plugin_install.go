@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/fakecluster"
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/services"
 )
@@ -34,6 +35,14 @@ The name javascript trusts the plugin's own JavaScript, if it has any, with the
 whole of klados.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// A plugin for the klados with a synthetic cluster is not to go into the user's own.
+			if fakeClusterState != "" {
+				if err := fakecluster.Home(fakeClusterState); err != nil {
+					return err
+				}
+			} else if fakeClusterSpec != "" {
+				return errors.New("--fake-cluster keeps nothing: name the folder of its state with --fake-cluster-state, here and when klados starts")
+			}
 			cfg, err := config.LoadDetached()
 			if err != nil {
 				return err

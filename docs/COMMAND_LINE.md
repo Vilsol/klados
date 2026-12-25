@@ -18,8 +18,8 @@ A server build (`-tags headless`, the Docker image) has no desktop app.
 
 | Flag | |
 |---|---|
-| `--fake-cluster` | Shows a cluster that klados makes up, such as `pods=1000,churn=10`, and no other. Settings and state go to a temporary folder, so this is a safe way to look around |
-| `--fake-cluster-state` | Keeps them in this folder instead |
+| `--fake-cluster` | Shows a cluster that klados makes up, such as `pods=1000,churn=10`, and no other. Settings and state go to a temporary folder, so this is a safe way to look around. `objects=<file or folder>` adds the objects there, of any kind, to look at a plugin with. `klados serve --help` has all of it |
+| `--fake-cluster-state` | Keeps them in this folder instead. `klados plugin install` with it installs for that klados, and not for yours |
 
 ## klados serve
 
