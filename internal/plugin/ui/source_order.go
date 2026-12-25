@@ -27,7 +27,7 @@ func (w *tw) sourceOrder() {
 			continue
 		}
 		if w.slot != "page" && slices.Contains(e.Reads, nParams) {
-			w.needs("params of a dialog in a data source", "ui/1.1")
+			w.needs(nil, "params of a dialog in a data source", "ui/1.1")
 		}
 		name, _, _ := strings.Cut(rest, "/")
 		for _, r := range slices.Concat(e.Data, e.Sources) {
@@ -39,7 +39,7 @@ func (w *tw) sourceOrder() {
 		}
 	}
 	if len(needs) > 0 {
-		w.needs("data in a data source", "ui/1.1")
+		w.needs(nil, "data in a data source", "ui/1.1")
 	}
 	level := map[string]int{}
 	var visit func(name string, from []string) bool

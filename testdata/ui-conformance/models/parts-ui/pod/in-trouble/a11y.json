@@ -1,0 +1,38 @@
+[
+  {"role":"field","name":"Phase","children":[
+    "Pending",
+    {"role":"button","name":"Copy Pending"}
+  ]},
+  {"role":"field","name":"Ready","children":[
+    "Unknown",
+    {"role":"button","name":"Copy Unknown"}
+  ]},
+  {"role":"grid","name":"Table","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Container"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"State"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "web"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"text","name":"Waiting","description":"ImagePullBackOff"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "sidecar"
+      ]},
+      {"role":"gridcell","children":[
+        "Running"
+      ]}
+    ]}
+  ]},
+  {"role":"button","name":"Mark as seen"},
+  {"role":"button","name":"Mark as broken","description":"It is marked as broken","disabled":true}
+]

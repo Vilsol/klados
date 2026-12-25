@@ -1,0 +1,3 @@
+schema: ui/1.1
+params: {word: {type: string}}
+value: {badge: params.word, tone: "toneOf(params.word)", tooltip: params.word}

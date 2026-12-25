@@ -39,10 +39,13 @@ export type SchemaVersion = string;
  * This interface was referenced by `CelArgs5`'s JSON-Schema definition
  * via the `patternProperty` "^[A-Za-z_][A-Za-z0-9_]{0,62}$".
  *
+ * This interface was referenced by `CelArgs6`'s JSON-Schema definition
+ * via the `patternProperty` "^[A-Za-z_][A-Za-z0-9_]{0,62}$".
+ *
  * This interface was referenced by `Let2`'s JSON-Schema definition
  * via the `patternProperty` "^[A-Za-z_][A-Za-z0-9_]{0,62}$".
  *
- * This interface was referenced by `CelArgs6`'s JSON-Schema definition
+ * This interface was referenced by `CelArgs7`'s JSON-Schema definition
  * via the `patternProperty` "^[A-Za-z_][A-Za-z0-9_]{0,62}$".
  */
 export type Cel = string;
@@ -294,7 +297,7 @@ export type Block = {
    * include: a fragment.
    */
   include?: string;
-  params?: CelArgs6;
+  params?: CelArgs7;
   /**
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
@@ -474,7 +477,7 @@ export type Block1 = {
    * include: a fragment.
    */
   include?: string;
-  params?: CelArgs6;
+  params?: CelArgs7;
   /**
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
@@ -491,7 +494,7 @@ export type Block1 = {
  */
 export type Text = string;
 /**
- * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates.
+ * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates. Or the include of a fragment that is one.
  */
 export type Action = {
   /**
@@ -501,7 +504,7 @@ export type Action = {
   /**
    * Prose with ${expr} interpolation; $${ writes a literal ${.
    */
-  label: string;
+  label?: string;
   /**
    * Its icon.
    */
@@ -738,6 +741,10 @@ export type Action = {
    * saveSettings: save the form as the plugin's settings.
    */
   saveSettings?: true;
+  /**
+   * include: a fragment with an action.
+   */
+  include?: string;
   /**
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
@@ -798,7 +805,7 @@ export type Action1 = {
   /**
    * Prose with ${expr} interpolation; $${ writes a literal ${.
    */
-  label: string;
+  label?: string;
   /**
    * Its icon.
    */
@@ -1035,6 +1042,10 @@ export type Action1 = {
    * saveSettings: save the form as the plugin's settings.
    */
   saveSettings?: true;
+  /**
+   * include: a fragment with an action.
+   */
+  include?: string;
   /**
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
@@ -1128,7 +1139,7 @@ export type Action3 = {
   /**
    * Prose with ${expr} interpolation; $${ writes a literal ${.
    */
-  label: string;
+  label?: string;
   /**
    * Its icon.
    */
@@ -1366,6 +1377,10 @@ export type Action3 = {
    */
   saveSettings?: true;
   /**
+   * include: a fragment with an action.
+   */
+  include?: string;
+  /**
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
    *
@@ -1413,7 +1428,7 @@ export type Action3 = {
   [k: string]: unknown;
 };
 /**
- * A value with exactly one type key: text, badge, time, duration (or since, until), number, quantity, bool, progress (or value with max, timeRange), meter, ref, link, chips, labels, icon, image, secret or sparkline.
+ * A value with exactly one type key: text, badge, time, duration (or since, until), number, quantity, bool, progress (or value with max, timeRange), meter, ref, link, chips, labels, icon, image, secret or sparkline; or the include of a fragment that is one.
  */
 export type ValueObject = {
   /**
@@ -1710,6 +1725,11 @@ export type ValueObject = {
    */
   decode?: string;
   /**
+   * include: a fragment with a value.
+   */
+  include?: string;
+  params?: CelArgs6;
+  /**
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
    */
@@ -1730,7 +1750,7 @@ export type Action4 = {
   /**
    * Prose with ${expr} interpolation; $${ writes a literal ${.
    */
-  label: string;
+  label?: string;
   /**
    * Its icon.
    */
@@ -1967,6 +1987,10 @@ export type Action4 = {
    * saveSettings: save the form as the plugin's settings.
    */
   saveSettings?: true;
+  /**
+   * include: a fragment with an action.
+   */
+  include?: string;
   /**
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
@@ -2052,7 +2076,7 @@ export type Action5 = {
   /**
    * Prose with ${expr} interpolation; $${ writes a literal ${.
    */
-  label: string;
+  label?: string;
   /**
    * Its icon.
    */
@@ -2289,6 +2313,10 @@ export type Action5 = {
    * saveSettings: save the form as the plugin's settings.
    */
   saveSettings?: true;
+  /**
+   * include: a fragment with an action.
+   */
+  include?: string;
   /**
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
@@ -2385,7 +2413,7 @@ export type Action6 = {
   /**
    * Prose with ${expr} interpolation; $${ writes a literal ${.
    */
-  label: string;
+  label?: string;
   /**
    * Its icon.
    */
@@ -2622,6 +2650,10 @@ export type Action6 = {
    * saveSettings: save the form as the plugin's settings.
    */
   saveSettings?: true;
+  /**
+   * include: a fragment with an action.
+   */
+  include?: string;
   /**
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
@@ -2706,6 +2738,9 @@ export type Action6 = {
   | {
       [k: string]: unknown;
     }
+  | {
+      [k: string]: unknown;
+    }
 );
 /**
  * Buttons in the header.
@@ -2728,7 +2763,7 @@ export type Blocks3 = Block[];
  */
 export type Blocks4 = Block[];
 /**
- * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates.
+ * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates. Or the include of a fragment that is one.
  */
 export type Action7 = {
   /**
@@ -2738,7 +2773,7 @@ export type Action7 = {
   /**
    * Prose with ${expr} interpolation; $${ writes a literal ${.
    */
-  label: string;
+  label?: string;
   /**
    * Its icon.
    */
@@ -2975,6 +3010,10 @@ export type Action7 = {
    * saveSettings: save the form as the plugin's settings.
    */
   saveSettings?: true;
+  /**
+   * include: a fragment with an action.
+   */
+  include?: string;
   /**
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
@@ -3197,7 +3236,7 @@ export type TableSpec = {
   [k: string]: unknown;
 };
 /**
- * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates.
+ * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates. Or the include of a fragment that is one.
  */
 export type Action8 = {
   /**
@@ -3207,7 +3246,7 @@ export type Action8 = {
   /**
    * Prose with ${expr} interpolation; $${ writes a literal ${.
    */
-  label: string;
+  label?: string;
   /**
    * Its icon.
    */
@@ -3444,6 +3483,10 @@ export type Action8 = {
    * saveSettings: save the form as the plugin's settings.
    */
   saveSettings?: true;
+  /**
+   * include: a fragment with an action.
+   */
+  include?: string;
   /**
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
@@ -3542,7 +3585,7 @@ export type ListSpec = {
  */
 export type Value = string | ValueObject;
 /**
- * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates.
+ * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates. Or the include of a fragment that is one.
  */
 export type Action9 = {
   /**
@@ -3552,7 +3595,7 @@ export type Action9 = {
   /**
    * Prose with ${expr} interpolation; $${ writes a literal ${.
    */
-  label: string;
+  label?: string;
   /**
    * Its icon.
    */
@@ -3789,6 +3832,10 @@ export type Action9 = {
    * saveSettings: save the form as the plugin's settings.
    */
   saveSettings?: true;
+  /**
+   * include: a fragment with an action.
+   */
+  include?: string;
   /**
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
@@ -4286,7 +4333,7 @@ export type Option =
  */
 export type CelList = string;
 /**
- * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates.
+ * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates. Or the include of a fragment that is one.
  */
 export type Action10 = {
   /**
@@ -4296,7 +4343,7 @@ export type Action10 = {
   /**
    * Prose with ${expr} interpolation; $${ writes a literal ${.
    */
-  label: string;
+  label?: string;
   /**
    * Its icon.
    */
@@ -4533,6 +4580,10 @@ export type Action10 = {
    * saveSettings: save the form as the plugin's settings.
    */
   saveSettings?: true;
+  /**
+   * include: a fragment with an action.
+   */
+  include?: string;
   /**
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
@@ -4596,7 +4647,7 @@ export type Blocks = Block[];
  */
 export type Blocks8 = Block[];
 /**
- * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates.
+ * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates. Or the include of a fragment that is one.
  */
 export type Action11 = {
   /**
@@ -4606,7 +4657,7 @@ export type Action11 = {
   /**
    * Prose with ${expr} interpolation; $${ writes a literal ${.
    */
-  label: string;
+  label?: string;
   /**
    * Its icon.
    */
@@ -4843,6 +4894,10 @@ export type Action11 = {
    * saveSettings: save the form as the plugin's settings.
    */
   saveSettings?: true;
+  /**
+   * include: a fragment with an action.
+   */
+  include?: string;
   /**
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
@@ -4895,7 +4950,7 @@ export type Action11 = {
  */
 export type Blocks9 = Block[];
 /**
- * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates.
+ * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates. Or the include of a fragment that is one.
  */
 export type Action12 = {
   /**
@@ -4905,7 +4960,7 @@ export type Action12 = {
   /**
    * Prose with ${expr} interpolation; $${ writes a literal ${.
    */
-  label: string;
+  label?: string;
   /**
    * Its icon.
    */
@@ -5142,6 +5197,10 @@ export type Action12 = {
    * saveSettings: save the form as the plugin's settings.
    */
   saveSettings?: true;
+  /**
+   * include: a fragment with an action.
+   */
+  include?: string;
   /**
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
@@ -5194,7 +5253,7 @@ export type Action12 = {
  */
 export type TemplateId = string;
 /**
- * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates.
+ * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates. Or the include of a fragment that is one.
  */
 export type Action13 = {
   /**
@@ -5204,7 +5263,7 @@ export type Action13 = {
   /**
    * Prose with ${expr} interpolation; $${ writes a literal ${.
    */
-  label: string;
+  label?: string;
   /**
    * Its icon.
    */
@@ -5441,6 +5500,10 @@ export type Action13 = {
    * saveSettings: save the form as the plugin's settings.
    */
   saveSettings?: true;
+  /**
+   * include: a fragment with an action.
+   */
+  include?: string;
   /**
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
@@ -5489,7 +5552,7 @@ export type Action13 = {
   [k: string]: unknown;
 };
 /**
- * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates.
+ * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates. Or the include of a fragment that is one.
  */
 export type Action14 = {
   /**
@@ -5499,7 +5562,7 @@ export type Action14 = {
   /**
    * Prose with ${expr} interpolation; $${ writes a literal ${.
    */
-  label: string;
+  label?: string;
   /**
    * Its icon.
    */
@@ -5736,6 +5799,10 @@ export type Action14 = {
    * saveSettings: save the form as the plugin's settings.
    */
   saveSettings?: true;
+  /**
+   * include: a fragment with an action.
+   */
+  include?: string;
   /**
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
@@ -6502,7 +6569,7 @@ export interface CelArgs2 {
   [k: string]: Cel;
 }
 /**
- * dialog: its params.
+ * dialog and include: its params.
  */
 export interface CelArgs3 {
   [k: string]: Cel;
@@ -6926,6 +6993,12 @@ export interface ChipItem {
    * via the `patternProperty` "^x-".
    */
   [k: string]: unknown;
+}
+/**
+ * include: its parameters.
+ */
+export interface CelArgs6 {
+  [k: string]: Cel;
 }
 /**
  * stats: tiles.
@@ -8707,7 +8780,7 @@ export interface ValidateRule {
 /**
  * include: the fragment's parameters.
  */
-export interface CelArgs6 {
+export interface CelArgs7 {
   [k: string]: Cel;
 }
 /**

@@ -44,6 +44,13 @@ type node struct {
 	keys, vals []*node
 	// Sequences.
 	items []*node
+	// origin is where a node is written that an include put here, cuts what of its
+	// value is not written there, and bad what kept it from being filled in.
+	origin   *origin
+	cuts     []cut
+	bad, fix string
+	// incs are the includes that this stands in the place of, outermost first.
+	incs []*inclusion
 }
 
 func (n *node) get(key string) *node {

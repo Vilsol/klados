@@ -1,0 +1,8 @@
+schema: ui/1.1
+slot: detailTab
+id: tab
+gvr: apps.v1.deployments
+blocks:
+  - actions:
+      - {include: stop, params: {how: "'Now'"}}
+      - {include: stop, id: stop-later, params: {how: "'Later'"}}

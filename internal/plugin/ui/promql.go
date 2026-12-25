@@ -19,6 +19,7 @@ type PromQL struct {
 	Text
 	places    []place // of each of Parts that is an expression, in their order
 	source    string
+	file      string
 	line, col int
 }
 

@@ -1,0 +1,1 @@
+ui/fragments/ports.yaml:5:16: /value/item/text: the parameter of reads item, and in this place of the fragment item is something else (included from ui/tab.yaml:10:37); give the item in the fragment another name, or pass what it reads as a let

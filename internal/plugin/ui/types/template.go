@@ -11,7 +11,7 @@ import "unicode/utf8"
 // An action (section 4.10): label, exactly one kind key (open, navigate, copy,
 // external, download, refresh, dialog, openPanel, command, patch, apply, delete,
 // saveSettings) and the shared fields. Host-performed patch, apply and delete
-// mutate; command declares mutates.
+// mutate; command declares mutates. Or the include of a fragment that is one.
 type Action struct {
 	// apply: the object.
 	Apply *ApplySpec `json:"apply,omitempty"`
@@ -58,11 +58,14 @@ type Action struct {
 	// open: where.
 	In *ActionIn `json:"in,omitempty"`
 
+	// include: a fragment with an action.
+	Include *FragmentName `json:"include,omitempty"`
+
 	// Default: danger for delete, else default.
 	Intent *Intent `json:"intent,omitempty"`
 
 	// The button or menu text.
-	Label Text `json:"label"`
+	Label *Text `json:"label,omitempty"`
 
 	// Required on command; true for patch, apply and delete.
 	Mutates *bool `json:"mutates,omitempty"`
@@ -79,7 +82,7 @@ type Action struct {
 	// openPanel: the host panel.
 	OpenPanel *PanelKind `json:"openPanel,omitempty"`
 
-	// dialog: its params.
+	// dialog and include: its params.
 	Params *CelArgs `json:"params,omitempty"`
 
 	// patch: the change.
@@ -131,6 +134,38 @@ func (j *ActionIn) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ActionIn, v)
 	}
 	*j = ActionIn(v)
+	return nil
+}
+
+// A fragment with an action, in the place of an action (section 3.9). It stands
+// alone: what differs from place to place is a parameter.
+type ActionInclude struct {
+	// Instead of the id that the fragment gives the action, where it stands twice.
+	Id *Id `json:"id,omitempty"`
+
+	// The fragment.
+	Include FragmentName `json:"include"`
+
+	// Its parameters. Each stands in the fragment's expressions as it is written
+	// here.
+	Params *CelArgs `json:"params,omitempty"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ActionInclude) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["include"]; raw != nil && !ok {
+		return fmt.Errorf("field include in ActionInclude: required")
+	}
+	type Plain ActionInclude
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = ActionInclude(plain)
 	return nil
 }
 
@@ -191,13 +226,6 @@ func (j *ActionShared) UnmarshalJSON(value []byte) error {
 
 // UnmarshalJSON implements json.Unmarshaler.
 func (j *Action) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["label"]; raw != nil && !ok {
-		return fmt.Errorf("field label in Action: required")
-	}
 	type Plain Action
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
@@ -2173,12 +2201,15 @@ func (j *FormSpec) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// A fragment file, ui/fragments/<name>.yaml (section 3.9): a block tree with
-// declared params, used as {include: <name>, params: {...}}. Includes expand at
-// load, at most 4 deep.
+// A fragment file, ui/fragments/<name>.yaml (section 3.9): blocks, one value or
+// one action with declared params, used as {include: <name>, params: {...}} where
+// such a thing goes. Includes expand at load, at most 4 deep.
 type Fragment struct {
+	// Instead of blocks: the action that an include in the place of an action is.
+	Action *Action `json:"action,omitempty"`
+
 	// The blocks the include expands to.
-	Blocks Blocks `json:"blocks"`
+	Blocks Blocks `json:"blocks,omitempty"`
 
 	// What the fragment draws.
 	Description *string `json:"description,omitempty"`
@@ -2188,6 +2219,9 @@ type Fragment struct {
 
 	// Schema corresponds to the JSON schema field "schema".
 	Schema SchemaVersion `json:"schema"`
+
+	// Instead of blocks: the value that an include in the place of a value is.
+	Value Value `json:"value,omitempty"`
 }
 
 // A fragment: the file ui/fragments/<name>.yaml.
@@ -2292,9 +2326,6 @@ func (j *Fragment) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
-	}
-	if _, ok := raw["blocks"]; raw != nil && !ok {
-		return fmt.Errorf("field blocks in Fragment: required")
 	}
 	if _, ok := raw["schema"]; raw != nil && !ok {
 		return fmt.Errorf("field schema in Fragment: required")
@@ -5428,9 +5459,39 @@ func (j *ValidateRule) UnmarshalJSON(value []byte) error {
 // {text: <the string as CEL>}.
 type Value interface{}
 
+// A fragment with a value, in the place of a value (section 3.9). It stands alone:
+// what differs from place to place is a parameter.
+type ValueInclude struct {
+	// The fragment.
+	Include FragmentName `json:"include"`
+
+	// Its parameters. Each stands in the fragment's expressions as it is written
+	// here.
+	Params *CelArgs `json:"params,omitempty"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ValueInclude) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["include"]; raw != nil && !ok {
+		return fmt.Errorf("field include in ValueInclude: required")
+	}
+	type Plain ValueInclude
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = ValueInclude(plain)
+	return nil
+}
+
 // A value with exactly one type key: text, badge, time, duration (or since,
 // until), number, quantity, bool, progress (or value with max, timeRange), meter,
-// ref, link, chips, labels, icon, image, secret or sparkline.
+// ref, link, chips, labels, icon, image, secret or sparkline; or the include of a
+// fragment that is one.
 type ValueObject struct {
 	// image: the text alternative.
 	Alt *Text `json:"alt,omitempty"`
@@ -5471,6 +5532,9 @@ type ValueObject struct {
 	// image: the asset path.
 	Image *string `json:"image,omitempty"`
 
+	// include: a fragment with a value.
+	Include *FragmentName `json:"include,omitempty"`
+
 	// progress: no known fraction.
 	Indeterminate *CelBool `json:"indeterminate,omitempty"`
 
@@ -5509,6 +5573,9 @@ type ValueObject struct {
 
 	// Makes the value a link.
 	OnClick *Action `json:"onClick,omitempty"`
+
+	// include: its parameters.
+	Params *CelArgs `json:"params,omitempty"`
 
 	// duration: units shown; number: decimals.
 	Precision *int `json:"precision,omitempty"`

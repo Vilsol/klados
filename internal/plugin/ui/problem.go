@@ -32,6 +32,8 @@ type Problem struct {
 	// Pass is the loader pass that found the problem (1 to 5), for tests
 	// and tools; the plugin page does not show it.
 	Pass int `json:"pass"`
+	// from is where the include stands that brought it in (mergeIncluded).
+	from string
 }
 
 // Text is the message and its fix as one line.
@@ -202,6 +204,9 @@ func didYouMean(s string, candidates []string) string {
 	}
 	return ""
 }
+
+// DidYouMean is didYouMean, for the files beside templates.
+func DidYouMean(s string, candidates []string) string { return didYouMean(s, candidates) }
 
 // listWords joins words for a message, eliding the middle of a long list.
 func listWords(words []string) string {

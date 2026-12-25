@@ -1,0 +1,9 @@
+object: pod.yaml
+patch:
+  metadata: {annotations: {example.com/mark: broken}}
+  status:
+    phase: Pending
+    conditions: []
+    containerStatuses:
+      - {name: web, state: {waiting: {reason: ImagePullBackOff}}}
+      - {name: sidecar, state: {running: {startedAt: "2026-12-20T09:00:10Z"}}}

@@ -1,0 +1,5 @@
+schema: ui/1.1
+params: {how: {type: string}}
+action:
+  label: Stop
+  patch: {body: "{'status': {'phase': params.how}}"}
