@@ -241,7 +241,13 @@
             <button type="button" bind:this={backButton} onclick={back} class={PLAIN}>Back to the text</button>
           {/if}
           {#if stage === "asking" && draft?.page.send && !lost}
-            <button type="button" onclick={() => draft?.send()} disabled={!!draft.page.off || gone} title={draft.page.off} class={MAIN}>{draft.page.send}</button>
+            <button
+              type="button"
+              onclick={() => draft?.send()}
+              disabled={!!draft.page.off || draft.choosing || gone}
+              title={draft.page.off || (draft.choosing ? "What you chose is on its way to klados" : undefined)}
+              class={MAIN}>{draft.page.send}</button
+            >
           {/if}
         {/if}
       </div>

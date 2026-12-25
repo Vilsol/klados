@@ -404,9 +404,11 @@ func (at Place) related(id string, h *hosted) []gui.View {
 	var blocked []gui.View
 	for i, g := range h.Related {
 		rest := g.Rest.Now(h.Down())
-		kinds = append(kinds, g.GVR[strings.LastIndexByte(g.GVR, '.')+1:])
 		settled = settled && (rest.Known || rest.Blocked)
-		if rest.Blocked {
+		if !rest.Unserved {
+			kinds = append(kinds, g.GVR[strings.LastIndexByte(g.GVR, '.')+1:])
+		}
+		if rest.Blocked && !rest.Unserved {
 			blocked = append(blocked, at.Text(g.GVR+": "+rest.Message, Ink{Size: small, Color: c.Tones[list.Bad].Text}))
 		}
 		if len(g.Rows) == 0 {
@@ -437,7 +439,11 @@ func (at Place) related(id string, h *hosted) []gui.View {
 		if settled {
 			says = "No owned objects found."
 		}
-		out = append(out, at.column(4, at.Text(says, muted), at.Text("Klados looks for "+strings.Join(kinds, ", ")+" owned by this resource.", Ink{Size: small, Color: c.Muted})))
+		about := []gui.View{at.Text(says, muted)}
+		if len(kinds) > 0 {
+			about = append(about, at.Text("Klados looks for "+strings.Join(kinds, ", ")+" owned by this resource.", muted))
+		}
+		out = append(out, at.column(4, about...))
 	}
 	return append(out, blocked...)
 }

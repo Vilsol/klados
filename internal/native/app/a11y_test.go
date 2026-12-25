@@ -129,9 +129,14 @@ func unlike(want, got string) string {
 	return out.String()
 }
 
+// asRecorded has texts as wide as they were for testdata/a11y. The fonts, which the
+// client has for pictures, leave more of a text that is cut.
+func asRecorded(t *testing.T) { t.Setenv("NATIVE_SCREENSHOTS", "") }
+
 // What a screen reader has of each screen (docs/NATIVE_PORT_PLAN.md 8.4). A name
 // or a role that goes missing is a line that changes in testdata/a11y.
 func TestAccessibility_Reading(t *testing.T) {
+	asRecorded(t)
 	m := uitest.New(t, map[string]synthetic.Config{"prod": all()["prod"], "staging": uitest.Pods(7)})
 	namespace, pod := m.Clusters["prod"].Pod(0)
 	log := m.Clusters["prod"].Logs.Container(namespace, pod, "app") // by itself it would go on writing
@@ -194,6 +199,7 @@ func TestAccessibility_Reading(t *testing.T) {
 
 // The same for what changes a cluster.
 func TestAccessibility_Changing(t *testing.T) {
+	asRecorded(t)
 	u, _ := at(t, deployments, true, nil)
 	u.isAt("group", "Overview of Deployment "+u.name())
 	u.says("deployment", "group", "Deployment "+u.name())
@@ -218,6 +224,7 @@ func TestAccessibility_Changing(t *testing.T) {
 
 // And for the windows within the window.
 func TestAccessibility_Dialogs(t *testing.T) {
+	asRecorded(t)
 	m := installed(t, uitest.New(t, two()), map[string]pluginFiles{"notes": notes("1.0.0", `"storage": true`, nil)})
 	m.AllowWrites = true
 	u := start(t, m)

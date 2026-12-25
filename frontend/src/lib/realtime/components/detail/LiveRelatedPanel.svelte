@@ -66,6 +66,7 @@
 
   onDestroy(closeAll);
 
+  const served = $derived(groups.filter((g) => g.store.listStatus.phase !== "unsupported"));
   const found = $derived(groups.filter((g) => g.store.rows.length > 0));
   const settled = $derived(groups.every((g) => g.store.loaded || g.store.listStatus.blocking));
 
@@ -85,7 +86,9 @@
   {:else if found.length === 0}
     <div class="p-4 text-muted text-sm">
       {settled ? "No owned objects found." : "Looking for owned objects…"}
-      <div class="text-xs mt-1">Klados looks for {kinds.map((k) => k.split(".").at(-1)).join(", ")} owned by this resource.</div>
+      {#if served.length > 0}
+        <div class="text-xs mt-1">Klados looks for {served.map((g) => g.gvr.split(".").at(-1)).join(", ")} owned by this resource.</div>
+      {/if}
     </div>
   {/if}
   {#if found.length > 0}
@@ -111,7 +114,7 @@
       {/each}
     </div>
   {/if}
-  {#each groups.filter((g) => g.store.listStatus.blocking) as g (g.gvr)}
+  {#each served.filter((g) => g.store.listStatus.blocking) as g (g.gvr)}
     <div class="px-4 pb-2 text-xs text-destructive">{g.gvr}: {g.store.listStatus.message || g.store.listStatus.label}</div>
   {/each}
 </div>

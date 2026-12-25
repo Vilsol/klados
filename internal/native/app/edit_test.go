@@ -278,17 +278,7 @@ func TestEditFromAnotherTab(t *testing.T) {
 }
 
 func TestEditWhereNothingMayBeWritten(t *testing.T) {
-	without := start(t, uitest.New(t, two()))
-	without.click("item", "prod")
-	readOnly, prod := writer(t, two())
-	testza.AssertNoError(t, readOnly.client.svc.Settings.Update(func(c *config.Config) {
-		yes := true
-		c.Clusters = map[string]*config.ClusterPrefs{string(prod.ID): {ReadOnly: &yes}}
-	}))
-	for why, u := range map[string]*user{
-		"this preview was started without --allow-writes": without,
-		"cluster prod is read-only in your settings":      readOnly,
-	} {
+	refuses := func(u *user, why string) {
 		u.click("item", pod(edited))
 		u.click("tab", "YAML")
 		u.sees("text", "Read at…")
@@ -296,10 +286,24 @@ func TestEditWhereNothingMayBeWritten(t *testing.T) {
 		before := u.yaml()
 		u.click("textarea", "YAML of Pod "+pod(edited))
 		u.press("Ctrl+E", "Delete", "Ctrl+S")
-		testza.AssertEqual(t, before, u.yaml())
-		testza.AssertFalse(t, u.client.yaml.Model.Editing())
-		testza.AssertLen(t, u.client.m.Clusters["prod"].Writes(), 0)
+		testza.AssertEqual(u, before, u.yaml())
+		testza.AssertFalse(u, u.client.yaml.Model.Editing())
+		testza.AssertLen(u, u.client.m.Clusters["prod"].Writes(), 0)
 	}
+	// One after the other: the folders of a client are those of its process.
+	t.Run("without --allow-writes", func(t *testing.T) {
+		u := start(t, uitest.New(t, two()))
+		u.click("item", "prod")
+		refuses(u, "this preview was started without --allow-writes")
+	})
+	t.Run("a cluster that is read-only", func(t *testing.T) {
+		u, prod := writer(t, two())
+		testza.AssertNoError(t, u.client.svc.Settings.Update(func(c *config.Config) {
+			yes := true
+			c.Clusters = map[string]*config.ClusterPrefs{string(prod.ID): {ReadOnly: &yes}}
+		}))
+		refuses(u, "cluster prod is read-only in your settings")
+	})
 }
 
 // TestScreensOfAnEdit keeps pictures of an edit in every state of its banner,

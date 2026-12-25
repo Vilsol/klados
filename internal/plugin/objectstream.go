@@ -69,7 +69,7 @@ func OpenObjectStream(ctx context.Context, stores realtime.Stores, key realtime.
 	snapshot, cancel := st.Subscribe(s)
 	s.mu.Lock()
 	s.cancel = cancel
-	s.count = len(snapshot)
+	s.count += len(snapshot) // what changed since it was taken is counted already
 	if s.count > limit {
 		s.fail()
 	} else {

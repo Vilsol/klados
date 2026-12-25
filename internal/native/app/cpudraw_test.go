@@ -54,7 +54,7 @@ func TestAboutCPU_NamesWhatHelps(t *testing.T) {
 	}{
 		{gui.CPURenderer{Err: missing}, true, "mise run native:build\nElse start it with: nix run github:Vilsol/klados#native"},
 		{gui.CPURenderer{Err: missing}, false, "libegl1 on Debian"},
-		{gui.CPURenderer{Err: broken}, true, "--override-input nixpkgs nixpkgs"},
+		{gui.CPURenderer{Err: broken}, true, "mise run native:build\nElse try: nix run github:Vilsol/klados#native --override-input nixpkgs nixpkgs"},
 		{gui.CPURenderer{Err: broken}, false, "0x3001"},
 		{gui.CPURenderer{Driver: "llvmpipe (LLVM 21.1.8, 256 bits)"}, true, "hardware.graphics.enable"},
 		{gui.CPURenderer{Driver: "llvmpipe (LLVM 21.1.8, 256 bits)"}, false, "offers only llvmpipe"},

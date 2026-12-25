@@ -95,3 +95,26 @@ func TestObjectStreamCap(t *testing.T) {
 		return errors.Is(err, plugin.ErrTooManyObjects)
 	})
 }
+
+// Objects that come and go after the snapshot was taken and before the stream has
+// it count towards the limit like those after.
+func TestObjectStreamCountsWhatChangesWhileItOpens(t *testing.T) {
+	const limit = 2
+	open := func(changes ...realtime.Change) (*handStore, *plugin.ObjectStream) {
+		st := &handStore{key: podsKey, recs: handPods(limit)}
+		st.opening = func() { st.l.OnChanges(changes) }
+		s, err := plugin.OpenObjectStream(t.Context(), &handStores{stores: []*handStore{st}}, podsKey, limit, func() {})
+		testza.AssertNoError(t, err)
+		t.Cleanup(s.Close)
+		return st, s
+	}
+
+	st, s := open(realtime.Change{Old: handPod(0, "1")})
+	st.l.OnChanges([]realtime.Change{{New: handPod(2, "1")}})
+	types, _ := drain(t, s)
+	testza.AssertEqual(t, []string{"ADDED", "ADDED", "DELETED", "ADDED"}, types)
+
+	_, s = open(realtime.Change{New: handPod(2, "1")})
+	_, _, err := s.Next(10)
+	testza.AssertTrue(t, errors.Is(err, plugin.ErrTooManyObjects), "three objects in a stream of two at most")
+}
