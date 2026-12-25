@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Vilsol/klados/internal/plugin/author"
+	"github.com/Vilsol/klados/internal/plugin/ui"
 )
 
 // templates writes the fields of a template and what each slot takes. Its examples
@@ -28,6 +29,7 @@ func (g *generator) templates(b *strings.Builder) error {
 	for _, slot := range g.schema.get("properties").get("slot").get("enum").words() {
 		takes, not := g.slotRules(slot)
 		if where[slot] == ownSlot {
+			fmt.Fprintf(b, "### %s\n\nklados' own: `check` refuses it in a plugin. What there is to say of an object goes into a `detailTab`, an `overviewField` or, for the whole kind, a `listBanner`.\n\n", slot)
 			continue
 		}
 		if where[slot] == "" {
@@ -42,6 +44,12 @@ func (g *generator) templates(b *strings.Builder) error {
 		}
 		if len(also) > 0 {
 			fmt.Fprintf(b, " Also takes %s.", strings.Join(also, ", "))
+		}
+		if kinds, of := ui.SlotTakes(slot); len(kinds) > 0 {
+			fmt.Fprintf(b, " Of the %s only `%s`.", of, strings.Join(kinds, "`, `"))
+		}
+		if max := ui.SlotLimits[slot]; max > 0 {
+			fmt.Fprintf(b, " At most %d in a plugin.", max)
 		}
 		b.WriteString("\n\n")
 		for _, file := range files {

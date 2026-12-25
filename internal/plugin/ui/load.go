@@ -780,6 +780,9 @@ func (p *pluginLoad) schemaPass(file string, root *node, sch *jsonschema.Schema,
 	return n
 }
 
+// SlotLimits are how many templates of a slot a plugin may have.
+var SlotLimits = map[string]int{"page": MaxPages, "overviewCard": MaxOverviewCards, "statusBar": MaxStatusBar, "headerWidget": MaxHeaderWidgets, "settings": 1}
+
 // plugin runs the checks across templates: unique ids per slot, the
 // contribution limits per plugin, and the manifest's data functions.
 func (p *pluginLoad) plugin() {
@@ -787,7 +790,6 @@ func (p *pluginLoad) plugin() {
 	seen := map[slotID]string{}
 	perKind := map[string]int{}
 	perSlot := map[string]int{}
-	limits := map[string]int{"page": MaxPages, "overviewCard": MaxOverviewCards, "statusBar": MaxStatusBar, "headerWidget": MaxHeaderWidgets, "settings": 1}
 	for _, rel := range p.order {
 		f := p.files[rel]
 		if f.unparsed || f.slot == "" || f.id == "" {
@@ -820,7 +822,7 @@ func (p *pluginLoad) plugin() {
 				f.skip = true
 			}
 		}
-		if max, ok := limits[f.slot]; ok {
+		if max, ok := SlotLimits[f.slot]; ok {
 			perSlot[f.slot]++
 			if perSlot[f.slot] > max {
 				p.add(Problem{File: rel, Line: 1, Column: 1, Path: "/", Message: fmt.Sprintf("a plugin has at most %d %s %s", max, f.slot, plural(max, "template")), Fix: "remove one", Severity: SeverityError, Pass: 4})

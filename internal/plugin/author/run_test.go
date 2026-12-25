@@ -3,6 +3,7 @@ package author
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -201,7 +202,8 @@ func TestCases_Refused(t *testing.T) {
 		"object: ../../../../../../secret.yaml\n":             "is outside of the plugin",
 		"object: ../../../../link.yaml\n":                     "path escapes",
 		"objects: [nothing.yaml]\n":                           "no such file",
-		"objekt: x\n":                                         `unknown field "objekt"`,
+		"objekt: x\n":                                         `unknown field "objekt"; the fields are object, patch, objects,`,
+		"tab: nothing\n":                                      "page/nodes has no tab nothing; it has none",
 		"dialog: nothing\n":                                   "has no dialog nothing",
 		"output: old\nobject: ../../../../../ui/nodes.yaml\n": "output: old is not",
 	} {
@@ -215,4 +217,81 @@ func TestCases_Refused(t *testing.T) {
 	write(t, filepath.Join(dir, "testdata/ui/page/node/a/inputs.yaml"), "")
 	_, err := open(t, dir).Test(t.Context(), nil, false)
 	testza.AssertContains(t, err.Error(), "no template page/node loaded")
+}
+
+const nodesTabs = `schema: ui/1.1
+slot: page
+id: nodes
+label: Nodes
+let: {broken: 1 / 0, reads: let.broken + 1}
+views:
+  up: {gvr: core.v1.nodes, filter: "string(spec.?unschedulable.orValue(false)) in args.off", args: {off: "['false']"}}
+blocks:
+  - text: Nodes
+  - tabs:
+      - {id: about, label: About, blocks: [{text: "${let.reads}"}]}
+      - id: list
+        label: List
+        blocks:
+          - table: {view: up, columns: [{label: Name, value: {text: metadata.name}}]}
+`
+
+// tab: opens a tab wherever its block stands. The rows of a view are those that its
+// filter leaves, also one with args. A failure is told once, where it began.
+func TestCase_Tab(t *testing.T) {
+	dir := folder(t, map[string]string{
+		"manifest.json": nodesManifest,
+		"ui/nodes.yaml": nodesTabs,
+		"testdata/ui/page/nodes/list/nodes.yaml": `
+{apiVersion: v1, kind: Node, metadata: {name: n1}, spec: {unschedulable: true}}
+---
+{apiVersion: v1, kind: Node, metadata: {name: n2}}
+`,
+		"testdata/ui/page/nodes/list/inputs.yaml":  "objects: [nodes.yaml]\ntab: list\n",
+		"testdata/ui/page/nodes/about/inputs.yaml": "objects: []\n",
+	})
+	outcomes, err := open(t, dir).Test(t.Context(), nil, true)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, `page "Nodes"
+  text: Nodes
+  tab "About"
+  tab "List": open
+    table: Name
+      rows: of core.v1.nodes
+      row: n2
+      button "Open": open
+    when empty: Nothing to show
+`, read(t, filepath.Join(dir, "testdata/ui/page/nodes/list", outlineFile)))
+	testza.AssertContains(t, read(t, filepath.Join(dir, "testdata/ui/page/nodes/about", outlineFile)), `tab "About": open`)
+	testza.AssertEqual(t, 3, len(outcomes[0].Failed))
+	first := Causes(outcomes[0].Failed)
+	testza.AssertEqual(t, 1, len(first))
+	testza.AssertEqual(t, "1 / 0", first[0].Expr)
+}
+
+// docs/plugin-ui/test-cases.md names every field of an inputs.yaml.
+func TestInputs_AreDocumented(t *testing.T) {
+	page := read(t, "../../../docs/plugin-ui/test-cases.md")
+	var named func(of reflect.Type)
+	named = func(of reflect.Type) {
+		for f := range of.Fields() {
+			name := f.Tag.Get("json")
+			if name == "" {
+				continue
+			}
+			if !strings.Contains(page, "`"+name+"`") {
+				t.Errorf("docs/plugin-ui/test-cases.md does not have the field %s", name)
+			}
+			if name == "host" {
+				named(f.Type)
+			}
+		}
+	}
+	named(reflect.TypeFor[Inputs]())
+	for f := range reflect.TypeFor[CallInputs]().Fields() {
+		if name := f.Tag.Get("json"); name != "mutates" && !strings.Contains(page, "`"+name+"`") {
+			t.Errorf("docs/plugin-ui/test-cases.md does not have the field %s", name)
+		}
+	}
+	testza.AssertContains(t, page, "`mutates: false`")
 }
