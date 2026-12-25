@@ -2216,7 +2216,8 @@ async function drawerChecks(browser) {
       // list's Store has it (its watch starts after the load).
       const image = (gen) => `:1.${gen}.0`;
       const drawerText = () => page.locator("[role=dialog]").textContent();
-      assert((await drawerText()).includes(image(0)), "the drawer does not show the pod's image");
+      const imageMs = await until("the pod's image in the drawer", async () => (await drawerText()).includes(image(0)) && Date.now() - t0, 5000);
+      console.log(`     click to the overview with the image: about ${imageMs} ms`);
       await source(server, "update", index);
       await until("the drawer follows the change", async () => (await drawerText()).includes(image(1)), 180_000);
       assert((await drawerText()).includes(pod), "the drawer no longer shows the clicked pod");
