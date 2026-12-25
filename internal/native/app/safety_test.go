@@ -304,3 +304,57 @@ func TestScreensOfWhatFailed(t *testing.T) {
 		}
 	}
 }
+
+// One that fails only beside others, as at the size that it has then, is found all the
+// same, and nothing else is given up.
+func TestAPartThatFailsAtOneSize(t *testing.T) {
+	caught.Expect(t)
+	u, _, name := busy(t)
+	var most, height float32
+	u.breaks(func(*gui.Window) gui.View {
+		return inBox(func(cfg *gui.ContainerCfg) {
+			cfg.AmendLayout = func(ctx gui.EventCtx) {
+				if height = ctx.Layout.Shape.Height; height <= most {
+					panic("on purpose")
+				}
+			}
+		})
+	})
+	u.sees("group", "A good tab")
+	most = height
+	u.w.InvalidateLayout()
+	u.sees("group", "Klados failed to show this tab…")
+	u.sees("grid", "Pods")
+	u.sees("link", "Connection: …") // of the status bar
+	u.misses("group", "Klados cannot draw this window…")
+	most = 0
+	u.click("button", "Open it again")
+	u.sees("group", "A good tab")
+	u.client.choose(u.w, detail.YAML)
+	u.goesOn(name)
+}
+
+// One that fails now and then does not have the window go blank for ever.
+func TestAPartThatFailsInTurns(t *testing.T) {
+	count := caught.Expect(t)
+	u, _, name := busy(t)
+	drawn := 0
+	u.breaks(func(*gui.Window) gui.View {
+		return inBox(func(cfg *gui.ContainerCfg) {
+			cfg.AmendLayout = func(gui.EventCtx) {
+				if drawn++; drawn%5 == 0 {
+					panic("on purpose")
+				}
+			}
+		})
+	})
+	for range 200 {
+		u.w.InvalidateLayout()
+		u.settle()
+	}
+	testza.AssertTrue(t, count() < 20, "%d panics", count())
+	u.sees("group", "Klados failed to show this tab…")
+	u.sees("grid", "Pods")
+	u.client.choose(u.w, detail.YAML)
+	u.goesOn(name)
+}
