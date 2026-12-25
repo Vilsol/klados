@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {endedWith} from "@klados/ui/edits";
   import {Dialog as Modal} from "bits-ui";
   import {onMount, tick, untrack} from "svelte";
   import {whyOff} from "../actions/state";
@@ -22,6 +23,11 @@
   const frame = $derived(panel.on.frame);
   const view = untrack(() => frame?.state ?? new DialogState((u) => panel.on.forms?.host?.send?.(u)));
   $effect.pre(() => view.apply(dialog));
+  $effect(() => () => {
+    if (view.dirty) {
+      endedWith({name: "entries", text: view.form.text(), stays: frame !== undefined});
+    }
+  });
 
   const id = $props.id();
   const formId = `${id}-form`;

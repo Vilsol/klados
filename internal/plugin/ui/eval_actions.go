@@ -189,6 +189,7 @@ func (ev *ev) drawAction(n *pnode, s *bind, k string, ac actionCtx) *Action {
 			a.Confirm = &Confirm{Title: ev.out("Delete" + name + "?")}
 		}
 	}
+	a.Asks = a.Mutates && a.Confirm == nil && ev.asks(a, n, s, ac)
 	if p := n.child("patch"); p != nil && p.has("undo") {
 		a.Undo = true
 	}
@@ -211,6 +212,26 @@ func (ev *ev) drawAction(n *pnode, s *bind, k string, ac actionCtx) *Action {
 		return ev.failedAction(a, &e)
 	}
 	return a
+}
+
+// asks: klados asks before a, which has no question of its own (runAction in
+// internal/services).
+func (ev *ev) asks(a *Action, n *pnode, s *bind, ac actionCtx) bool {
+	switch {
+	case a.Kind == "command":
+		return ev.in.Host.Plugin != App
+	case a.Kind == "apply": // its object is known at the click
+		return true
+	case ac.noTarget:
+		return n.has("target")
+	case a.Target == nil || a.Target.own:
+		return false
+	}
+	seen, to := ev.selfRef(s), a.Target
+	if ac.viewRow {
+		seen = ev.rowRef
+	}
+	return seen == nil || to.Namespace != seen.Namespace || to.Name != seen.Name || to.GVR != seen.GVR && (to.GVR != "" || to.Kind != seen.Kind)
 }
 
 // does is what an action does to what, in the words of Rights. Of a plugin's

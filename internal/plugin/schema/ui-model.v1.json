@@ -743,6 +743,7 @@
         "intent": { "enum": ["default", "primary", "danger"] }, "icon": { "type": "string" },
         "mutates": { "type": "boolean" }, "disabled": { "type": "boolean" }, "disabledReason": { "type": "string" }, "readOnly": { "type": "boolean" },
         "confirm": { "$ref": "#/$defs/Confirm" },
+        "asks": { "type": "boolean", "description": "klados asks before it, though the template has no confirm: it runs the plugin's code, or its target is another object than the one that the user sees, or may be." },
         "undo": { "type": "boolean", "description": "The host offers Undo after success." },
         "then": { "$ref": "#/$defs/Action", "description": "What onSuccess runs after it. The answer to the first names it, by its k; it is no control of its own." },
         "target": { "$ref": "#/$defs/Ref" },

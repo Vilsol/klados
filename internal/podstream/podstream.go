@@ -15,6 +15,11 @@
 // refuses the first. If something may have begun, the caller gets the error, and the
 // other protocol comes first when it asks again (cluster.Connection.WebSocketFirst).
 //
+// What may have begun and broke says little of SPDY: the cluster or the network may
+// have gone away just then. So it comes first once more after a while. Behind a proxy
+// that fails at it, this costs the user one more error for each connection, and no
+// more: the second one settles it.
+//
 // Each try is a request of its own that passes the connection's gate
 // (cluster/link.go), which asks again whether klados may write.
 package podstream
@@ -34,6 +39,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/gorilla/websocket"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -85,6 +91,30 @@ type upgrade struct {
 	streams   func(*websocket.Conn) (httpstream.Connection, error)
 }
 
+// pardon is how long after it broke SPDY is tried first again.
+const pardon = 5 * time.Minute
+
+func (u *upgrade) pardoned() bool {
+	broke := u.conn.SPDYBroke.Load()
+	return broke > 0 && time.Since(time.Unix(0, broke)) >= pardon
+}
+
+// broke is what is made of a SPDY that failed: again is whether it was pardoned before.
+func (u *upgrade) broke(again bool) {
+	if again {
+		u.conn.SPDYBroke.Store(-1)
+	} else {
+		u.conn.SPDYBroke.CompareAndSwap(0, time.Now().UnixNano())
+	}
+	u.conn.WebSocketFirst.Store(true)
+}
+
+// settled: one of the two opened, where SPDY did or was refused.
+func (u *upgrade) settled(webSocketFirst bool) {
+	u.conn.SPDYBroke.Store(0)
+	u.conn.WebSocketFirst.Store(webSocketFirst)
+}
+
 // verdict is what is known of a try.
 type verdict int
 
@@ -102,20 +132,26 @@ const (
 // RoundTrip takes the request of a SPDY client.
 func (u *upgrade) RoundTrip(req *http.Request) (*http.Response, error) {
 	first, second := u.overSPDY, u.overWebSocket
-	webSocketFirst := u.conn.WebSocketFirst.Load()
+	marked := u.conn.WebSocketFirst.Load()
+	webSocketFirst := marked && !u.pardoned()
 	if webSocketFirst {
 		first, second = second, first
 	}
 	resp, v, err := first(req)
-	if v == uncertain {
-		u.conn.WebSocketFirst.Store(!webSocketFirst)
+	switch {
+	case v == uncertain && webSocketFirst:
+		u.conn.WebSocketFirst.Store(false)
+	case v == uncertain:
+		u.broke(marked)
+	case v == opened && !webSocketFirst:
+		u.settled(false)
 	}
 	if v != refused {
 		return resp, err
 	}
 	other, v, err := second(req)
 	if v == opened {
-		u.conn.WebSocketFirst.Store(!webSocketFirst)
+		u.settled(!webSocketFirst)
 	}
 	if v == opened || err != nil {
 		_ = resp.Body.Close()

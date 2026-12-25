@@ -121,5 +121,5 @@
   "Backups",
   "No backup yet",
   "Velero makes one every night.",
-  {"role":"button","name":"Back up now","description":"The plugin's program may change the cluster at once"}
+  {"role":"button","name":"Back up now"}
 ]

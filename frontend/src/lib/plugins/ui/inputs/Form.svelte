@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {endedWith, takeTyped} from "@klados/ui/edits";
   import {tick, untrack} from "svelte";
   import type {BlockForm} from "../model";
   import {Icon} from "../values";
@@ -20,11 +21,23 @@
   $effect.pre(() => {
     last = host;
   });
-  const form = untrack(() => new FormState(block, {id: block.id, send: host?.send && ((u) => last?.send?.(u))}));
-  $effect.pre(() => void form.apply(block));
+  const key = untrack(() => `form ${block.k}`);
+  const before = takeTyped(key); // of the one that broke here
+  const form = untrack(() => new FormState(block, {id: block.id, send: host?.send && ((u) => last?.send?.(u)), kept: before?.state}));
+  let sends = false; // what is in it is to be sent, and is lost with it
+  $effect.pre(() => {
+    // In a state it has no fields: those that were there stay.
+    if (!block.state || block.inputs) {
+      form.apply(block);
+      sends = host?.bare === true || (!block.live && block.submit !== undefined);
+    }
+  });
   $effect(() => host?.onreopen?.(() => form.resend()));
   const id = untrack(() => block.id);
   $effect(() => () => {
+    if (sends && form.unsaved) {
+      endedWith({of: key, name: "entries", text: form.text(), state: form.kept(), again: before !== undefined});
+    }
     form.close();
     last?.closed?.(id);
   });

@@ -30,7 +30,18 @@ func (c *Completer) schemaAt(s *editor.Session, line int, path yamlsyn.Path) (*S
 	}
 	first, end := s.HL.Document(line)
 	apiVersion, kind := kindAt(0, first, end)
-	if strings.HasSuffix(kind, "List") && len(path) > 1 && path[0].Key == "items" && path[1].Key == "" {
+	if apiVersion == "" && kind == "" { // it may be in braces
+		in := func(path yamlsyn.Path) (apiVersion, kind string) {
+			return s.HL.FlowField("apiVersion", path, line), s.HL.FlowField("kind", path, line)
+		}
+		apiVersion, kind = in(nil)
+		// kubectl writes the kind of a list after its items.
+		if (kind == "" || strings.HasSuffix(kind, "List")) && len(path) > 1 && path[0].Key == "items" && path[1].Key == "" {
+			if a, k := in(path[:2]); a != "" && k != "" {
+				apiVersion, kind, path = a, k, path[2:]
+			}
+		}
+	} else if strings.HasSuffix(kind, "List") && len(path) > 1 && path[0].Key == "items" && path[1].Key == "" {
 		first, end, col := s.HL.Item("items", path[1].Index, line)
 		if a, k := kindAt(col, first, end); a != "" && k != "" {
 			apiVersion, kind, path = a, k, path[2:]
@@ -62,6 +73,13 @@ func (c *Completer) Complete(s *editor.Session, off int) editor.CompletionList {
 		return editor.CompletionList{}
 	}
 	list := editor.CompletionList{From: pos.PrefixStart, To: off + len(pos.Suffix)}
+	quote := ""
+	if pos.Quote != 0 {
+		quote = string(pos.Quote)
+	}
+	if pos.Closed {
+		list.To++
+	}
 	props := sch.Properties(n)
 	if pos.Value || len(props) == 0 && len(path) > 0 && path[len(path)-1].Key == "" {
 		space := ""
@@ -69,9 +87,15 @@ func (c *Completer) Complete(s *editor.Session, off int) editor.CompletionList {
 			space = " "
 		}
 		types := sch.Types(n)
+		text := len(types) == 0 || slices.Contains(types, "string")
+		if quote != "" && !text {
+			return list // in quotes it is a text
+		}
 		for _, v := range sch.Enum(n) {
 			insert := v
-			if len(types) == 0 || slices.Contains(types, "string") {
+			if quote != "" {
+				insert += quote
+			} else if text {
 				insert = quoteIfNeeded(v)
 			}
 			list.Items = append(list.Items, editor.Completion{Label: v, Insert: space + insert, Detail: "enum", Doc: sch.Description(n)})
@@ -94,7 +118,7 @@ func (c *Completer) Complete(s *editor.Session, off int) editor.CompletionList {
 		}
 		list.Items = append(list.Items, editor.Completion{
 			Label:    name,
-			Insert:   name + colon,
+			Insert:   name + quote + colon,
 			Detail:   sch.TypeName(p),
 			Doc:      sch.Description(p),
 			Required: slices.Contains(required, name),

@@ -11,6 +11,7 @@ import (
 	"github.com/MarvinJWendt/testza"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/projection"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
@@ -282,4 +283,22 @@ func TestGovernorDoesNotWaitForAFullWindow(t *testing.T) {
 	realtimetest.Eventually(t, "costly switched off", func() bool { return !p.Columns(gvr).Has(realtime.CELCellID(costly)) })
 	testza.AssertTrue(t, p.Columns(gvr).Has("cel:spec.n + 1"))
 	testza.AssertTrue(t, objects < 256, objects)
+}
+
+// Whoever hears of the columns may fail at them: the others go on, and the plugin's
+// cells are off all the same.
+func TestAPanicAtSwitchingOff(t *testing.T) {
+	count := caught.Expect(t)
+	defer projection.SetBudgets(200, 1_000_000)()
+	p, tm := newTemplated()
+	costly := "[0,1,2,3,4,5,6,7,8,9].all(a, [0,1,2,3,4,5,6,7,8,9].all(b, a + b + spec.n >= 0))"
+	tm.set("costly#1", costly)
+	p.Invalidate(gvr)
+	defer p.OnColumnsChanged(func(string) { panic("on purpose") })()
+	for i := range 2048 {
+		p.Project("c", gvr, p.Columns(gvr), pod(fmt.Sprint(i), int64(i)), nil)
+	}
+	realtimetest.Eventually(t, "the panic", func() bool { return count() == 1 })
+	testza.AssertTrue(t, p.SwitchedOff(gvr, "costly"))
+	testza.AssertFalse(t, p.Columns(gvr).Has(realtime.CELCellID(costly)))
 }

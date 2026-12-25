@@ -157,7 +157,8 @@
           "label": "Get the log",
           "kind": "apply",
           "intent": "default",
-          "mutates": true
+          "mutates": true,
+          "asks": true
         }
       ]
     },

@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -357,4 +358,36 @@ func TestAPartThatFailsInTurns(t *testing.T) {
 	u.sees("grid", "Pods")
 	u.client.choose(u.w, detail.YAML)
 	u.goesOn(name)
+}
+
+// What was typed into a form can be copied while klados fails at showing it, and is in it
+// once that is over.
+func TestAFormThatFailsKeepsWhatWasEntered(t *testing.T) {
+	caught.Expect(t)
+	u, _ := templated(t, true, dialogTab)
+	u.click("textbox", "Aside")
+	u.types("abc")
+	shown := u.client.page.open[u.client.page.on].(*panelTab)
+	p := shown.p
+	shown.p = nil
+	u.w.InvalidateLayout()
+	u.sees("group", "Klados failed to show this tab…")
+	shown.p = p
+	u.w.InvalidateLayout()
+	u.click("button", "Copy what you typed")
+	testza.AssertEqual(t, "Aside: abc", u.desk.clipboard)
+	u.click("button", "Open it again")
+	u.sees("text", "abc")
+
+	// So can what is in a dialog.
+	u.click("button", "Annotate")
+	u.isAt("textbox", "Text")
+	u.types("hello")
+	net := u.client.net
+	net.breaks(net.drawn[slices.IndexFunc(net.drawn, func(p *part) bool { return p.name == "this dialog" })])
+	u.sees("group", "Klados failed to show this dialog…")
+	u.click("button", "Copy what you typed")
+	testza.AssertEqual(t, "Text: hello", u.desk.clipboard)
+	u.click("button", "Open it again")
+	u.sees("text", "hello")
 }

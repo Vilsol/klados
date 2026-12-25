@@ -14,6 +14,11 @@ import "time"
 // stays visible with disabledReason; readOnly is set when read-only mode disabled
 // it.
 type Action struct {
+	// klados asks before it, though the template has no confirm: it runs the plugin's
+	// code, or its target is another object than the one that the user sees, or may
+	// be.
+	Asks *bool `json:"asks,omitempty"`
+
 	// Confirm corresponds to the JSON schema field "confirm".
 	Confirm *Confirm `json:"confirm,omitempty"`
 

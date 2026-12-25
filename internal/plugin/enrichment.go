@@ -507,7 +507,12 @@ func (s *enrichedStores) AcquireScope(ctx context.Context, sc realtime.Scope) (r
 	}
 	w := &coverageWatch{e: s.e, cov: cov, held: map[realtime.Store]bool{}}
 	w.sync()
-	cancel := cov.Subscribe(func() { go w.sync() })
+	cancel := cov.Subscribe(func() {
+		go func() {
+			defer caught.Panic(s.e.ctx, "giving plugins the objects of a list", nil)
+			w.sync()
+		}()
+	})
 	var once sync.Once
 	return cov, func() {
 		once.Do(func() {
@@ -539,14 +544,15 @@ func (w *coverageWatch) sync() {
 		now[st] = true
 		if !w.held[st] {
 			w.e.attach(st)
+			w.held[st] = true
 		}
 	}
 	for st := range w.held {
 		if !now[st] {
+			delete(w.held, st)
 			w.e.detach(st)
 		}
 	}
-	w.held = now
 }
 
 func (w *coverageWatch) close() {
@@ -587,12 +593,19 @@ func (e *Enrichment) attach(st realtime.Store) {
 	e.attached[st] = a
 	e.byKind[k] = append(slices.Clone(e.byKind[k]), a)
 	e.mu.Unlock()
+	attached := false
+	defer func() {
+		if !attached { // a panic, after which it can be attached once more
+			e.detach(st)
+		}
+	}()
 
 	snapshot, cancel := st.Subscribe(a)
 	a.mu.Lock()
 	if a.closed {
 		a.mu.Unlock()
 		cancel()
+		attached = true
 		return
 	}
 	a.cancel = cancel
@@ -608,6 +621,7 @@ func (e *Enrichment) attach(st realtime.Store) {
 		a.queueAll(p)
 	}
 	e.notifyKind(k)
+	attached = true
 }
 
 // cacheChunk bounds how many objects one hold of the cache lock covers when a

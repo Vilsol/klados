@@ -19,6 +19,7 @@
           "mutates": true,
           "disabled": true,
           "disabledReason": "Reconcile: It is suspended",
+          "asks": true,
           "then": {
             "t": "action",
             "k": "0:reconcile-with-source:then:reconcile",

@@ -125,7 +125,8 @@
               "id": "debug",
               "label": "Debug",
               "kind": "command",
-              "mutates": true
+              "mutates": true,
+              "asks": true
             }
           ],
           "expandable": true,
@@ -293,7 +294,8 @@
           "id": "now",
           "label": "Back up now",
           "kind": "command",
-          "mutates": true
+          "mutates": true,
+          "asks": true
         }
       }
     }

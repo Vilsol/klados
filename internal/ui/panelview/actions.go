@@ -146,13 +146,12 @@ func whyOff(a *model.Action) string {
 	return why
 }
 
-// ChangesAtOnce is klados' word on an action that changes a cluster and has no
-// question of its own, "" for the others. The web app has the same
-// (actions/state.ts).
+// ChangesAtOnce is klados' word on an action that changes a cluster and is not asked
+// about first, "" for the others. The web app has the same (actions/state.ts).
 func ChangesAtOnce(a *model.Action) string {
 	what := ""
 	for step := a; step != nil; step = step.Then {
-		if !step.Mutates || step.Confirm != nil || whyOff(step) != "" {
+		if !step.Mutates || step.Confirm != nil || Or(step.Asks, false) || whyOff(step) != "" {
 			return ""
 		}
 		if what != "" {
@@ -164,9 +163,6 @@ func ChangesAtOnce(a *model.Action) string {
 		} else {
 			what += "the cluster"
 		}
-	}
-	if a.Kind == model.ActionKindCommand {
-		return "The plugin's program may change " + what + " at once"
 	}
 	return "Changes " + what + " at once"
 }

@@ -6,6 +6,7 @@ import (
 
 	"github.com/Vilsol/slox"
 
+	"github.com/Vilsol/klados/internal/caught"
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
@@ -168,7 +169,10 @@ func (p *Projector) judge(gvr string, e *gvrEntry, st *state) {
 		over[worst.plugin] = total / window
 	}
 	for plugin, avg := range over {
-		go p.switchOff(gvr, plugin, avg)
+		go func() {
+			defer caught.Panic(p.ctx, "switching off the columns of a plugin", nil)
+			p.switchOff(gvr, plugin, avg)
+		}()
 	}
 }
 

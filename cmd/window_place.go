@@ -3,6 +3,8 @@
 package cmd
 
 import (
+	"runtime"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/Vilsol/klados/internal/session"
@@ -21,6 +23,18 @@ func reachable(at application.Rect, screens []application.Rect) bool {
 		}
 	}
 	return false
+}
+
+// largest is how far a window can be sized on Linux. X11 knows no longer side than 32767.
+const largest = 16384
+
+// fillsAny has win fill any screen: without a limit of ours, Wails takes the size of the
+// screen that is the first when it makes the window, on Linux. That is good for how large
+// it opens, but the window could then not fill a larger screen beside it.
+func fillsAny(win *application.WebviewWindow) {
+	if runtime.GOOS == "linux" {
+		win.SetMaxSize(largest, largest)
+	}
 }
 
 // defaultSize is that of a new session.

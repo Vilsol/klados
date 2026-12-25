@@ -51,6 +51,7 @@
           "kind": "patch",
           "intent": "default",
           "mutates": true,
+          "asks": true,
           "target": {
             "gvr": "source.toolkit.fluxcd.io.v1.gitrepositories",
             "namespace": "flux-system",

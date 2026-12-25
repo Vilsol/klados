@@ -17,6 +17,7 @@
           "kind": "patch",
           "intent": "default",
           "mutates": true,
+          "asks": true,
           "then": {
             "t": "action",
             "k": "0:reconcile-with-source:then:reconcile",

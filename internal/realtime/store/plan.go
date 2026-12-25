@@ -221,6 +221,7 @@ func (t *tx) clear() {
 	}
 	clear(st.byUID)
 	clear(st.byName)
+	clear(st.lacks)
 	st.tombs = nil
 	st.first, st.steps, st.frozen = nil, nil, nil
 	st.held = 0

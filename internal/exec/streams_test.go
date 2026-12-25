@@ -316,6 +316,69 @@ func TestStreams_NoSecondShellByItself(t *testing.T) {
 	}
 }
 
+// A SPDY that broke once may have been an accident: it is tried again after a while. One
+// that breaks again does not cost a third shell.
+func TestStreams_SPDYIsPardonedOnce(t *testing.T) {
+	spdy, webSocket := clustertest.SPDY, clustertest.WebSocket
+	var answer atomic.Pointer[http.HandlerFunc]
+	set := func(h http.HandlerFunc) { answer.Store(&h) }
+	s := newSite(t, func(through http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if h := answer.Load(); h != nil && *h != nil {
+				answering(spdy, *h)(through).ServeHTTP(w, r)
+				return
+			}
+			through.ServeHTTP(w, r)
+		})
+	})
+	conn, err := s.mgr.GetConnection(s.id)
+	testza.AssertNoError(t, err)
+	later := func() {
+		testza.AssertTrue(t, conn.SPDYBroke.Load() > 0)
+		conn.SPDYBroke.Store(time.Now().Add(-time.Hour).UnixNano())
+	}
+	breaks := func() {
+		t.Helper()
+		_, err := s.run(hello)
+		testza.AssertNotNil(t, err)
+		testza.AssertEqual(t, []string{spdy}, s.upgrades())
+	}
+	open := func(over ...string) {
+		t.Helper()
+		opens(t, s)
+		testza.AssertEqual(t, over, s.upgrades())
+	}
+
+	// An accident: SPDY is back, and stays.
+	set(aborts)
+	breaks()
+	set(nil)
+	open(webSocket)
+	later()
+	open(spdy)
+	open(spdy)
+
+	// A proxy that refuses it by now: one request more, once.
+	set(aborts)
+	breaks()
+	set(says(403, ""))
+	later()
+	open(spdy, webSocket)
+	open(webSocket)
+	testza.AssertEqual(t, int64(0), conn.SPDYBroke.Load())
+
+	// A proxy that fails at it each time: one more error, and no third one.
+	conn.WebSocketFirst.Store(false)
+	set(says(502, ""))
+	breaks()
+	open(webSocket)
+	later()
+	breaks()
+	open(webSocket)
+	testza.AssertEqual(t, int64(-1), conn.SPDYBroke.Load())
+	open(webSocket)
+}
+
 // What was not sent says nothing of a protocol: the order stays, and nothing else is tried.
 func TestStreams_WhatWasNotSentChangesNothing(t *testing.T) {
 	for _, first := range []bool{false, true} {

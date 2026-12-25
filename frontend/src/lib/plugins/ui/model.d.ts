@@ -264,6 +264,10 @@ export interface Action {
   readOnly?: boolean;
   confirm?: Confirm;
   /**
+   * klados asks before it, though the template has no confirm: it runs the plugin's code, or its target is another object than the one that the user sees, or may be.
+   */
+  asks?: boolean;
+  /**
    * The host offers Undo after success.
    */
   undo?: boolean;
@@ -381,6 +385,10 @@ export interface Action1 {
   disabledReason?: string;
   readOnly?: boolean;
   confirm?: Confirm;
+  /**
+   * klados asks before it, though the template has no confirm: it runs the plugin's code, or its target is another object than the one that the user sees, or may be.
+   */
+  asks?: boolean;
   /**
    * The host offers Undo after success.
    */
@@ -1640,6 +1648,10 @@ export interface Action2 {
   readOnly?: boolean;
   confirm?: Confirm;
   /**
+   * klados asks before it, though the template has no confirm: it runs the plugin's code, or its target is another object than the one that the user sees, or may be.
+   */
+  asks?: boolean;
+  /**
    * The host offers Undo after success.
    */
   undo?: boolean;
@@ -1761,6 +1773,10 @@ export interface Action3 {
   disabledReason?: string;
   readOnly?: boolean;
   confirm?: Confirm;
+  /**
+   * klados asks before it, though the template has no confirm: it runs the plugin's code, or its target is another object than the one that the user sees, or may be.
+   */
+  asks?: boolean;
   /**
    * The host offers Undo after success.
    */

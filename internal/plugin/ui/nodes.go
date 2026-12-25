@@ -521,6 +521,7 @@ type Action struct {
 	DisabledReason string         `json:"disabledReason,omitzero"`
 	ReadOnly       bool           `json:"readOnly,omitzero"`
 	Confirm        *Confirm       `json:"confirm,omitzero"`
+	Asks           bool           `json:"asks,omitzero"`
 	Undo           bool           `json:"undo,omitzero"`
 	Then           *Action        `json:"then,omitzero"`
 	Target         *Ref           `json:"target,omitzero"`

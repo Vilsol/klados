@@ -84,7 +84,8 @@
       "label": "Copy settings",
       "kind": "apply",
       "intent": "default",
-      "mutates": true
+      "mutates": true,
+      "asks": true
     },
     "submitLabel": "Create",
     "cancelLabel": "Cancel",

@@ -76,6 +76,14 @@ func (s State) Open() bool   { return s.Quoted() || s.mode() == modeNormal && s.
 func (s State) Quoted() bool { return s.mode() == modeQuoted }
 func (s State) Block() bool  { return s.mode() == modeBlock }
 
+// unquoted is st after a string in braces, if it is in one.
+func (s State) unquoted() State {
+	if !s.Quoted() || s.depth() == 0 {
+		return s
+	}
+	return mkState(modeNormal, 0, s.depth(), s.blockParent())
+}
+
 func mkState(mode int, quote byte, depth, parent int) State {
 	q := State(0)
 	switch quote {
