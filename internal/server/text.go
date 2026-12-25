@@ -25,6 +25,9 @@ type textPanel struct {
 	lint editor.Linter
 	// learning: the cluster is still to say something that help needs.
 	learning func() bool
+	// learn asks the cluster for that, unless it is being asked or has said it. It is nil
+	// where help does so by itself.
+	learn func()
 
 	// asked is the last question of a place, until there is an answer to it.
 	asked, said *textMessage
@@ -99,7 +102,7 @@ func (p *textPanel) open(ctx context.Context, s *Server, req textRequest) {
 		p.help, p.lint, p.learning = d.Help(), d.Lint, d.Learning
 		return
 	}
-	learning := req.Schema == nil
+	known, learning := req.Schema != nil, false
 	of := schema.New(req.Schema)
 	use := func() {
 		p.help = &schema.Completer{Default: of}
@@ -109,19 +112,29 @@ func (p *textPanel) open(ctx context.Context, s *Server, req textRequest) {
 	}
 	use()
 	p.learning = func() bool { return learning }
-	if learning {
+	p.learn = func() {
+		if known || learning {
+			return
+		}
+		learning = true
 		b.Schema(ctx, id, backend.Kind{GVR: req.GVR, Kind: req.Kind}, func(got map[string]any, err error) {
-			learning, of = false, schema.OfKind(got)
-			use()
-			p.look()
+			if learning = false; err == nil {
+				known, of = true, schema.OfKind(got)
+				use()
+				p.look()
+			}
 			p.answer()
 		})
 	}
+	p.learn()
 }
 
 func (p *textPanel) heard(msg panelMessage) {
 	q := &textMessage{Seq: msg.Seq, Question: msg.Question}
 	q.Type = msg.Type
+	if p.learn != nil {
+		p.learn()
+	}
 	switch msg.Type {
 	case "lint":
 		p.text = q
