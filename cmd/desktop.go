@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -50,7 +51,15 @@ type wailsDesktop struct {
 	// clicking the X, and emitting panel:closed for a pop-in would close the
 	// tab we just restored to the bottom panel.
 	popIns map[string]struct{}
+	// The main window is closed.
+	ended bool
 }
+
+// The names of the windows; that of a tab goes on with the ID of the tab.
+const (
+	mainWindow  = "main"
+	panelWindow = "panel-"
+)
 
 // suppressClose marks panelID's next window close as programmatic.
 func (d *wailsDesktop) suppressClose(panelID string) {
@@ -114,7 +123,7 @@ func (d *wailsDesktop) OpenPanelWindow(panelID, title string) error {
 	d.opening.Lock()
 	defer d.opening.Unlock()
 
-	windowName := fmt.Sprintf("panel-%s", panelID)
+	windowName := panelWindow + panelID
 
 	if existing, ok := d.app.Window.GetByName(windowName); ok {
 		existing.Focus()
@@ -138,11 +147,18 @@ func (d *wailsDesktop) OpenPanelWindow(panelID, title string) error {
 	})
 
 	win.Show()
+
+	d.mu.Lock()
+	ended := d.ended
+	d.mu.Unlock()
+	if ended {
+		return d.ClosePanelWindow(panelID)
+	}
 	return nil
 }
 
 func (d *wailsDesktop) ClosePanelWindow(panelID string) error {
-	win, ok := d.app.Window.GetByName(fmt.Sprintf("panel-%s", panelID))
+	win, ok := d.app.Window.GetByName(panelWindow + panelID)
 	if !ok {
 		return nil
 	}
@@ -152,6 +168,19 @@ func (d *wailsDesktop) ClosePanelWindow(panelID string) error {
 	d.suppressClose(panelID)
 	win.Close()
 	return nil
+}
+
+// closePanelWindows closes the windows of tabs, now and any later one: they get what
+// they show from the main window, which is closed.
+func (d *wailsDesktop) closePanelWindows() {
+	d.mu.Lock()
+	d.ended = true
+	d.mu.Unlock()
+	for _, win := range d.app.Window.GetAll() {
+		if panelID, ok := strings.CutPrefix(win.Name(), panelWindow); ok {
+			_ = d.ClosePanelWindow(panelID)
+		}
+	}
 }
 
 // desktopMain runs the unified server on loopback and wraps it in a Wails
@@ -247,6 +276,7 @@ func desktopMain(assets embed.FS) (err error) {
 	sess.Read(func(s *session.Session) { saved = s.Window })
 	size := openedSize(saved)
 	winOpts := application.WebviewWindowOptions{
+		Name:            mainWindow,
 		Title:           title,
 		Width:           size.Width,
 		Height:          size.Height,
@@ -266,7 +296,10 @@ func desktopMain(assets embed.FS) (err error) {
 	win.RegisterHook(events.Linux.WindowLoadFinished, func(*application.WindowEvent) { confirmRenderer() })
 
 	followPage(ctx, win, func() bool { return false })
-	win.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) { savePlace(win, screensOf(app), sess) })
+	win.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) {
+		savePlace(win, screensOf(app), sess)
+		desktop.closePanelWindows() // Wails ends klados with its last window
+	})
 	// Quitting runs no hook of a window.
 	app.OnShutdown(func() { savePlace(win, screensOf(app), sess) })
 	if runtime.GOOS == "darwin" {
