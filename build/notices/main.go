@@ -67,21 +67,20 @@ type component struct {
 }
 
 func main() {
-	modfile := flag.String("modfile", "", "go.mod to build the product with instead of its own, as an absolute path")
 	flag.Parse()
 	p, ok := products[flag.Arg(0)]
 	if !ok {
-		fmt.Fprintln(os.Stderr, "usage: go run ./build/notices [-modfile file] klados | klados-server | klados-native")
+		fmt.Fprintln(os.Stderr, "usage: go run ./build/notices klados | klados-server | klados-native")
 		os.Exit(2)
 	}
-	if err := run(flag.Arg(0), p, *modfile); err != nil {
+	if err := run(flag.Arg(0), p); err != nil {
 		fmt.Fprintln(os.Stderr, "notices:", err)
 		os.Exit(1)
 	}
 }
 
-func run(name string, p product, modfile string) error {
-	all, err := goComponents(p, modfile)
+func run(name string, p product) error {
+	all, err := goComponents(p)
 	if err != nil {
 		return err
 	}
@@ -125,7 +124,7 @@ func run(name string, p product, modfile string) error {
 
 var licenceFile = regexp.MustCompile(`(?i)^(un)?(licen[cs]e|copying|copyright|notice|patents|third[-_]party)([-._].*)?$`)
 
-func goComponents(p product, modfile string) ([]component, error) {
+func goComponents(p product) ([]component, error) {
 	type module struct {
 		Path, Version, Dir string
 		Main               bool
@@ -134,11 +133,7 @@ func goComponents(p product, modfile string) ([]component, error) {
 	files := map[string][]string{} // by module path
 	modules := map[string]module{}
 	for _, goos := range p.goos {
-		args := []string{"list", "-deps", "-json=Dir,Module,EmbedFiles", "-tags", p.tags}
-		if modfile != "" {
-			args = append(args, "-modfile", modfile)
-		}
-		cmd := exec.Command("go", append(args, ".")...)
+		cmd := exec.Command("go", "list", "-deps", "-json=Dir,Module,EmbedFiles", "-tags", p.tags, ".")
 		cmd.Dir = p.dir
 		cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH=amd64", "CGO_ENABLED=1")
 		cmd.Stderr = os.Stderr
@@ -183,11 +178,12 @@ func goComponents(p product, modfile string) ([]component, error) {
 		if err != nil {
 			return nil, err
 		}
-		c := component{Name: path, Version: m.Version, Texts: texts,
-			Source: "https://proxy.golang.org/" + escape(path) + "/@v/" + escape(m.Version) + ".zip"}
-		if m.Replace != nil {
-			c.Notes = []string{"changed for klados, see the patches in its repository"}
+		c := component{Name: path, Version: m.Version, Texts: texts}
+		if r := m.Replace; r != nil {
+			c.Notes = []string{"changed for klados: " + r.Path + " " + r.Version}
+			path, m.Version = r.Path, r.Version
 		}
+		c.Source = "https://proxy.golang.org/" + escape(path) + "/@v/" + escape(m.Version) + ".zip"
 		out = append(out, c)
 	}
 

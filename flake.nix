@@ -180,7 +180,6 @@
              , protoc-gen-go
              , protoc-gen-connect-go
              , protoc-gen-es
-             , util-linux
              , wayland
              , libxkbcommon
              , libglvnd
@@ -217,8 +216,6 @@
                     ./buf.gen.yaml
                     ./proto
                     ./internal
-                    ./spikes/nativeui/gogui/patches
-                    ./spikes/nativeui/shell/patches
                     ./build/appicon.png
                     ./build/notices
                     ./LICENSE
@@ -226,8 +223,8 @@
                 };
                 modRoot = "internal/native";
 
-                vendorHash = "sha256-j8KBIUtZBok3N8kCdzWC2gP9kMA6OhvkneL+baStzS8=";
-                # gogui.sh takes go-gui and go-glyph from the module cache to patch them.
+                vendorHash = "sha256-986NBR0eSgCRNB7Ha+/4DGmkCpFeU+uFlOHQJVHXnT0=";
+                # build/notices reads the licences of whole modules.
                 proxyVendor = true;
                 overrideModAttrs = _: { preBuild = ""; };
 
@@ -238,7 +235,6 @@
                   protoc-gen-go
                   protoc-gen-connect-go
                   protoc-gen-es
-                  util-linux
                 ];
 
                 env.CGO_ENABLED = 0;
@@ -251,9 +247,7 @@
 
                 preBuild = ''
                   (cd ../.. && HOME=$TMPDIR buf generate)
-                  modfile=$(bash ./gogui.sh)
-                  (cd ../.. && go run ./build/notices -modfile "$modfile" klados-native)
-                  export GOFLAGS="$GOFLAGS -modfile=$modfile"
+                  (cd ../.. && go run ./build/notices klados-native)
                 '';
 
                 desktopItems = [

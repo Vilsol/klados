@@ -47,7 +47,7 @@ var parts = map[string]func(context.Context) ([]found, error){
 	// With the tags of their releases.
 	"server":  goProgram("server", ".", "headless"),
 	"desktop": goProgram("desktop", ".", "production"),
-	"native":  native,
+	"native":  goProgram("native", "internal/native", "", "CGO_ENABLED=0"),
 	"web":     func(ctx context.Context) ([]found, error) { return web(ctx, registry) },
 }
 
@@ -175,16 +175,6 @@ func goProgram(part, dir, tags string, env ...string) func(context.Context) ([]f
 		}
 		return called(part, bytes.NewReader(out))
 	}
-}
-
-func native(ctx context.Context) ([]found, error) {
-	cmd := exec.CommandContext(ctx, "internal/native/workspace.sh")
-	cmd.Stderr = os.Stderr
-	work, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("internal/native/workspace.sh: %w", err)
-	}
-	return goProgram("native", "internal/native", "", "CGO_ENABLED=0", "GOWORK="+strings.TrimSpace(string(work)))(ctx)
 }
 
 // called reads what govulncheck writes: the vulnerable functions that the
