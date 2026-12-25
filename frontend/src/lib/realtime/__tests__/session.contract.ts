@@ -3,8 +3,6 @@
 // the gate. vitest.contract.setup.ts builds and starts the server,
 // internal/realtime/transport/contractserver.
 
-import {setFlagsFromString} from "node:v8";
-import {runInNewContext} from "node:vm";
 import {create} from "@bufbuild/protobuf";
 import {Code, ConnectError, createClient} from "@connectrpc/connect";
 import {afterEach, describe, expect, inject, it} from "vitest";
@@ -93,6 +91,13 @@ function connect(frames: Scheduler, creditBytes = 0) {
   return {client, states};
 }
 
+/** What a test needs of Node's process; the frontend has no types of Node. */
+interface NodeProcess {
+  memoryUsage(): {arrayBuffers: number};
+  getBuiltinModule(name: "node:v8"): {setFlagsFromString(flags: string): void};
+  getBuiltinModule(name: "node:vm"): {runInNewContext(code: string): unknown};
+}
+
 describe("realtime contract", () => {
   it("runs a Session and stops sending view data while the client does not ack", async () => {
     await control("rows?gvr=pods&n=50&version=1");
@@ -136,7 +141,7 @@ describe("realtime contract", () => {
     await until(() => events.length === 1);
     expect(events).toEqual(["42"]);
 
-    await sleep(1_500);
+    await sleep(3_000);
     expect(states).toEqual(["live"]);
   }, 20_000);
 
@@ -154,8 +159,9 @@ describe("realtime contract", () => {
       },
     });
     await until(() => subscribed === 1);
-    setFlagsFromString("--expose-gc");
-    const gc = runInNewContext("gc") as () => void;
+    const {process} = globalThis as unknown as {process: NodeProcess};
+    process.getBuiltinModule("node:v8").setFlagsFromString("--expose-gc");
+    const gc = process.getBuiltinModule("node:vm").runInNewContext("gc") as () => void;
     const held = () => {
       gc();
       return process.memoryUsage().arrayBuffers;
@@ -193,7 +199,7 @@ describe("realtime contract", () => {
     const {client, states} = connect(new ManualFrames());
     await until(() => client.state === "live");
     await control("stall");
-    await until(() => states.includes("reconnecting"), 3_000);
+    await until(() => states.includes("reconnecting"));
     await until(() => states.at(-1) === "live");
   }, 20_000);
 
@@ -508,7 +514,7 @@ describe("object watch contract", () => {
     await until(() => store.exists);
 
     await control("drop");
-    await until(() => states.includes("reconnecting"), 3_000);
+    await until(() => states.includes("reconnecting"));
     expect(store.object?.metadata?.uid).toBe("d1");
     await until(() => client.state === "live", 10_000);
     await pushObject("object?gvr=core.v1.pods&ns=b&name=db&uid=d1&rv=2&n=7");
