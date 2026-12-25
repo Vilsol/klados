@@ -4,6 +4,7 @@
   import {Dialog} from "bits-ui";
   import {KeyValuePairEditor} from "@klados/ui";
   import {notificationStore} from "$lib/stores/notification.svelte";
+  import {BULK_RIGHTS, Rights} from "$lib/stores/rights.svelte";
   import {onShortcutAction} from "$lib/stores/shortcutActions";
   import {ErrorCode, type ObjectKey} from "../../../gen/klados/v1/realtime_pb";
   import {BULK_CONFIRM_THRESHOLD, type BulkOp, type BulkParams, type BulkResult, type Post, runBulk, summarize} from "../bulk";
@@ -75,6 +76,11 @@
       cancelled = true;
     };
   });
+
+  const rights = new Rights(() =>
+    keys && !running && !finished ? {context: contextName, gvr, objects: keys.map(({namespace, name}) => ({namespace, name})), actions: [BULK_RIGHTS[op]], some: true} : null,
+  );
+  const refused = $derived(rights.why(BULK_RIGHTS[op]));
 
   const params = $derived.by((): BulkParams => {
     switch (op) {
@@ -156,6 +162,8 @@
             {/if}
           </ul>
         {/if}
+
+        {#if refused}<p role="status" class="text-sm text-destructive break-words" data-bulk-refused>{refused}.</p>{/if}
 
         {#if op === "delete"}
           <label class="flex items-center gap-2 text-sm">

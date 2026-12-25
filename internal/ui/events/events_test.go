@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -346,4 +347,25 @@ func TestPicker(t *testing.T) {
 	testza.AssertEqual(t, []string{"Pod", "Node"}, Toggle([]string{"Pod"}, "Node"))
 	testza.AssertEqual(t, []string{"Node"}, Toggle([]string{"Pod", "Node"}, "Pod"))
 	testza.AssertNil(t, Toggle([]string{"Pod"}, ""))
+}
+
+// Whoever may write events can make up any number of reasons, of any length.
+func TestStream_OffersNoMoreThanAUserCanChooseFrom(t *testing.T) {
+	made := []event{{uid: "long", reason: strings.Repeat("x", 100_000)}, {uid: "seldom", reason: "Zzz"}, {uid: "often-1", reason: "Often"}, {uid: "often-2", reason: "Often"}}
+	for i := range 5000 {
+		made = append(made, event{uid: fmt.Sprint("made-", i), reason: fmt.Sprint("Made", i), object: fmt.Sprintf("Kind%d/x", i)})
+	}
+	s, e := openStream(t, made...)
+	s.SetFilter(Filter{Reasons: []string{"Zzz"}})
+	e.answered(t, s)
+	a, size := s.Answer(), 0
+	for _, c := range a.Reasons {
+		size += len(c.Value)
+	}
+	testza.AssertTrue(t, len(a.Reasons) <= 501 && len(a.Kinds) <= 501, len(a.Reasons), len(a.Kinds))
+	testza.AssertTrue(t, size < 50_000, size)
+	testza.AssertContains(t, a.Reasons, Choice{"Often", 2})
+	testza.AssertContains(t, a.Reasons, Choice{"Zzz", 1}, "what is chosen has its count")
+	testza.AssertTrue(t, slices.IsSortedFunc(a.Reasons, func(a, b Choice) int { return cmp.Compare(a.Value, b.Value) }))
+	testza.AssertEqual(t, len(made), a.All)
 }

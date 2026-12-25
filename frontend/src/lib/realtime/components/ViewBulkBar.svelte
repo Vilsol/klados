@@ -1,7 +1,7 @@
 <script lang="ts">
   import {onMount} from "svelte";
   import {Scale, StickyNote, Tag, Trash2, X} from "lucide-svelte";
-  import {inSelected, Rights} from "$lib/stores/rights.svelte";
+  import {BULK_RIGHTS, inSelected, Rights} from "$lib/stores/rights.svelte";
   import {onShortcutAction} from "$lib/stores/shortcutActions";
   import type {BulkOp, Post} from "../bulk";
   import type {ViewSelection} from "../view-selection.svelte";
@@ -23,9 +23,6 @@
 
   const SCALABLE_GVRS = new Set(["apps.v1.deployments", "apps.v1.statefulsets"]);
 
-  // services.AppService.Refusal has another name for how Bulk scales.
-  const SCALE = "bulk-scale";
-  const ACTIONS = ["delete", "label", "annotate", SCALE];
   const BUTTON = "flex items-center gap-1.5 rounded px-2 py-1 hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed";
 
   let op = $state<BulkOp>("delete");
@@ -38,11 +35,11 @@
     }
     const s = selection.state;
     const objects = s.mode === "explicit" ? [...s.keys.values()].map(({namespace, name}) => ({namespace, name})) : inSelected(contextName);
-    return {context: contextName, gvr, objects, actions: ACTIONS};
+    return {context: contextName, gvr, objects, actions: Object.values(BULK_RIGHTS)};
   });
 
   function start(next: BulkOp) {
-    if (rights.why(next === "scale" ? SCALE : next)) {
+    if (rights.why(BULK_RIGHTS[next])) {
       return;
     }
     op = next;
@@ -85,7 +82,7 @@
         <StickyNote size={14} />Annotations
       </button>
       {#if SCALABLE_GVRS.has(gvr)}
-        <button type="button" class={BUTTON} disabled={!!rights.why(SCALE)} title={rights.why(SCALE)} onclick={() => start("scale")}>
+        <button type="button" class={BUTTON} disabled={!!rights.why(BULK_RIGHTS.scale)} title={rights.why(BULK_RIGHTS.scale)} onclick={() => start("scale")}>
           <Scale size={14} />Scale
         </button>
       {/if}

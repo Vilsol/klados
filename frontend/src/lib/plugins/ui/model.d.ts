@@ -1887,7 +1887,7 @@ export interface BlockLogs {
   tail?: number;
 }
 /**
- * A chart. Its series carry their points; one without any that is pending is still asked for.
+ * A chart. Its series carry their points. One that is pending is asked for: without points nothing is there yet, and with them they are of the range that was shown before, until those of range are there.
  */
 export interface BlockChart {
   t: "chart";

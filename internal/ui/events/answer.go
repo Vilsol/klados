@@ -3,7 +3,6 @@ package events
 import (
 	"bytes"
 	"cmp"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -190,7 +189,7 @@ func (q question) answer() (*Answer, []int64) {
 	if out.Timeline = tl; tl.same(q.before) {
 		out.Timeline = q.before
 	}
-	out.Kinds, out.Reasons = choices(kinds), choices(reasons)
+	out.Kinds, out.Reasons = choices(kinds, q.filter.Kinds), choices(reasons, q.filter.Reasons)
 	return out, times
 }
 
@@ -222,13 +221,29 @@ func sortGroups(rows []row, by realtime.Sort) {
 	})
 }
 
-func choices(counts map[string]int) []Choice {
+const (
+	// offered is how many kinds or reasons there are to choose from at the most, those
+	// that most events have, and longest how long one may be: whoever writes events
+	// makes them up.
+	offered = 500
+	longest = 256
+)
+
+// choices are the values by name, with those that are chosen in any case.
+func choices(counts map[string]int, chosen []string) []Choice {
 	var out []Choice
-	for _, v := range slices.Sorted(maps.Keys(counts)) {
-		if v != "" {
-			out = append(out, Choice{v, counts[v]})
+	for v, n := range counts {
+		if v != "" && (len(v) <= longest || slices.Contains(chosen, v)) {
+			out = append(out, Choice{v, n})
 		}
 	}
+	byName := func(a, b Choice) int { return cmp.Compare(a.Value, b.Value) }
+	if len(out) > offered {
+		slices.SortFunc(out, func(a, b Choice) int { return cmp.Or(cmp.Compare(b.Count, a.Count), byName(a, b)) })
+		rest := slices.DeleteFunc(slices.Clone(out[offered:]), func(c Choice) bool { return !slices.Contains(chosen, c.Value) })
+		out = append(out[:offered], rest...)
+	}
+	slices.SortFunc(out, byName)
 	return out
 }
 

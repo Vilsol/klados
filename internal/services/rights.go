@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -10,6 +11,7 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/helm"
 	"github.com/Vilsol/klados/internal/resource"
+	"github.com/Vilsol/klados/internal/visible"
 )
 
 // ObjectName is an object of a kind. Without a name it is any of the namespace.
@@ -74,14 +76,39 @@ func (a *AppService) RefusalNow(ref, action, gvr string, objects ...ObjectName) 
 	return a.refusal(id, action, gvr, objects, func(right cluster.Access) cluster.Verdict { return a.clusterMgr.MayNow(id, right) })
 }
 
-// Refusals are those of several actions.
-func (a *AppService) Refusals(ctx context.Context, ref, gvr string, objects []ObjectName, actions []string) map[string]string {
+// RefusalOfSome is what a user is to know before action is done to all of the
+// objects: how many of them the cluster will refuse, and which. If it is all of them it
+// is Refusal, and as with that nobody asks about more than a few namespaces. Every one is
+// asked about, so this is for what is about to be done, not for a button.
+func (a *AppService) RefusalOfSome(ctx context.Context, ref, action, gvr string, objects ...ObjectName) string {
+	id, ok := a.ContextID(ref)
+	if !ok {
+		return ""
+	}
+	return a.refusalOfSome(id, action, gvr, objects, func(right cluster.Access) cluster.Verdict { return a.clusterMgr.May(ctx, id, right) })
+}
+
+// RefusalOfSomeNow is to RefusalOfSome what RefusalNow is to Refusal.
+func (a *AppService) RefusalOfSomeNow(ref, action, gvr string, objects ...ObjectName) string {
+	id, ok := a.ContextID(ref)
+	if !ok {
+		return ""
+	}
+	return a.refusalOfSome(id, action, gvr, objects, func(right cluster.Access) cluster.Verdict { return a.clusterMgr.MayNow(id, right) })
+}
+
+// Refusals are those of several actions, with some RefusalOfSome.
+func (a *AppService) Refusals(ctx context.Context, ref, gvr string, objects []ObjectName, actions []string, some bool) map[string]string {
+	refusal := a.Refusal
+	if some {
+		refusal = a.RefusalOfSome
+	}
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	out := map[string]string{}
 	for _, action := range actions {
 		wg.Go(func() {
-			if why := a.Refusal(ctx, ref, action, gvr, objects...); why != "" {
+			if why := refusal(ctx, ref, action, gvr, objects...); why != "" {
 				mu.Lock()
 				defer mu.Unlock()
 				out[action] = why
@@ -92,22 +119,34 @@ func (a *AppService) Refusals(ctx context.Context, ref, gvr string, objects []Ob
 	return out
 }
 
+const notLet = "The cluster does not let you "
+
+// lacks is what the user has no right to of what action needs for an object, nil for
+// nothing.
+func (a *AppService) lacks(id, action, gvr string, o ObjectName, may func(cluster.Access) cluster.Verdict) *need {
+	for _, n := range a.needs(id, action, gvr, o) {
+		if !slices.ContainsFunc(n.any, func(right cluster.Access) bool { return may(right) != cluster.No }) {
+			return &n
+		}
+	}
+	return nil
+}
+
+func itself(o ObjectName) ObjectName { return o }
+
 func (a *AppService) refusal(id, action, gvr string, objects []ObjectName, may func(cluster.Access) cluster.Verdict) string {
 	why := ""
-	objects = Judged(objects, func(o ObjectName) ObjectName { return o })
+	objects = Judged(objects, itself)
 	for _, o := range objects {
-		needed := a.needs(id, action, gvr, o)
-		n := slices.IndexFunc(needed, func(n need) bool {
-			return !slices.ContainsFunc(n.any, func(right cluster.Access) bool { return may(right) != cluster.No })
-		})
-		if n < 0 {
+		lacks := a.lacks(id, action, gvr, o, may)
+		if lacks == nil {
 			return ""
 		}
 		if why != "" {
 			continue
 		}
-		why = "The cluster does not let you " + needed[n].what
-		switch ns := needed[n].any[0].Namespace; {
+		why = notLet + lacks.what
+		switch ns := lacks.any[0].Namespace; {
 		case ns == "":
 		case slices.ContainsFunc(objects, func(o ObjectName) bool { return o.Namespace != ns }):
 			why += " in these namespaces"
@@ -116,6 +155,41 @@ func (a *AppService) refusal(id, action, gvr string, objects []ObjectName, may f
 		}
 	}
 	return why
+}
+
+func (a *AppService) refusalOfSome(id, action, gvr string, objects []ObjectName, may func(cluster.Access) cluster.Verdict) string {
+	what, judged := "", map[ObjectName]bool{}
+	for _, o := range Judged(objects, itself) {
+		if lacks := a.lacks(id, action, gvr, o, may); lacks != nil {
+			what, judged[o] = lacks.what, true
+		}
+	}
+	if len(judged) == 0 {
+		return ""
+	}
+	var names, namespaces []string
+	allowed := map[string]bool{} // the namespaces with objects that are not refused
+	for _, o := range objects {
+		if !judged[o] && !judged[ObjectName{Namespace: o.Namespace}] {
+			allowed[o.Namespace] = true
+			continue
+		}
+		names = append(names, visible.Name(strings.TrimPrefix(o.Namespace+"/"+o.Name, "/")))
+		if !slices.Contains(namespaces, o.Namespace) {
+			namespaces = append(namespaces, o.Namespace)
+		}
+	}
+	if len(names) == len(objects) {
+		return a.refusal(id, action, gvr, objects, may)
+	}
+	where := " " + visible.List(names) // a role may name objects
+	if !slices.ContainsFunc(namespaces, func(ns string) bool { return ns == "" || allowed[ns] }) {
+		where = " in namespace " + namespaces[0]
+		if len(namespaces) > 1 {
+			where = " in the namespaces " + visible.List(namespaces)
+		}
+	}
+	return fmt.Sprintf("%s%s%s: %d of these %d objects will be refused", notLet, what, where, len(names), len(objects))
 }
 
 // need is a right that something takes: any of these will do.

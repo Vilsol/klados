@@ -8,6 +8,7 @@ import {EventsFrameSchema} from "../../../gen/klados/v1/eventspage_pb";
 import {SourceState} from "../../../gen/klados/v1/realtime_pb";
 import {RealtimeClient} from "../client";
 import ViewEventStreamPage from "../components/ViewEventStreamPage.svelte";
+import {pageCommands} from "$lib/stores/page-commands.svelte";
 import {handSearch} from "../list-search";
 import {FakeScheduler, FakeServer} from "./fake";
 
@@ -146,6 +147,36 @@ describe("ViewEventStreamPage", () => {
     unmount();
     expect(socket.readyState).toBe(3);
     expect((await open("b")).socket.query.filter).toMatchObject({hideNormal: true, grouped: true});
+  });
+
+  it("has its commands in the palette", async () => {
+    const {socket, container, unmount} = await open("g");
+    await socket.answer([["e1", "Warning", "BackOff"], ["e2", "Normal", "Pulled"]]);
+    const labels = () => pageCommands().map((c) => c.label);
+    const run = async (label: string) => {
+      pageCommands().find((c) => c.label === label)?.run();
+      await settle();
+    };
+    expect(labels()).toEqual(["Show only warnings", "Choose the kinds of objects of the events", "Choose a time of the events", "Group the events by reason and object"]);
+    await run("Show only warnings");
+    await run("Group the events by reason and object");
+    expect(socket.query.filter).toMatchObject({hideNormal: true, hideWarnings: false, grouped: true});
+    expect(labels()).toEqual(["Show all events", "Choose the kinds of objects of the events", "Choose a time of the events", "Show every event by itself"]);
+    await run("Choose a time of the events");
+    expect(document.activeElement).toBe(screen.getByRole("slider", {name: "When the events were"}));
+    await run("Choose the kinds of objects of the events");
+    const kinds = document.activeElement;
+    expect([kinds?.getAttribute("aria-label"), kinds?.getAttribute("aria-expanded")]).toEqual(["All kinds", "true"]);
+    await run("Show all events");
+    expect(socket.query.filter).toMatchObject({hideNormal: false, grouped: true});
+    await socket.answer([["e9", "Normal", "Pulled"]], {total: 40}, 20);
+    const grid = container.querySelector("[role=grid]") as HTMLElement;
+    grid.scrollTop = 600;
+    await fireEvent.scroll(grid);
+    await settle();
+    expect(labels()).toContain("Jump to the latest events");
+    unmount();
+    expect(labels()).toEqual([]);
   });
 
   it("shows what a link asks for", async () => {

@@ -26,8 +26,8 @@ func Fallback(gvr string) *Descriptor {
 // Columns take the place of klados' own. Everything else adds to them: the tabs that
 // a plugin names stand first, in its order, its overview fields last, of which one
 // with the label of klados' takes its place. A plugin leaves tabs and actions of
-// klados out by naming them in Without, but not the YAML, which shows what an object
-// really is.
+// klados out by naming them in Without, but neither the YAML, which shows what an
+// object really is, nor delete.
 func WithPlugins(gvr string, own *Descriptor, plugins []*Descriptor) *Descriptor {
 	known := own != nil
 	if !known {
@@ -56,6 +56,7 @@ func WithPlugins(gvr string, own *Descriptor, plugins []*Descriptor) *Descriptor
 		out.OverviewFields = append(out.OverviewFields, d.OverviewFields...)
 		without = append(without, d.Without...)
 	}
+	out.Without = without
 	for _, p := range own.DetailPanels {
 		if p == "yaml" || !slices.Contains(without, p) {
 			out.DetailPanels = append(out.DetailPanels, p)
@@ -65,7 +66,7 @@ func WithPlugins(gvr string, own *Descriptor, plugins []*Descriptor) *Descriptor
 	out.OverviewFields = append(slices.DeleteFunc(slices.Clone(own.OverviewFields), func(f OverviewField) bool {
 		return slices.ContainsFunc(out.OverviewFields, func(o OverviewField) bool { return o.Label == f.Label })
 	}), out.OverviewFields...)
-	out.Actions = slices.DeleteFunc(slices.Clone(own.Actions), func(a Action) bool { return slices.Contains(without, a.Name) })
+	out.Actions = slices.DeleteFunc(slices.Clone(own.Actions), func(a Action) bool { return a.Name != "delete" && slices.Contains(without, a.Name) })
 	for _, d := range plugins {
 		out.Actions = AddActions(out.Actions, d.Actions)
 	}

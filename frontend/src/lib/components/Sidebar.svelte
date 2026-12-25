@@ -291,9 +291,10 @@
     }
 
     loadPluginEntries();
-    unsubPlugins = Events.On("plugins:loaded", () => {
-      loadPluginEntries();
-    });
+    const unsubs = ["plugins:loaded", "events:open"].map((topic) => Events.On(topic, () => loadPluginEntries()));
+    unsubPlugins = () => {
+      for (const u of unsubs) u();
+    };
   });
 
   onDestroy(() => {

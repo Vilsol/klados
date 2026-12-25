@@ -1,16 +1,28 @@
 import {Events} from "@wailsio/runtime";
 import {beforeEach, describe, expect, it, vi} from "vitest";
 
-const {ListPlugins} = vi.hoisted(() => ({ListPlugins: vi.fn()}));
+const {ListPlugins, GetPluginDescriptors, warn} = vi.hoisted(() => ({ListPlugins: vi.fn(), GetPluginDescriptors: vi.fn().mockResolvedValue([]), warn: vi.fn()}));
 vi.mock("$api/github.com/Vilsol/klados/internal/services/pluginservice.js", async (original) => ({
   ...Object.fromEntries(Object.keys(await original<Record<string, unknown>>()).map((k) => [k, vi.fn().mockResolvedValue([])])),
   ListPlugins,
+  GetPluginDescriptors,
 }));
+vi.mock("$lib/stores/notification.svelte.js", () => ({notificationStore: {push: warn, error: vi.fn()}}));
 
+import {descriptorRegistry} from "$lib/registry/index";
 import {followPlugins, slotRegistry} from "../slots.svelte.js";
 import {placed, templateEntries} from "../template-entry";
 
 const plugin = (name: string, slots: {slot: string; id: string; gvr?: string; order?: number}[], status = "active") => ({name, status, ui: {slots}});
+
+// The window is there before its server.
+ListPlugins.mockRejectedValueOnce(new Error("no answer"));
+followPlugins();
+const on = vi.mocked(Events.On).mock.calls.map(([topic, fn]) => [topic, fn] as unknown as [string, (e: unknown) => void]);
+const emit = (topic: string, data?: unknown) => {
+  for (const [t, fn] of on) if (t === topic) fn({name: topic, data});
+};
+const keys = () => slotRegistry.getTemplates("detailTab", "core.v1.pods").map((t) => t.id);
 
 describe("templateEntries", () => {
   it("lists the templates of the plugins that run, by order, then by name", () => {
@@ -34,12 +46,24 @@ describe("placed", () => {
   });
 });
 
-describe("slotRegistry.templates", () => {
-  followPlugins();
-  const on = vi.mocked(Events.On).mock.calls.map(([topic, fn]) => [topic, fn] as unknown as [string, (e: unknown) => void]);
-  const emit = (topic: string, data?: unknown) => on.find(([t]) => t === topic)?.[1]({name: topic, data});
-  const keys = () => slotRegistry.getTemplates("detailTab", "core.v1.pods").map((t) => t.id);
+describe("followPlugins", () => {
+  it("reads what there is when the server is there, as what it said before is lost", async () => {
+    ListPlugins.mockResolvedValue([plugin("late", [{slot: "detailTab", id: "late", gvr: "core.v1.pods"}]), plugin("new", [], "asks")]);
+    GetPluginDescriptors.mockResolvedValue([{group: "x.io", version: "v1", resource: "things", kind: "Thing", plugin: "late"}]);
+    emit("events:open");
+    await vi.waitFor(() => expect(keys()).toEqual(["late"]));
+    await vi.waitFor(() => expect(descriptorRegistry.get("x.io.v1.things").kind).toBe("Thing"));
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith("A plugin is off until you agree to what it may do: see Plugins", "warning"));
 
+    ListPlugins.mockResolvedValue([]);
+    GetPluginDescriptors.mockResolvedValue([]);
+    emit("events:open");
+    await vi.waitFor(() => expect(keys()).toEqual([]));
+    await vi.waitFor(() => expect(descriptorRegistry.get("x.io.v1.things").kind).toBe(""));
+  });
+});
+
+describe("slotRegistry.templates", () => {
   beforeEach(async () => {
     ListPlugins.mockResolvedValue([plugin("p", [{slot: "detailTab", id: "pods", gvr: "core.v1.pods"}, {slot: "detailTab", id: "all", gvr: "*"}, {slot: "detailTab", id: "nodes", gvr: "core.v1.nodes"}])]);
     emit("plugins:loaded");

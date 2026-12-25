@@ -37,13 +37,13 @@ type fields = map[string]any
 func openEvents(t *testing.T, r *logsRig, window fields) *eventsRig {
 	t.Helper()
 	e := &eventsRig{logsRig: r, rows: map[uint32]*kladosv1.Row{}, query: fields{
-		"context": r.c.ID, "zone": 120, "sort": "Last seen", "descending": true, "columns": []string{"Type", "Reason", "Object", "Message", "Count"}, "filter": fields{},
+		"context": r.c.ID, "sort": "Last seen", "descending": true, "columns": []string{"Type", "Reason", "Object", "Message", "Count"}, "filter": fields{},
 	}}
 	conn, _, err := websocket.DefaultDialer.Dial(fmt.Sprintf("ws://127.0.0.1:%d/ws/events", r.port), nil)
 	testza.AssertNoError(t, err)
 	e.conn = conn
 	t.Cleanup(func() { _ = conn.Close() })
-	e.ask(fields{}, fields{"window": window, "labels": 10, "shown": true})
+	e.ask(fields{}, fields{"window": window, "labels": 10, "shown": true, "zone": 120})
 	return e
 }
 
@@ -183,6 +183,27 @@ func TestEvents_ARowStaysInItsPlace(t *testing.T) {
 	written.Forget("e0021")
 	e.until("one less", func() bool { return e.answer.GetAll() == 51 })
 	testza.AssertEqual(t, []string{"e0019", "e0020", "e0022", "e0023", "e0024"}, e.names())
+}
+
+// Summer time begins while the page is open.
+func TestEvents_TheTimesAreThoseOfTheBrowsersClock(t *testing.T) {
+	r, _ := eventsCluster(t, many(20)...)
+	e := openEvents(t, r, fields{"offset": 0, "limit": 5})
+	by := func(minutes int) func() bool {
+		return func() bool {
+			tl := e.answer.GetTimeline()
+			for _, tick := range tl.GetTicks() {
+				at := time.UnixMilli(int64(tl.GetFrom() + tick.GetAt()*tl.GetStep())).In(time.FixedZone("", minutes*60))
+				if !strings.HasSuffix(tick.GetLabel(), at.Format("15:04")) {
+					return false
+				}
+			}
+			return e.live() && len(tl.GetTicks()) > 1
+		}
+	}
+	e.until("the times by its clock", by(120))
+	e.say(fields{"type": "events", "zone": 180})
+	e.until("the times by its new clock", by(180))
 }
 
 func TestEvents_ThatNobodyMayRead(t *testing.T) {

@@ -91,7 +91,7 @@ describe("ActionsToolbar and the rights of the user", () => {
     renderToolbar("apps.v1.deployments", "ns", actions);
     const before = ["Scale", "Restart", "Delete"].map(button);
     expect(before.map((b) => b.disabled)).toEqual([false, false, false]);
-    expect(access.refusals).toHaveBeenCalledExactlyOnceWith("ctx", "apps.v1.deployments", [{namespace: "ns", name: "target"}], ["scale", "restart", "delete", "browse-volume"]);
+    expect(access.refusals).toHaveBeenCalledExactlyOnceWith("ctx", "apps.v1.deployments", [{namespace: "ns", name: "target"}], ["scale", "restart", "delete", "browse-volume"], undefined);
     answer({delete: "The cluster does not let you delete deployments in namespace ns"});
     await settled();
     expect(["Scale", "Restart", "Delete"].map(button)).toEqual(before);

@@ -10,7 +10,7 @@
 
 ## What the user may do
 
-`cluster.Manager.May` (`internal/cluster/rights.go`) is the one place that says whether the user may do a verb on a kind, or a subresource of it, in a namespace, to an object: **yes, no, or not known**. `services.AppService.Refusal` (`internal/services/rights.go`) is over it, for both frontends: it knows which requests klados makes for each action, and gives the reason in plain words ("The cluster does not let you delete pods in namespace team-a"), or nothing.
+`cluster.Manager.May` (`internal/cluster/rights.go`) is the one place that says whether the user may do a verb on a kind, or a subresource of it, in a namespace, to an object: **yes, no, or not known**. `services.AppService.Refusal` (`internal/services/rights.go`) is over it, for both frontends: it knows which requests klados makes for each action, and gives the reason in plain words ("The cluster does not let you delete pods in namespace team-a"), or nothing. An action on many objects is off when it is refused for all of them; the question before it says which of them will be refused (`RefusalOfSome`), as far as they are in no more than 10 namespaces. A tab with a shell or a log that the user has no right to says so in the same words.
 
 **It is help, and no protection.** The API server judges every call by itself. So only a proven "no" turns an action off. What is not known leaves it on: an API server that refuses reviews, an outage, an answer that takes longer than 3 s, "anywhere" where some namespace may allow it, more than 10 namespaces at once, a right to some objects by name when no name is known.
 

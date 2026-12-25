@@ -1,6 +1,10 @@
 package ui
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/Vilsol/klados/internal/celenv"
+)
 
 // Text is a prose field with ${expr} parts (section 5.1).
 type Text struct {
@@ -58,21 +62,13 @@ func splitText(s string) ([]textSegment, int, error) {
 // map literals and string literals inside it.
 func closing(s string) (int, error) {
 	depth := 0
-	var quote byte
 	for i := 0; i < len(s); i++ {
-		c := s[i]
-		switch {
-		case quote != 0:
-			if c == '\\' {
-				i++
-			} else if c == quote {
-				quote = 0
-			}
-		case c == '\'' || c == '"':
-			quote = c
-		case c == '{':
+		switch s[i] {
+		case '\'', '"':
+			i = celenv.SkipText(s, i) - 1
+		case '{':
 			depth++
-		case c == '}':
+		case '}':
 			if depth == 0 {
 				return i, nil
 			}

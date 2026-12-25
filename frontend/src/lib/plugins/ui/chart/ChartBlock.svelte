@@ -52,7 +52,10 @@
         : [],
     ),
   );
-  const waits = $derived((block.series ?? []).some((s) => s.state === "pending"));
+  const pending = $derived((block.series ?? []).filter((s) => s.state === "pending"));
+  const waits = $derived(pending.length > 0);
+  /** What is drawn is of another range, until that one was read. */
+  const reads = $derived(pending.some((s) => (s.points ?? []).length > 0) ? block.range : undefined);
 </script>
 
 <div class="flex flex-col gap-1.5 min-w-0">
@@ -74,7 +77,7 @@
     </div>
   {/if}
   {#if extent || !(waits || notes.length > 0)}
-    <ChartView {k} {chart} {span} height={{s: 120, m: 200, l: 320}[block.height ?? "m"]} />
+    <ChartView {k} {chart} {span} {reads} height={{s: 120, m: 200, l: 320}[block.height ?? "m"]} />
   {:else if waits}
     <BlockState type="chart" state="pending" />
   {/if}

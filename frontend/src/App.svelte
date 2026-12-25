@@ -11,7 +11,6 @@
   import {descriptorRegistry} from "$lib/registry/index";
   import "$lib/navTiming";
   import {shortcutStore} from "$lib/stores/shortcuts.svelte";
-  import {Events} from "@wailsio/runtime";
   import {LogFrontend, GetSession, SaveUIState} from "$api/github.com/Vilsol/klados/internal/services/appservice.js";
   import PanelWindow from "$lib/components/PanelWindow.svelte";
   import ContextGate from "$lib/components/ContextGate.svelte";
@@ -98,7 +97,6 @@
       logError(`Unhandled rejection: ${msg}`, err);
     };
 
-    let unsubPlugins: (() => void) | undefined;
     const removeReloadGuard = installReloadGuard(() => capabilitiesStore.mode === "desktop");
 
     // The keys work before anything is loaded. A list has its search only then: whoever
@@ -292,15 +290,10 @@
         await tick();
         fireShortcutAction("focusSearch");
       }
-
-      unsubPlugins = Events.On("plugins:loaded", () => {
-        descriptorRegistry.reloadPlugins();
-      });
     })();
 
     return () => {
       window.removeEventListener("keydown", handler);
-      unsubPlugins?.();
       removeReloadGuard();
       preferencesStore.destroy();
     };

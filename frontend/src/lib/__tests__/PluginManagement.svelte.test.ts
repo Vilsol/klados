@@ -92,6 +92,19 @@ describe("PluginManagement — registry install", () => {
     expect(screen.getByText("active")).toBeTruthy();
   });
 
+  it("reads the plugins again when the connection to the server was gone", async () => {
+    mockListPlugins.mockResolvedValueOnce([]);
+    vi.mocked(Events.On).mockClear();
+    render(PluginManagement);
+    mockListPlugins.mockResolvedValue([{name: "p", displayName: "P", version: "1.0.0", status: "active"}]);
+    for (const [topic, open] of vi.mocked(Events.On).mock.calls) {
+      if (topic === "events:open") {
+        (open as () => void)();
+      }
+    }
+    await screen.findByText("active");
+  });
+
   it("normalises bare ref by prepending oci://", async () => {
     mockInstallPlugin.mockResolvedValue({installed: {name: "plugin", version: "1.0.0"}});
     render(PluginManagement);
@@ -273,6 +286,13 @@ describe("PluginManagement — consent", () => {
     await agree("Agree and replace");
     expect(consent.AgreeToPlugin).toHaveBeenLastCalledWith("q2", true);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("says what a plugin takes of klados' own", async () => {
+    const line = "Leaves out for Certificate (cert-manager.io): the tab Conditions";
+    mockListPlugins.mockResolvedValue([{name: "cm", version: "1.0.0", displayName: "Cert UI", status: "active", confirmed: true, leavesOut: [line]}]);
+    render(PluginManagement);
+    expect(await screen.findByText(line)).toBeTruthy();
   });
 
   it("offers to confirm what is there from before, and what waits", async () => {

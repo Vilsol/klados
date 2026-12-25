@@ -175,7 +175,7 @@ var (
 	}
 	readMethods = map[string]string{
 		"Bulk":           "Dependents",
-		"AppService":     "GetClusterHealth Refusal RefusalNow Refusals Rights",
+		"AppService":     "GetClusterHealth Refusal RefusalNow RefusalOfSome RefusalOfSomeNow Refusals Rights",
 		"Rights":         "Refused",
 		"DrainService":   "Plan",
 		"ClusterService": "ListNamespaces GetClusterInfo",

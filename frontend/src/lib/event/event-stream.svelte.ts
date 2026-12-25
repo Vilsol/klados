@@ -54,6 +54,8 @@ export class EventStream implements RowsClient {
   #window: WindowInit = {};
   #rev = 1;
   #labels = 1;
+  /** The minutes that the server knows this clock to be ahead of UTC. */
+  #zone = 0;
   readonly #offMissed: () => void;
   readonly #onVisible = () => this.#send({shown: !document.hidden});
 
@@ -117,7 +119,7 @@ export class EventStream implements RowsClient {
 
   #asked() {
     const {context, namespaces, sort, columnIds, events} = this.#query;
-    return {rev: this.#rev, context, zone: -new Date().getTimezoneOffset(), namespaces, sort: sort?.columnId, descending: sort?.descending, columns: columnIds, filter: events ?? ALL_EVENTS};
+    return {rev: this.#rev, context, namespaces, sort: sort?.columnId, descending: sort?.descending, columns: columnIds, filter: events ?? ALL_EVENTS};
   }
 
   #send(message: object) {
@@ -152,7 +154,8 @@ export class EventStream implements RowsClient {
         return;
       }
       this.#handlers?.reset?.();
-      this.#send({query: this.#asked(), window: this.#window, labels: this.#labels, shown: !document.hidden});
+      this.#zone = -new Date().getTimezoneOffset();
+      this.#send({query: this.#asked(), window: this.#window, labels: this.#labels, shown: !document.hidden, zone: this.#zone});
       this.#becomes("live");
     };
     socket.onmessage = (e) => {
@@ -162,13 +165,19 @@ export class EventStream implements RowsClient {
       this.#wait = RETRY_MS;
       const frame = fromBinary(EventsFrameSchema, new Uint8Array(e.data));
       this.answer = frame.answer ?? this.answer;
-      if (frame.window) {
+      // Not the rows of the query before, which were on their way: their anchor would move the list off its top.
+      if (frame.window?.queryRev === this.#rev) {
         this.#handlers?.window?.(frame.window);
       }
-      if (frame.status) {
+      if (frame.status?.queryRev === this.#rev) {
         this.#handlers?.status?.(frame.status);
       }
       socket.send('{"type":"taken"}');
+      const zone = -new Date().getTimezoneOffset();
+      if (zone !== this.#zone) {
+        this.#zone = zone;
+        this.#send({zone});
+      }
     };
     // Also of a connection that failed: a close follows every error.
     socket.onclose = () => {

@@ -166,6 +166,29 @@ func TestInclude_ArgumentsKeepToThemselves(t *testing.T) {
 	}
 }
 
+// Nor does it end the ${} that it stands in, or go on behind it.
+func TestInclude_ArgumentsStayInTheirPartOfAText(t *testing.T) {
+	for given, want := range map[string]string{
+		`r'\'`:                  `\`,
+		`r"\" + "a"`:            `\a`,
+		`'''it's}'''`:           `it's}`,
+		`"}" + '{' + "${"`:      `}{${`,
+		`{'a': {'b': '}'}}.a.b`: `}`,
+	} {
+		t.Run(given, func(t *testing.T) {
+			set := loadFiles(t, map[string]string{
+				"ui/fragments/f.yaml": "schema: ui/1.1\nparams: {x: {}}\naction:\n  label: \"Get ${params.x} of ${metadata.name}'s\"\n  copy: \"'a'\"\n",
+				"ui/t.yaml":           podTab11 + "blocks:\n  - actions:\n      - include: f\n        params:\n          x: |-\n            " + given + "\n",
+			})
+			testza.AssertEqual(t, 0, set.Errors(), problemLines(set.Problems))
+			if len(set.Templates) == 1 {
+				r := Evaluate(t.Context(), set.Templates[0], baseBindings())
+				testza.AssertContains(t, string(r.JSON), `"label":`+jsonOf(t, "Get "+want+" of web-1's"))
+			}
+		})
+	}
+}
+
 // What a fragment binds itself cannot be what an argument reads.
 func TestInclude_CapturedNamesAreRefused(t *testing.T) {
 	for name, tc := range map[string]struct{ fragment, given, says string }{

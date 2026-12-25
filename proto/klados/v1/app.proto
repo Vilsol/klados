@@ -50,6 +50,9 @@ message GetRefusalsRequest {
   repeated ObjectName objects = 3;
   // services.AppService.Refusal has their names.
   repeated string actions = 4;
+  // For what is about to be done to all of the objects: also of an action that is
+  // refused for some of them only, and which those are.
+  bool some = 5;
 }
 
 message GetRefusalsResponse {

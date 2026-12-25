@@ -2,6 +2,7 @@
   import {onDestroy} from "svelte";
   import {OpenExecSession, CloseExecSession} from "$api/github.com/Vilsol/klados/internal/services/execservice.js";
   import {preferencesStore} from "$lib/stores/preferences.svelte";
+  import {Rights} from "$lib/stores/rights.svelte";
   import {streamingStore} from "$lib/stores/streaming.svelte";
   import {sessionStore} from "$lib/stores/session.svelte";
   import {bottomPanelStore, type PanelKind} from "$lib/stores/bottom-panel.svelte";
@@ -21,7 +22,7 @@
     initialContainer = "",
     clusterGone = false,
     command = "",
-    refused = "",
+    refused: refusedNow = "",
     onsessions,
   }: {
     obj: Record<string, KubernetesResource>;
@@ -41,6 +42,9 @@
     /** How many shells are shown, ended ones too. */
     onsessions?: (n: number) => void;
   } = $props();
+
+  const rights = new Rights(() => (clusterGone ? null : {context: ctxName, gvr: "core.v1.pods", objects: [{namespace, name}], actions: ["exec"]}));
+  const refused = $derived(refusedNow || rights.why("exec"));
 
   // ---- terminal-pending (volume browser) lifecycle ----
   const STUCK_REASONS = new Set([

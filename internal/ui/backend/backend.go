@@ -203,6 +203,8 @@ type Backend interface {
 	// objects (services.AppService.RefusalNow), and WatchRights runs fn when that
 	// may be another.
 	Refused(id cluster.ContextID, action, gvr string, objects ...services.ObjectName) string
+	// RefusedSome is about all of the objects at once (services.AppService.RefusalOfSomeNow).
+	RefusedSome(id cluster.ContextID, action, gvr string, objects ...services.ObjectName) string
 	WatchRights(ctx context.Context, id cluster.ContextID, fn func())
 	// Dependents counts what the cluster deletes along with the targets
 	// (services.Bulk.Dependents), once.

@@ -43,6 +43,8 @@ type View struct {
 	Height float32 // of the canvas
 	// Name is for a screen reader, where the title is not enough.
 	Name string
+	// Note stands beside the title: that what is drawn is not what was asked for, say.
+	Note string
 	// Like is a chart whose series look the same here, if they are in both. It is
 	// Set first.
 	Like *View
@@ -214,7 +216,16 @@ func (v *View) head(w *gui.Window, c *look.Colors) gui.View {
 	}}.View(c))
 	title := look.Cut(w, v.c.Title, 13, true, max(room, 40))
 	content := []gui.View{look.Strong(title, c.Fg, 13)}
-	if v.on && !v.table {
+	left := max(room-look.Width(w, title)*13/12-16, 0)
+	live := func(id, says string, text gui.View) gui.View {
+		return gui.Row(gui.ContainerCfg{
+			ID: v.ID + id, Sizing: gui.FitFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive,
+			A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{text},
+		})
+	}
+	if v.Note != "" {
+		content = append(content, live(":note", v.Note, look.Small(look.Cut(w, v.Note, 12, false, left), c.Tones[list.Warn].Text)))
+	} else if v.on && !v.table {
 		now := core.Clock(v.at.T, v.shown, time.Local)
 		seen := map[string]bool{}
 		for _, m := range v.at.Marks {
@@ -223,13 +234,10 @@ func (v *View) head(w *gui.Window, c *look.Colors) gui.View {
 			}
 			seen[m.Label] = true
 		}
-		text := look.Small(look.Cut(w, now, 12, false, max(room-look.Width(w, title)*13/12-16, 0)), c.Muted)
+		text := look.Small(look.Cut(w, now, 12, false, left), c.Muted)
 		if v.focused {
 			// A screen reader says where the keys took the cursor.
-			text = gui.Row(gui.ContainerCfg{
-				ID: v.ID + ":now", Sizing: gui.FitFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive,
-				A11YCfg: gui.A11YCfg{A11YLabel: v.c.Says(v.at, v.shown, v.hidden, time.Local)}, Content: []gui.View{text},
-			})
+			text = live(":now", v.c.Says(v.at, v.shown, v.hidden, time.Local), text)
 		}
 		content = append(content, text)
 	}

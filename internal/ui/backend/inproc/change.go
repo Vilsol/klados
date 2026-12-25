@@ -19,6 +19,10 @@ func (b *Backend) Refused(id cluster.ContextID, action, gvr string, objects ...s
 	return b.app.RefusalNow(string(id), action, gvr, objects...)
 }
 
+func (b *Backend) RefusedSome(id cluster.ContextID, action, gvr string, objects ...services.ObjectName) string {
+	return b.app.RefusalOfSomeNow(string(id), action, gvr, objects...)
+}
+
 func (b *Backend) WatchRights(ctx context.Context, id cluster.ContextID, fn func()) {
 	b.watch(ctx, func(ctx context.Context) {
 		p := newPoker()

@@ -63,6 +63,23 @@ func TestChartsOfARange(t *testing.T) {
 	testza.AssertEqual(t, []string{"range:1h=6h", "range:1h=1h"}, asked)
 }
 
+// While another range is read the samples from before stay, and it is said.
+func TestChartOfTheRangeBefore(t *testing.T) {
+	of := func(state, points string) string {
+		return page(`{"t":"chart","k":"0","range":"6h","rangeKey":"range:1h","series":[{"label":"CPU",` + state + points + `}]}`)
+	}
+	r := newRig(t, 700, 900, of(`"state":"pending",`, samples(1, 2)))
+	r.frames(6)
+	height := r.hears(gui.AccessRoleGroup, "CPU").H
+	testza.AssertTrue(t, strings.Contains(r.images()[0], "CPU: 2 at the end"), r.images()[0])
+	testza.AssertNotNil(t, r.hears(gui.AccessRoleGroup, "As before; reading the last 6h…"))
+	r.set(of("", samples(3, 4)))
+	r.frames(4)
+	testza.AssertTrue(t, strings.Contains(r.images()[0], "CPU: 4 at the end"), r.images()[0])
+	testza.AssertNil(t, r.hears(gui.AccessRoleGroup, "As before; reading the last 6h…"))
+	testza.AssertEqual(t, height, r.hears(gui.AccessRoleGroup, "CPU").H)
+}
+
 func TestChartStates(t *testing.T) {
 	r := charts(t, `{"t":"chart","k":"0","kind":"stackedArea","unit":"count","series":[{"label":"Ready",`+samples(1, 3, 2)+`},{"label":"Queries","state":"unavailable","error":"klados found no Prometheus on this cluster"},{"label":"Old","state":"stale","error":"timeout",`+samples(1, 1)+`}]},
 		{"t":"chart","k":"1","series":[{"label":"Broken","state":"error","error":"no such key"}]},{"t":"chart","k":"2","series":[{"label":"Waits","state":"pending"}]},{"t":"chart","k":"3","series":[{"label":"Nothing"}]}`)

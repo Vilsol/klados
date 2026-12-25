@@ -13,6 +13,7 @@ import (
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/ui/backend"
+	"github.com/Vilsol/klados/internal/ui/editor"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/manifest"
 	"github.com/Vilsol/klados/internal/ui/yamledit"
@@ -22,10 +23,14 @@ import (
 // draftRequestSize bounds the first message of the browser, which has the text.
 const draftRequestSize = 32 << 20
 
+// mostMarks is how many a text gets while it is written.
+const mostMarks = 500
+
 // draftPanel is what becomes of a text in the web app's dialogs that apply and create:
 // the manifest.Draft of the native client, over a websocket (/ws/manifest). A connection
-// is for one check of a text and for sending its objects after that; the text stays in
-// the browser. When the connection ends, no more is sent than what is on its way.
+// is for one check of a text and for sending its objects after that, or, with Checks,
+// for the marks in a text while it is written; it stays in the browser. When the
+// connection ends, no more is sent than what is on its way.
 //
 // The messages have the values of Secrets. They are not for logs.
 type draftPanel struct {
@@ -45,6 +50,13 @@ type draftPanel struct {
 	all   string
 	at    int // the ID of the item that it shows
 	shown draftKey
+
+	// checks: it only says what is wrong with a text that is being written. text is the
+	// last one, looks counts the looks at it, marks are still to be said, and told were.
+	checks      bool
+	text        *panelDraftMessage
+	looks       int
+	marks, told *draftMarks
 }
 
 type draftRequest struct {
@@ -53,15 +65,32 @@ type draftRequest struct {
 	Text      string `json:"text"`
 	// Create the objects, and do not apply them.
 	Create bool `json:"create"`
+	// Checks: nothing is to be sent. What is wrong with a text is asked for while it is
+	// written, again and again, with messages of the type "text".
+	Checks bool `json:"checks"`
 }
 
 // panelDraftMessage is of the types "show" (an item), "choose" (what becomes of the
-// fields of others in some), "send" (what message Seq has) and "stop".
+// fields of others in some), "send" (what message Seq has) and "stop"; or with Checks
+// "text", to which draftMarks of the same Seq are the answer.
 type panelDraftMessage struct {
 	ID     int             `json:"id"`
 	IDs    []int           `json:"ids"`
 	Choice manifest.Choice `json:"choice"`
 	Seq    int             `json:"seq"`
+	Text   string          `json:"text"`
+}
+
+// draftMarks are what is wrong with a text, by line. More may come of the same one, as
+// klados learns what the cluster has.
+type draftMarks struct {
+	Seq   int         `json:"seq"`
+	Marks []draftMark `json:"marks"`
+}
+
+type draftMark struct {
+	Line int    `json:"line"`
+	Text string `json:"text"`
 }
 
 type draftFrame struct {
@@ -75,6 +104,8 @@ type draftFrame struct {
 	All json.RawMessage `json:"all,omitempty"`
 	// Made is said once.
 	Made *draftMade `json:"made,omitempty"`
+	// Marks are all that there is with Checks.
+	Marks *draftMarks `json:"marks,omitempty"`
 }
 
 // draftMade is the one object that was created, which is to be opened.
@@ -167,11 +198,14 @@ func (p *draftPanel) open(ctx context.Context, s *Server, req draftRequest) {
 			}
 			return ""
 		},
-		Changed: func() { p.dirty = true }, Recheck: func() {},
+		Changed: func() { p.dirty = true }, Recheck: p.look,
 		Made: func(i *manifest.Item) {
 			p.made = &draftMade{GVR: i.GVR, Namespace: i.Namespace, Name: i.Name, Says: i.Told()}
 		},
 	})
+	if p.checks = req.Checks; p.checks {
+		return
+	}
 	b.follow(ctx, b.topics("config:updated", "kubeconfigs:updated"), func() { p.dirty = true })
 	p.d.Put(req.Text)
 	p.d.Check()
@@ -180,7 +214,35 @@ func (p *draftPanel) open(ctx context.Context, s *Server, req draftRequest) {
 	}
 }
 
+// look finds what is wrong with the text that is being written.
+func (p *draftPanel) look() {
+	if p.text == nil {
+		return
+	}
+	p.looks++
+	look, of := p.looks, *p.text
+	go func() {
+		out := &draftMarks{Seq: of.Seq, Marks: []draftMark{}}
+		wrong := p.d.Wrong(of.Text)
+		for _, e := range wrong[:min(len(wrong), mostMarks)] {
+			out.Marks = append(out.Marks, draftMark{Line: e.Line, Text: editor.Brief(e.Text)})
+		}
+		p.post(func() {
+			if look == p.looks && (p.told == nil || p.told.Seq != out.Seq || !slices.Equal(p.told.Marks, out.Marks)) {
+				p.marks, p.told = out, out
+			}
+		})
+	}()
+}
+
 func (p *draftPanel) heard(msg panelMessage) {
+	if p.checks {
+		if msg.Type == "text" {
+			p.text = &msg.panelDraftMessage
+			p.look()
+		}
+		return
+	}
 	switch msg.Type {
 	case "show":
 		p.at = msg.ID
@@ -207,6 +269,10 @@ var (
 )
 
 func (p *draftPanel) frame() (f draftFrame, news bool) {
+	if p.checks {
+		f.Marks, p.marks = p.marks, nil
+		return f, f.Marks != nil
+	}
 	d := p.d
 	p.dirty = false
 	f.Made, p.made = p.made, nil

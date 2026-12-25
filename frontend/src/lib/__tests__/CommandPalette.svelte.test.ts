@@ -58,6 +58,7 @@ import {Connect} from "$api/github.com/Vilsol/klados/internal/services/clusterse
 import {applyManifestStore} from "$lib/stores/applyManifest.svelte";
 import {createResourceStore} from "$lib/stores/createResource.svelte";
 import {notificationStore} from "$lib/stores/notification.svelte";
+import {offerCommands} from "$lib/stores/page-commands.svelte";
 
 const fakePod = {
   group: "",
@@ -279,5 +280,17 @@ describe("CommandPalette", () => {
       expect(screen.queryByText("Renew Certificates")).toBeNull();
       expect(pluginAction).not.toHaveBeenCalled();
     });
+  });
+
+  it("has the commands of the page on screen, which run once it is gone", async () => {
+    const seen: boolean[] = [];
+    const end = offerCommands(() => [{id: "warnings", label: "Show only warnings", run: () => seen.push(!!screen.queryByRole("dialog"))}]);
+    const page = render(CommandPalette, {props: {open: true}});
+    await fireEvent.click(await screen.findByText("Show only warnings"));
+    await waitFor(() => expect(seen).toHaveLength(1));
+    end();
+    await page.rerender({open: true});
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    expect(screen.queryByText("Show only warnings")).toBeNull();
   });
 });

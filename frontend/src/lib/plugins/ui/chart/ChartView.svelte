@@ -9,7 +9,20 @@
   import {clock} from "./time";
   import {format} from "./unit";
 
-  let {k, chart, span, height}: {k: string; chart: Chart; span: Span; height: number} = $props();
+  let {
+    k,
+    chart,
+    span,
+    height,
+    reads,
+  }: {
+    k: string;
+    chart: Chart;
+    span: Span;
+    height: number;
+    /** The range that is being read, which these samples are not of. */
+    reads?: string;
+  } = $props();
   const MOST = 12;
 
   const id = $props.id();
@@ -30,7 +43,9 @@
 <div role="group" aria-label={chart.title} class="flex flex-col gap-0.5 min-w-0">
   <div class="flex items-center gap-2 min-h-6">
     <p class="text-sm font-medium truncate min-w-0" title={chart.title}>{chart.title}</p>
-    {#if reading && !view.table}
+    {#if reads}
+      <p role="status" class="text-xs text-muted truncate min-w-0" data-chart-reads>As before; reading the last {reads}…</p>
+    {:else if reading && !view.table}
       <p class="text-xs text-muted whitespace-nowrap" aria-hidden="true">{clock(reading.t, span.shown.from, span.shown.to)}</p>
     {/if}
     <span class="grow"></span>
@@ -46,11 +61,13 @@
       {view.table ? "Chart" : "Table"}
     </button>
   </div>
-  {#if view.table}
-    <ChartTable {chart} {span} {height} hides={view.hides} />
-  {:else}
-    <ChartPlot {chart} {span} {height} {looks} hides={view.hides} {reading} />
-  {/if}
+  <div class={reads ? "opacity-60" : ""}>
+    {#if view.table}
+      <ChartTable {chart} {span} {height} hides={view.hides} />
+    {:else}
+      <ChartPlot {chart} {span} {height} {looks} hides={view.hides} {reading} />
+    {/if}
+  </div>
   <div class="flex flex-wrap gap-x-1 gap-y-0.5 text-xs">
     {#each keys as s, i (s.name)}
       {@const off = view.hides(s.name)}

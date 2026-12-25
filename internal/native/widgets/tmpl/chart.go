@@ -65,11 +65,14 @@ func (at Place) chart(k string, d *model.BlockChart) gui.View {
 
 	var notes []string
 	waits := false
+	ch.view.Note = ""
 	for _, s := range d.Series {
 		label, why := panelview.Plain(s.Label), string(panelview.Or(s.Error, ""))
 		switch panelview.Or(s.State, "") {
 		case model.StatePending:
-			waits = true
+			if waits = true; len(s.Points) > 0 { // of the range before
+				ch.view.Note = "As before; reading the last " + string(panelview.Or(d.Range, "")) + "…"
+			}
 		case model.StateStale:
 			notes = append(notes, because(label+": not up to date", why))
 		case model.StateError, model.StateUnavailable:

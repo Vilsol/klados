@@ -7,6 +7,7 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/logs"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/logview"
 )
@@ -19,6 +20,7 @@ type Backend interface {
 	OpenList(ctx context.Context, id cluster.ContextID, gvr string, q backend.Query, changed func()) backend.List
 	ReadLog(ctx context.Context, pod logs.Pod, page logs.PageOptions, fn func(logs.Page, error))
 	FollowLog(ctx context.Context, pod logs.Pod, opts logs.LogOptions, fn func(logs.Batch), ended func(error))
+	Refused(id cluster.ContextID, action, gvr string, objects ...services.ObjectName) string
 }
 
 // Log is where the lines of a View go. Each says of its lines what logview.Store does.
