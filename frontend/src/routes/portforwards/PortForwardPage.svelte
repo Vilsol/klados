@@ -42,21 +42,21 @@
     error: string;
   }
 
-  const COLUMNS: {name: string; value: (item: PortForwardItem) => string}[] = [
-    {name: "Target", value: (i) => i.target},
+  const COLUMNS: {name: string; grow?: number; value: (item: PortForwardItem) => string}[] = [
+    {name: "Target", grow: 2, value: (i) => i.target},
     {name: "Namespace", value: (i) => i.namespace},
     {name: "Local Port", value: (i) => i.localPortDisplay},
     {name: "Remote Port", value: (i) => i.remotePortDisplay},
     {name: "Pod", value: (i) => i.podName},
     {name: "Status", value: (i) => i.statusLabel},
-    {name: "Message", value: (i) => i.error},
+    {name: "Message", grow: 4, value: (i) => i.error},
   ];
   const valueOf = new Map(COLUMNS.map((c) => [c.name, c.value]));
 
   // Sort and widths are per visit, not persisted.
   let sortState = $state<{column: string; direction: "asc" | "desc"} | null>(null);
   let widths = $state<Record<string, number>>({});
-  const columns = $derived<DataTableColumn[]>(COLUMNS.map((c) => ({name: c.name, width: widths[c.name]})));
+  const columns = $derived<DataTableColumn[]>(COLUMNS.map((c) => ({name: c.name, grow: c.grow, width: widths[c.name]})));
 
   let saved = $state<SavedPortForward[]>([]);
   // Live state comes from the same store as the sidebar and ContainersPanel.
@@ -227,7 +227,7 @@
       visibleColumns={columns}
       {sortState}
       {loading}
-      emptyMessage="No resources found"
+      emptyMessage="No port forwards on this cluster. Start one here, or click a port on the page of a pod."
       fixedColumns
       suffixGridCols={[rowActionsTrack(actionCount)]}
       onsort={(column, direction) => { sortState = {column, direction} }}

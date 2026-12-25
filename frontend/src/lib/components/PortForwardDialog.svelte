@@ -57,7 +57,7 @@
   // svelte-ignore state_referenced_locally
   let remotePort = $state(prefillRemotePort > 0 ? String(prefillRemotePort) : "");
   // svelte-ignore state_referenced_locally
-  let namespace = $state(prefillNamespace || (clusterStore.getSelectedNamespaces(ctx)[0] ?? "default"));
+  let namespace = $state(prefillNamespace || clusterStore.homeNamespace(ctx));
   let submitting = $state(false);
   let openInBrowser = $state(true);
 
@@ -114,6 +114,14 @@
   );
   const complete = $derived(!Number.isNaN(local) && !Number.isNaN(remote) && (isQuickMode || !!(targetName.trim() && namespace.trim())));
 
+  /** Enter in a field starts it, as in any form; in the list of kinds it picks one. */
+  function onEnter(e: KeyboardEvent) {
+    if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.getAttribute("role") !== "combobox" && !submitting && complete) {
+      e.preventDefault();
+      void submit();
+    }
+  }
+
   async function submit() {
     submitting = true;
     try {
@@ -138,7 +146,7 @@
 <Dialog.Root bind:open={() => true, (open) => { if (!open) onclose(); }}>
   <Dialog.Portal>
     <Dialog.Overlay class="fixed inset-0 bg-black/50 z-40" />
-    <Dialog.Content class="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 max-w-[95vw] bg-surface border border-border rounded-lg {isQuickMode ? 'w-80' : 'w-[26rem]'} shadow-xl">
+    <Dialog.Content onkeydown={onEnter} class="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 max-w-[95vw] bg-surface border border-border rounded-lg {isQuickMode ? 'w-80' : 'w-[26rem]'} shadow-xl">
       <div class="flex items-center justify-between px-4 py-3 border-b border-border">
         <Dialog.Title class="text-sm font-semibold">{isQuickMode ? 'Forward Port' : 'Start Port Forward'}</Dialog.Title>
         <button type="button" onclick={onclose} aria-label="Close" class="p-1 rounded hover:bg-surface-hover transition-colors"><X size={14} /></button>
