@@ -261,3 +261,14 @@ func TestBuiltinColumnIDsAreUnique(t *testing.T) {
 		}
 	}
 }
+
+func TestRegister_RefusesAnActionWhoseConditionIsNone(t *testing.T) {
+	reg, err := resource.NewRegistry()
+	testza.AssertNoError(t, err)
+	d := &resource.Descriptor{Version: "v1", Resource: "pods", Actions: []resource.Action{{Name: "pause", DisabledWhen: "spec.paused =="}}}
+	err = reg.Register(d)
+	testza.AssertNotNil(t, err)
+	testza.AssertContains(t, err.Error(), `action "pause" disabledWhen "spec.paused =="`)
+	d.Actions[0].DisabledWhen = "spec.paused == true"
+	testza.AssertNoError(t, reg.Register(d))
+}

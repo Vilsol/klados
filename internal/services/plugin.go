@@ -1371,15 +1371,6 @@ func (s *PluginService) DeletePluginStorageKey(pluginName, key string) error {
 	return st.Delete(key)
 }
 
-// ListPluginStorageKeys returns all storage keys for the named plugin.
-func (s *PluginService) ListPluginStorageKeys(pluginName string) ([]string, error) {
-	st, ok := s.storage(pluginName)
-	if !ok {
-		return nil, fmt.Errorf("no storage for plugin %q", pluginName)
-	}
-	return st.List(), nil
-}
-
 func (s *PluginService) ListPlugins() []plugin.PluginInfo {
 	if s.registry == nil {
 		return nil

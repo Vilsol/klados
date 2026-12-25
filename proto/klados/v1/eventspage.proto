@@ -4,8 +4,6 @@ package klados.v1;
 
 import "klados/v1/realtime.proto";
 
-option go_package = "github.com/Vilsol/klados/gen/klados/v1;kladosv1";
-
 // EventsFrame is what the page of the events is sent over /ws/events
 // (internal/server/events.go): what is not as in the frame before. Its window is
 // kept as a Session's is.

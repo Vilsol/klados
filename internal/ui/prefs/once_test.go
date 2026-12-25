@@ -23,7 +23,7 @@ func TestForOnePod(t *testing.T) {
 	testza.AssertEqual(t, "", cfg.Image+cfg.MountPath, "nothing was changed")
 
 	testza.AssertNotNil(t, o.Choose(lines["volumeBrowser/readOnly"].Setting, 1), "config.json protects with it")
-	o.Type(lines["volumeBrowser/image"].Setting, "alpine:edge")
+	o.Type(lines["volumeBrowser/image"].Setting, "alpine:3.25")
 	o.Type(lines["volumeBrowser/nodeSelector"].Setting, "")
 	o.Type(lines["volumeBrowser/mountPath"].Setting, "no")
 	testza.AssertFalse(t, o.Settled())
@@ -31,7 +31,7 @@ func TestForOnePod(t *testing.T) {
 	testza.AssertTrue(t, o.Settled())
 	cfg, err = o.Browser()
 	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, "alpine:edge", cfg.Image, "what klados has without a setting is a change, too")
+	testza.AssertEqual(t, "alpine:3.25", cfg.Image, "what klados has without a setting is a change, too")
 	testza.AssertEqual(t, "/mnt/volume", cfg.MountPath)
 	testza.AssertEqual(t, map[string]string{}, cfg.NodeSelector)
 	testza.AssertNil(t, cfg.Tolerations)

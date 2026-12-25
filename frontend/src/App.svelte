@@ -39,12 +39,7 @@
   // Nothing is saved over a session that could not be read.
   let sessionRead = $state(false);
 
-  function logToBackend(level: string, message: string, detail: string) {
-    LogFrontend(level, message, detail).catch(() => {
-      /* empty */
-    });
-  }
-
+  // What nobody caught, with the places in the sources that the source maps say.
   async function logError(msg: string, err: Error | undefined) {
     let stack = "";
     if (err) {
@@ -57,37 +52,12 @@
         stack = err.stack ?? "";
       }
     }
-    logToBackend("error", msg, stack);
-  }
-
-  function argsToLog(args: unknown[]): [string, Error | undefined] {
-    const err = args.find((a) => a instanceof Error) as Error | undefined;
-    const msg = args.map((a) => (a instanceof Error ? a.message : String(a))).join(" ");
-    return [msg, err];
+    LogFrontend("error", msg, stack ? JSON.stringify({stack}) : "").catch(() => {
+      /* empty */
+    });
   }
 
   onMount(() => {
-    // biome-ignore lint/suspicious/noConsole: intentional console override
-    const origDebug = console.debug.bind(console);
-    // biome-ignore lint/suspicious/noConsole: intentional console override
-    const origError = console.error.bind(console);
-    // biome-ignore lint/suspicious/noConsole: intentional console override
-    const origWarn = console.warn.bind(console);
-    console.debug = (...args) => {
-      origDebug(...args);
-      const [m] = argsToLog(args);
-      logToBackend("debug", m, "");
-    };
-    console.error = (...args) => {
-      origError(...args);
-      const [m, e] = argsToLog(args);
-      logError(m, e);
-    };
-    console.warn = (...args) => {
-      origWarn(...args);
-      const [m, e] = argsToLog(args);
-      logToBackend("warn", m, e?.stack ?? "");
-    };
     window.onerror = (_msg, _src, _line, _col, err) => {
       logError(String(_msg), err);
     };

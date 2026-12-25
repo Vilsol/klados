@@ -41,7 +41,7 @@ func (h *ClusterHandler) Deactivate(ctx context.Context, req *kladosv1.ContextRe
 func (h *ClusterHandler) ListNamespaces(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.StringListResponse, error) {
 	namespaces, err := h.svc.For(ctx).ListNamespaces(req.GetContext())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+		return nil, apiError(err)
 	}
 	return &kladosv1.StringListResponse{Values: namespaces}, nil
 }
@@ -122,17 +122,16 @@ func (h *ClusterHandler) PreviewParkedState(ctx context.Context, req *kladosv1.P
 // kubeconfigError marks a kubeconfig the user supplied that cannot be used as
 // InvalidArgument; the message names the file and the problem.
 func kubeconfigError(err error) error {
-	code := connect.CodeUnknown
 	if _, ok := errors.AsType[*services.InvalidKubeconfigError](err); ok {
-		code = connect.CodeInvalidArgument
+		return connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
-	return connect.NewError(code, err.Error()).WithCause(err)
+	return apiError(err)
 }
 
 func (h *ClusterHandler) GetClusterInfo(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.JsonResponse, error) {
 	info, err := h.svc.For(ctx).GetClusterInfo(req.GetContext())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+		return nil, apiError(err)
 	}
 	return jsonResponse(info)
 }

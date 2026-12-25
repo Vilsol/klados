@@ -184,7 +184,7 @@ func (s *Streamer) StartStream(ctxName, ns, podName string, opts LogOptions) (st
 		}
 	})
 
-	slox.Debug(s.ctx, "log stream started", "id", id, "pod", podName, "container", opts.Container, "ns", ns)
+	slox.Debug(s.ctx, "log stream started", "pod", podName, "container", opts.Container, "ns", ns)
 	return id, nil
 }
 

@@ -69,3 +69,26 @@ func TestCheckHealth_ForbiddenEndpointsAreUnknown(t *testing.T) {
 	h := CheckHealth(context.Background(), &Connection{Clientset: cs})
 	testza.AssertEqual(t, APIServerHealth{Livez: HealthUnknown, Readyz: HealthUnknown, Healthz: HealthUnknown}, h.APIServer)
 }
+
+// The API server looks for the scheduler and the controller manager on its own
+// machine only. Many clusters have them elsewhere.
+func TestCheckHealth_AComponentThatNobodyReachesIsUnknown(t *testing.T) {
+	status := func(name string, healthy corev1.ConditionStatus, message string) corev1.ComponentStatus {
+		return corev1.ComponentStatus{ObjectMeta: metav1.ObjectMeta{Name: name},
+			Conditions: []corev1.ComponentCondition{{Type: corev1.ComponentHealthy, Status: healthy, Message: message}}}
+	}
+	refused := `Get "https://127.0.0.1:10259/healthz": dial tcp 127.0.0.1:10259: connect: connection refused`
+	client := fake.NewSimpleClientset()
+	client.PrependReactor("list", "componentstatuses", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, &corev1.ComponentStatusList{Items: []corev1.ComponentStatus{
+			status("scheduler", corev1.ConditionFalse, refused),
+			status("controller-manager", corev1.ConditionFalse, "HTTP probe failed with statuscode: 500"),
+			status("etcd-0", corev1.ConditionTrue, "ok"),
+		}}, nil
+	})
+	testza.AssertEqual(t, []ComponentHealth{
+		{Name: "scheduler", Status: HealthUnknown, Message: refused},
+		{Name: "controller-manager", Status: HealthDegraded, Message: "HTTP probe failed with statuscode: 500"},
+		{Name: "etcd-0", Status: HealthOK},
+	}, CheckHealth(context.Background(), fakeConnWith(client)).Components)
+}

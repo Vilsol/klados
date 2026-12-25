@@ -6,65 +6,41 @@ import "./app.css";
 import {followPlugins} from "$lib/plugins/slots.svelte.js";
 import {streamingStore} from "$lib/stores/streaming.svelte.js";
 
-// Patch console so all output is forwarded to the terminal via the streaming server.
-// Logs before the streaming server is ready are buffered and flushed on connect.
-const queue: string[] = [];
+// What the page writes on its console goes to the log of klados, too. What is
+// written before the address of klados is known waits.
+const queue: [string, string][] = [];
 
-function send(msg: string) {
-  const cfg = streamingStore.config;
-  if (!cfg) {
-    queue.push(msg);
+function send(level: string, args: unknown[]) {
+  queue.push([level, args.map(text).join(" ")]);
+  if (!streamingStore.config) {
     return;
   }
-  while (queue.length > 0) {
-    const m = queue.shift() as string;
-    fetch(streamingStore.logSinkUrl(), {method: "POST", body: m}).catch(() => {
+  for (const [l, body] of queue.splice(0)) {
+    fetch(`${streamingStore.logSinkUrl()}?level=${l}`, {method: "POST", body}).catch(() => {
       /* empty */
     });
   }
-  fetch(streamingStore.logSinkUrl(), {method: "POST", body: msg}).catch(() => {
-    /* empty */
-  });
 }
 
 // A console call never throws, whatever it is given (a DOM node, a store).
 function text(a: unknown): string {
   try {
-    return typeof a === "object" && !(a instanceof Error) ? JSON.stringify(a) : String(a);
+    if (a instanceof Error) {
+      return a.stack?.includes(a.message) ? a.stack : `${a}\n${a.stack ?? ""}`;
+    }
+    return typeof a === "object" ? JSON.stringify(a) : String(a);
   } catch {
     return Object.prototype.toString.call(a);
   }
 }
 
-function fmt(prefix: string, args: unknown[]) {
-  return prefix + args.map(text).join(" ");
+for (const [name, level] of [["log", "info"], ["warn", "warn"], ["error", "error"], ["debug", "debug"]] as const) {
+  const own = console[name].bind(console);
+  console[name] = (...args: unknown[]) => {
+    own(...args);
+    send(level, args);
+  };
 }
-
-// biome-ignore lint/suspicious/noConsole: intentional console override
-const _log = console.log.bind(console);
-// biome-ignore lint/suspicious/noConsole: intentional console override
-const _warn = console.warn.bind(console);
-// biome-ignore lint/suspicious/noConsole: intentional console override
-const _error = console.error.bind(console);
-// biome-ignore lint/suspicious/noConsole: intentional console override
-const _debug = console.debug.bind(console);
-
-console.log = (...a) => {
-  _log(...a);
-  send(fmt("[LOG] ", a));
-};
-console.warn = (...a) => {
-  _warn(...a);
-  send(fmt("[WRN] ", a));
-};
-console.error = (...a) => {
-  _error(...a);
-  send(fmt("[ERR] ", a));
-};
-console.debug = (...a) => {
-  _debug(...a);
-  send(fmt("[DBG] ", a));
-};
 
 // Disable native text-assist globally — macOS WebView otherwise tries to
 // autocomplete/autocorrect every input, which breaks comboboxes and k8s name

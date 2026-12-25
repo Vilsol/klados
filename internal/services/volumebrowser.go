@@ -267,18 +267,6 @@ func (s *VolumeBrowserService) ListManaged(contextName string) []ManagedPodDTO {
 	return out
 }
 
-func (s *VolumeBrowserService) ScanOrphans(contextName string) ([]OrphanPodDTO, error) {
-	orphans, err := s.manager.ScanOrphans(s.ctx, contextName)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]OrphanPodDTO, 0, len(orphans))
-	for _, o := range orphans {
-		out = append(out, orphanToDTO(o))
-	}
-	return out, nil
-}
-
 // CleanupOrphans deletes the volume browser pods in the given context that are
 // left over for sure, and of the unsure ones those that the user was asked about,
 // as "namespace/name".

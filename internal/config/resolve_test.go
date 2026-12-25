@@ -170,7 +170,7 @@ func TestResolveForCluster_SavedFilters_Merged(t *testing.T) {
 func TestResolveForCluster_VolumeBrowser_GlobalDefaults(t *testing.T) {
 	cfg := DefaultConfig()
 	r := cfg.ResolveForCluster("")
-	testza.AssertEqual(t, "alpine:edge", r.VolumeBrowser.Image)
+	testza.AssertEqual(t, "alpine:3.25", r.VolumeBrowser.Image)
 	testza.AssertEqual(t, "/mnt/volume", r.VolumeBrowser.MountPath)
 	testza.AssertNotNil(t, r.VolumeBrowser.ActiveDeadlineSeconds)
 	testza.AssertEqual(t, int64(3600), *r.VolumeBrowser.ActiveDeadlineSeconds)
@@ -283,7 +283,7 @@ func TestResolveForCluster_VolumeBrowser_DeepCopy(t *testing.T) {
 	r.VolumeBrowser.Image = "mutated"
 
 	testza.AssertEqual(t, "1", cfg.VolumeBrowser.NodeSelector["a"])
-	testza.AssertEqual(t, "alpine:edge", cfg.VolumeBrowser.Image)
+	testza.AssertEqual(t, "alpine:3.25", cfg.VolumeBrowser.Image)
 }
 
 func TestResolveForCluster_Keybindings(t *testing.T) {

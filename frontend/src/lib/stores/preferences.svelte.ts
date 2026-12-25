@@ -77,7 +77,7 @@ class PreferencesStore {
     savedFilters: null,
     favoriteNamespaces: null,
     volumeBrowser: {
-      image: "alpine:edge",
+      image: "alpine:3.25",
       mountPath: "/mnt/volume",
       orphanCleanupOnStartup: "prompt",
     },

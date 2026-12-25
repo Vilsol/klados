@@ -104,6 +104,9 @@ vi.mock("@wailsio/runtime", () => ({
   },
 }));
 
+// A test asks no server: jsdom's page is at localhost:3000, where one may listen.
+globalThis.fetch = (input) => Promise.reject(new TypeError(`a test asked for ${input instanceof Request ? input.url : input}`));
+
 // jsdom lays out no text, which CodeMirror measures once it has the keyboard.
 Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
 Range.prototype.getBoundingClientRect ??= () => new DOMRect();

@@ -199,7 +199,7 @@
         type="text"
         value={value.image ?? ""}
         oninput={(e) => setImage((e.target as HTMLInputElement).value)}
-        placeholder="alpine:edge"
+        placeholder="alpine:3.25"
         class="w-full px-3 py-1.5 rounded border border-border bg-surface text-fg text-sm"
       >
     </label>

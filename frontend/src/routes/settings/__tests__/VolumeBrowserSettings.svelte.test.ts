@@ -22,7 +22,7 @@ import type {VolumeBrowserConfig} from "$lib/stores/preferences.svelte";
 
 function defaults(): VolumeBrowserConfig {
   return {
-    image: "alpine:edge",
+    image: "alpine:3.25",
     mountPath: "/mnt/volume",
     orphanCleanupOnStartup: "prompt",
   };
@@ -35,8 +35,8 @@ describe("VolumeBrowserSettings", () => {
 
   it("renders initial values for image and mount path", () => {
     render(VolumeBrowserSettings, {props: {value: defaults()}});
-    const image = screen.getByPlaceholderText("alpine:edge") as HTMLInputElement;
-    expect(image.value).toBe("alpine:edge");
+    const image = screen.getByPlaceholderText("alpine:3.25") as HTMLInputElement;
+    expect(image.value).toBe("alpine:3.25");
     const mount = screen.getByPlaceholderText("/mnt/volume") as HTMLInputElement;
     expect(mount.value).toBe("/mnt/volume");
   });

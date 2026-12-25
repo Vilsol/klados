@@ -1,11 +1,14 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -14,6 +17,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/MarvinJWendt/testza"
+	"github.com/Vilsol/slox"
 	"github.com/gorilla/websocket"
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
@@ -373,5 +377,28 @@ func TestStart_RefusesHalfATLSPair(t *testing.T) {
 		opts.Addr = "127.0.0.1:0"
 		srv := New(t.Context(), NewHub(t.Context()), Deps{App: &services.AppService{}}, opts)
 		testza.AssertNotNil(t, srv.Start(t.Context()))
+	}
+}
+
+// The page's console keeps its levels, and a message without an end ends the
+// connection of a shell or a log.
+func TestLog_HasTheLevelOfTheConsole(t *testing.T) {
+	var said bytes.Buffer
+	srv := startTestServer(t, serveOptions())
+	srv.ctx = slox.Into(srv.ctx, slog.New(slog.NewTextHandler(&said, nil)))
+	for _, query := range []string{"", "?level=warn", "?level=error", "?level=none"} {
+		testza.AssertEqual(t, http.StatusNoContent, doRequest(t, srv, probe{http.MethodPost, "/log" + query, "hello"}, nil).StatusCode)
+	}
+	levels := regexp.MustCompile(`level=\w+ msg=frontend msg=hello`).FindAllString(said.String(), -1)
+	testza.AssertEqual(t, []string{"level=INFO msg=frontend msg=hello", "level=WARN msg=frontend msg=hello", "level=ERROR msg=frontend msg=hello", "level=INFO msg=frontend msg=hello"}, levels)
+}
+
+// A name with a hash never has other content. index.html, which names them, is
+// asked for each time.
+func TestStatic_OnlyHashedFilesAreKept(t *testing.T) {
+	srv := startTestServer(t, Options{Assets: fstest.MapFS{"index.html": {Data: []byte("page")}, "assets/app-BcN17HiY.js": {Data: []byte("app")}}})
+	for path, kept := range map[string]bool{"/assets/app-BcN17HiY.js": true, "/assets/gone-BcN17HiY.js": false, "/": false, "/c/id": false} {
+		cache := doRequest(t, srv, probe{http.MethodGet, path, ""}, nil).Header.Get("Cache-Control")
+		testza.AssertEqual(t, kept, strings.Contains(cache, "immutable"), path)
 	}
 }

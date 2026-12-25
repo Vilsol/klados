@@ -67,12 +67,6 @@ export function GetResourceRaw(contextName, gvr, $namespace, name) {
     return resource.getResourceRaw({ context: contextName, gvr, namespace: $namespace, name }).then((r) => fromJsonBytes(r.resultJson));
 }
 
-export function GetRolloutHistory(contextName, gvr, $namespace, name) {
-    return resource
-        .getRolloutHistory({ context: contextName, gvr, namespace: $namespace, name })
-        .then((r) => fromJsonBytes(r.resultJson));
-}
-
 // Texts to begin a new object with, in the namespace if its kind has them.
 export function GetTemplates(contextName, gvr, $namespace) {
     return resource.getTemplates({ context: contextName, gvr, namespace: $namespace }).then((r) => fromJsonBytes(r.resultJson));
@@ -121,12 +115,3 @@ export function ResumeCronJob(contextName, $namespace, name) {
 export function TriggerCronJob(contextName, $namespace, name) {
     return resource.triggerCronJob({ context: contextName, namespace: $namespace, name }).then(() => undefined);
 }
-
-// Internal-accessor bindings from the desktop build; not part of the web API.
-function unavailable(name) {
-    return () => Promise.reject(new Error(`${name} is not available in the web build`));
-}
-
-export const Engine = unavailable("ResourceService.Engine");
-export const EnricherRegistry = unavailable("ResourceService.EnricherRegistry");
-export const Registry = unavailable("ResourceService.Registry");

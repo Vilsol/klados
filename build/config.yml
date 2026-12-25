@@ -8,7 +8,7 @@ info:
   companyName: "Vilsol" # The name of the company
   productName: "klados" # The name of the application
   productIdentifier: "me.vilsol.klados" # The unique product identifier
-  description: "A kubernetes observability tool" # The application description
+  description: "Kubernetes desktop client" # The application description
   copyright: "(c) 2026, Vilsol" # Copyright text
   comments: "" # Comments
   version: "0.0.1" # The application version

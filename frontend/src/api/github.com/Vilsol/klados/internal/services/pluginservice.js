@@ -332,10 +332,6 @@ export function DeletePluginStorageKey(pluginName, key) {
     return plugin.deletePluginStorageKey({ pluginName, key }).then(() => undefined);
 }
 
-export function ListPluginStorageKeys(pluginName) {
-    return plugin.listPluginStorageKeys({ name: pluginName }).then((r) => r.values);
-}
-
 export function ListPlugins() {
     return plugin.listPlugins({}).then((r) => fromJsonBytes(r.resultJson) ?? []);
 }
@@ -374,10 +370,6 @@ export function GetPluginHeaderWidgets() {
 
 export function GetPluginStatusBarWidgets() {
     return plugin.getPluginStatusBarWidgets({}).then((r) => fromJsonBytes(r.resultJson) ?? []);
-}
-
-export function GetPluginMetricQueries(gvr) {
-    return plugin.getPluginMetricQueries({ gvr }).then((r) => fromJsonBytes(r.resultJson) ?? []);
 }
 
 export function GetPluginSettings(name) {

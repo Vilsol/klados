@@ -138,7 +138,7 @@ cluster under Settings, Clusters.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
-| `volumeBrowser.image` | string | `alpine:edge` | Its image, which needs a shell |
+| `volumeBrowser.image` | string | `alpine:3.25` | Its image, which needs a shell |
 | `volumeBrowser.mountPath` | string | `/mnt/volume` | Where the volume is mounted |
 | `volumeBrowser.readOnly` | boolean | `false` | Mounts it read-only |
 | `volumeBrowser.promptBeforeSpawn` | boolean | `false` | Asks before the pod is made |
