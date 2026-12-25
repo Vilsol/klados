@@ -254,6 +254,7 @@ func (a *App) openRow(w *gui.Window, key realtime.ObjectKey) {
 		return
 	}
 	a.sh.OpenObject(id)
+	a.markOpened()
 }
 
 // arrived gives the keyboard to what the user came to see. The list keeps it
