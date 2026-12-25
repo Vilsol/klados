@@ -6361,10 +6361,12 @@ over a synthetic cluster, a Session and a client in process at once:
   from the one it had: model, strikes, how long a late one waits. A keystroke
   costs one evaluation of the template, and nothing else: the arguments of the
   sources are evaluated once per change of the inputs, for all windows, and
-  nothing is opened or closed. A model equal to the last one is no new state,
-  and an answer to an input always is one, because the form in it has the input's
-  `inputRev` (4.8.5). An evaluation that was late answers nothing until it was
-  made.
+  nothing is opened or closed. A model equal to the last one is no new state.
+  An answer to an input always is one, because the form in it has the input's
+  `inputRev` (4.8.5), and so is the first of an evaluation of a window's own: the
+  state before it is forgotten with the evaluation that drew it, and RunAction
+  has to know what is shown. An evaluation that was late answers nothing until it
+  was made.
   - *Chosen tabs* (T30) come in `PanelHost.tabs` and are such an addition: the
     state there is stays until the one for them.
   - *More of a list* (4.2.1) comes the same way, in `PanelHost.tabs`.
