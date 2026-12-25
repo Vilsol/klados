@@ -27,8 +27,10 @@
   import type {Suggestion} from "$lib/search/autocomplete";
   import type {SearchTerm} from "$lib/search/parser";
   import {bottomPanelStore} from "$lib/stores/bottom-panel.svelte";
+  import {capabilitiesStore} from "$lib/stores/capabilities.svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
+  import {portForwardDialogStore} from "$lib/stores/portForwardDialog.svelte";
   import {fireShortcutAction} from "$lib/stores/shortcutActions";
   import {shortcutStore} from "$lib/stores/shortcuts.svelte";
   import {volumeBrowserStore} from "$lib/stores/volumeBrowser.svelte";
@@ -106,6 +108,9 @@
   ]);
 
   const store = untrack(() => new ViewStore({client, scheduler}));
+  /** The kinds whose ports can be forwarded, as in the native client (internal/ui/shell/forwards.go). */
+  const FORWARD_GVRS = new Set(["core.v1.pods", "core.v1.services", ...POD_OWNER_GVRS].filter((kind) => kind !== "batch.v1.cronjobs"));
+
   const columns = new ViewColumns();
   const selection = new ViewSelection(store);
   export const view = {store, selection, columns};
@@ -127,6 +132,7 @@
   const canMutate = $derived(clusterStore.canMutate() && !(registryLoaded() && descriptorRegistry.get(gvr).isVirtual));
   const isPod = $derived(gvr === "core.v1.pods");
   const canViewLogs = $derived(isPod || POD_OWNER_GVRS.has(gvr));
+  const canForward = $derived(capabilitiesStore.portForwarding && FORWARD_GVRS.has(gvr));
   const canOpenTerminal = $derived(isPod && canMutate);
   const status = $derived({...store.shownStatus, ...outage(clusterStore.connectionStatus[contextName], store.shownStatus.phase, "rows")});
   const details = $derived(store.details);
@@ -438,6 +444,10 @@
   }
 
   // One facet request in flight: the Session caps requests and has no cancel, so keystrokes
+  function forwardPort({namespace, name}: Row) {
+    portForwardDialogStore.target = {context: contextName, gvr, namespace, name, port: 0};
+  }
+
   // that are superseded while one runs never go out.
   let facetSeq = 0;
   let facetInFlight: Promise<unknown> | undefined;
@@ -747,6 +757,9 @@
     {/if}
     <PluginMenuItems
       {gvr}
+    {#if canForward}
+      <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={fromMenu((row) => forwardPort(row))}>Forward a port…</button>
+    {/if}
       ref={{context: contextName, gvr, namespace: menuRow.namespace, name: menuRow.name, uid: menuRow.uid}}
       onclose={() => { ctxMenu = null }}
       fetchObject={() => fetchObject(menuRow)}

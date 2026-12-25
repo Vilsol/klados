@@ -1456,7 +1456,7 @@ value: {chips: spec.taints, item: {text: "item.key + ':' + item.effect", tone: "
   is its tooltip.
 - **Web:** `Chip`. **go-gui:** `Row` of `Badge`.
 
-A chip does something when `item` has `onClick`, an action as that of a value (4.2),
+A chip does something, and looks like a button, when `item` has `onClick`, an action as that of a value (4.2),
 with `item` bound: `onClick: {label: "Forward port ${string(item.containerPort)}", openPanel: portForward, port: item.containerPort}`.
 Without the action (its `when` is false) it is a chip, and with a `ref` the link wins.
 

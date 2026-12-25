@@ -453,6 +453,36 @@ describe("ViewList", () => {
     expect(rowEl(env, "uid-0000099")?.querySelector("[role=checkbox]")?.getAttribute("aria-checked")).toBe("true");
   });
 
+  it("forwards a port of a pod from its menu, where ports can be forwarded", async () => {
+    const {capabilitiesStore} = await import("$lib/stores/capabilities.svelte");
+    const {portForwardDialogStore} = await import("$lib/stores/portForwardDialog.svelte");
+    const env = await mount(3);
+    const row = rowEl(env, "uid-0000001");
+    if (!row) {
+      throw new Error("row 1 not rendered");
+    }
+    const item = async () => {
+      await fireEvent.contextMenu(row, {clientX: 10, clientY: 10});
+      await flush(env.scheduler);
+      return [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent === "Forward a port…");
+    };
+    capabilitiesStore.portForwarding = false;
+    expect(await item()).toBeUndefined();
+    capabilitiesStore.portForwarding = true;
+    await fireEvent.click((await item()) as HTMLElement);
+    expect(portForwardDialogStore.target).toEqual({context: "kind", gvr: "core.v1.pods", namespace: "default", name: "pod-0000001", port: 0});
+    portForwardDialogStore.target = null;
+    capabilitiesStore.portForwarding = false;
+  });
+
+  it("says that the cluster is unreachable, as the bar above it does", async () => {
+    const {clusterStore} = await import("$lib/stores/cluster.svelte");
+    clusterStore.connectionStatus.kind = "error";
+    await mount(3);
+    expect(document.querySelector("[data-phase]")?.textContent).toContain("Cluster unreachable");
+    clusterStore.connectionStatus = {};
+  });
+
   it("keeps the row menu inside the viewport when opened near its bottom-right corner", async () => {
     const env = await mount(3);
     const size = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {

@@ -271,6 +271,7 @@
                                                               "label": "Forward port 8080",
                                                               "kind": "openPanel",
                                                               "intent": "default",
+                                                              "icon": "external-link",
                                                               "mutates": false,
                                                               "target": {
                                                                 "gvr": "core.v1.pods",
@@ -291,6 +292,7 @@
                                                               "label": "Forward port 9090",
                                                               "kind": "openPanel",
                                                               "intent": "default",
+                                                              "icon": "external-link",
                                                               "mutates": false,
                                                               "target": {
                                                                 "gvr": "core.v1.pods",
@@ -636,6 +638,7 @@
                                                               "label": "Forward port 15001",
                                                               "kind": "openPanel",
                                                               "intent": "default",
+                                                              "icon": "external-link",
                                                               "mutates": false,
                                                               "target": {
                                                                 "gvr": "core.v1.pods",

@@ -79,7 +79,7 @@ blocks:
                                   max: 50
                                   item:
                                     text: "(has(item.hostPort) ? string(item.hostPort) + ':' : '') + string(item.containerPort) + '/' + item.?protocol.orValue('TCP') + (item.?name.orValue('') == '' ? '' : ' ' + item.name)"
-                                    onClick: {id: forward, label: "Forward port ${string(item.containerPort)}", openPanel: portForward, port: item.containerPort, when: "'portForward' in host.cluster.capabilities && has(let.state.running)"}
+                                    onClick: {id: forward, label: "Forward port ${string(item.containerPort)}", icon: external-link, openPanel: portForward, port: item.containerPort, when: "'portForward' in host.cluster.capabilities && has(let.state.running)"}
                               - label: Probes
                                 when: "has(params.c.livenessProbe) || has(params.c.readinessProbe) || has(params.c.startupProbe)"
                                 value:
