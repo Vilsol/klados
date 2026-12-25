@@ -10,6 +10,10 @@ export function Connect(contextName: string) {
     return cluster.connect({ context: contextName }).then(() => undefined);
 }
 
+export function Visit(contextName: string) {
+    return cluster.visit({ context: contextName }).then(() => undefined);
+}
+
 export function Disconnect(contextName: string) {
     return cluster.disconnect({ context: contextName }).then(() => undefined);
 }

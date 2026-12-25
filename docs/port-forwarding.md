@@ -343,7 +343,8 @@ this running whenever klados runs". The manager reconciles toward it:
     forwards run all the same: they were left running, and the settings page says
     so. Whoever wants no connection at the start stops the forwards. That holds
     for a cluster that was disconnected by hand too: Disconnect lasts until
-    klados quits.
+    klados quits. A klados that takes over from another one while it runs leaves
+    alone what its user disconnected.
   - *No cluster waits for another.* `Connect` does not wait for the cluster, a
     kubeconfig entry that cannot be used is tried again a few times on its own,
     and none of it is on the way of the window.

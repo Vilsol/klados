@@ -9,7 +9,6 @@ import (
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/services"
-	"github.com/Vilsol/klados/internal/ui/backend"
 )
 
 // connections keeps the contexts with their connection state, and makes the
@@ -34,14 +33,12 @@ type connections struct {
 	// context that is about to be on screen again.
 	told  bool
 	asked map[cluster.ContextID]*ask
-	// failed has why the last Connect of a context came to nothing.
-	failed map[cluster.ContextID]string
 }
 
 // ask is what is being done to a context's connection.
 type ask struct {
-	connect bool
-	// again: connect was asked for after the work on the last one began.
+	do func(*services.ClusterService, string) error
+	// again: do was asked for after the work on the last one began.
 	again bool
 }
 
@@ -49,17 +46,12 @@ func newConnections(b *Backend, svc *services.ClusterService) *connections {
 	return &connections{
 		b: b, svc: svc, changed: newPoker(),
 		heard: map[cluster.ContextID][]func(){}, watchers: map[poker]struct{}{},
-		asked: map[cluster.ContextID]*ask{}, failed: map[cluster.ContextID]string{},
+		asked: map[cluster.ContextID]*ask{},
 	}
 }
 
 func (c *connections) run() {
-	defer c.b.hub.On("kubeconfigs:updated", func([]byte) {
-		c.mu.Lock()
-		clear(c.failed)
-		c.mu.Unlock()
-		c.changed.poke()
-	})()
+	defer c.b.hub.On("kubeconfigs:updated", func([]byte) { c.changed.poke() })()
 	defer func() { c.hear(nil) }()
 	c.changed.poke()
 	for {
@@ -104,12 +96,6 @@ func (c *connections) hear(list []cluster.KubeContext) (added bool) {
 func (c *connections) publish(list []cluster.KubeContext) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for i := range list {
-		if why, ok := c.failed[list[i].ID]; ok && list[i].Status == cluster.StatusDisconnected {
-			list[i].Status = cluster.StatusError
-			list[i].Problem = &cluster.Problem{Kind: backend.ProblemKubeconfig, Message: why}
-		}
-	}
 	c.contexts, c.known = list, true
 	for w := range c.watchers {
 		w.poke()
@@ -175,15 +161,28 @@ func (c *connections) settleActive(list []cluster.KubeContext) {
 // ask has the context connected, or disconnected. One goroutine per context
 // does what was asked for last, so that nothing overtakes, and a context whose
 // connection takes long holds up no other.
-func (c *connections) ask(id cluster.ContextID, connect bool) {
+func (c *connections) ask(id cluster.ContextID, do func(*services.ClusterService, string) error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	delete(c.failed, id)
 	if a := c.asked[id]; a != nil {
-		a.connect, a.again = connect, true
+		a.do, a.again = do, true
 		return
 	}
-	a := &ask{connect: connect}
+	c.begin(id, do)
+}
+
+// visit is less than what the user asked for by name: if that is under way, it
+// holds.
+func (c *connections) visit(id cluster.ContextID) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.asked[id] == nil {
+		c.begin(id, (*services.ClusterService).Visit)
+	}
+}
+
+func (c *connections) begin(id cluster.ContextID, do func(*services.ClusterService, string) error) {
+	a := &ask{do: do}
 	if c.b.spawn(func() { c.carryOut(id, a) }) {
 		c.asked[id] = a
 	}
@@ -192,16 +191,16 @@ func (c *connections) ask(id cluster.ContextID, connect bool) {
 func (c *connections) carryOut(id cluster.ContextID, a *ask) {
 	for {
 		c.mu.Lock()
-		connect := a.connect
+		do := a.do
 		a.again = false
 		c.mu.Unlock()
 
-		err := c.set(string(id), connect)
+		// Why a connection could not be made is in ListContexts.
+		if ref, err := c.b.app.Admit(string(id), ""); err == nil {
+			_ = do(c.svc, ref)
+		}
 
 		c.mu.Lock()
-		if err != nil && !a.again {
-			c.failed[id] = err.Error()
-		}
 		done := !a.again || c.b.ctx.Err() != nil
 		if done {
 			delete(c.asked, id)
@@ -213,15 +212,4 @@ func (c *connections) carryOut(id cluster.ContextID, a *ask) {
 			return
 		}
 	}
-}
-
-func (c *connections) set(ref string, connect bool) error {
-	id, err := c.b.app.Admit(ref, "")
-	switch {
-	case err != nil:
-		return err
-	case connect:
-		return c.svc.Connect(id)
-	}
-	return c.svc.Disconnect(id)
 }

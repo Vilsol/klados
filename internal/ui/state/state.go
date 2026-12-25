@@ -109,6 +109,12 @@ func (s *Store) Snapshot() *Snapshot { return s.snapshot.Load() }
 // Whether it is on screen does not matter.
 func (s *Store) Connect(id cluster.ContextID) { s.backend.Connect(id) }
 
+// Visit connects it because the user goes to a place in it (Backend.Visit).
+func (s *Store) Visit(id cluster.ContextID) { s.backend.Visit(id) }
+
+// Cancel ends the context's connection and leaves it on screen.
+func (s *Store) Cancel(id cluster.ContextID) { s.backend.Disconnect(id) }
+
 // Disconnect ends the context's connection. If it is on screen, none is
 // afterwards: klados never goes on to another cluster by itself.
 func (s *Store) Disconnect(id cluster.ContextID) {

@@ -583,7 +583,7 @@ func (a *App) pluginPlace(w *gui.Window, c *look.Colors, width float32) gui.View
 		return a.pluginsPage(w, c, width)
 	}
 	own := at == shell.ClusterOverview
-	if instead, ok := a.sh.Page(); own && ok {
+	if instead, ok := a.instead(); ok {
 		return a.pageView(instead, c)
 	}
 	e, ok := a.plugins.Find(at.Plugin, plugins.Page, at.ID)
@@ -680,7 +680,7 @@ func (a *App) pluginFocus() string {
 	if at == shell.ManagePlugins {
 		return pluginsID
 	}
-	if instead, ok := a.sh.Page(); at == shell.ClusterOverview && ok {
+	if instead, ok := a.instead(); ok {
 		if instead.Connect != "" {
 			return pageButton
 		}

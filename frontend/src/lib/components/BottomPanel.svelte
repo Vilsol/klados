@@ -1,5 +1,5 @@
 <script lang="ts">
-  import {onMount} from "svelte";
+  import {onMount, untrack} from "svelte";
   import {X, ChevronDown, ChevronUp, PanelTopOpen, ScrollText, TerminalSquare, Layers, FileCode} from "lucide-svelte";
   import {Events} from "@wailsio/runtime";
   import {bottomPanelStore, type PanelKind, PART_NAME, type PanelTab} from "$lib/stores/bottom-panel.svelte";
@@ -43,6 +43,15 @@
       if (!ids.has(id)) {
         lastLabels.delete(id);
       }
+    }
+  });
+
+  // Going to a tab is going to a place in its cluster.
+  const tabContext = $derived(bottomPanelStore.collapsed ? undefined : visibleTabs.find((t) => t.id === bottomPanelStore.activeTabId)?.ctxName);
+  $effect(() => {
+    const id = tabContext;
+    if (id) {
+      untrack(() => void clusterStore.visit(id));
     }
   });
 

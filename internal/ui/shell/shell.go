@@ -132,6 +132,9 @@ type Shell struct {
 	said   string
 	// down: the cluster on screen is unreachable.
 	down bool
+	// visiting is the context that is being connected as the user went there,
+	// until there is news of its connection.
+	visiting cluster.ContextID
 	// looked has the contexts that were looked through for leftovers since they
 	// were connected, and leftovers what was found and is still there.
 	looked    map[cluster.ContextID]bool
@@ -277,16 +280,35 @@ func (s *Shell) next(by int) int {
 	return -1
 }
 
-// OpenCluster shows a context, with a connection.
+// Visit connects a context because the user goes to a place in it, in the window
+// or in the bottom panel: once, and not one that they disconnected. Nothing else
+// is a reason to connect by itself, as it may ask the user for a login. What
+// klados shows when it starts was connected when it ended, or stays as it is.
+func (s *Shell) Visit(id cluster.ContextID) {
+	if kc, ok := s.Snapshot().Context(id); ok && kc.Status == cluster.StatusDisconnected && !kc.ByHand {
+		s.visiting = id
+		s.Store.Visit(id)
+	}
+}
+
+// Cancel leaves the context on screen without a connection, and the user where
+// they are.
+func (s *Shell) Cancel() {
+	s.visiting = ""
+	s.Store.Cancel(s.Place().Context)
+}
+
+// OpenCluster shows a context, with a connection, also one that the user
+// disconnected: they chose it by name.
 func (s *Shell) OpenCluster(id cluster.ContextID) {
 	kc, ok := s.Snapshot().Context(id)
 	if !ok {
 		return
 	}
-	s.Go(Place{Context: id})
 	if kc.Status == cluster.StatusDisconnected || kc.Status == cluster.StatusError {
 		s.Store.Connect(id)
 	}
+	s.Go(Place{Context: id})
 }
 
 // OpenKind lists a kind of the active context.
@@ -367,6 +389,9 @@ func (s *Shell) SetFull(full bool) {
 // arrive makes the state what the place says.
 func (s *Shell) arrive() {
 	p := s.Place()
+	if p.Context != s.Snapshot().Active {
+		s.Visit(p.Context)
+	}
 	s.Store.SetActive(p.Context)
 	s.returning, s.began = nil, true
 	s.show()
@@ -422,6 +447,9 @@ func (s *Shell) follow() {
 		}
 	}
 	s.began = s.began || snap.Loaded
+	if kc, ok := snap.Context(s.visiting); !ok || kc.Status != cluster.StatusDisconnected || kc.ByHand {
+		s.visiting = ""
+	}
 	for id, end := range s.unfollow {
 		if _, ok := snap.Context(id); !ok {
 			end()
@@ -458,7 +486,7 @@ func (s *Shell) show() {
 		s.object.cancel()
 		s.object = nil
 	}
-	if s.object == nil && p.Object != (ObjectID{}) {
+	if _, instead := s.Page(); s.object == nil && p.Object != (ObjectID{}) && !instead {
 		s.object = s.openObject(p.Object)
 	}
 }

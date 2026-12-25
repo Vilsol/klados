@@ -103,9 +103,13 @@ type Backend interface {
 	// Connect connects the context, or, if it has a connection, asks its
 	// cluster again now ("Retry now"). Disconnect ends the connection. What
 	// comes of them shows in WatchContexts; a connection that could not even
-	// be made has the ProblemKubeconfig. Of several calls for one context the
-	// last counts.
+	// be made has the cluster.ProblemKubeconfig. Of several calls for one context
+	// the last counts.
 	Connect(id cluster.ContextID)
+	// Visit connects the context because the user goes to a place in it, unless
+	// they disconnected it (KubeContext.ByHand) or it was tried already
+	// (services.ClusterService.Visit).
+	Visit(id cluster.ContextID)
 	Disconnect(id cluster.ContextID)
 
 	// Activate makes the context the one on screen, "" for none: klados finds
@@ -442,10 +446,6 @@ type RegistryLogin struct {
 	// Insecure: the registry is asked by HTTP, for as long as the client runs.
 	Insecure bool
 }
-
-// ProblemKubeconfig is the Problem of a context whose kubeconfig entry cannot
-// be used: Connect failed without asking the cluster.
-const ProblemKubeconfig cluster.ProblemKind = "kubeconfig"
 
 // Namespaces is what is known of the namespaces of a cluster.
 type Namespaces struct {

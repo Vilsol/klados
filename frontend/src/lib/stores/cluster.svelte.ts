@@ -2,6 +2,7 @@ import {Events} from "@wailsio/runtime";
 import {
   ListContexts,
   Connect,
+  Visit,
   Disconnect,
   Activate,
   Deactivate,
@@ -41,8 +42,7 @@ export type {KubeconfigIssues, MergeSummary, ParkedContext} from "$api/github.co
 
 export type ConnectionStatusType = "disconnected" | "connecting" | "connected" | "error";
 
-// What is wrong with a connection. "kubeconfig": there is none, as Connect failed.
-export type ConnectionProblem = {kind: Problem["kind"] | "kubeconfig"; message: string};
+export type ConnectionProblem = Problem;
 
 const CONNECTING_POLL_MS = 2000;
 // The longest that setTimeout takes: until something else ends it.
@@ -68,6 +68,10 @@ class ClusterStore {
   contextsError = $state<string | null>(null);
   // activeContext = the id of the cluster currently being viewed (set by routing components)
   activeContext = $state<string | null>(null);
+  // The context whose place this window shows, and whether that waits for its
+  // cluster and says so itself (ContextGate, ClusterPlace).
+  place = $state<string | null>(null);
+  waiting = $state(false);
   // Per-cluster namespace selection and list
   selectedNamespaces = $state<Record<string, string[]>>({});
   namespaces = $state<Record<string, string[]>>({});
@@ -420,6 +424,9 @@ class ClusterStore {
           const status = ((wailsEvent as {data?: unknown})?.data ?? wailsEvent) as string;
           this.told[id] = (this.told[id] ?? 0) + 1;
           this.applyStatus(id, (status as ConnectionStatusType) ?? "disconnected");
+          if (status === "disconnected") {
+            void this.refreshStatuses(); // which says whether the user did that
+          }
           if (status === "connected" && !this.activeContext && this.autoRestore && !this.byId(id)?.forForwards) {
             void this.restoreContext(id);
           }
@@ -518,11 +525,30 @@ class ClusterStore {
       await left;
     }
     this.opened(ctxName);
-    if ((this.connectionStatus[ctxName] ?? "disconnected") === "disconnected") {
+    await this.tryConnect(ctxName, Connect);
+  }
+
+  /**
+   * Connects the context because the user goes to a place in it, on the page or in
+   * a panel: once, and not one that they disconnected. Nothing else is a reason to
+   * connect by itself, as it may ask the user for a login. The server has the last
+   * word (services.ClusterService.Visit), for all windows.
+   */
+  async visit(id: string) {
+    const ctx = this.byId(id);
+    if (ctx && !ctx.byHand && (this.connectionStatus[id] ?? "disconnected") === "disconnected") {
+      await this.tryConnect(id, Visit);
+    }
+  }
+
+  private async tryConnect(ctxName: string, ask: (id: string) => Promise<unknown>) {
+    const none = this.connectionProblem[ctxName]?.kind === "kubeconfig";
+    if (none || (this.connectionStatus[ctxName] ?? "disconnected") === "disconnected") {
       this.connectionStatus[ctxName] = "connecting";
+      this.setProblem(ctxName, null);
     }
     try {
-      await Connect(ctxName);
+      await ask(ctxName);
     } catch (e) {
       log.error("Cluster connect failed", {ctxName, error: String(e)});
       this.connectionStatus[ctxName] = "error";
@@ -550,6 +576,10 @@ class ClusterStore {
   private applyListed(ctx: KubeContext, told: Record<string, number>) {
     if (this.told[ctx.id] !== told[ctx.id]) {
       return;
+    }
+    const listed = this.byId(ctx.id);
+    if (listed) {
+      listed.byHand = ctx.byHand;
     }
     this.setProblem(ctx.id, contextProblem(ctx));
     const status = statusToString[ctx.status] ?? "disconnected";
@@ -600,10 +630,15 @@ class ClusterStore {
       this.connectionStatus[ctxName] = "disconnected";
       this.setProblem(ctxName, null);
     }
+    const ctx = this.byId(ctxName);
+    if (ctx) {
+      ctx.byHand = true;
+    }
     log.info("Cluster disconnected", {ctxName});
     delete this.namespaces[ctxName];
     delete this.selectedNamespaces[ctxName];
-    if (this.activeContext === ctxName) {
+    // Whoever is at a place in it stays there, which says so.
+    if (this.activeContext === ctxName && this.place !== ctxName) {
       const other = Object.entries(this.connectionStatus).find(([name, s]) => name !== ctxName && s === "connected" && !this.byId(name)?.forForwards);
       await this.setActiveContext(other ? other[0] : null);
     }

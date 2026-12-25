@@ -50,6 +50,7 @@ func (a *AppService) wireContextState(extraPaths []string) {
 	a.FollowTLSVerify()
 	a.clusterMgr.RefreshNames() // those that the settings had under names
 	a.clusterMgr.OnLoad(func() { a.settleContextState(false) })
+	a.clusterMgr.OnLoad(a.links.failed.Clear)
 }
 
 // migrateContextState moves the state of files from before context ids

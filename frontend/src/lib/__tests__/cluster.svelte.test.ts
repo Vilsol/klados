@@ -7,6 +7,7 @@ import {connectionLabel} from "$lib/utils/connection";
 vi.mock("$api/github.com/Vilsol/klados/internal/services/clusterservice.js", () => ({
   ListContexts: vi.fn(),
   Connect: vi.fn(),
+  Visit: vi.fn(),
   Disconnect: vi.fn(),
   Activate: vi.fn().mockResolvedValue(undefined),
   Deactivate: vi.fn().mockResolvedValue(undefined),
@@ -52,6 +53,7 @@ vi.mock("$lib/realtime/namespace-list.svelte", () => ({
 import {
   ListContexts,
   Connect,
+  Visit,
   Disconnect,
   Activate,
   Deactivate,
@@ -543,6 +545,85 @@ describe("clusterStore", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe("going to a place", () => {
+    const mockedVisit = vi.mocked(Visit);
+    const at = (status: number, more: object = {}) => [{id: "k1", name: "prod", displayName: "prod", status, ...more}] as never;
+    const says = (topic: string, data: unknown) => (mockedEventsOn.mock.calls.findLast((c) => c[0] === topic)?.[1] as (e: unknown) => void)({data});
+
+    beforeEach(async () => {
+      mockedVisit.mockReset().mockResolvedValue(undefined);
+      mockedListContexts.mockResolvedValue(at(ConnectionStatus.StatusDisconnected));
+      await clusterStore.loadContexts();
+      clusterStore.place = "k1";
+    });
+
+    afterEach(() => {
+      clusterStore.place = null;
+    });
+
+    it("asks once for the page and its panels, however long the answer takes", async () => {
+      const answer = Promise.withResolvers<undefined>();
+      mockedVisit.mockReturnValue(answer.promise);
+      const first = clusterStore.visit("k1");
+      expect(clusterStore.connectionStatus.k1).toBe("connecting");
+      await clusterStore.visit("k1");
+      mockedListContexts.mockResolvedValue(at(ConnectionStatus.StatusConnected));
+      answer.resolve(undefined);
+      await first;
+      expect(clusterStore.connectionStatus.k1).toBe("connected");
+      await clusterStore.visit("k1");
+      await clusterStore.visit("kgone");
+      expect(mockedVisit.mock.calls).toEqual([["k1"]]);
+      expect(mockedConnect).not.toHaveBeenCalled();
+    });
+
+    it("does not try again what failed, until the user says so", async () => {
+      mockedVisit.mockRejectedValue(new Error("no such file"));
+      await clusterStore.visit("k1");
+      expect(clusterStore.connectionProblem.k1).toEqual({kind: "kubeconfig", message: "no such file"});
+      await clusterStore.visit("k1");
+      expect(mockedVisit).toHaveBeenCalledTimes(1);
+
+      const answer = Promise.withResolvers<undefined>();
+      mockedConnect.mockReturnValue(answer.promise);
+      const again = clusterStore.connect("k1");
+      expect(clusterStore.connectionStatus.k1).toBe("connecting");
+      expect(clusterStore.connectionProblem.k1).toBeNull();
+      mockedListContexts.mockResolvedValue(at(ConnectionStatus.StatusConnected));
+      answer.resolve(undefined);
+      await again;
+      expect(clusterStore.connectionStatus.k1).toBe("connected");
+    });
+
+    it("leaves a cluster alone that another window disconnected, and follows when that connects it", async () => {
+      mockedListContexts.mockResolvedValue(at(ConnectionStatus.StatusDisconnected, {byHand: true}));
+      says("status:k1:connection", "disconnected");
+      await vi.waitFor(() => expect(clusterStore.byId("k1")?.byHand).toBe(true));
+      await clusterStore.visit("k1");
+      expect(mockedVisit).not.toHaveBeenCalled();
+      says("status:k1:connection", "connecting");
+      expect(clusterStore.connectionStatus.k1).toBe("connecting");
+    });
+
+    it("cancelled, stays cancelled when the answer of the visit comes after that, and at its place", async () => {
+      const visited = Promise.withResolvers<undefined>();
+      mockedVisit.mockReturnValue(visited.promise);
+      clusterStore.activeContext = "k1";
+      const going = clusterStore.visit("k1");
+      mockedDisconnect.mockResolvedValue(undefined);
+      mockedListContexts.mockResolvedValue(at(ConnectionStatus.StatusDisconnected, {byHand: true}));
+      await clusterStore.disconnect("k1");
+      expect(clusterStore.connectionStatus.k1).toBe("disconnected");
+      expect(clusterStore.byId("k1")?.byHand).toBe(true);
+      expect(clusterStore.activeContext).toBe("k1");
+      visited.resolve(undefined);
+      await going;
+      expect(clusterStore.connectionStatus.k1).toBe("disconnected");
+      await clusterStore.visit("k1");
+      expect(mockedVisit).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("disconnect clears active context", async () => {

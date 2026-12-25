@@ -198,6 +198,18 @@ func TestConnect_TheLastCallCounts(t *testing.T) {
 	testza.AssertNotNil(t, err)
 }
 
+// What was asked for by name holds, whatever place the user goes to meanwhile.
+func TestVisit_IsLessThanAWord(t *testing.T) {
+	c := start(t, uitest.New(t, two()))
+	c.connected("b")
+	c.Disconnect(c.id("b"))
+	c.Visit(c.id("b"))
+	c.Until(t, "b to be left", func() bool { return c.context("b").Status == cluster.StatusDisconnected && c.context("b").ByHand })
+	c.Visit(c.id("b"))
+	c.Connect(c.id("b"))
+	c.status("b", cluster.StatusConnected)
+}
+
 // A kubeconfig entry that cannot be used is a problem of its context, until
 // the user asks again or the file changes.
 func TestConnect_UnusableEntry(t *testing.T) {
@@ -211,13 +223,14 @@ func TestConnect_UnusableEntry(t *testing.T) {
 	c := start(t, m)
 	c.Connect(c.id("a"))
 	c.status("a", cluster.StatusError)
-	testza.AssertEqual(t, backend.ProblemKubeconfig, c.context("a").Problem.Kind)
+	testza.AssertEqual(t, cluster.ProblemKubeconfig, c.context("a").Problem.Kind)
 	testza.AssertContains(t, c.context("a").Problem.Message, "/nonexistent")
 	testza.AssertEqual(t, cluster.StatusDisconnected, c.context("b").Status)
 
 	m.WriteKubeconfig(t, "a", "b")
 	c.status("a", cluster.StatusDisconnected)
-	c.connected("a")
+	c.Visit(c.id("a"))
+	c.status("a", cluster.StatusConnected)
 }
 
 // Of rapid switches the last counts, and one context at most is active, also

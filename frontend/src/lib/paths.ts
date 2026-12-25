@@ -44,6 +44,19 @@ function pageQuery(params: Record<string, unknown>): string {
   return query && `?${query}`;
 }
 
+/** What a path in a cluster shows, in a sentence. */
+export function placeName(path: string): string {
+  const object = parseDetailPath(path);
+  if (object) {
+    return object.name;
+  }
+  const [, , , second] = path.split("?")[0].split("/");
+  if (!second) {
+    return "the overview";
+  }
+  return second === "p" ? "the page" : (decodeURIComponent(second).split(".").at(-1) ?? second);
+}
+
 /** Whether a path is the list of a kind, or an object of it. */
 export function isKindAt(path: string, ctx: string, gvr: string): boolean {
   const list = paths.list(ctx, gvr);

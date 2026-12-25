@@ -50,7 +50,7 @@ func (a *App) view(w *gui.Window) gui.View {
 	a.settleDialog(w)
 	content := []gui.View{a.net.part(&part{of: "header", name: "the header", line: true}, func() gui.View { return a.header(w, c) }), look.Rule(c)}
 	// A page in place of the list says it, and has the button.
-	_, instead := a.sh.Page()
+	_, instead := a.instead()
 	if b := a.sh.Banner(); b.Text != "" && (!instead || a.page != nil) {
 		content = append(content, a.banner(b, c))
 	}
@@ -102,7 +102,10 @@ func (a *App) banner(b shell.Banner, c *look.Colors) gui.View {
 		Content: []gui.View{gui.Text(gui.TextCfg{Text: b.Text, TextStyle: style, Mode: gui.TextModeWrap, Sizing: gui.FillFit})},
 	})}
 	if b.Retry {
-		content = append(content, look.Button{ID: "banner:retry", Label: "Retry now", Do: func(*gui.Window) { a.sh.Store.Connect(a.sh.Snapshot().Active) }}.View(c))
+		content = append(content, look.Button{ID: "banner:retry", Label: "Retry now", Do: a.connectActive}.View(c))
+	}
+	if b.Connect {
+		content = append(content, look.Button{ID: "banner:connect", Label: "Connect", Do: a.connectActive}.View(c))
 	}
 	return gui.Row(gui.ContainerCfg{
 		ID: "banner:problem", Sizing: gui.FillFit, Color: look.Over(t.Fill, c.Bg), Padding: gui.NewPadding(5, 12, 5, 12), Spacing: gui.SpacingPx(12),
