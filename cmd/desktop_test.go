@@ -3,6 +3,7 @@
 package cmd
 
 import (
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -71,19 +72,20 @@ func TestWailsDesktop_MayQuit(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				d := &wailsDesktop{ended: tc.ended}
-				asked, quits := "", 0
-				testza.AssertEqual(t, tc.may, d.mayQuit(tc.halfDone, func(text string) bool {
+				var asked, quits atomic.Int32
+				testza.AssertEqual(t, tc.may, d.mayQuit(tc.halfDone, func(got string) bool {
 					time.Sleep(time.Minute)
-					asked = text
+					testza.AssertEqual(t, text, got)
+					asked.Add(1)
 					return tc.agrees
 				}, func() {
-					quits++
+					quits.Add(1)
 					testza.AssertTrue(t, d.mayQuit(tc.halfDone, nil, nil), "it asks again")
 				}))
-				testza.AssertEqual(t, "", asked, "it waits for the user")
+				testza.AssertEqual(t, int32(0), asked.Load(), "it waits for the user")
 				time.Sleep(2 * time.Minute)
-				testza.AssertEqual(t, tc.asked, asked == text)
-				testza.AssertEqual(t, tc.agrees, quits == 1)
+				testza.AssertEqual(t, tc.asked, asked.Load() == 1)
+				testza.AssertEqual(t, tc.agrees, quits.Load() == 1)
 			})
 		})
 	}
