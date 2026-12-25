@@ -64,7 +64,7 @@
     {"role":"button","name":"Copy default"}
   ]},
   {"role":"button","name":"Restore"},
-  {"role":"button","name":"Get the log","description":"Changes the cluster at once"},
+  {"role":"button","name":"Get the log"},
   "Restores",
   {"role":"searchbox","name":"Search Restores"},
   {"role":"grid","name":"Restores","busy":true,"children":[

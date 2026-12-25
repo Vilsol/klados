@@ -715,3 +715,31 @@ blocks:
 	testza.AssertEqual(t, "let.bad failed: ui/t.yaml:6:9", r.Model.Blocks[1].Error)
 	testza.AssertEqual(t, 1, strings.Count(string(r.JSON), "type conversion error"))
 }
+
+// The model says of which actions the user is asked without a word of the template: those
+// that run the plugin's code, or go to another object than the one on the screen.
+func TestActionsThatKladosAsksAbout(t *testing.T) {
+	tm := tmpl(t, "detailTab", "core.v1.pods", `blocks:
+  - actions:
+      - {id: own, label: a, patch: {body: "{'a': 1}"}}
+      - {id: same, label: a, patch: {body: "{'a': 1}"}, target: "ref('core.v1.pods', metadata.namespace, metadata.name)"}
+      - {id: other, label: a, patch: {body: "{'a': 1}"}, target: "ref('core.v1.pods', metadata.namespace, 'web-2')"}
+      - {id: chain, label: a, patch: {body: "{'a': 1}"}, onSuccess: {run: {label: b, patch: {body: "{'a': 1}"}, target: "ref('core.v1.pods', 'far', metadata.name)"}}}
+      - {id: asked, label: a, patch: {body: "{'a': 1}"}, target: "ref('core.v1.pods', metadata.namespace, 'web-2')", confirm: "Sure?"}
+      - {id: runs, label: a, command: go, mutates: true}
+      - {id: looks, label: a, command: go, mutates: false}
+`)
+	r := Evaluate(context.Background(), tm, baseBindings())
+	testza.AssertEqual(t, StatusOK, r.Status)
+	asks := map[string]bool{}
+	for _, a := range r.Model.Blocks[0].Actions {
+		asks[a.ID] = a.Asks
+		if a.Then != nil {
+			asks[a.ID+", then"] = a.Then.Asks
+		}
+	}
+	testza.AssertEqual(t, map[string]bool{"own": false, "same": false, "other": true, "chain": false, "chain, then": true, "asked": false, "runs": true, "looks": false}, asks)
+
+	tm = resolveTemplate(t, "blocks:\n  - actions:\n      - {label: A, apply: {object: \"{'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'name': 'x', 'namespace': 'default'}}\"}}\n")
+	testza.AssertTrue(t, Evaluate(context.Background(), tm, podInputs(nil)).Model.Blocks[0].Actions[0].Asks, "what it makes is known at the click")
+}

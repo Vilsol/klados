@@ -63,7 +63,8 @@
         "label": "Create note",
         "kind": "apply",
         "intent": "default",
-        "mutates": true
+        "mutates": true,
+        "asks": true
       },
       "inputRev": 4
     }

@@ -82,6 +82,7 @@
               "mutates": true,
               "disabled": true,
               "disabledReason": "It is not suspended",
+              "asks": true,
               "target": {
                 "gvr": "kustomize.toolkit.fluxcd.io.v1.kustomizations",
                 "namespace": "flux-system",
@@ -134,6 +135,7 @@
               "kind": "patch",
               "intent": "default",
               "mutates": true,
+              "asks": true,
               "target": {
                 "gvr": "helm.toolkit.fluxcd.io.v2.helmreleases",
                 "namespace": "shop",

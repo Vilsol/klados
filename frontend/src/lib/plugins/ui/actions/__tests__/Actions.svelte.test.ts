@@ -4,6 +4,7 @@ import {notificationStore} from "$lib/stores/notification.svelte";
 import {Panel} from "../../index";
 import type {Action, PanelModel} from "../../model";
 import type {ActionAnswer, ActionHost, ActionPreview} from "../host";
+import {changesAtOnce} from "../state";
 
 const action = (id: string, over: Partial<Action> = {}): Action => ({t: "action", k: `0:${id}`, id, label: id, kind: "patch", mutates: true, ...over});
 const model = (actions: Action[]): PanelModel => ({model: "model/1.0", slot: "detailTab", template: "t", blocks: [{t: "actions", k: "0", actions}]});
@@ -192,4 +193,14 @@ describe("actions", () => {
     await fireEvent.click(screen.getByRole("button", {name: "Open"}));
     expect(onaction).toHaveBeenCalledWith(go);
   });
+});
+
+it("says of an action that it changes the cluster at once only if nobody is asked", () => {
+  const patch = (over: Partial<Action> = {}) => ({t: "action", k: "a", id: "a", label: "A", kind: "patch", mutates: true, target: {gvr: "apps.v1.deployments", name: "web"}, ...over}) as Action;
+  expect(changesAtOnce(patch())).toBe("Changes deployments web at once");
+  expect(changesAtOnce(patch({asks: true}))).toBeUndefined();
+  expect(changesAtOnce(patch({confirm: {title: "Sure?"}}))).toBeUndefined();
+  expect(changesAtOnce(patch({then: patch({target: {gvr: "core.v1.pods", name: "b"}})}))).toBe("Changes deployments web and then pods b at once");
+  expect(changesAtOnce(patch({then: patch({asks: true})}))).toBeUndefined();
+  expect(changesAtOnce(patch({mutates: false}))).toBeUndefined();
 });

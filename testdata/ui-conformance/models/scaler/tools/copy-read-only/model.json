@@ -92,7 +92,8 @@
       "mutates": true,
       "disabled": true,
       "disabledReason": "Read-only mode is on for prod",
-      "readOnly": true
+      "readOnly": true,
+      "asks": true
     },
     "submitLabel": "Create",
     "cancelLabel": "Cancel",
