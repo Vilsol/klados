@@ -403,9 +403,9 @@ async function checks(display) {
       await app.go(path);
       await until(`something on ${path}`, () => page.eval(() => document.querySelector("main").innerText.trim().length > 20));
     }
-    // WebKit says the first of what the other engines keep to themselves; the second is
-    // tried again by the page, when it overtook the Connect.
-    const errors = page.said.filter((t) => !t.startsWith("ResizeObserver loop") && !t.endsWith("ClusterService/Activate"));
+    // WebKit says the first of what the other engines keep to themselves. The others may
+    // overtake the Connect: the page tries again, or an event has the answer (overtakenConnectCheck).
+    const errors = page.said.filter((t) => !t.startsWith("ResizeObserver loop") && !/(ClusterService\/Activate|ResourceService\/ListAPIResources)$/.test(t));
     assert(errors.length === 0, errors.join("\n"));
   });
 

@@ -5022,7 +5022,7 @@ async function releaseChecks(browser) {
 // visits used them all and no page of any cluster loaded for minutes.
 /** The page of a cluster asks for what it needs before the Connect of the same click is through. */
 async function overtakenConnectCheck(browser) {
-  const server = await startServer({spec: "pods=200,churn=0", state: join(root, "state-overtaken")});
+  const server = await startServer({spec: "pods=200,churn=0,bare_kinds=1", state: join(root, "state-overtaken")});
   const context = await browser.newContext({viewport: {width: 1600, height: 1000}});
   const page = await context.newPage();
   currentPage = page;
@@ -5033,10 +5033,14 @@ async function overtakenConnectCheck(browser) {
         await sleep(700);
         await route.continue();
       });
-      const activated = page.waitForResponse((r) => r.url().endsWith("ClusterService/Activate"));
+      const early = ["ClusterService/Activate", "ResourceService/ListAPIResources"].map((rpc) => page.waitForResponse((r) => r.url().endsWith(rpc)));
       await page.goto(`http://${server.addr}/#/`);
       await page.locator(`[data-context-id="${server.ctx}"]`).click();
-      assert(!(await activated).ok(), "Activate came after the connection: this proves nothing");
+      for (const answer of await Promise.all(early)) {
+        assert(!answer.ok(), `${answer.url()} came after the connection: this proves nothing`);
+      }
+      await page.getByRole("button", {name: "Custom Resources"}).click();
+      await page.getByRole("button", {name: "example.com"}).waitFor({timeout: 10_000}); // which the sidebar knows from discovery alone
       await openPods(page);
       await waitTotal(page, 200, 20_000);
       await until("the cluster watched", () => logLines(server, "cluster monitoring activated", "").length > 0, 10_000);
