@@ -103,7 +103,8 @@
     } finally {
       busy = false;
     }
-    if (open && !stuck && !text.empty) {
+    // What only the server can make has marks in the text for what is not shown.
+    if (open && !stuck && !submit && !text.empty) {
       trouble = "";
       draft = new ManifestDraft({context: ctxName, namespace, text: text.value, create});
     }
