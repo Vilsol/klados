@@ -110,9 +110,37 @@ const freePort = () =>
 
 let serial = 0;
 
-/** Starts klados in a sandbox of its own and opens the cluster of --fake-cluster in it. */
-async function startApp(display, {spec, kubeconfig}) {
-  const home = join(root, `home-${++serial}`);
+/** What a user does in a window of klados. */
+const inWindow = (x, window, page) => ({
+  window,
+  page,
+  key: (...keys) => x("key", "--delay", 40, ...keys),
+  type: (text) => x("type", "--delay", 20, text),
+  /** Without a window manager this is what brings a window to the front. */
+  front: () => x("windowraise", window, "windowfocus", window),
+  /** Clicks the first visible match of a selector, with this text if one is given. */
+  async click(selector, text) {
+    const at = await until(`${selector} ${text ?? ""}`, () =>
+      page.eval(
+        (selector, text) => {
+          const e = [...document.querySelectorAll(selector)].find((e) => e.offsetWidth && (text === null || e.textContent.trim() === text));
+          e?.scrollIntoView({block: "nearest"});
+          const r = e?.getBoundingClientRect();
+          return r && [r.x + r.width / 2, r.y + r.height / 2].map(Math.round);
+        },
+        selector,
+        text ?? null,
+      ),
+    );
+    // A tooltip is a window of its own, which would take the click: moving ends it.
+    x("mousemove", "--window", window, ...at);
+    await sleep(200);
+    x("click", 1);
+  },
+});
+
+/** Starts klados in a sandbox of its own, or in that of one that ended, and opens the cluster of --fake-cluster in it. */
+async function startApp(display, {spec, kubeconfig, home = join(root, `home-${++serial}`)}) {
   const folder = (d) => {
     mkdirSync(join(home, d), {recursive: true, mode: 0o700});
     return join(home, d);
@@ -139,7 +167,10 @@ async function startApp(display, {spec, kubeconfig}) {
   };
   const state = folder("fake");
   mkdirSync(join(state, "config/klados"), {recursive: true});
-  writeFileSync(join(state, "config/klados/config.json"), JSON.stringify({theme: "light", kubeconfigPaths: kubeconfig ? [kubeconfig] : []}));
+  const config = join(state, "config/klados/config.json");
+  if (!existsSync(config)) {
+    writeFileSync(config, JSON.stringify({theme: "light", kubeconfigPaths: kubeconfig ? [kubeconfig] : []}));
+  }
   const proc = start(args.bin, ["--fake-cluster", spec, "--fake-cluster-state", state], env, ["ignore", "pipe", "pipe"]);
   let log = "";
   for (const s of [proc.stdout, proc.stderr]) {
@@ -150,7 +181,7 @@ async function startApp(display, {spec, kubeconfig}) {
   const ended = new Promise((ok) => proc.once("exit", (code) => ok({code})));
   const api = await until("the server of klados", () => /server started addr=/.test(log) && /FAKE CLUSTER.* api=(\S+)/.exec(log)?.[1], 60_000);
   const x = (...argv) => execFileSync("xdotool", argv.map(String), {env: {PATH: process.env.PATH, DISPLAY: display}, encoding: "utf8"});
-  const app = {proc, ended, api, x, log: () => log, processes: () => processesOf(proc.pid)};
+  const app = {proc, ended, api, x, home, display, session: join(state, "state/klados/session.json"), log: () => log, processes: () => processesOf(proc.pid)};
   const alone = () => {
     for (const {pid, name} of app.processes()) {
       const has = Object.fromEntries(readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").map((e) => [e.split("=")[0], e.slice(e.indexOf("=") + 1)]));
@@ -162,36 +193,17 @@ async function startApp(display, {spec, kubeconfig}) {
     }
   };
   alone();
-  const page = await openPage(inspector, /server started addr=(\S+)/.exec(log)[1]);
+  const address = /server started addr=(\S+)/.exec(log)[1];
+  const page = await openPage(inspector, address);
   alone();
-  const window = await until("the window", () => x("search", "--all", "--onlyvisible", "--pid", proc.pid, "--name", "^Klados").trim().split("\n")[0]);
+  const windowNamed = (name) => until(`the window ${name}`, () => x("search", "--all", "--onlyvisible", "--pid", proc.pid, "--name", `^${name}`).trim().split("\n")[0]);
+  const window = await windowNamed("Klados");
   x("windowfocus", window);
   const ctx = await until("the cluster in the list", () => page.eval(() => [...document.querySelectorAll("[data-context-id]")].find((e) => e.textContent.includes("FAKE-"))?.dataset.contextId));
-  return Object.assign(app, {
-    page,
-    window,
+  return Object.assign(app, inWindow(x, window, page), {
     ctx,
-    key: (...keys) => x("key", "--delay", 40, ...keys),
-    type: (text) => x("type", "--delay", 20, text),
-    /** Clicks the first visible match of a selector, with this text if one is given. */
-    async click(selector, text) {
-      const at = await until(`${selector} ${text ?? ""}`, () =>
-        page.eval(
-          (selector, text) => {
-            const e = [...document.querySelectorAll(selector)].find((e) => e.offsetWidth && (text === null || e.textContent.trim() === text));
-            e?.scrollIntoView({block: "nearest"});
-            const r = e?.getBoundingClientRect();
-            return r && [r.x + r.width / 2, r.y + r.height / 2].map(Math.round);
-          },
-          selector,
-          text ?? null,
-        ),
-      );
-      // A tooltip is a window of its own, which would take the click: moving ends it.
-      x("mousemove", "--window", window, ...at);
-      await sleep(200);
-      x("click", 1);
-    },
+    /** The window that a tab of the bottom panel moved to, by the start of its title. */
+    panel: async (title) => inWindow(x, await windowNamed(title), await openPage(inspector, address, page.path)),
     async open(id) {
       await until(`the overview of ${id}`, async () => {
         // The list may still be moving, and take no click.
@@ -221,30 +233,54 @@ function processesOf(pid) {
   return [...all.filter((x) => x.pid === pid), ...of(pid)];
 }
 
-/** Asks a window to close as a window manager does; there is none here, and xdotool cannot. */
-function closeWindow(app) {
+/** Runs a program of Xlib's calls (x) on the display (d) and the window (w) of app: there is no window manager here. */
+function onDisplay(app, code) {
   const lib = /libX11\S* => (\S+)/.exec(execFileSync("ldd", [args.bin], {encoding: "utf8"}))[1];
-  const code = `
+  const all = `
 import ctypes as c, sys
 x = c.CDLL(sys.argv[1]); x.XOpenDisplay.restype = c.c_void_p; x.XInternAtom.restype = c.c_ulong
-class Message(c.Structure): _fields_ = [("type", c.c_int), ("serial", c.c_ulong), ("sent", c.c_int), ("display", c.c_void_p), ("window", c.c_ulong), ("kind", c.c_ulong), ("format", c.c_int), ("data", c.c_long * 5), ("pad", c.c_long * 12)]
 d = c.c_void_p(x.XOpenDisplay(None)); w = c.c_ulong(int(sys.argv[2]))
+${code}
+x.XCloseDisplay(d)`;
+  execFileSync("python3", ["-c", all, lib, app.window], {env: {PATH: process.env.PATH, DISPLAY: app.display}});
+}
+
+/** Asks a window to close as a window manager does, which xdotool cannot. */
+function closeWindow(app) {
+  onDisplay(
+    app,
+    `
+class Message(c.Structure): _fields_ = [("type", c.c_int), ("serial", c.c_ulong), ("sent", c.c_int), ("display", c.c_void_p), ("window", c.c_ulong), ("kind", c.c_ulong), ("format", c.c_int), ("data", c.c_long * 5), ("pad", c.c_long * 12)]
 e = Message(type=33, window=w, kind=x.XInternAtom(d, b"WM_PROTOCOLS", 0), format=32)
 e.data[0] = x.XInternAtom(d, b"WM_DELETE_WINDOW", 0)
-x.XSendEvent(d, w, 0, c.c_long(0), c.byref(e)); x.XCloseDisplay(d)`;
-  execFileSync("python3", ["-c", code, lib, app.window], {env: {PATH: process.env.PATH, DISPLAY: app.display}});
+x.XSendEvent(d, w, 0, c.c_long(0), c.byref(e))`,
+  );
+}
+
+/** Where a window is, and how large. */
+const placeOf = (app) => ["X", "Y", "WIDTH", "HEIGHT"].map((k) => Number(new RegExp(`^${k}=(-?\\d+)$`, "m").exec(app.x("getwindowgeometry", "--shell", app.window))[1])).join(" ");
+
+/** Has a window look maximised, as a window manager does it. */
+function maximise(app) {
+  app.x("windowmove", app.window, 0, 0, "windowsize", app.window, 1600, 1000);
+  onDisplay(
+    app,
+    `
+a = (c.c_ulong * 2)(*[x.XInternAtom(d, b"_NET_WM_STATE_MAXIMIZED_" + s, 0) for s in (b"HORZ", b"VERT")])
+x.XChangeProperty(d, w, c.c_ulong(x.XInternAtom(d, b"_NET_WM_STATE", 0)), c.c_ulong(4), 32, 0, a, 2)`,
+  );
 }
 
 // ---------------------------------------------------------------------------
 // The page, over the protocol of WebKit's inspector
 
-async function openPage(port, address) {
+async function openPage(port, address, not) {
   const path = await until(
     "the page in the inspector",
     async () => {
       const targets = await (await fetch(`http://127.0.0.1:${port}/`)).text();
       // Before it is at its address, its target may be replaced.
-      return targets.includes(address) && /\/socket\/\d+\/\d+\/WebPage/.exec(targets)?.[0];
+      return targets.includes(address) && targets.match(/\/socket\/\d+\/\d+\/WebPage/g)?.find((p) => p !== not);
     },
     60_000,
   );
@@ -283,6 +319,7 @@ async function openPage(port, address) {
   await send("Console.enable");
   await send("Memory.enable");
   return {
+    path,
     /** What the page said in its console as an error. */
     said,
     /** Reads the page of the process that took the place of a dead one: the inspector does not go on by itself. */
@@ -322,12 +359,25 @@ const openYaml = async (app) => {
   await app.click("main button", "YAML");
   await until("the YAML", async () => (await lines(app))[0] === "apiVersion: v1");
 };
+const startEdit = async (w) => {
+  await w.click("button", "Edit");
+  await until("the editor", () => w.page.eval(() => document.querySelector(".cm-content")?.isContentEditable));
+  await w.click(".cm-line");
+  w.key("ctrl+Home");
+};
 const edit = async (app) => {
   await openYaml(app);
-  await app.click("main button", "Edit");
-  await until("the editor", () => app.page.eval(() => document.querySelector(".cm-content")?.isContentEditable));
-  await app.click(".cm-line");
-  app.key("ctrl+Home");
+  await startEdit(app);
+};
+const mine = async (w) => (await lines(w))[0].startsWith("# mine");
+/** Has klados end by a click, and nothing of it stay. */
+const ends = async (app, how) => {
+  const {pid} = app.proc;
+  const all = app.processes().map((p) => p.pid);
+  how();
+  const end = await Promise.race([app.ended, sleep(20_000)]);
+  assert(end?.code === 0, `klados (${pid}) ended with ${JSON.stringify(end)}`);
+  await until("the end of its processes", () => all.every((p) => processesOf(p).length === 0));
 };
 
 // ---------------------------------------------------------------------------
@@ -335,7 +385,7 @@ const edit = async (app) => {
 
 async function checks(display) {
   let failed = 0;
-  const app = Object.assign(await startApp(display, {spec: "pods=500,churn=0"}), {display});
+  const app = await startApp(display, {spec: "pods=500,churn=0"});
   const {page, ctx} = app;
   const check = async (name, fn) => {
     try {
@@ -399,7 +449,7 @@ async function checks(display) {
     await openYaml(other);
     await other.click("main button", "Copy");
     await until("that it was copied", () => other.page.eval(() => document.body.innerText.includes("opied")));
-    app.x("windowraise", app.window, "windowfocus", app.window);
+    app.front();
     await app.go(`/c/${ctx}/${PODS}`);
     await app.click("main button", "Create");
     await app.click("[role=dialog] button", "Paste from Clipboard");
@@ -421,22 +471,80 @@ async function checks(display) {
   });
 
   await check("closing asks when something is unsaved, and leaves nothing behind", async () => {
+    app.x("windowmove", app.window, 321, 77, "windowsize", app.window, 900, 650);
     await edit(app);
     app.type("# mine ");
-    await until("the text", async () => (await lines(app))[0].startsWith("# mine"));
+    await until("the text", () => mine(app));
+    // Not at once either, when the page is at work.
+    await page.eval(() => void setTimeout(() => {
+      for (const end = performance.now() + 1500; performance.now() < end; );
+    }, 300));
+    await sleep(500);
     closeWindow(app);
-    await sleep(1500);
+    await sleep(2000);
     app.key("Escape");
-    await until("the text is still there", async () => (await lines(app))[0].startsWith("# mine"));
-    const {pid} = app.proc;
-    const all = app.processes().map((p) => p.pid);
+    await until("the text is still there", () => mine(app));
+    // Nor while a question of the page waits for its answer.
+    await page.eval(() => void setTimeout(() => {
+      location.hash = "/settings";
+    }, 100));
+    await sleep(500);
+    closeWindow(app);
+    await sleep(500);
+    app.key("Escape");
+    await sleep(500);
+    app.key("Escape");
+    await until("the text is still there after two questions", () => mine(app));
     closeWindow(app);
     await sleep(1500);
     assert(app.processes().length > 0, "it closed without a question");
-    app.key("Return");
-    const end = await Promise.race([app.ended, sleep(20_000)]);
-    assert(end?.code === 0, `klados (${pid}) ended with ${JSON.stringify(end)}`);
-    await until("the end of its processes", () => all.every((p) => processesOf(p).length === 0));
+    await ends(app, () => app.key("Return"));
+  });
+
+  const {home} = app;
+  const again = await startApp(display, {spec: "pods=500,churn=0", home});
+  await check("the window opens where it was", () => until("321 77 900 650", () => placeOf(again) === "321 77 900 650" || Promise.reject(new Error(placeOf(again))), 3000));
+
+  await check("closing the main window ends klados with its other windows, and asks for what is unsaved in them", async () => {
+    await again.open(ctx);
+    await openYaml(again);
+    await again.click("[aria-label='Open in bottom panel']");
+    await again.click("[aria-label='Pop out to window']");
+    const panel = await again.panel("YAML: ");
+    panel.front();
+    await startEdit(panel);
+    panel.type("# mine ");
+    await until("the text", () => mine(panel));
+    again.front();
+    closeWindow(again);
+    await sleep(1000);
+    again.key("Escape");
+    await sleep(500);
+    assert(await mine(panel), "the text is gone");
+    assert(placeOf(again) === "321 77 900 650", "the main window is gone");
+    closeWindow(again);
+    await sleep(1000);
+    assert(again.processes().length > 0, "it closed without a question");
+    await ends(again, () => again.key("Return"));
+  });
+
+  const session = (change) => {
+    const s = JSON.parse(readFileSync(app.session, "utf8"));
+    if (change) {
+      Object.assign(s.window, change);
+      writeFileSync(app.session, JSON.stringify(s));
+    }
+    return s.window;
+  };
+  session({x: 4000, y: 3000, width: 900, height: 650});
+  const third = await startApp(display, {spec: "pods=500,churn=0", home});
+  await check("a place that is on no screen is left alone, and that of a maximised window is not kept", async () => {
+    assert(placeOf(third) === "350 175 900 650", placeOf(third));
+    maximise(third);
+    await sleep(300);
+    await ends(third, () => closeWindow(third));
+    const {x, y, width, height, maximised} = session();
+    assert(JSON.stringify([x, y, width, height, maximised]) === "[350,175,900,650,true]", JSON.stringify(session()));
   });
 
   console.log(failed ? `${failed} failed` : "all passed");

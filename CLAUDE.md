@@ -164,8 +164,10 @@ file dialogs (`cmd/filedialogs.go`) try the XDG desktop portal first
 only if its file-chooser schema resolves (GTK aborts the process otherwise),
 then the downloads folder (save) or `ErrNoFileDialog` (open). What Wails leaves
 undone for a page on WebKitGTK is in `cmd/webview_linux.go` (`followPage`: a page
-whose process died is loaded again, closing a window asks its page first), and
-what WebKitGTK does otherwise with keys in `frontend/src/lib/utils/webkit-keys.ts`.
+whose process died is loaded again, closing a window asks first when something in
+its page is unsaved), and what WebKitGTK does otherwise with keys in
+`frontend/src/lib/utils/webkit-keys.ts`. Closing the main window ends klados with
+its pop-outs, which live from it; its place is kept by `cmd/window_place.go`.
 Tests never reach
 the real session bus or display: `testenv` points both elsewhere, and D-Bus
 tests use a private bus that cannot activate services. `task dev` still hot-

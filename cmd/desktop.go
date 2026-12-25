@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -50,7 +51,15 @@ type wailsDesktop struct {
 	// clicking the X, and emitting panel:closed for a pop-in would close the
 	// tab we just restored to the bottom panel.
 	popIns map[string]struct{}
+	// The main window is closed.
+	ended bool
 }
+
+// The names of the windows; that of a tab goes on with the ID of the tab.
+const (
+	mainWindow  = "main"
+	panelWindow = "panel-"
+)
 
 // suppressClose marks panelID's next window close as programmatic.
 func (d *wailsDesktop) suppressClose(panelID string) {
@@ -114,7 +123,7 @@ func (d *wailsDesktop) OpenPanelWindow(panelID, title string) error {
 	d.opening.Lock()
 	defer d.opening.Unlock()
 
-	windowName := fmt.Sprintf("panel-%s", panelID)
+	windowName := panelWindow + panelID
 
 	if existing, ok := d.app.Window.GetByName(windowName); ok {
 		existing.Focus()
@@ -138,11 +147,18 @@ func (d *wailsDesktop) OpenPanelWindow(panelID, title string) error {
 	})
 
 	win.Show()
+
+	d.mu.Lock()
+	ended := d.ended
+	d.mu.Unlock()
+	if ended {
+		return d.ClosePanelWindow(panelID)
+	}
 	return nil
 }
 
 func (d *wailsDesktop) ClosePanelWindow(panelID string) error {
-	win, ok := d.app.Window.GetByName(fmt.Sprintf("panel-%s", panelID))
+	win, ok := d.app.Window.GetByName(panelWindow + panelID)
 	if !ok {
 		return nil
 	}
@@ -152,6 +168,19 @@ func (d *wailsDesktop) ClosePanelWindow(panelID string) error {
 	d.suppressClose(panelID)
 	win.Close()
 	return nil
+}
+
+// closePanelWindows closes the windows of tabs, now and any later one: they get what
+// they show from the main window, which is closed.
+func (d *wailsDesktop) closePanelWindows() {
+	d.mu.Lock()
+	d.ended = true
+	d.mu.Unlock()
+	for _, win := range d.app.Window.GetAll() {
+		if panelID, ok := strings.CutPrefix(win.Name(), panelWindow); ok {
+			_ = d.ClosePanelWindow(panelID)
+		}
+	}
 }
 
 // desktopMain runs the unified server on loopback and wraps it in a Wails
@@ -241,18 +270,16 @@ func desktopMain(assets embed.FS) (err error) {
 		return err
 	}
 	defer func() { _ = srv.Stop() }()
-	if runtime.GOOS == "darwin" {
-		// The process ends inside of app.Run: nothing deferred runs.
-		app.OnShutdown(func() {
-			_ = srv.Stop()
-			shutdown()
-			logFile.Close(nil)
-		})
-	}
 	desktop.serverURL = fmt.Sprintf("http://127.0.0.1:%d", srv.Port())
 
+	var saved session.WindowState
+	sess.Read(func(s *session.Session) { saved = s.Window })
+	size := openedSize(saved)
 	winOpts := application.WebviewWindowOptions{
+		Name:            mainWindow,
 		Title:           title,
+		Width:           size.Width,
+		Height:          size.Height,
 		DevToolsEnabled: true,
 		Mac: application.MacWindow{
 			InvisibleTitleBarHeight: 50,
@@ -263,49 +290,55 @@ func desktopMain(assets embed.FS) (err error) {
 		URL:              fmt.Sprintf("%s/?%s=%s", desktop.serverURL, server.TokenParam, desktop.token),
 	}
 
-	var saved session.WindowState
-	sess.Read(func(s *session.Session) { saved = s.Window })
-	if saved.Width > 0 {
-		winOpts.Width = saved.Width
-	}
-	if saved.Height > 0 {
-		winOpts.Height = saved.Height
-	}
-	if saved.X > 0 || saved.Y > 0 {
-		winOpts.X = saved.X
-		winOpts.Y = saved.Y
-	}
-
 	applyWebviewDiagnostics(ctx, &winOpts)
 
 	win := app.Window.NewWithOptions(winOpts)
 	win.RegisterHook(events.Linux.WindowLoadFinished, func(*application.WindowEvent) { confirmRenderer() })
 
 	followPage(ctx, win, func() bool { return false })
-	// Persist main-window geometry so the next launch restores it.
-	win.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) { saveGeometry(win, sess) })
+	win.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) {
+		savePlace(win, screensOf(app), sess)
+		desktop.closePanelWindows() // Wails ends klados with its last window
+	})
+	// Quitting runs no hook of a window.
+	app.OnShutdown(func() { savePlace(win, screensOf(app), sess) })
+	if runtime.GOOS == "darwin" {
+		// The process ends inside of app.Run: nothing deferred runs.
+		app.OnShutdown(func() {
+			_ = srv.Stop()
+			shutdown()
+			logFile.Close(nil)
+		})
+	}
 
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-		quitOnSignal(ctx, func() {
-			saveGeometry(win, sess) // Quit runs no WindowClosing hook
-			app.Quit()
-		}, func() { logFile.Close(errors.New("quitting took too long")) })
+		quitOnSignal(ctx, app.Quit, func() { logFile.Close(errors.New("quitting took too long")) })
+		reopen(app, win, saved)
 	})
 	return app.Run()
 }
 
-// saveGeometry keeps where the window is. One that is closed already, when a signal
-// comes while klados is quitting, is nowhere: what its closing saved stays.
-func saveGeometry(win interface {
-	Size() (int, int)
-	Position() (int, int)
-}, sess *session.Session) {
-	w, h := win.Size()
-	if w <= 0 || h <= 0 {
-		return
+// reopen moves the window, which Wails has put into the middle of a screen, to where it was.
+func reopen(app *application.App, win *application.WebviewWindow, saved session.WindowState) {
+	// Until it exists it takes no place, and Wails does not say when it does.
+	for application.InvokeSyncWithResult(win.NativeWindow) == nil {
+		time.Sleep(time.Millisecond)
 	}
-	x, y := win.Position()
-	sess.Update(func(s *session.Session) { s.Window = session.WindowState{X: x, Y: y, Width: w, Height: h} })
+	screens := screensOf(app)
+	if x, y, ok := openedAt(saved, screens); ok {
+		win.SetPosition(x, y)
+	}
+	if saved.Maximised && len(screens) > 0 {
+		win.Maximise()
+	}
+}
+
+// savePlace keeps where the window is, for the next start.
+func savePlace(win shownWindow, screens []application.Rect, sess *session.Session) {
+	var saved session.WindowState
+	sess.Read(func(s *session.Session) { saved = s.Window })
+	saved = placeOf(win, saved, screens)
+	sess.Update(func(s *session.Session) { s.Window = saved })
 	_ = sess.Save()
 }
 
