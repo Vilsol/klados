@@ -1,11 +1,10 @@
 package server
 
 import (
-	"bytes"
 	"context"
-	"runtime/pprof"
-	"strings"
+	"fmt"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/MarvinJWendt/testza"
@@ -13,6 +12,7 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/testenv"
 	"github.com/Vilsol/klados/internal/ui/backend"
+	"github.com/Vilsol/klados/internal/ui/editor"
 	"github.com/Vilsol/klados/internal/ui/manifest"
 )
 
@@ -54,22 +54,30 @@ func (r looksRig) turn() *textMessage {
 // Of a text that takes longer than the pauses in the typing one look runs at a time, and
 // the next one is at the text of then.
 func TestText_OneLookAtATime(t *testing.T) {
-	r := newLooksRig(t)
-	large := strings.Repeat("{apiVersion: v1, kind: ConfigMap, metadata: {name: a}}\n---\n", 20_000)
-	for seq := range 20 {
-		r.asks("lint", seq+1, large+"a: [\n")
-	}
-	var stacks bytes.Buffer
-	testza.AssertNoError(t, pprof.Lookup("goroutine").WriteTo(&stacks, 2))
-	testza.AssertTrue(t, strings.Count(stacks.String(), "(*textPanel).look.func1(") <= 1, "looks at once: %d", strings.Count(stacks.String(), "(*textPanel).look.func1("))
-	var last *textMessage
-	testenv.Eventually(t, "the marks of the last text", func() bool {
-		if m := r.turn(); m != nil {
-			last = m
+	synctest.Test(t, func(t *testing.T) {
+		r := newLooksRig(t)
+		lint, looks, goOn := r.lint, make(chan string, 20), make(chan struct{})
+		r.lint = func(text string) ([]editor.Diagnostic, error) {
+			looks <- text
+			<-goOn
+			return lint(text)
 		}
-		return last != nil && last.Seq == 20
+		for seq := range 20 {
+			r.asks("lint", seq+1, fmt.Sprintf("a%d: [\n", seq+1))
+		}
+		synctest.Wait()
+		testza.AssertLen(t, looks, 1)
+		testza.AssertEqual(t, "a1: [\n", <-looks)
+		close(goOn)
+		synctest.Wait()
+		testza.AssertNil(t, r.turn(), "the text is another by now")
+		synctest.Wait()
+		testza.AssertLen(t, looks, 1)
+		testza.AssertEqual(t, "a20: [\n", <-looks)
+		last := r.turn()
+		testza.AssertEqual(t, 20, last.Seq)
+		testza.AssertLen(t, last.Marks, 1)
 	})
-	testza.AssertLen(t, last.Marks, 1)
 }
 
 // A cluster whose namespaces keep changing does not keep the marks away.
