@@ -44,7 +44,7 @@ func (ev *ev) draft(n *pnode, r *formRun) *Draft {
 		d.Error = "Something that the object is made of is still loading."
 		return d
 	case !x.ok():
-		d.Error = ev.out(x.msg)
+		d.Error = ev.why(x.msg)
 		return d
 	case !ok:
 		d.Error = "The template makes no object."

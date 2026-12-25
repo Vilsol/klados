@@ -175,7 +175,7 @@ func (ev *ev) ask(q MetricQuery) *MetricAnswer {
 
 // wrongQuery is the failure of a query that Prometheus refused.
 func (ev *ev) wrongQuery(q *PromQL, msg string) res {
-	return ev.fail(&Expr{Source: q.source, Line: q.line, Col: q.col}, stError, msg, "query")
+	return ev.fail(&Expr{Source: q.source, File: q.file, Line: q.line, Col: q.col}, stError, msg, "query")
 }
 
 // answer is what is known of the answer to q for what m asks: it has Series, or

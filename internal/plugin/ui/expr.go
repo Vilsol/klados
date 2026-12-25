@@ -26,6 +26,8 @@ type Expr struct {
 	Type string `json:"type"`
 	Line int    `json:"line"`
 	Col  int    `json:"column"`
+	// File is the one it is written in: the template's, or that of a fragment.
+	File string `json:"-"`
 	// Program is planned with the cost limit of its place, and the work limit
 	// of a panel expression (section 5.6).
 	Program   *celenv.Program `json:"-"`

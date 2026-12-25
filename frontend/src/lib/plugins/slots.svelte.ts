@@ -26,7 +26,7 @@ import type {
   OverviewFieldEntry,
   StatusBarEntry,
 } from "$api/github.com/Vilsol/klados/internal/plugin/models.js";
-import {loadPluginComponent} from "$lib/plugins/loader.js";
+import {forgetPlugin, loadPluginComponent} from "$lib/plugins/loader.js";
 import {notificationStore} from "$lib/stores/notification.svelte.js";
 import {streamingStore} from "$lib/stores/streaming.svelte.js";
 import {clusterStore} from "$lib/stores/cluster.svelte.js";
@@ -361,7 +361,8 @@ function buildPluginContext(pluginName: string, perms: PermsSummary, ctx: string
   });
 }
 
-if (typeof window !== "undefined") {
+/** Has the registry follow the plugins of the server. For the app's start: the page of the preview draws without one. */
+export function followPlugins(): void {
   Events.On("plugins:loaded", () => {
     slotRegistry.initFromBackend();
   });
@@ -370,6 +371,7 @@ if (typeof window !== "undefined") {
     const ev = wailsEvent as {data?: {name?: string}; name?: string} | undefined;
     const name = ev?.data?.name ?? ev?.name;
     if (name) {
+      forgetPlugin(name);
       slotRegistry.unregisterPlugin(name);
       notificationStore.push(`Reloading plugin "${name}"...`, "info");
     }

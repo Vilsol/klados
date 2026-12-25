@@ -1,0 +1,13 @@
+[
+  {"role":"field","name":"Phase","children":[
+    "Running",
+    {"role":"button","name":"Copy Running"}
+  ]},
+  {"role":"field","name":"Ready","children":[
+    "True",
+    {"role":"button","name":"Copy True"}
+  ]},
+  "No containers yet",
+  {"role":"button","name":"Mark as seen"},
+  {"role":"button","name":"Mark as broken"}
+]

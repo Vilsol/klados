@@ -71,13 +71,7 @@
     kind: Application
     name: billing
     namespace: argocd
-- effect:
-    patch:
-      body:
-        metadata:
-          annotations:
-            argocd.argoproj.io/refresh: normal
-      type: merge
+- disabled: Argo CD was asked to refresh it already
   key: 1.1/applications.1:row:refresh
   kind: patch
   label: Refresh

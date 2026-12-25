@@ -1,0 +1,7 @@
+# The last operation of an application.
+schema: ui/1.1
+value:
+  badge: "status.?operationState.phase.orValue('')"
+  tone: "status.?operationState.phase.orValue('') == 'Running' ? 'info' : toneOf(status.?operationState.phase.orValue(''))"
+  tooltip: "status.?operationState.message.orValue('')"
+  empty: never

@@ -197,7 +197,7 @@ func (s *schemas) resolveFor(m map[string]any, def string, n *node) (map[string]
 
 // visit walks node n described by schema m (in definition def) at path.
 func (w *tw) visit(n *node, m map[string]any, def string, path []string, sc scope, owner, key string) {
-	if n == nil || w.tooMany(n, path) {
+	if n == nil || w.tooMany(n, path) || !w.included(n, path, sc) {
 		return
 	}
 	m, def = w.s.resolveFor(m, def, n)
@@ -234,7 +234,11 @@ func (w *tw) mapNode(n *node, m map[string]any, def string, path []string, sc sc
 	if def == "Block" || def == "ValueObject" || def == "Action" || def == "DataSource" {
 		elem = elementOf(def, n)
 	}
-	w.since(w.s.defs[elem], underKey)
+	writes := n
+	if len(n.incs) > 0 && len(n.vals) > 0 {
+		writes = n.vals[0]
+	}
+	w.since(writes, w.s.defs[elem], underKey)
 	sc = w.check(elem, n, path, sc, parentOwner, underKey)
 	// A block's let binds names for its other keys; its when guards them.
 	inner := sc
@@ -252,7 +256,7 @@ func (w *tw) mapNode(n *node, m map[string]any, def string, path []string, sc sc
 		if !ok {
 			continue
 		}
-		w.since(p.schema, k.raw)
+		w.since(k, p.schema, k.raw)
 		child := n.vals[i]
 		cpath := append(slices.Clone(path), k.raw)
 		base := inner
@@ -278,9 +282,9 @@ func (w *tw) mapNode(n *node, m map[string]any, def string, path []string, sc sc
 	}
 }
 
-// since notes the use of an element or a field, called name when it has no name of
-// its own, that came after the vocabulary its file is written for.
-func (w *tw) since(m map[string]any, name string) {
+// since notes the use in n of an element or a field, called name when it has no name
+// of its own, that came after the vocabulary its file is written for.
+func (w *tw) since(n *node, m map[string]any, name string) {
 	since, ok := m["x-since"].(string)
 	if !ok {
 		return
@@ -288,20 +292,28 @@ func (w *tw) since(m map[string]any, name string) {
 	if elem, ok := m["x-element"].(string); ok {
 		name = elem
 	}
-	w.needs(name, "ui/"+since)
+	w.needs(n, name, "ui/"+since)
 }
 
-func (w *tw) needs(name, version string) {
-	said, _ := w.root.get("schema").str()
+func (w *tw) needs(n *node, name, version string) {
+	if n != nil && n.origin != nil {
+		w.needsIn(n.origin.frag.file, n.origin.frag.root, name, version)
+		return
+	}
+	w.needsIn(w.file, w.root, name, version)
+}
+
+func (w *tw) needsIn(file string, root *node, name, version string) {
+	said, _ := root.get("schema").str()
 	_, has, ok := parseVersion(said)
 	_, minor, _ := parseVersion(version)
 	if !ok || minor <= has {
 		return
 	}
-	l := w.later[w.file]
+	l := w.later[file]
 	if l == nil {
-		l = &later{schema: w.root.get("schema"), said: said}
-		w.later[w.file] = l
+		l = &later{schema: root.get("schema"), said: said}
+		w.later[file] = l
 	}
 	l.minor = max(l.minor, minor)
 	if !slices.Contains(l.names, name) {
@@ -449,6 +461,9 @@ type siteOpts struct {
 	offset int
 	text   bool
 	words  []string
+	// checked: what an include gives a parameter, which is evaluated in the places
+	// where the fragment has it.
+	checked bool
 }
 
 var (
@@ -465,6 +480,10 @@ func (w *tw) scalar(n *node, m map[string]any, path []string, sc scope, owner, k
 		return
 	}
 	if w.isBad(path) {
+		return
+	}
+	if n.bad != "" {
+		w.problem(n, -1, path, 3, SeverityError, n.bad, n.fix)
 		return
 	}
 	opts := siteOpts{list: listSite(owner, key)}
@@ -501,7 +520,7 @@ func (w *tw) scalar(n *node, m map[string]any, path []string, sc scope, owner, k
 			opts.words = ws
 		}
 		if since, ok := m["x-cel-since"].(string); ok {
-			w.needs(key+" as an expression", "ui/"+since)
+			w.needs(n, key+" as an expression", "ui/"+since)
 		}
 		w.compileSite(n, path, s, typ, sc, opts)
 		return
@@ -571,7 +590,7 @@ func (w *tw) promQL(n *node, path []string, s string, sc scope) {
 	}
 	if t := w.parts(n, path, segs, places, sc); t != nil {
 		line, col := w.pos(n, 0)
-		w.tmpl.Queries[w.ptr(path)] = &PromQL{Text: *t, places: places, source: s, line: line, col: col}
+		w.tmpl.Queries[w.ptr(path)] = &PromQL{Text: *t, places: places, source: s, file: orText(n.file(), w.file), line: line, col: col}
 	}
 }
 
@@ -683,7 +702,7 @@ func (w *tw) compileSite(n *node, path []string, src, want string, sc scope, o s
 		w.problem(n, offsetPlus(0, o.offset), path, 3, SeverityError, fmt.Sprintf("needs %s, but this expression gives %s", typeArticle[want], typeWithArticle(c.out)), typeFixFor(want))
 		return nil
 	}
-	if c.cost > limit {
+	if c.cost > limit && !o.checked {
 		advice := "filter or cap the lists it walks (.filter first), or move the work into let"
 		if sc.cell {
 			advice = "it is computed for each object of the kind, so show less of it there, and the whole of it in a tab"
@@ -708,14 +727,17 @@ func (w *tw) compileSite(n *node, path []string, src, want string, sc scope, o s
 		w.optional[path[len(path)-1]] = c.out.TypeName() == "optional_type"
 	}
 	if slices.Contains(c.free, nStrings) {
-		w.needs("t()", "ui/1.1")
+		w.needs(n, "t()", "ui/1.1")
 		w.messageKeys(n, path, src, celenv.MessageKeys(c.parsed.Ast), o.offset)
 	}
 	if slices.Contains(c.free, nTime) {
-		w.needs("time()", "ui/1.1")
+		w.needs(n, "time()", "ui/1.1")
+	}
+	if o.checked {
+		return nil
 	}
 	line, col := w.pos(n, offsetPlus(0, o.offset))
-	e := &Expr{Source: src, Type: want, Line: line, Col: col, Program: c.prg, CostLimit: limit, Reads: c.free, Cell: cell, Invocation: sc.invocation, Guards: sc.guards,
+	e := &Expr{Source: src, Type: want, Line: line, Col: col, File: orText(n.file(), w.file), Program: c.prg, CostLimit: limit, Reads: c.free, Cell: cell, Invocation: sc.invocation, Guards: sc.guards,
 		Data: rd[nData], Sources: rd[nSources], Failed: rd[nFailed], Lets: rd[nLet], Views: rd[nViews], Tallies: rd[nTallies], Host: rd[nHost],
 		Inputs: rd[nInput], Secret: slices.ContainsFunc(rd[nInput], sc.secret), Blind: !sc.secrets}
 	key := w.ptr(path)
@@ -806,7 +828,7 @@ func (w *tw) chains(n *node, path []string, src string, c *compiled, sc scope, o
 			} else if root == nSources && len(chain) > 2 && chain[2] != "" && !slices.Contains(sourceFields, chain[2]) {
 				report(root, fmt.Sprintf("sources.%s.%s is not a field of a source", next, chain[2]), orHint(didYouMean(chain[2], sourceFields), "a source has state, failed, complete and problem"))
 			} else if root == nSources && len(chain) > 2 && chain[2] == "failed" && next != "" {
-				w.needs("sources.<name>.failed", "ui/1.1")
+				w.needs(n, "sources.<name>.failed", "ui/1.1")
 				if !slices.Contains(reads[nFailed], next) {
 					reads[nFailed] = append(reads[nFailed], next)
 				}
@@ -946,6 +968,10 @@ func (w *tw) pos(n *node, off int) (int, int) {
 		return n.line, n.col
 	}
 	lines := w.lines()
+	if n.origin != nil {
+		lines = n.origin.frag.lines()
+	}
+	off = n.written(off)
 	if n.style&yaml.LiteralStyle != 0 {
 		return blockPos(lines, n, off)
 	}
@@ -980,6 +1006,13 @@ func byteCol(line string, col int) int {
 		return len(line)
 	}
 	return -1
+}
+
+func (f *fragFile) lines() []string {
+	if f.lineCache == nil {
+		f.lineCache = strings.Split(string(f.src), "\n")
+	}
+	return f.lineCache
 }
 
 func (w *tw) lines() []string {

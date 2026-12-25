@@ -71,3 +71,26 @@ test("a template is drawn for what is chosen, and a click says what it would do"
   await fireEvent.click(screen.getByRole("button", {name: ALL}));
   expect(await screen.findByText(NOTHING)).toBeTruthy();
 });
+
+test("a tab that a case opens is the one that is shown", async () => {
+  const tabs = (open: string) => ({
+    model: {
+      model: "model/1.0",
+      slot: "detailTab",
+      template: "tab",
+      blocks: [{t: "tabs", k: "0", tabs: ["a", "b"].map((id) => ({id, label: id, ...(id === open && {blocks: [{t: "text", k: `0/${id}.0`, text: `in ${id}`}]})}))}],
+    },
+    now: "2026-12-20T12:00:00Z",
+    outline: "",
+    tabs: {0: open},
+    failed: [],
+  });
+  vi.mocked(look).mockClear();
+  vi.mocked(look).mockImplementation(async (l) => tabs(l.tabs?.["0"] ?? "b") as never);
+  render(Preview);
+  expect(await screen.findByText("in b")).toBeTruthy();
+  expect(screen.getByRole("tab", {name: "b"}).getAttribute("aria-selected")).toBe("true");
+  expect(look).toHaveBeenCalledTimes(1);
+  await fireEvent.click(screen.getByRole("tab", {name: "a"}));
+  expect(await screen.findByText("in a")).toBeTruthy();
+});

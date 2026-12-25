@@ -230,7 +230,7 @@ Each is the safe default where the specification left it open.
 | Background writes that a plugin from before has stay until its next upgrade, whose manifest must ask for them | carry `KeyBackgroundWrites` over in `PluginService.agreed` |
 | Development is a switch of one plugin, and not of klados | `Consent.Development` |
 | `klados plugin install --allow` must name all that the plugin asks for, not only what is new | `agree` in `cmd/plugin_install.go` |
-| Every plugin whose descriptor has columns gets the mark, also for a kind of its own | `withOwnColumns` and `ColumnsOfPlugin.svelte` |
+| Every plugin whose descriptor has columns gets the mark, also for a kind of its own | `extended` in `registry/index.ts` and `ColumnsOfPlugin.svelte` |
 
 ### The native client
 
@@ -470,16 +470,20 @@ columns:                         # instead of those that the CRD or klados has
   - {name: Age, expr: metadata.creationTimestamp, renderType: age, width: 80}
 overviewFields:
   - {label: Namespace, expr: metadata.namespace, renderType: text}
-detailPanels: [overview, yaml, events, conditions, metadata, related, drift]
+detailPanels: [overview, events] # these first; the rest of klados' own follows
 actions:
-  - {name: delete, label: Delete}
+  - {name: restart, label: Restart}
+without: [conditions]            # what of klados' own the page is not to have
 ```
 
 - **When a plugin needs one.** The list of a custom resource has the printer columns of its CRD, and `listColumn` templates come after them. A descriptor with `columns` puts an end to the former; Name and Namespace stay. A plugin whose templates add nothing that the CRD has does without.
-- **All of the page.** For a kind that klados has no descriptor of, the plugin's is the whole of it: name the `detailPanels`, `overviewFields` and `actions` that the page is to have. For one that it has, they are added.
+- **The page** keeps what klados has for the kind, and a descriptor adds to it. It names only what it wants there besides, or in another order.
+  - *A kind that klados knows from the cluster alone*, that of the plugin's CRD: the tabs that `detailPanels` names stand first, in that order, and then the rest of klados' own (`overview`, `yaml`, `events`, `conditions`, `metadata`, `related`, `drift`, and `status` with a status subresource). `actions` are added to klados' own (`edit-yaml`, `delete`, and `scale` with a scale subresource). An overview field with the label of one of klados' (`Namespace`, `Age`) takes its place; the others stand after them.
+  - `without` names tabs and actions of klados that the page is not to have, because the plugin has something better. The YAML stays, as it shows what an object really is. What a plugin names in `detailPanels` or `actions`, this one or another, stays as well.
+  - *A kind that klados has a descriptor of itself*, as Pods: tabs, actions and overview fields are added after klados' own, and `without` is passed over: what everybody finds there is not a plugin's to take away.
 - **`expr`** is CEL over the object with the [functions](plugin-ui/functions.md) of templates. What reads a field that is not there is an empty cell; of an object without a `status` that is every expression over it, whatever its `orValue` says, unlike in a template. Also: `sortExpr`, `inputs`, `align`, `id` (default: the name), `clusterScoped: true` for the kind.
 - **`renderType`** is `text`, `badge`, `age`, `progress`, `containers` or `controlledBy`.
-- `klados plugin check` says what does not compile, which fields it does not know, and when the page would have no tabs.
+- `klados plugin check` says what does not compile, which fields it does not know, which tabs klados does not have, and what of `without` has no effect.
 
 When a plugin has a descriptor for a GVR, its columns **replace** the built-in columns of that GVR, but for Name and Namespace, which are always klados' own and stand first, and its overview fields are **added** after the built-in ones, with klados' mark (on the server, which computes them, and in the frontend, which lists them). A list with the columns of a plugin says so with klados' mark, and "Show klados' own" there leaves them out for that kind (`kladosColumns` in `config.json`; Settings, Columns brings them back).
 

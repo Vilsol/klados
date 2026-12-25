@@ -1,0 +1,11 @@
+schema: ui/1.1
+params:
+  of: {type: map}
+  as: {type: string}
+action:
+  label: "Mark as ${params.as}"
+  target: params.of
+  patch: {body: "{'metadata': {'annotations': {'example.com/mark': params.as}}}"}
+  disabledWhen: "params.of.metadata.?annotations[?'example.com/mark'].orValue('') == params.as"
+  disabledReason: "It is marked as ${params.as}"
+  confirm: "Mark ${params.of.metadata.name} as ${params.as}?"

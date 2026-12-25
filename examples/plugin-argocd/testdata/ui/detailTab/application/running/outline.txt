@@ -10,7 +10,7 @@ detailTab "Argo CD"
   button "Sync with options": dialog, disabled An operation is running
   button "Refresh past the cache": patch
   section "Last sync"
-    field "State": Running (info)
+    field "State": Running (info) {waiting for completion of hook batch/Job/search-migrate}
     field "Started": 2026-12-20T11:59:00Z
     field "Running for": 2026-12-20T11:59:00Z
     field "By": ada

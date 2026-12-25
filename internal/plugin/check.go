@@ -274,8 +274,29 @@ func (c *checker) descriptor(rel, at string, kinds *resource.Registry) {
 	for _, f := range d.OverviewFields {
 		compiles("the overview field "+f.Label, f.Expr)
 	}
-	if _, known := kinds.Get(d.GVR()); !known && len(d.DetailPanels) == 0 {
-		c.add(ui.SeverityWarning, at, rel+" has no detailPanels, so the page of a "+cmp.Or(d.Kind, d.Resource)+" has none of klados' own tabs", "name them: detailPanels: ["+strings.Join(resource.UniversalPanels, ", ")+"]")
+	tabs := append(slices.Clone(resource.UniversalPanels), "status")
+	for _, own := range resource.BuiltinDescriptors() {
+		tabs = resource.AddPanels(tabs, own.DetailPanels)
+	}
+	for _, name := range d.DetailPanels {
+		if !slices.Contains(tabs, name) {
+			c.add(ui.SeverityWarning, at, rel+": klados has no tab "+plainMessage(name), "a tab of the plugin's own is a detailTab template; klados has "+strings.Join(resource.UniversalPanels, ", ")+", and those of single kinds")
+		}
+	}
+	if _, known := kinds.Get(d.GVR()); known && len(d.Without) > 0 {
+		c.add(ui.SeverityWarning, at, rel+": without is passed over, for the tabs and actions of a kind that klados knows itself stay", "remove it")
+		return
+	}
+	own := append(slices.DeleteFunc(slices.Clone(resource.UniversalPanels), func(p string) bool { return p == "yaml" }), "status", "scale", "edit-yaml", "delete")
+	for _, name := range d.Without {
+		switch {
+		case name == "yaml":
+			c.add(ui.SeverityWarning, at, rel+": the tab yaml stays: it shows what an object really is", "take it out of without")
+		case !slices.Contains(own, name):
+			c.add(ui.SeverityWarning, at, rel+": without names "+plainMessage(name)+", which klados does not have on such a page", "it takes "+strings.Join(own, ", "))
+		case slices.Contains(d.DetailPanels, name) || slices.ContainsFunc(d.Actions, func(a resource.Action) bool { return a.Name == name }):
+			c.add(ui.SeverityWarning, at, rel+" has "+name+" and leaves it out, so it is there", "name it in one place")
+		}
 	}
 }
 

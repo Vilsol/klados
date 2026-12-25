@@ -1,0 +1,100 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "pod",
+  "label": "Parts",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Phase",
+          "value": {
+            "t": "badge",
+            "text": "Running",
+            "tone": "ok",
+            "copy": "Running"
+          }
+        },
+        {
+          "label": "Ready",
+          "value": {
+            "t": "badge",
+            "text": "True",
+            "tone": "ok",
+            "copy": "True"
+          }
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "1",
+      "source": "rows",
+      "total": 0,
+      "columns": [
+        {
+          "id": "container",
+          "label": "Container",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "state",
+          "label": "State",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [],
+      "search": false,
+      "select": "none",
+      "empty": "No containers yet"
+    },
+    {
+      "t": "actions",
+      "k": "2",
+      "align": "start",
+      "actions": [
+        {
+          "t": "action",
+          "k": "2:mark-as-seen",
+          "id": "mark-as-seen",
+          "label": "Mark as seen",
+          "kind": "patch",
+          "intent": "default",
+          "mutates": true,
+          "confirm": {
+            "title": "Mark web-7d9f8 as seen?"
+          },
+          "target": {
+            "gvr": "core.v1.pods",
+            "kind": "Pod",
+            "namespace": "shop",
+            "name": "web-7d9f8"
+          }
+        },
+        {
+          "t": "action",
+          "k": "2:broken",
+          "id": "broken",
+          "label": "Mark as broken",
+          "kind": "patch",
+          "intent": "default",
+          "mutates": true,
+          "confirm": {
+            "title": "Mark web-7d9f8 as broken?"
+          },
+          "target": {
+            "gvr": "core.v1.pods",
+            "kind": "Pod",
+            "namespace": "shop",
+            "name": "web-7d9f8"
+          }
+        }
+      ]
+    }
+  ]
+}

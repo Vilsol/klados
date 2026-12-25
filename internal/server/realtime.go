@@ -79,15 +79,7 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 		if ok {
 			return deps.Plugin.MergeDescriptor(gvr, d, nil)
 		}
-		d = derived.Get(gvr)
-		own := resource.FallbackColumns
-		if d != nil {
-			own = d.Columns
-		}
-		if slices.ContainsFunc(deps.Plugin.GetPluginDescriptors(), func(p *resource.Descriptor) bool { return p.GVR() == gvr }) {
-			d = nil
-		}
-		return deps.Plugin.MergeDescriptor(gvr, d, own)
+		return deps.Plugin.MergeDescriptor(gvr, nil, derived.Get(gvr))
 	}
 	plans := engine.NewPlans(ctx, descriptor, func(gvr string) bool {
 		_, ok := virtual[gvr]

@@ -5,17 +5,7 @@ vi.mock("$lib/stores/notification.svelte.js", () => ({
   notificationStore: {error: vi.fn()},
 }));
 
-const {listeners} = vi.hoisted(() => ({listeners: new Map<string, (e: unknown) => void>()}));
-vi.mock("@wailsio/runtime", () => ({
-  Events: {
-    On: (topic: string, fn: (e: unknown) => void) => {
-      listeners.set(topic, fn);
-      return () => {};
-    },
-  },
-}));
-
-import {loadPluginComponent} from "$lib/plugins/loader.js";
+import {forgetPlugin, loadPluginComponent} from "$lib/plugins/loader.js";
 import {notificationStore} from "$lib/stores/notification.svelte.js";
 
 describe("loadPluginComponent", () => {
@@ -34,7 +24,7 @@ describe("loadPluginComponent", () => {
     const first = await load();
     expect(notificationStore.error).not.toHaveBeenCalled();
     expect(await load()).toBe(first);
-    listeners.get("plugin:reloading")?.({data: {name: "a-plugin"}});
+    forgetPlugin("a-plugin");
     const second = await load();
     expect(second).toBeTruthy();
     expect(second).not.toBe(first);
@@ -46,7 +36,7 @@ describe("loadPluginComponent", () => {
     expect(await load()).toBeNull();
     expect(notificationStore.error).toHaveBeenCalledTimes(1);
 
-    listeners.get("plugin:reloading")?.({data: {name: "bad-plugin"}});
+    forgetPlugin("bad-plugin");
     expect(await load()).toBeNull();
     expect(notificationStore.error).toHaveBeenCalledTimes(2);
   });

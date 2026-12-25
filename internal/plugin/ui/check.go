@@ -783,7 +783,7 @@ func (w *tw) checkAction(elem string, n *node, path []string, sc scope, parentOw
 		if to, _ := nav.get("to").str(); to == "page" {
 			w.knownPage(nav.get("page"), append(slices.Clone(path), "navigate", "page"))
 			if nav.has("tab") {
-				w.needs("tab of a page", "ui/1.1")
+				w.needs(nav.get("tab"), "tab of a page", "ui/1.1")
 				w.knownTab(nav, append(slices.Clone(path), "navigate", "tab"))
 			}
 		}

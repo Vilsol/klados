@@ -182,7 +182,7 @@ func (ev *ev) finish(v *Value, e *el, n *pnode, s *bind, vc valueCtx, t string) 
 		}
 	}
 	if e.failed() {
-		*v = Value{T: v.T, State: e.st.state(), Error: ev.out(e.msg)}
+		*v = Value{T: v.T, State: e.st.state(), Error: ev.why(e.msg)}
 		return
 	}
 	if v.State == stateEmpty {
@@ -205,7 +205,7 @@ func (ev *ev) finish(v *Value, e *el, n *pnode, s *bind, vc valueCtx, t string) 
 	}
 	ev.copy(v, n, s, vc, e)
 	if e.failed() {
-		*v = Value{T: v.T, State: e.st.state(), Error: ev.out(e.msg)}
+		*v = Value{T: v.T, State: e.st.state(), Error: ev.why(e.msg)}
 	}
 }
 
@@ -815,9 +815,6 @@ func (ev *ev) linkValue(v *Value, n *pnode, s *bind, e *el) {
 	}
 	raw := ev.textOf(r.v)
 	safe, display := linkSafe(raw)
-	if !safe {
-		ev.diag(f.expr, "link", fmt.Sprintf("%s is not an http(s) link; it is drawn as text", describeValue(raw)))
-	}
 	v.d().URL, v.d().Safe = ev.out(raw), &safe
 	v.Text, v.Sort = ev.out(display), raw
 	if tf := n.get("text"); tf != nil {
@@ -841,19 +838,6 @@ func linkSafe(raw string) (bool, string) {
 		return false, raw
 	}
 	return true, strings.TrimSuffix(u.Host+u.EscapedPath(), "/")
-}
-
-// diag records a diagnostic that is not an element's error.
-func (ev *ev) diag(e *Expr, kind, msg string) {
-	k := fmt.Sprintf("%d:%d\x00%s", e.Line, e.Col, kind)
-	if ev.diagSeen[k] {
-		return
-	}
-	if ev.diagSeen == nil {
-		ev.diagSeen = map[string]bool{}
-	}
-	ev.diagSeen[k] = true
-	ev.diags = append(ev.diags, Diagnostic{File: ev.t.File, Line: e.Line, Column: e.Col, Expr: e.Source, Kind: kind, Message: msg})
 }
 
 func (ev *ev) chipsValue(v *Value, n *pnode, s *bind, vc valueCtx, e *el) {

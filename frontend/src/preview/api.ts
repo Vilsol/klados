@@ -48,6 +48,8 @@ export interface Look {
 export interface Seen {
   model?: PanelModel;
   now: string;
+  /** The open tabs by the keys of their blocks, also those that a case has open. */
+  tabs?: Record<string, string>;
   hidden?: boolean;
   message?: string;
   outline: string;

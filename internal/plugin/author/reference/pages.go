@@ -148,7 +148,7 @@ func (g *generator) shapes(b *strings.Builder) error {
 			return err
 		}
 	}
-	for _, name := range []string{"View", "Column", "Dialog", "DialogForm", "DialogStep", "ValidateRule", "Options", "Confirm", "OnSuccess", "NavigateSpec", "SidebarEntry", "Fragment", "Include"} {
+	for _, name := range []string{"View", "Column", "Dialog", "DialogForm", "DialogStep", "ValidateRule", "Options", "Confirm", "OnSuccess", "NavigateSpec", "SidebarEntry", "Fragment", "Include", "ValueInclude", "ActionInclude"} {
 		if err := g.shape(b, name, "## "+name); err != nil {
 			return err
 		}
@@ -259,6 +259,17 @@ func (g *generator) gallery(b *strings.Builder) error {
 		}
 		set := filepath.Base(filepath.Dir(file))
 		fmt.Fprintf(b, "## %s: %s\n\n```yaml\n%s```\n\n", set, id[1], src)
+		fragments, err := filepath.Glob(filepath.Join(filepath.Dir(file), "fragments", "*.yaml"))
+		if err != nil {
+			return err
+		}
+		for _, fragment := range fragments {
+			src, err := os.ReadFile(fragment)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(b, "Its fragment `%s`:\n\n```yaml\n%s```\n\n", strings.TrimSuffix(filepath.Base(fragment), ".yaml"), src)
+		}
 		if err := g.cases(b, filepath.Join(suite, "models", set, string(id[1]))); err != nil {
 			return err
 		}

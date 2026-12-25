@@ -1,0 +1,9 @@
+# How this plugin shows the state of anything: its word, its tone and why.
+schema: ui/1.1
+params:
+  word: {type: string}
+  why: {type: string, required: false, default: "''"}
+value:
+  badge: "params.word == '' ? 'Unknown' : params.word"
+  tone: "{'Running': 'ok', 'True': 'ok', 'Waiting': 'warn', 'Terminated': 'error'}[?params.word].orValue('neutral')"
+  tooltip: params.why

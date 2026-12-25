@@ -444,7 +444,7 @@ func runModelCases(t *testing.T, dir string, tmpl *Template, plugin, version str
 func conformanceSet(t testing.TB, name string) *Set {
 	t.Helper()
 	files := map[string]string{}
-	for pattern, dir := range map[string]string{"*.yaml": "ui/", "strings/*.json": "strings/"} {
+	for pattern, dir := range map[string]string{"*.yaml": "ui/", "fragments/*.yaml": "ui/fragments/", "strings/*.json": "strings/"} {
 		found, _ := filepath.Glob(conformanceDir(t, "templates", name, pattern))
 		for _, f := range found {
 			b, err := os.ReadFile(f)

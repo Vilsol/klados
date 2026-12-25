@@ -210,8 +210,8 @@
     },
     "Fragment": {
       "type": "object",
-      "description": "A fragment file, ui/fragments/<name>.yaml (section 3.9): a block tree with declared params, used as {include: <name>, params: {...}}. Includes expand at load, at most 4 deep.",
-      "required": ["schema", "blocks"],
+      "description": "A fragment file, ui/fragments/<name>.yaml (section 3.9): blocks, one value or one action with declared params, used as {include: <name>, params: {...}} where such a thing goes. Includes expand at load, at most 4 deep.",
+      "required": ["schema"],
       "additionalProperties": false,
       "patternProperties": { "^x-": {} },
       "properties": {
@@ -224,9 +224,16 @@
           "additionalProperties": false,
           "goJSONSchema": { "type": "map[string]FragmentParam" }
         },
-        "blocks": { "$ref": "#/$defs/Blocks", "description": "The blocks the include expands to." }
+        "blocks": { "$ref": "#/$defs/Blocks", "description": "The blocks the include expands to." },
+        "value": { "x-since": "1.1", "$ref": "#/$defs/Value", "description": "Instead of blocks: the value that an include in the place of a value is." },
+        "action": { "x-since": "1.1", "$ref": "#/$defs/Action", "description": "Instead of blocks: the action that an include in the place of an action is." }
       },
-      "examples": [{ "schema": "ui/1.0", "params": { "ref": { "type": "map" } }, "blocks": [{ "fields": { "items": [{ "label": "Source", "value": { "ref": "refOf(params.ref, metadata.namespace)" } }] } }] }]
+      "oneOf": [{ "required": ["blocks"] }, { "required": ["value"] }, { "required": ["action"] }],
+      "examples": [
+        { "schema": "ui/1.0", "params": { "ref": { "type": "map" } }, "blocks": [{ "fields": { "items": [{ "label": "Source", "value": { "ref": "refOf(params.ref, metadata.namespace)" } }] } }] },
+        { "schema": "ui/1.1", "params": { "word": { "type": "string" } }, "value": { "badge": "params.word", "tone": "params.word == 'Degraded' ? 'error' : toneOf(params.word)" } },
+        { "schema": "ui/1.1", "params": { "of": { "type": "map" } }, "action": { "label": "Suspend", "target": "params.of", "patch": { "body": "{'spec': {'suspend': true}}" } } }
+      ]
     },
     "FragmentParam": {
       "type": "object",
@@ -338,7 +345,7 @@
     },
     "ValueObject": {
       "type": "object",
-      "description": "A value with exactly one type key: text, badge, time, duration (or since, until), number, quantity, bool, progress (or value with max, timeRange), meter, ref, link, chips, labels, icon, image, secret or sparkline.",
+      "description": "A value with exactly one type key: text, badge, time, duration (or since, until), number, quantity, bool, progress (or value with max, timeRange), meter, ref, link, chips, labels, icon, image, secret or sparkline; or the include of a fragment that is one.",
       "additionalProperties": false,
       "patternProperties": { "^x-": {} },
       "properties": {
@@ -387,7 +394,9 @@
         "filterLink": { "type": "boolean", "description": "labels: a click filters the list." },
         "alt": { "$ref": "#/$defs/Text", "description": "image: the text alternative." },
         "size": { "type": "string", "description": "image: s, m or l." },
-        "decode": { "type": "string", "description": "secret: text, hex or auto." }
+        "decode": { "type": "string", "description": "secret: text, hex or auto." },
+        "include": { "x-since": "1.1", "$ref": "#/$defs/FragmentName", "description": "include: a fragment with a value." },
+        "params": { "x-since": "1.1", "$ref": "#/$defs/CelArgs", "description": "include: its parameters." }
       },
       "oneOf": [
         { "required": ["text"], "not": { "required": ["link"] } },
@@ -410,7 +419,8 @@
         { "required": ["icon"] },
         { "required": ["image"] },
         { "required": ["secret"] },
-        { "required": ["sparkline"] }
+        { "required": ["sparkline"] },
+        { "required": ["include"] }
       ],
       "dependentSchemas": {
         "text": { "if": { "required": ["link"] }, "else": { "$ref": "#/$defs/ValueText" } },
@@ -433,8 +443,19 @@
         "icon": { "$ref": "#/$defs/ValueIcon" },
         "image": { "$ref": "#/$defs/ValueImage" },
         "secret": { "$ref": "#/$defs/ValueSecret" },
-        "sparkline": { "$ref": "#/$defs/ValueSparkline" }
+        "sparkline": { "$ref": "#/$defs/ValueSparkline" },
+        "include": { "$ref": "#/$defs/ValueInclude" }
       }
+    },
+    "ValueInclude": {
+      "x-since": "1.1", "type": "object",
+      "description": "A fragment with a value, in the place of a value (section 3.9). It stands alone: what differs from place to place is a parameter.",
+      "required": ["include"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "include": { "$ref": "#/$defs/FragmentName", "description": "The fragment." },
+        "params": { "$ref": "#/$defs/CelArgs", "description": "Its parameters. Each stands in the fragment's expressions as it is written here." }
+      },
+      "examples": [{ "include": "health", "params": { "word": "status.health.status" } }]
     },
     "ValueShared": {
       "type": "object",
@@ -1500,8 +1521,8 @@
     "Actions": { "type": "array", "items": { "$ref": "#/$defs/Action" }, "description": "A list of actions." },
     "Action": {
       "type": "object",
-      "description": "An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates.",
-      "required": ["label"],
+      "description": "An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates. Or the include of a fragment that is one.",
+      "if": { "required": ["include"] }, "else": { "required": ["label"] },
       "additionalProperties": false,
       "patternProperties": { "^x-": {} },
       "dependentRequired": { "disabledWhen": ["disabledReason"], "disabledReason": ["disabledWhen"] },
@@ -1525,7 +1546,7 @@
         "download": { "$ref": "#/$defs/DownloadSpec", "description": "download: the file." },
         "refresh": { "$ref": "#/$defs/RefreshTargets", "description": "refresh: data sources to run again." },
         "dialog": { "$ref": "#/$defs/Id", "description": "dialog: a dialog of this template." },
-        "params": { "$ref": "#/$defs/CelArgs", "description": "dialog: its params." },
+        "params": { "$ref": "#/$defs/CelArgs", "description": "dialog and include: its params." },
         "openPanel": { "$ref": "#/$defs/PanelKind", "description": "openPanel: the host panel." },
         "container": { "$ref": "#/$defs/CelString", "description": "openPanel: the container." }, "port": { "$ref": "#/$defs/CelInt", "description": "openPanel: the port to forward." },
         "command": { "$ref": "#/$defs/Id", "description": "command: the Wasm command." },
@@ -1534,12 +1555,14 @@
         "patch": { "$ref": "#/$defs/PatchSpec", "description": "patch: the change." },
         "apply": { "$ref": "#/$defs/ApplySpec", "description": "apply: the object." },
         "delete": { "$ref": "#/$defs/DeleteSpec", "description": "delete: how." },
-        "saveSettings": { "type": "boolean", "const": true, "description": "saveSettings: save the form as the plugin's settings." }
+        "saveSettings": { "type": "boolean", "const": true, "description": "saveSettings: save the form as the plugin's settings." },
+        "include": { "x-since": "1.1", "$ref": "#/$defs/FragmentName", "description": "include: a fragment with an action." }
       },
       "oneOf": [
         { "required": ["open"] }, { "required": ["navigate"] }, { "required": ["copy"] }, { "required": ["external"] }, { "required": ["download"] },
         { "required": ["refresh"] }, { "required": ["dialog"] }, { "required": ["openPanel"] }, { "required": ["command"] },
-        { "required": ["patch"] }, { "required": ["apply"] }, { "required": ["delete"] }, { "required": ["saveSettings"] }
+        { "required": ["patch"] }, { "required": ["apply"] }, { "required": ["delete"] }, { "required": ["saveSettings"] },
+        { "required": ["include"] }
       ],
       "dependentSchemas": {
         "open": { "$ref": "#/$defs/ActionOpen" },
@@ -1554,8 +1577,20 @@
         "patch": { "$ref": "#/$defs/ActionPatch" },
         "apply": { "$ref": "#/$defs/ActionApply" },
         "delete": { "$ref": "#/$defs/ActionDelete" },
-        "saveSettings": { "$ref": "#/$defs/ActionSaveSettings" }
+        "saveSettings": { "$ref": "#/$defs/ActionSaveSettings" },
+        "include": { "$ref": "#/$defs/ActionInclude" }
       }
+    },
+    "ActionInclude": {
+      "x-since": "1.1", "type": "object",
+      "description": "A fragment with an action, in the place of an action (section 3.9). It stands alone: what differs from place to place is a parameter.",
+      "required": ["include"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "include": { "$ref": "#/$defs/FragmentName", "description": "The fragment." },
+        "params": { "$ref": "#/$defs/CelArgs", "description": "Its parameters. Each stands in the fragment's expressions as it is written here." },
+        "id": { "$ref": "#/$defs/Id", "description": "Instead of the id that the fragment gives the action, where it stands twice." }
+      },
+      "examples": [{ "include": "sync", "params": { "app": "row" } }]
     },
     "ActionShared": {
       "type": "object",

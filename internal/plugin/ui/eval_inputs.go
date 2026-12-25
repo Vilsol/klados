@@ -329,7 +329,7 @@ func (r *formRun) input(f *fieldRun, k string, readOnly bool) *FormInput {
 		if e.st != stPending && r.check != nil && e.msg == "" {
 			e.msg = "This field could not be loaded."
 		}
-		return &FormInput{T: "input", K: in.K, ID: id, Type: typ, Label: orText(in.Label, id), State: e.st.state(), Error: ev.out(e.msg), Disabled: true}
+		return &FormInput{T: "input", K: in.K, ID: id, Type: typ, Label: orText(in.Label, id), State: e.st.state(), Error: ev.why(e.msg), Disabled: true}
 	}
 	if f.off.v != true {
 		in.Error = ev.out(r.problem(in, n, v))

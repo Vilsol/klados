@@ -198,7 +198,7 @@ Dot-separated: `apps.v1.deployments`, `core.v1.pods`, `networking.k8s.io.v1.ingr
 
 A detail tab of `detailPanels` is a Svelte panel (`panelComponents` in `ResourceDetail.svelte`) or, for the simple ones, a template of klados' own in `internal/plugin/ui/builtin`, which the web app and the native client share; `docs/BUILTIN_PANELS.md` says how to write one. The Overview tab, the overview of a cluster and the banner above the tabs are templates, too.
 
-Adding a new resource type requires: a `Descriptor` in `internal/resource/builtin.go` (optional enricher), and the descriptor is automatically serialized to the frontend via `GetDescriptors()`. A kind known from discovery alone gets one with its CRD's printer columns (`internal/resource/discovery_descriptor.go`), any other a fallback (Name, Namespace, Age).
+Adding a new resource type requires: a `Descriptor` in `internal/resource/builtin.go` (optional enricher), and the descriptor is automatically serialized to the frontend via `GetDescriptors()`. A kind known from discovery alone gets one with its CRD's printer columns (`internal/resource/discovery_descriptor.go`), any other a fallback (Name, Namespace, Age). A plugin's descriptor adds to those (`resource.WithPlugins`, and the same in `lib/registry/index.ts`; `internal/resource/testdata/plugin_descriptors.json` keeps the two alike).
 
 ### Events
 

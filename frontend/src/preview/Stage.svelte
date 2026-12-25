@@ -4,6 +4,7 @@
   import {FixtureCluster, installClusters} from "$lib/plugins/ui/host/__tests__/cluster";
   import {type ActionHost, Panel, type PanelHandlers} from "$lib/plugins/ui";
   import {DialogState} from "$lib/plugins/ui/dialog/state.svelte";
+  import {panelMemory} from "$lib/plugins/ui/blocks/memory";
   import BlockValue from "$lib/plugins/ui/blocks/BlockValue.svelte";
   import {provideClient} from "$lib/realtime";
   import type {Action} from "$lib/plugins/ui/model";
@@ -42,12 +43,19 @@
   installClusters(new Map([[fixture.place?.context ?? "", cluster]]));
   onDestroy(() => cluster.close());
 
+  const id = $props.id();
+  const scope = {kind: "preview", object: id};
+  const memory = panelMemory(scope);
+
   let asked = 0;
   $effect(() => {
     const mine = ++asked;
     look(now).then(
       (got) => {
         if (mine === asked) {
+          for (const [k, tab] of Object.entries(got.tabs ?? {})) {
+            memory.setTab(k, tab);
+          }
           seen = got;
           problem = "";
           onseen(got);
@@ -127,7 +135,7 @@
       }
     },
     onselecttab: (k, id) => {
-      tabs = {...tabs, [k]: id};
+      tabs = {...(tabs ?? seen?.tabs), [k]: id};
     },
     onexpandrows: (k, open) => {
       expanded = {...expanded, [k]: open};
@@ -163,7 +171,7 @@
   <p class="text-sm text-muted">Nothing: no block of it is shown here.</p>
 {:else if seen?.model}
   <svelte:boundary>
-    <Panel model={seen.model} now={Date.parse(seen.now)} {plugin} place={fixture.place} {...handlers} />
+    <Panel model={seen.model} now={Date.parse(seen.now)} {plugin} {scope} place={fixture.place} {...handlers} />
     {#snippet failed(error, reset)}
       <p role="alert" class="text-sm text-destructive">
         The renderer failed: {String(error)} <button type="button" class="underline" onclick={reset}>Try again</button>

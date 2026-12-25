@@ -1725,9 +1725,12 @@ async function metricChecks(browser) {
     });
 
     await check("its charts share the range, the cursor and the zoom, from the keyboard too", async () => {
+      const times = async () => (await chart.locator("text").allTextContents()).join(" ");
+      const hour = await times();
       await tab.getByRole("button", {name: "Show the last 6h"}).click();
       await until("the longer range", async () => requested().at(-1).minutes === 360);
-      await until("its samples", async () => (await tab.locator("[aria-pressed=true]").textContent()) === "6h");
+      assert((await tab.locator("[aria-pressed=true]").textContent()) === "6h", "another range is chosen");
+      await until("its samples", async () => !["", hour].includes(await times()));
       const memory = tab.getByRole("img", {name: "Memory"});
       await chart.focus();
       await page.keyboard.press("ArrowLeft");

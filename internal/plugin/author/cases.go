@@ -9,12 +9,12 @@ import (
 	"maps"
 	"path"
 	"reflect"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"gopkg.in/yaml.v3"
 	utiljson "k8s.io/apimachinery/pkg/util/json"
 	k8syaml "sigs.k8s.io/yaml"
 
@@ -167,8 +167,8 @@ func (p *Plugin) inputs(dir string) (in Inputs, err error) {
 	} else if err != nil {
 		return in, err
 	}
-	if err := strictly(src, &in); err != nil {
-		return in, fmt.Errorf("%s: %w", path.Join(dir, inputsFile), err)
+	if err := strictly(path.Join(dir, inputsFile), src, &in); err != nil {
+		return in, err
 	}
 	if in.Object == "" {
 		if _, err := fs.Stat(p.files, path.Join(dir, objectFile)); err == nil {
@@ -178,26 +178,63 @@ func (p *Plugin) inputs(dir string) (in Inputs, err error) {
 	return in, nil
 }
 
-var unknownField = regexp.MustCompile(`unknown field "[^"]+"`)
-
-// strictly reads the YAML of a case into v, a pointer to a struct, and says of a
-// field that is not there which there are.
-func strictly(src []byte, v any) error {
+// strictly reads the YAML of a file of a case into v, a pointer to a struct, and says
+// of a field that is not there where it stands, and which there are.
+func strictly(file string, src []byte, v any) error {
 	err := k8syaml.UnmarshalStrict(src, v)
 	if err == nil {
 		return nil
 	}
-	m := unknownField.FindString(err.Error())
-	if m == "" {
-		return err
-	}
-	var takes []string
-	for f := range reflect.TypeOf(v).Elem().Fields() {
-		if name, _, _ := strings.Cut(f.Tag.Get("json"), ","); name != "" {
-			takes = append(takes, name)
+	var doc yaml.Node
+	if yaml.Unmarshal(src, &doc) == nil && len(doc.Content) == 1 {
+		if key, takes := unknownKey(doc.Content[0], reflect.TypeOf(v)); key != nil {
+			hint := ui.DidYouMean(key.Value, takes)
+			if hint != "" {
+				hint += " "
+			}
+			return fmt.Errorf("%s:%d:%d: unknown field %q; %sthe fields are %s, and docs/plugin-ui/test-cases.md has what is in them", file, key.Line, key.Column, key.Value, hint, strings.Join(takes, ", "))
 		}
 	}
-	return fmt.Errorf("%s; the fields are %s, and docs/plugin-ui/test-cases.md has what is in them", m, strings.Join(takes, ", "))
+	return fmt.Errorf("%s: %w", file, err)
+}
+
+// unknownKey is the first key in n that a value of the type of has no field for, and
+// the fields that it has.
+func unknownKey(n *yaml.Node, of reflect.Type) (key *yaml.Node, takes []string) {
+	for of.Kind() == reflect.Pointer {
+		of = of.Elem()
+	}
+	switch {
+	case n.Kind == yaml.SequenceNode && of.Kind() == reflect.Slice:
+		for _, i := range n.Content {
+			if key, takes = unknownKey(i, of.Elem()); key != nil {
+				return key, takes
+			}
+		}
+	case n.Kind == yaml.MappingNode && of.Kind() == reflect.Map:
+		for i := 1; i < len(n.Content); i += 2 {
+			if key, takes = unknownKey(n.Content[i], of.Elem()); key != nil {
+				return key, takes
+			}
+		}
+	case n.Kind == yaml.MappingNode && of.Kind() == reflect.Struct:
+		fields := map[string]reflect.Type{}
+		for f := range of.Fields() {
+			if name, _, _ := strings.Cut(f.Tag.Get("json"), ","); name != "" {
+				fields[name], takes = f.Type, append(takes, name)
+			}
+		}
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			field, ok := fields[n.Content[i].Value]
+			if !ok {
+				return n.Content[i], takes
+			}
+			if in, has := unknownKey(n.Content[i+1], field); in != nil {
+				return in, has
+			}
+		}
+	}
+	return nil, nil
 }
 
 // Panel is a template evaluated for the inputs of a case, or for an object.

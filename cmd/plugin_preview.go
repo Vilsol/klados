@@ -211,7 +211,7 @@ func printPreview(ctx context.Context, out io.Writer, v *author.Preview, f previ
 		for _, a := range p.Actions {
 			printAction(w, a)
 		}
-		for _, d := range author.Causes(p.Failed) {
+		for _, d := range p.Failed {
 			fmt.Fprintf(w, "failed: %s:%d:%d: %s: %s\n", d.File, d.Line, d.Column, d.Expr, d.Message)
 		}
 	}

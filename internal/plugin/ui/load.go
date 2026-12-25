@@ -188,6 +188,8 @@ type pluginLoad struct {
 	pages    map[string]bool
 	ownKey   string
 	total    int64
+	// parsed are the expressions that includes were put into (parse).
+	parsed map[string]parsed
 	// nfiles counts the files read, for MaxTemplateFiles.
 	nfiles  int
 	strings messages
@@ -220,6 +222,8 @@ type fragFile struct {
 	broken bool
 	used   bool
 	doc    *uitypes.Fragment
+
+	lineCache []string
 }
 
 type fragParam struct {
@@ -276,6 +280,7 @@ func load(in Input) (*Set, loadStats) {
 	for _, rel := range p.order {
 		p.passes12(p.files[rel])
 	}
+	p.expandAll()
 	p.plugin()
 	for _, rel := range p.order {
 		f := p.files[rel]
@@ -300,6 +305,7 @@ func load(in Input) (*Set, loadStats) {
 	}
 	p.locateManifest()
 	sortProblems(p.problems)
+	p.problems = mergeIncluded(p.problems)
 	set.Problems = capProblems(p.problems)
 	return set, loadStats{compiles: p.cache.compiles, bytes: p.total}
 }
@@ -573,7 +579,7 @@ func (p *pluginLoad) loadFragments(dir string) {
 		}
 		fr.root = root
 		if root.kind != mapNode {
-			p.add(Problem{File: rel, Line: root.line, Column: root.col, Path: "/", Message: "a fragment is a map with schema, params and blocks", Severity: SeverityError, Pass: 2})
+			p.add(Problem{File: rel, Line: root.line, Column: root.col, Path: "/", Message: "a fragment is a map with schema, params, and blocks, value or action", Severity: SeverityError, Pass: 2})
 			fr.broken = true
 			continue
 		}
@@ -600,8 +606,23 @@ func (p *pluginLoad) loadFragments(dir string) {
 			}
 			fr.params[k] = fp
 		}
-		if !fr.broken {
-			fr.doc = decodeFragment(root)
+	}
+}
+
+// expandAll puts the values and actions of fragments where they are included. The
+// fragments that have them are left as they are written.
+func (p *pluginLoad) expandAll() {
+	for _, dir := range sortedKeys(p.frags) {
+		for _, name := range sortedKeys(p.frags[dir]) {
+			if fr := p.frags[dir][name]; !fr.broken {
+				p.expand(fr.file, p.frags[dir], fr.root.get("blocks"), p.s.at("/$defs/Blocks"), "Blocks", 1)
+				fr.doc = decodeFragment(fr.root)
+			}
+		}
+	}
+	for _, rel := range p.order {
+		if f := p.files[rel]; !f.unparsed {
+			p.expand(rel, p.frags[f.fragDir], f.root, p.s.doc, "", 0)
 		}
 	}
 }
