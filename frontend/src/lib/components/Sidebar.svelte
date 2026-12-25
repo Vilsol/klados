@@ -109,6 +109,9 @@
     "node.k8s.io.v1.runtimeclasses": "RuntimeClasses",
   };
 
+  // klados makes them of Secrets, so discovery does not know them.
+  const HELM_RELEASES = "helm.v1.releases";
+
   let discoveredGVRs = $state<Set<string>>(new Set());
   let expandedGroups = $state<Record<string, boolean>>({Workloads: true});
   let customResources = $state<APIResource[]>([]);
@@ -372,12 +375,12 @@
           {#if expandedGroups[groupName]}
             <div class="ml-4">
               {#each gvrs as gvr}
-                {@const unavailable = ctx && !descriptorRegistry.isGVRAvailable(gvr)}
+                {@const unavailable = !ctx || !descriptorRegistry.isGVRAvailable(gvr)}
                 <button
                   type="button"
                   onclick={() => { if (!unavailable) { navigate(gvr); } }}
-                  disabled={Boolean(unavailable)}
-                  title={unavailable ? "API group not available on this cluster" : undefined}
+                  disabled={unavailable}
+                  title={ctx ? (unavailable ? "API group not available on this cluster" : undefined) : "Choose a cluster first"}
                   class="w-full text-left px-3 py-1 text-sm transition-colors rounded-sm {unavailable ? 'opacity-40 cursor-not-allowed text-muted' : isGVRActive(gvr) ? 'bg-surface-hover text-accent font-medium' : 'hover:bg-surface-hover'}"
                 >
                   {kindByGvr[gvr] ?? gvr.split('.').at(-1)}
@@ -413,6 +416,13 @@
 
       {#if ctx}
         <div class="border-t border-border mt-1 pt-1">
+          <button
+            type="button"
+            onclick={() => navigate(HELM_RELEASES)}
+            class="w-full flex items-center gap-2 px-3 py-1.5 text-xs font-medium hover:bg-surface-hover transition-colors {isGVRActive(HELM_RELEASES) ? 'bg-surface-hover text-accent' : 'text-muted'}"
+          >
+            Helm Releases
+          </button>
           <button
             type="button"
             onclick={() => push(paths.events(ctx))}

@@ -189,7 +189,10 @@ func (l *link) set(st linkState) (prev linkState, changed, recovered bool) {
 	}
 	l.state = st
 	if st.phase == phaseReady && !st.heard {
-		recovered, l.refused = l.refused, false
+		// While the login was refused every call was answered, so what asks again
+		// waits long by now.
+		login := prev.problem != nil && prev.problem.Kind == ProblemUnauthorized && st.problem == nil
+		recovered, l.refused = l.refused || login, false
 	}
 	if prev.phase == st.phase && prev.status == st.status && prev.problem.equal(st.problem) {
 		return prev, false, recovered

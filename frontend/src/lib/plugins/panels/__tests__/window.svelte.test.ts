@@ -142,6 +142,29 @@ describe("the header's and the status bar's widgets", () => {
     expect(container.querySelector("[data-value-state=error]")).toBeNull();
   });
 
+  it("open again, once, when the connection was replaced so fast that it never showed as gone", async () => {
+    vi.useFakeTimers({toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true});
+    try {
+      slotRegistry.templates = [entry("statusBar", "sync")];
+      part(PluginWidgets, {slot: "statusBar"});
+      await show("sync", {value: {t: "text", text: "In sync"}});
+      await screen.findByText("In sync");
+      const end = (nth: number) =>
+        session.send({case: "subError", value: {kind: SubKind.PANEL, id: opened("sync")[nth].panelId, code: ErrorCode.UNAVAILABLE, message: "cluster prod was disconnected"}});
+      end(0);
+      await tick();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(opened("sync")).toHaveLength(2);
+      // One that is refused then is not asked for again and again.
+      end(1);
+      await tick();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(opened("sync")).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("go at once when the plugin does", async () => {
     slotRegistry.templates = [entry("statusBar", "sync")];
     part(PluginWidgets, {slot: "statusBar"});

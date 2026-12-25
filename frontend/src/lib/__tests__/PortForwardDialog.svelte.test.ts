@@ -24,7 +24,7 @@ vi.mock("$lib/stores/capabilities.svelte.js", () => ({
 
 const cluster = vi.hoisted(() => ({
   activeContext: "ctx" as string | null,
-  getSelectedNamespaces: () => [] as string[],
+  homeNamespace: vi.fn(() => "default"),
   label: (id: string) => ({ctx: "prod · a.yaml", k2: "prod · b.yaml"})[id] ?? "Unlisted cluster",
 }));
 
@@ -64,6 +64,18 @@ describe("PortForwardDialog", () => {
     expect(mockStart).toHaveBeenCalledWith("ctx", "default", "pod", "api-x", "", 0, 80);
     expect(onclose).toHaveBeenCalled();
     await waitFor(() => expect(openURL).toHaveBeenCalledWith("http://localhost:40123"));
+  });
+
+  it("starts on Enter in a field, in the cluster's namespace, once it is complete", async () => {
+    mockList.mockResolvedValue([{...base, status: "active", localPort: 40123}]);
+    cluster.homeNamespace.mockReturnValueOnce("shop");
+    render(PortForwardDialog, {props: {onclose: vi.fn()}});
+    await fireEvent.input(screen.getByPlaceholderText("my-pod-abc123"), {target: {value: "api-x"}});
+    await fireEvent.keyDown(screen.getByPlaceholderText("my-pod-abc123"), {key: "Enter"});
+    expect(mockStart).not.toHaveBeenCalled();
+    await fireEvent.input(screen.getByPlaceholderText("8080"), {target: {value: "80"}});
+    await fireEvent.keyDown(screen.getByPlaceholderText("8080"), {key: "Enter"});
+    expect(mockStart).toHaveBeenCalledWith("ctx", "shop", "pod", "api-x", "", 0, 80);
   });
 
   it("leaves the target-gone notification to the store so it is not shown twice", async () => {

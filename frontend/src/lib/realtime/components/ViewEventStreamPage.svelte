@@ -242,7 +242,9 @@
   const dataTableColumns = $derived<DataTableColumn[]>(
     columnStore.visibleColumns.map((c) => ({
       name: c.name,
-      width: c.width,
+      // The message takes the space that is left, but not that of a title.
+      width: c.width ?? 32 + 9 * c.name.length,
+      grow: c.name === "Message" ? 8 : 1,
     })),
   );
 

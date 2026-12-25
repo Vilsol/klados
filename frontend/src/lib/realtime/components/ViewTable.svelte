@@ -163,12 +163,14 @@
   // A sticky cell per row makes every row its own compositing layer in WebKit;
   // stick the pinned columns only while there is something to scroll past.
   let stickyPinned = $state(false);
+  let viewWidth = $state(0);
 
   function measure() {
     if (!scrollEl) {
       return;
     }
     viewport = Math.max(0, scrollEl.clientHeight - (headerEl?.offsetHeight ?? 0));
+    viewWidth = scrollEl.clientWidth;
     stickyPinned = scrollEl.scrollWidth > scrollEl.clientWidth;
   }
 
@@ -395,7 +397,9 @@
   // Columns in a fixed order are headers and nothing else: no list to drag in, no stops of its own.
   const FIXED = {dragDisabled: true, autoAriaDisabled: true, zoneTabIndex: -1, zoneItemTabIndex: -1};
 
-  const pinnedGridCols = $derived([...prefixGridCols, ...pinnedColumns.map((c) => (c.width ? `${c.width}px` : "400px"))].join(" "));
+  // A pinned column is always in view, so in a narrow window it leaves room for the others.
+  const pinnedWidth = $derived(viewWidth ? Math.round(Math.min(400, Math.max(200, viewWidth * 0.35))) : 400);
+  const pinnedGridCols = $derived([...prefixGridCols, ...pinnedColumns.map((c) => `${c.width ?? pinnedWidth}px`)].join(" "));
   // A column is no narrower than its title with the sort mark: past that the
   // table scrolls sideways.
   const least = (c: ViewColumn) => c.width ?? Math.max(64, 32 + 9 * c.name.length);
@@ -644,7 +648,7 @@
               data-uid={row.uid}
               class="absolute left-0 min-w-full flex items-center transition-colors group
                 {selected ? 'bg-accent/10 border-l-2 border-accent' : 'hover:bg-surface-hover border-l-2 border-transparent'}
-                {activeIndex === index ? 'ring-1 ring-inset ring-accent/50' : ''}
+                {activeIndex === index ? "after:content-[''] after:absolute after:inset-0 after:z-10 after:pointer-events-none after:ring-1 after:ring-inset after:ring-accent/50" : ''}
                 {onrowclick ? 'cursor-pointer' : ''}"
               style="top: {top}px; height: {rowHeight}px;"
               onclick={() => { activeIndex = index; scrollEl?.focus({preventScroll: true}); onrowclick?.(row, index) }}

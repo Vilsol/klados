@@ -494,7 +494,8 @@
   const prefixGridCols = $derived(canMutate ? ["36px"] : []);
   const suffixGridCols = $derived([...sparklineColumns.map(() => "80px"), rowActionsTrack(canMutate ? 1 : 0)]);
   const hasFilters = $derived(searchTerms.length > 0);
-  const announcement = $derived(store.loaded ? `${store.total.toLocaleString()} ${store.total === 1 ? "item" : "items"}, ${status.label}` : status.label);
+  const items = $derived(`${store.total.toLocaleString()} ${store.total === 1 ? "item" : "items"}`);
+  const announcement = $derived(store.loaded ? `${items}, ${status.label}` : status.label);
 </script>
 
 <ViewTable
@@ -521,7 +522,7 @@
   {#snippet toolbar()}
     <SmartSearch items={[]} {suggest} bind:value={searchQuery} ontermschange={(t) => { searchTerms = t }} />
     <SavedFilterDropdown {gvr} {contextName} currentQuery={searchQuery} onapply={(q) => { searchQuery = q }} />
-    <span class="text-xs text-muted tabular-nums" data-total>{store.total.toLocaleString()} items</span>
+    <span class="text-xs text-muted tabular-nums" data-total>{items}</span>
     <ViewStatusChip {status} />
     {#if store.detailsOnDemand}
       <button

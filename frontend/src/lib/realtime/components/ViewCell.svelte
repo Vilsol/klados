@@ -1,16 +1,18 @@
 <script lang="ts" module>
   import type {Tone} from "$lib/plugins/ui/model";
 
-  // The list's badge heuristic, unchanged: a running state draws in the
-  // accent, which is the info tone's colour. toneOf (PLUGIN_UI.md 5.3) is
-  // what replaces it.
+  // A running state draws in the accent, which is the info tone's colour. What
+  // is wrong has the tones of toneOf (PLUGIN_UI.md 5.3), as on the overview.
   function badgeTone(value: string): Tone | undefined {
-    const v = value.toLowerCase();
+    const v = value.toLowerCase().replace(/^init:/, "");
     if (["running", "active", "bound", "available", "true", "deployed"].includes(v)) {
       return "info";
     }
-    if (["error", "crashloopbackoff", "failed", "oomkilled"].includes(v)) {
+    if (["error", "crashloopbackoff", "imagepullbackoff", "errimagepull", "failed", "oomkilled", "evicted", "missing", "notready"].includes(v)) {
       return "error";
+    }
+    if (["unknown", "cordoned", "draining"].includes(v)) {
+      return "warn";
     }
     if (["pending", "terminating"].includes(v)) {
       return "neutral";

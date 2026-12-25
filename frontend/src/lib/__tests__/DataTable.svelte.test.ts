@@ -47,4 +47,9 @@ describe("DataTable column controls", () => {
     expect(screen.queryByText("Pin to left")).toBeNull();
     expect(screen.queryByText("Hide column")).toBeNull();
   });
+
+  it("gives a column its share of the space that is left", () => {
+    const header = mount({visibleColumns: [{name: "Name", grow: 3}, {name: "Status"}]});
+    expect((header.closest("[style*=grid-template-columns]") as HTMLElement).style.gridTemplateColumns).toContain("minmax(20px, 3fr) minmax(20px, 1fr)");
+  });
 });

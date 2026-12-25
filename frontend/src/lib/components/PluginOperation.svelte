@@ -9,7 +9,7 @@
   const step = $derived(op.steps > 0 || op.fraction !== undefined ? `step ${op.steps}` : "in progress");
   const percent = $derived(op.fraction === undefined ? undefined : Math.round(op.fraction * 100));
   const edge = $derived(
-    {running: "border-border", ok: "border-accent", sent: "border-border", error: "border-destructive"}[op.status as string] ?? "border-warning",
+    {running: "border-muted/60", ok: "border-accent", sent: "border-muted/60", error: "border-destructive"}[op.status as string] ?? "border-warning",
   );
 </script>
 

@@ -68,7 +68,7 @@ func TestTabsOfKinds(t *testing.T) {
 		gvrBudgets:                         "Overview Budget Events YAML Drift",
 		"storage.k8s.io.v1.storageclasses": "Overview Parameters Events YAML Drift",
 		gvrWidgets:                         "Overview YAML Events Conditions Related Drift",
-		synthetic.GVRDeployments:           "Overview Details Logs Events Metrics YAML Drift",
+		synthetic.GVRDeployments:           "Overview Details Related Logs Events Metrics YAML Drift",
 	} {
 		r.sh.OpenObject(r.nth(gvr, 0))
 		r.until(gvr, func() bool { return r.page.o.ID.GVR == gvr && len(r.page.tabs) > 0 && settled(r.tab()) })
