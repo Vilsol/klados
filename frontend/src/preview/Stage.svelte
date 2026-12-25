@@ -8,7 +8,7 @@
   import BlockValue from "$lib/plugins/ui/blocks/BlockValue.svelte";
   import {provideClient} from "$lib/realtime";
   import type {Action} from "$lib/plugins/ui/model";
-  import {around, type Look, look, rows, type Seen, type Would, would} from "./api";
+  import {around, help, type Look, look, rows, type Seen, type Would, would} from "./api";
   import Stage from "./Stage.svelte";
 
   // One panel: the model that the server gives for what the user did in it.
@@ -146,6 +146,7 @@
     onfilter: (gvr, key, value) =>
       onwould({key: "", label: `${key}=${value}`, kind: "navigate", effect: {gvr, labelSelector: `${key}=${value}`}}),
     forms: {
+      sources: {help},
       host: {
         send: ({form = "", rev, values}) => {
           forms = {...forms, [form]: {rev, values}};

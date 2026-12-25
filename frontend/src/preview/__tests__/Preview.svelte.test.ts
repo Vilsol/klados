@@ -4,6 +4,7 @@ import {type Look, look} from "../api";
 import Preview from "../Preview.svelte";
 
 vi.mock("../api", () => ({
+  help: vi.fn(),
   onchange: (fn: () => void) => {
     fn();
     return () => undefined;

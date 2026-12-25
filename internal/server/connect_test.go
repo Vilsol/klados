@@ -37,7 +37,6 @@ type rpcClients struct {
 	plugin        kladosv1connect.PluginServiceClient
 	portForward   kladosv1connect.PortForwardServiceClient
 	resource      kladosv1connect.ResourceServiceClient
-	schema        kladosv1connect.SchemaServiceClient
 	volumeBrowser kladosv1connect.VolumeBrowserServiceClient
 }
 
@@ -55,7 +54,6 @@ func newRPCClients(c *connect.Client) rpcClients {
 		plugin:        kladosv1connect.NewPluginServiceClient(c),
 		portForward:   kladosv1connect.NewPortForwardServiceClient(c),
 		resource:      kladosv1connect.NewResourceServiceClient(c),
-		schema:        kladosv1connect.NewSchemaServiceClient(c),
 		volumeBrowser: kladosv1connect.NewVolumeBrowserServiceClient(c),
 	}
 }
@@ -229,10 +227,6 @@ func TestConnectErrorsKeepCodeAndMessage(t *testing.T) {
 			_, err := c.config.SetTheme(ctx, &kladosv1.ConfigSetThemeRequest{Theme: "plaid"})
 			return err
 		}, connect.CodeUnknown, `invalid theme: "plaid"`},
-		{"schema", func(c rpcClients) error {
-			_, err := c.schema.GetSchema(ctx, &kladosv1.SchemaGetSchemaRequest{Context: c1})
-			return err
-		}, connect.CodeUnknown, `not connected to "c1"`},
 		{"invalid json payload", func(c rpcClients) error {
 			_, err := c.config.SetSavedFilters(ctx, &kladosv1.ConfigSetSavedFiltersRequest{Gvr: "core.v1.pods", FiltersJson: []byte("not json")})
 			return err

@@ -2,7 +2,6 @@ package manifest
 
 import (
 	"github.com/Vilsol/klados/internal/ui/backend"
-	"github.com/Vilsol/klados/internal/ui/editor"
 	"github.com/Vilsol/klados/internal/ui/editor/schema"
 )
 
@@ -10,9 +9,8 @@ const AtOnce = atOnce
 
 var FieldNames = fieldNames
 
-func (d *Draft) Text() string                                  { return d.text() }
-func (d *Draft) Lint(text string) ([]editor.Diagnostic, error) { return d.lint(text) }
-func (d *Draft) Schemas() map[string]*schema.Schema            { return d.known.Load().schemas }
+func (d *Draft) Text() string                       { return d.text() }
+func (d *Draft) Schemas() map[string]*schema.Schema { return d.known.Load().schemas }
 
 // Knows reports whether it is known what the cluster serves.
 func (d *Draft) Knows() bool {

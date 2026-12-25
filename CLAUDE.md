@@ -147,8 +147,8 @@ Lists, the drawer, detail pages and plugin `ctx.k8s.watch` all ride the Session;
 Both deployment shapes run this same stack: `klados serve` binds it publicly
 (Kubernetes/remote, port-forwarding disabled via GetCapabilities), the desktop
 shell (`cmd/desktop.go`, default build) runs it on loopback and points a Wails
-webview at it. Logs, exec, Apply and the events page ride plain WebSockets (`/ws/podlogs`,
-`/ws/exec/{id}`, `/ws/manifest`, `/ws/events`) because exec needs full duplex, which browser fetch cannot do.
+webview at it. Logs, exec, Apply, the help of the YAML editors and the events page ride plain
+WebSockets (`/ws/podlogs`, `/ws/exec/{id}`, `/ws/manifest`, `/ws/yaml`, `/ws/events`) because exec needs full duplex, which browser fetch cannot do.
 
 Desktop-only native features (file dialogs, pop-out OS windows) are provided
 by a `server.Desktop` interface the Wails shell implements; server mode passes

@@ -37,6 +37,5 @@
     gvr="apps.v1.deployments"
     namespace="default"
     name="my-app"
-    {kind}
   />
 </div>

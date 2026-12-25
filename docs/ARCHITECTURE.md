@@ -56,7 +56,7 @@ How klados is built: Go services behind one local server, a Svelte 5 web UI in a
 | Component primitives | Bits UI, wrapped in `packages/ui` (`@klados/ui`; stories in `apps/docs`) |
 | Icons | `lucide-svelte` |
 | Terminal emulator | `@xterm/xterm` and its addons fit, search, web-links, clipboard, webgl |
-| Code/YAML editor | CodeMirror 6 with `codemirror-json-schema` and `packages/codemirror-yaml-completion` |
+| Code/YAML editor | CodeMirror 6; what it knows of a text comes from the server (`/ws/yaml`) |
 | Virtual scrolling | `@tanstack/svelte-virtual` |
 | Charts | `uplot` |
 | Testing | Vitest + `@testing-library/svelte` |
@@ -97,7 +97,8 @@ Serves every list, the detail views and plugin watches (spec: [REALTIME_REDESIGN
 - **`internal/ui/podlogs`** — the logs of a panel, in the web app and in the native client: of a pod, or of all pods that a workload, the jobs of a CronJob or a selector have. It finds the pods, reads their containers, and after an outage, a restart or another pod of the same name goes on behind the last line. Pods that come or go and restarts are notes in the log.
 - **`internal/server/podlogs.go`** — that for the web app, one WebSocket (`/ws/podlogs`) per panel, which carries lines with where they are from, and what there is to say about them. The browser alone keeps the lines (`lib/logs/pod-logs.svelte.ts`), and gets the next message when it has taken the last one, so a slow one leaves lines in the cluster. A new connection says what the browser has, so it goes on without a gap after the browser's machine slept. `/ws/logs/{id}` is the raw stream that plugins open with `ctx.logs`.
 - **`internal/ui/manifest`** — applying a text with objects, in the web app and in the native client: checks, the trial by dry runs, what becomes of fields that others manage, and the sending in an order that works, each object once.
-- **`internal/server/manifest.go`** — that for the web app, one WebSocket (`/ws/manifest`) for each check of a text and the sending after it. The text stays in the browser (`lib/manifest/draft.svelte.ts`), and nothing is sent that it did not show. When the connection ends, what is on its way is the last that is sent. Another one, for as long as somebody writes (`checks.ts`), gets the text after each pause in the typing, and says what is wrong with it, for the marks in the editor; the server has the last text until that connection ends, and never logs it.
+- **`internal/server/manifest.go`** — that for the web app, one WebSocket (`/ws/manifest`) for each check of a text and the sending after it. The text stays in the browser (`lib/manifest/draft.svelte.ts`), and nothing is sent that it did not show. When the connection ends, what is on its way is the last that is sent.
+- **`internal/server/text.go`** — the help with writing YAML in the web app (the YAML tab, Apply, Create, code inputs of plugins), one WebSocket (`/ws/yaml`) for each editor, begun by its first question (`lib/yaml/ask.ts`, `help.ts`): what is wrong with the text, after each pause in the typing; what can stand at the caret; what a field is. The answers are those of the native client's editor (`internal/ui/editor/schema`), and `testdata/yaml-completion` holds both to the same. The text comes whole with each question, the server has the last one until the connection ends, and it is never logged. `klados plugin preview` answers the same questions at `/api/help`, for schemas that a plugin has in its template.
 - **`internal/ui/events`** — the page of the events of a cluster, in the web app and in the native client: a filter, groups, counts and the timeline over all events there are, over one View that is sorted.
 - **`internal/server/events.go`** — that for the web app, one WebSocket (`/ws/events`) per page. The browser (`lib/event/event-stream.svelte.ts`) has the rows in view, which it keeps and scrolls as those of any list (`ViewStore`), the timeline and the counts, and is sent what is not as it was. A page that is hidden or gone holds no View.
 - **`internal/portforward`** — saved forwards are the wanted state, which one supervisor each keeps up ([port-forwarding.md](port-forwarding.md)).
@@ -111,7 +112,7 @@ Serves every list, the detail views and plugin watches (spec: [REALTIME_REDESIGN
 `internal/server` puts them on one HTTP server:
 
 - ConnectRPC handlers for each service, and for events, windows and the realtime Session
-- `/ws/exec/{id}`, `/ws/podlogs`, `/ws/manifest`, `/ws/events`, `/ws/logs/{id}`, downloads (`/download/…`, `/save/…`), bulk operations (`/bulk/{op}`), JavaScript of trusted plugins (`/plugins/{name}/…`), `/healthz`
+- `/ws/exec/{id}`, `/ws/podlogs`, `/ws/manifest`, `/ws/yaml`, `/ws/events`, `/ws/logs/{id}`, downloads (`/download/…`, `/save/…`), bulk operations (`/bulk/{op}`), JavaScript of trusted plugins (`/plugins/{name}/…`), `/healthz`
 - the built SPA, or the Vite dev server when `FRONTEND_DEVSERVER_URL` is set
 - `Hub`, which coalesces events and sends all topics of a window on one stream
 
@@ -326,7 +327,7 @@ proto/klados/v1/         The API; `buf generate` writes gen/ and frontend/src/ge
 internal/                Go packages (see above and CLAUDE.md)
   ui/, native/           The native client: what does not draw, and what does
 frontend/src/            The web UI: routes/, lib/, api/ (facades over the generated clients), preview/
-packages/                ui (@klados/ui), codemirror-yaml-completion, plugin-sdk
+packages/                ui (@klados/ui), plugin-sdk
 apps/docs/               Storybook of packages/ui
 sdk/                     Plugin SDKs: go, js (types, Vite helper), js-ui
 schemas/                 JSON Schemas of plugins; types are generated from them

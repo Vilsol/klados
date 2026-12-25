@@ -228,13 +228,6 @@ func (k *known) item(doc *yamledit.Doc, made map[backend.KindName]backend.Kind) 
 	return item, "", ""
 }
 
-// Wrong is what is wrong with a text, by line: its syntax, and what klados knows of the
-// cluster by now. When it knows more Recheck runs. It is for any goroutine.
-func (d *Draft) Wrong(t string) []yamledit.Error {
-	_, wrong := d.wrong(t, d.known.Load())
-	return wrong
-}
-
 func (d *Draft) wrong(t string, k *known) (docs []yamledit.Doc, wrong []yamledit.Error) {
 	read, wrong := yamledit.Check(t)
 	for _, doc := range read {
@@ -251,8 +244,9 @@ func (d *Draft) wrong(t string, k *known) (docs []yamledit.Doc, wrong []yamledit
 	return docs, wrong
 }
 
-// lint is the Linter of the text.
-func (d *Draft) lint(t string) ([]editor.Diagnostic, error) {
+// Lint is the Linter of the text. It goes by what klados knows of the cluster by now:
+// when that is more Recheck runs.
+func (d *Draft) Lint(t string) ([]editor.Diagnostic, error) {
 	if strings.TrimSpace(t) == "" {
 		return nil, nil
 	}

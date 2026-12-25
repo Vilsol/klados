@@ -5,8 +5,6 @@ import {ScriptedView, rows} from "../../../../realtime/__tests__/scripted-view";
 import {RealtimeClient} from "../../../../realtime/client";
 import {ObjectSource} from "../app-sources.svelte";
 
-vi.mock("$api/github.com/Vilsol/klados/internal/services/schemaservice.js", () => ({GetSchema: vi.fn()}));
-
 let client: RealtimeClient | undefined;
 afterEach(() => client?.close());
 

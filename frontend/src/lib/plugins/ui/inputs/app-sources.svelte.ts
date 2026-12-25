@@ -1,11 +1,11 @@
 // The cluster data of the pickers, from the app's own stores and Session. The
 // controls know only FormSources, so nothing else here reaches the transport.
 import {create, fromJson, type JsonValue} from "@bufbuild/protobuf";
-import {GetSchema} from "$api/github.com/Vilsol/klados/internal/services/schemaservice.js";
 import {FilterTerm_Field, FilterTermSchema, ViewQuerySchema} from "../../../../gen/klados/v1/realtime_pb";
 import type {RealtimeClient, Scheduler} from "$lib/realtime/client";
 import {ViewStore} from "$lib/realtime/view-store.svelte";
 import {clusterStore} from "$lib/stores/cluster.svelte";
+import {YamlSocket} from "$lib/yaml/ask";
 import type {FormSources, PickItem, PickSource} from "./host";
 import {refKey} from "./ref-key";
 
@@ -72,6 +72,6 @@ export function appSources(client: RealtimeClient, context: string): FormSources
       return names.length > 0 ? names : undefined;
     },
     objects: (view) => new ObjectSource(client, view),
-    schema: (gvr) => GetSchema(context, gvr, ""),
+    help: (schema) => new YamlSocket(typeof schema === "string" ? {of: "value", context, gvr: schema} : {of: "value", schema}),
   };
 }

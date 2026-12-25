@@ -1,8 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 
-vi.mock("codemirror-json-schema", () => ({stateExtensions: () => [], handleRefresh: () => []}));
-vi.mock("codemirror-json-schema/yaml", () => ({yamlSchemaLinter: () => [], yamlSchemaHover: () => [], yamlSchema: () => []}));
-vi.mock("codemirror-yaml-completion", () => ({yamlSchemaCompletion: () => []}));
 vi.mock("$lib/stores/capabilities.svelte", () => ({capabilitiesStore: {nativeDialogs: true}}));
 
 import {notificationStore} from "$lib/stores/notification.svelte";

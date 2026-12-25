@@ -9,7 +9,6 @@
   import {untrack} from "svelte";
   import {YAMLEditor} from "@klados/ui";
   import {GetResourceRaw, UpdateResourceRaw} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
-  import {GetSchema} from "$api/github.com/Vilsol/klados/internal/services/schemaservice.js";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {Rights} from "$lib/stores/rights.svelte";
@@ -18,6 +17,8 @@
   import {unwrapError} from "$lib/utils/async";
   import {exportText} from "$lib/utils/download";
   import {CONTEXT_GONE_MESSAGE} from "$lib/utils/errors";
+  import {YamlSocket} from "$lib/yaml/ask";
+  import {yamlHelp} from "$lib/yaml/help";
 
   type Obj = Record<string, unknown> & {metadata?: {resourceVersion?: string}};
 
@@ -122,11 +123,10 @@
         {gvr}
         {namespace}
         {name}
-        {kind}
         onSave={save}
         onGetResource={(c: string, g: string, ns: string, n: string) => GetResourceRaw(c, g, ns, n)}
         {isConflict}
-        onGetSchema={(c: string, g: string, k: string) => GetSchema(c, g, k)}
+        help={() => yamlHelp(new YamlSocket({of: "object", context: ctxName, gvr, kind}))}
         onSetEditorMode={(mode: string) => shortcutStore.setMode(mode as "normal" | "editor")}
         onExport={exportText}
         saveDisabledReason={clusterGone ? `${CONTEXT_GONE_MESSAGE}: changes cannot be saved` : saveDisabledReason || (rights.why("edit") ?? "")}

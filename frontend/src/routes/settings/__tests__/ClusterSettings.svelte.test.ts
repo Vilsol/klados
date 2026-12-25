@@ -1,18 +1,6 @@
 import {describe, it, expect, vi, beforeEach, afterEach} from "vitest";
 import {render, screen, fireEvent, waitFor} from "@testing-library/svelte";
 
-vi.mock("codemirror-json-schema", () => ({
-  stateExtensions: () => [],
-  handleRefresh: () => [],
-}));
-vi.mock("codemirror-json-schema/yaml", () => ({
-  yamlSchemaLinter: () => [],
-  yamlSchemaHover: () => [],
-  yamlSchema: () => [],
-}));
-vi.mock("codemirror-yaml-completion", () => ({
-  yamlSchemaCompletion: () => [],
-}));
 
 let stored: Record<string, unknown> = {};
 const GetClusterPrefs = vi.fn(async () => JSON.parse(JSON.stringify(stored)));

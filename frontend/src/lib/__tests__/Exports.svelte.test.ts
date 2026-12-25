@@ -9,9 +9,6 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", ()
   GetResourceRaw: vi.fn().mockResolvedValue(null),
 }));
 
-vi.mock("$api/github.com/Vilsol/klados/internal/services/schemaservice.js", () => ({
-  GetSchema: vi.fn().mockResolvedValue({}),
-}));
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/drainservice.js", () => ({
   IsActive: vi.fn().mockResolvedValue(false),

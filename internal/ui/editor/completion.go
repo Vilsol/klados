@@ -33,7 +33,7 @@ type Completer interface {
 
 // Popup is the completion popup's state: the list filtered by what has
 // been typed since it opened, and the selected entry. The web app has the same:
-// frontend/src/lib/yaml/offers.ts.
+// offersFor in frontend/src/lib/yaml/help.ts.
 type Popup struct {
 	List     CompletionList
 	Filtered []Completion
