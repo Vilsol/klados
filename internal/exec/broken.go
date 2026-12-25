@@ -25,7 +25,7 @@ import (
 var ErrBroken = errors.New("the connection was lost")
 
 // podExecutor is client-go's for SPDY, with streams that come over a WebSocket where
-// that is to be had. Older versions of its protocol than v5 cannot close stdin.
+// SPDY does not pass. Older versions of its protocol than v5 cannot close stdin.
 func podExecutor(kconn *cluster.Connection, session *execSession) (remotecommand.Executor, error) {
 	transport, upgrader, err := podstream.RoundTripperFor(kconn, podstream.WebSocket{Protocol: protocols.StreamProtocolV5Name, Streams: newChannels})
 	if err != nil {

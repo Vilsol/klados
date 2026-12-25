@@ -140,14 +140,18 @@ func TestStreams(t *testing.T) {
 	ways := map[string]*path{clustertest.WebSocket: a.path(realapi.Admin, without(clustertest.SPDY)), clustertest.SPDY: a.path(realapi.Admin, without(clustertest.WebSocket))}
 
 	for name, p := range ways {
-		out, err, asked := p.shell(ns, "web")
-		testza.AssertEqual(t, "80x25 hello\n", out, name)
-		testza.AssertEqual(t, "command terminated with exit code 3", fmt.Sprint(err), name)
-		if name == clustertest.WebSocket {
-			testza.AssertEqual(t, []string{name}, asked)
+		for i := range 2 {
+			out, err, asked := p.shell(ns, "web")
+			testza.AssertEqual(t, "80x25 hello\n", out, name)
+			testza.AssertEqual(t, "command terminated with exit code 3", fmt.Sprint(err), name)
+			if i == 0 && name == clustertest.WebSocket {
+				testza.AssertEqual(t, []string{clustertest.SPDY, name}, asked)
+			} else {
+				testza.AssertEqual(t, []string{name}, asked, "not even after a kubelet that refused")
+			}
+			_, err, _ = p.shell(ns, "stopped")
+			testza.AssertEqual(t, `container not found ("main")`, fmt.Sprint(err), name)
 		}
-		_, err, _ = p.shell(ns, "stopped")
-		testza.AssertEqual(t, `container not found ("main")`, fmt.Sprint(err), name)
 
 		forwards := portforward.NewManager(p.mgr, config.DefaultConfig(), func(string, any) {}, a.ctx)
 		f, err := forwards.Start(portforward.ForwardSpec{ContextName: p.id, Namespace: ns, TargetKind: portforward.TargetKindPod, TargetName: "web", RemotePort: 8080})
@@ -166,7 +170,7 @@ func TestStreams(t *testing.T) {
 	}
 
 	// The kubelet goes away under a shell. Of a WebSocket the API server says then that
-	// the program ended well (docs/port-forwarding.md, "What cannot be told").
+	// the program ended well (docs/port-forwarding.md, "SPDY and WebSockets").
 	for name, p := range ways {
 		shells.Run(func(s *podexec.Shell) int { fmt.Fprint(s.Out, "x"); <-s.Ctx.Done(); return 0 })
 		m := exec.NewManager(p.mgr, a.ctx)
@@ -188,8 +192,8 @@ func TestStreams(t *testing.T) {
 	}
 }
 
-// Which rights a shell takes: "create" opens one, over SPDY at least, and nothing else
-// does. That is what the button goes by.
+// Which rights a shell takes: "create", which is what the button goes by, and "get" as
+// well where a proxy does not pass SPDY.
 func TestStreams_Rights(t *testing.T) {
 	a := connected(t, realapi.Admin)
 	shells := podexec.New()
@@ -197,22 +201,19 @@ func TestStreams_Rights(t *testing.T) {
 	node, _ := a.kubelet(shells)
 	limited := connected(t, realapi.Limited)
 	direct, noSPDY := a.path(realapi.Limited, asItIs), a.path(realapi.Limited, without(clustertest.SPDY))
-	both := []string{clustertest.WebSocket, clustertest.SPDY}
 	for verbs, want := range map[string]struct {
-		opens  bool
-		asked  []string
-		noSPDY bool // it opens where SPDY does not pass, too
-		// What is said to be missing where it does not open, and where SPDY does not pass.
-		lacks, lacksToo string
+		opens, noSPDY   bool   // directly, and where SPDY does not pass
+		lacks, lacksToo string // what is said to be missing where it does not
 	}{
-		"get create": {opens: true, asked: both[:1], noSPDY: true},
-		"create":     {opens: true, asked: both, lacksToo: `cannot get resource "pods/exec"`},
-		"get":        {asked: both, lacks: `cannot create resource "pods/exec"`, lacksToo: `cannot create resource "pods/exec"`},
-		"list":       {asked: both, lacks: `cannot create resource "pods/exec"`, lacksToo: `cannot create resource "pods/exec"`},
+		"get create": {opens: true, noSPDY: true},
+		"create":     {opens: true, lacksToo: `cannot get resource "pods/exec"`},
+		"get":        {lacks: `cannot create resource "pods/exec"`, lacksToo: `cannot create resource "pods/exec"`},
+		"list":       {lacks: `cannot create resource "pods/exec"`, lacksToo: `cannot create resource "pods/exec"`},
 	} {
 		t.Run(verbs, func(t *testing.T) {
 			ns := a.namespace()
 			a.put(pods, ns, pod("web", node, ""))
+			a.put(pods, ns, strings.Replace(pod("pending", node, ""), "nodeName: "+node+", ", "", 1))
 			a.bind(ns, policy(verbs, "pods/exec"), policy("get", "pods"))
 			a.eventually("the rights", func() bool {
 				_, err := limited.Resource.GetResource(limited.id, pods, ns, "web")
@@ -228,8 +229,13 @@ func TestStreams_Rights(t *testing.T) {
 				testza.AssertContains(t, fmt.Sprint(err), lacks)
 				return asked
 			}
-			testza.AssertEqual(t, want.asked, check(direct, want.opens, want.lacks))
+			testza.AssertEqual(t, []string{clustertest.SPDY}, check(direct, want.opens, want.lacks))
 			check(noSPDY, want.noSPDY, want.lacksToo)
+			if want.opens {
+				_, err, asked := direct.shell(ns, "pending")
+				testza.AssertContains(t, fmt.Sprint(err), "does not have a host assigned")
+				testza.AssertEqual(t, []string{clustertest.SPDY}, asked)
+			}
 			why := limited.App.Refusal(a.ctx, limited.id, "exec", pods, services.ObjectName{Namespace: ns, Name: "web"})
 			testza.AssertEqual(t, !want.opens, why != "", why)
 		})

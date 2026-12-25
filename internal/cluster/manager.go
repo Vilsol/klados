@@ -146,9 +146,9 @@ type Connection struct {
 	// Connection themselves.
 	link    *link
 	monitor *monitor
-	// SPDYFirst: a shell or a port-forward tries a WebSocket after SPDY and not
-	// before it, since one failed for unknown reasons (podstream).
-	SPDYFirst atomic.Bool
+	// WebSocketFirst: a shell or a port-forward tries SPDY after a WebSocket and not
+	// before it, as SPDY did not get through (podstream).
+	WebSocketFirst atomic.Bool
 }
 
 // Context returns the connection-scoped context, cancelled on Disconnect.

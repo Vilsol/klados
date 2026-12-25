@@ -12,6 +12,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -274,4 +276,21 @@ func Without(protocol string, next http.Handler) http.Handler {
 		r.Header.Del("Connection")
 		next.ServeHTTP(w, r)
 	}, next)
+}
+
+// ForWebSockets is a proxy in front of h like an nginx that is set up for WebSockets
+// alone: of any other request it leaves the Upgrade header out, as nginx does by default.
+func ForWebSockets(t testing.TB, h http.Handler) http.Handler {
+	t.Helper()
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	at, err := url.Parse(srv.URL)
+	testza.AssertNoError(t, err)
+	return &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+		r.SetURL(at)
+		if r.Out.Header.Get("Upgrade") != WebSocket {
+			r.Out.Header.Del("Upgrade")
+			r.Out.Header.Set("Connection", "close")
+		}
+	}}
 }

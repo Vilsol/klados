@@ -1,20 +1,26 @@
 // Package podstream connects to a pod for what needs both directions at once: a
-// shell or a port-forward. An API server takes that over SPDY and, since Kubernetes
-// 1.30 (a port-forward since 1.31), over a WebSocket, which more proxies let pass.
-// As kubectl does, klados tries the WebSocket first, and SPDY if that is refused.
+// shell or a port-forward. API servers take that over SPDY, which some proxies do not
+// pass, and since Kubernetes 1.30 (a port-forward since 1.31) over a WebSocket.
 //
-// client-go has a fallback of its own (remotecommand.NewFallbackExecutor,
-// portforward.NewFallbackDialer), which takes whatever answer is no upgrade for a
-// proof that nothing began. But where a proxy passes the request on and fails at the
-// answer, a shell may run. So the other protocol is tried at once only if it is
-// certain that nothing began. Else the caller gets the error, and the other protocol
-// comes first when it asks again (cluster.Connection.SPDYFirst).
+// klados asks for SPDY and, if that is refused, for a WebSocket. kubectl does it the
+// other way round. But over SPDY the right to "create" is enough, for which a WebSocket
+// gets a 403 that the cluster's audit log keeps, and an API server up to 1.35 says of a
+// shell in a WebSocket that it ended well when its kubelet was lost. So for whom SPDY
+// works, all stays as it is.
+//
+// client-go's own fallback (remotecommand.NewFallbackExecutor,
+// portforward.NewFallbackDialer) takes whatever answer is no upgrade for a proof that
+// nothing began. But where a proxy passes the request on and fails at the answer, a
+// shell may run. So the other protocol is tried at once only after an answer that
+// refuses the first. If something may have begun, the caller gets the error, and the
+// other protocol comes first when it asks again (cluster.Connection.WebSocketFirst).
 //
 // Each try is a request of its own that passes the connection's gate
 // (cluster/link.go), which asks again whether klados may write.
 package podstream
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/tls"
@@ -46,7 +52,7 @@ type WebSocket struct {
 	Streams func(*websocket.Conn) (httpstream.Connection, error)
 }
 
-// RoundTripperFor is client-go's spdy.RoundTripperFor with a WebSocket besides. What
+// RoundTripperFor is client-go's spdy.RoundTripperFor with a WebSocket to fall back on. What
 // it returns is good for one connection.
 func RoundTripperFor(conn *cluster.Connection, ws WebSocket) (http.RoundTripper, spdy.Upgrader, error) {
 	overSPDY, upgrader, err := spdy.RoundTripperFor(conn.Config)
@@ -81,94 +87,126 @@ type upgrade struct {
 type verdict int
 
 const (
-	// final: it is open, or the gate let nothing out.
-	final verdict = iota
-	// refused: nothing began, for certain.
+	opened verdict = iota
+	// final: it did not open, and the other protocol would do no better: the cluster
+	// says no, or nothing was sent.
+	final
+	// refused: the protocol is, and nothing began.
 	refused
-	// uncertain: nothing is open, and something may have begun.
+	// uncertain: something may have begun.
 	uncertain
 )
 
 // RoundTrip takes the request of a SPDY client.
 func (u *upgrade) RoundTrip(req *http.Request) (*http.Response, error) {
-	first, second := u.overWebSocket, u.overSPDY
-	spdyFirst := u.conn.SPDYFirst.Load()
-	if spdyFirst {
+	first, second := u.overSPDY, u.overWebSocket
+	webSocketFirst := u.conn.WebSocketFirst.Load()
+	if webSocketFirst {
 		first, second = second, first
 	}
 	resp, v, err := first(req)
 	if v == uncertain {
-		u.conn.SPDYFirst.Store(!spdyFirst)
+		u.conn.WebSocketFirst.Store(!webSocketFirst)
 	}
 	if v != refused {
 		return resp, err
 	}
-	other, _, err := second(req)
-	if resp == nil {
+	other, v, err := second(req)
+	if v == opened {
+		u.conn.WebSocketFirst.Store(!webSocketFirst)
+	}
+	if v == opened || err != nil {
+		_ = resp.Body.Close()
 		return other, err
 	}
-	// Who may "create" and not "get" pods/exec gets a shell over SPDY alone. If a
-	// proxy does not pass that, the right that is missing says more than its answer.
-	if err == nil && other.StatusCode != http.StatusSwitchingProtocols && other.StatusCode != http.StatusForbidden &&
-		resp.StatusCode == http.StatusForbidden && fromAPIServer(resp) {
-		_ = other.Body.Close()
-		return resp, nil
+	spdy, webSocket := resp, other
+	if webSocketFirst {
+		spdy, webSocket = other, resp
 	}
-	_ = resp.Body.Close()
-	return other, err
+	// Where only a WebSocket passes, the right to "get" is what is missing, and says
+	// more than the proxy.
+	if forbidden(webSocket) && !forbidden(spdy) {
+		_ = spdy.Body.Close()
+		return webSocket, nil
+	}
+	_ = webSocket.Body.Close()
+	return spdy, nil
+}
+
+func (u *upgrade) overSPDY(req *http.Request) (*http.Response, verdict, error) {
+	resp, v, err := try(u.spdy, req)
+	if v == refused && forbidden(resp) {
+		return resp, final, nil // API servers up to 1.34 want no more than "get" for a WebSocket
+	}
+	return resp, v, err
 }
 
 func (u *upgrade) overWebSocket(req *http.Request) (*http.Response, verdict, error) {
 	req = req.Clone(req.Context())
 	req.Method = http.MethodGet
-	resp, err := u.webSocket.RoundTrip(req)
-	switch {
-	case err == nil && u.dialer.ws != nil:
+	resp, v, err := try(u.webSocket, req)
+	if v == opened {
 		resp.Header.Set(httpstream.HeaderProtocolVersion, strings.TrimPrefix(u.dialer.protocol, portforward.WebsocketsSPDYTunnelingPrefix))
-		return resp, final, nil
-	case err == nil:
-		return resp, judge(resp), nil
-	case !u.dialer.dialed:
-		return nil, final, err
-	case !u.dialer.connected:
-		return nil, refused, err
 	}
-	return nil, uncertain, err
+	return resp, v, err
 }
 
-func (u *upgrade) overSPDY(req *http.Request) (*http.Response, verdict, error) {
-	resp, err := u.spdy.RoundTrip(req)
-	if err != nil {
+func try(over http.RoundTripper, req *http.Request) (*http.Response, verdict, error) {
+	// What a proxy is asked for a connection with comes past here as well.
+	var ours, sent bool
+	ctx := httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
+		WroteHeaderField: func(key string, _ []string) { ours = ours || key == httpstream.HeaderUpgrade },
+		WroteRequest:     func(end httptrace.WroteRequestInfo) { sent = sent || ours && end.Err == nil },
+	})
+	resp, err := over.RoundTrip(req.WithContext(ctx))
+	switch {
+	case err == nil:
+		return resp, judge(resp), nil
+	case sent && ctx.Err() == nil:
 		return nil, uncertain, err
 	}
-	return resp, judge(resp), nil
+	return nil, final, err
 }
 
 func judge(resp *http.Response) verdict {
-	switch {
-	case resp.StatusCode == http.StatusSwitchingProtocols:
+	switch code := resp.StatusCode; {
+	case code == http.StatusSwitchingProtocols:
+		return opened
+	case code == http.StatusForbidden, // of a proxy (Envoy), or of the API server for the one method or the other
+		code == http.StatusMethodNotAllowed, code == http.StatusUpgradeRequired, code == http.StatusNotImplemented:
+		return refused
+	case fromAPIServer(resp):
+		// Of a request without its Upgrade header, which a proxy took away (nginx), it
+		// says that. Any other "no" is about the pod or the cluster.
+		if code == http.StatusBadRequest && strings.Contains(strings.ToLower(said(resp)), "upgrade") {
+			return refused
+		}
 		return final
-	case resp.StatusCode == http.StatusUnauthorized:
-		// A credential plugin was started for new credentials by now. A second
-		// answer like this would start it once more.
-		return uncertain
-	case resp.StatusCode < http.StatusInternalServerError, fromAPIServer(resp):
+	case code == http.StatusUnauthorized, // the credentials are the same, and a plugin would run once more
+		code == http.StatusNotFound, code == http.StatusTooManyRequests, code == http.StatusInternalServerError: // a kubelet's words
+		return final
+	case code < http.StatusInternalServerError:
 		return refused
 	}
 	// A proxy may have failed at the answer of an API server that opened a shell.
 	return uncertain
 }
 
+func forbidden(resp *http.Response) bool {
+	return resp.StatusCode == http.StatusForbidden && fromAPIServer(resp)
+}
+
 // fromAPIServer: the answer is a Status, and not what a proxy or a kubelet says.
 func fromAPIServer(resp *http.Response) bool {
-	const status = `{"kind":"Status"`
-	start := make([]byte, len(status))
-	n, _ := io.ReadFull(resp.Body, start)
-	resp.Body = struct {
-		io.Reader
-		io.Closer
-	}{io.MultiReader(strings.NewReader(string(start[:n])), resp.Body), resp.Body}
-	return string(start[:n]) == status
+	return strings.HasPrefix(said(resp), `{"kind":"Status"`)
+}
+
+// said is the text of an answer that opened nothing, which can be read again.
+func said(resp *http.Response) string {
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	_ = resp.Body.Close()
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	return string(body)
 }
 
 func (u *upgrade) NewConnection(resp *http.Response) (httpstream.Connection, error) {
@@ -184,35 +222,29 @@ func (u *upgrade) NewConnection(resp *http.Response) (httpstream.Connection, err
 // refusal is what a server says that opens nothing: the API server with a Status,
 // the kubelet in plain words.
 func refusal(resp *http.Response) error {
-	defer func() { _ = resp.Body.Close() }()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	text := said(resp)
 	var status metav1.Status
-	if json.Unmarshal(body, &status) == nil && status.Kind == "Status" && status.Message != "" {
+	if json.Unmarshal([]byte(text), &status) == nil && status.Kind == "Status" && status.Message != "" {
 		return &apierrors.StatusError{ErrStatus: status}
 	}
-	return errors.New(cmp.Or(strings.TrimSpace(string(body)), "the server answered "+resp.Status))
+	return errors.New(cmp.Or(strings.TrimSpace(text), "the server answered "+resp.Status))
 }
 
-// dialer opens a WebSocket. client-go's keeps the server's answer to itself, by which
-// the gate and judge go.
+// dialer opens a WebSocket. client-go's keeps to itself what the server answered, by
+// which the gate and judge go.
 type dialer struct {
 	protocol string
 	proxy    func(*http.Request) (*url.URL, error)
 	tls      *tls.Config
-
-	// dialed: the gate let the request pass. connected: a byte of it may have been sent.
-	dialed, connected bool
-	ws                *websocket.Conn
+	ws       *websocket.Conn
 }
 
 const bufferSize = 32<<10 + 1<<10 // what is copied at once, and what is in front of it
 
 func (d *dialer) RoundTrip(req *http.Request) (*http.Response, error) {
-	d.dialed = true
 	answered := func() bool { return true }
 	defer func() { answered() }()
 	ctx := httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{GotConn: func(got httptrace.GotConnInfo) {
-		d.connected = true
 		// The library waits for an answer whatever becomes of ctx.
 		answered = context.AfterFunc(req.Context(), func() { _ = got.Conn.Close() })
 	}})

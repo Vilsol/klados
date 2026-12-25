@@ -144,7 +144,7 @@ func TestTunnel_IsTheSameOverBoth(t *testing.T) {
 	testza.AssertEqual(t, ends["SPDY"], ends["WebSocket"])
 }
 
-func TestTunnel_SPDYWhereAWebSocketIsRefused(t *testing.T) {
+func TestTunnel_AWebSocketWhereSPDYIsRefused(t *testing.T) {
 	answer := func(protocol string, code int, body string) func(http.Handler) http.Handler {
 		return func(h http.Handler) http.Handler {
 			return clustertest.OnUpgrade(protocol, func(w http.ResponseWriter, _ *http.Request) {
@@ -153,35 +153,46 @@ func TestTunnel_SPDYWhereAWebSocketIsRefused(t *testing.T) {
 			}, h)
 		}
 	}
+	works := func(t *testing.T, s *site, asked ...string) {
+		t.Helper()
+		addr, _, _ := s.tunnel(t)
+		testza.AssertEqual(t, "x", string(exchange(t, addr, []byte("x"))))
+		testza.AssertEqual(t, asked, s.upgrades())
+	}
 	for name, between := range map[string]func(http.Handler) http.Handler{
-		"a proxy that does not know it": without(clustertest.WebSocket),
-		"an API server before 1.31":     answer(clustertest.WebSocket, 400, `query parameter "port" is required`),
+		"nginx for WebSockets": func(h http.Handler) http.Handler { return clustertest.ForWebSockets(t, h) },
+		"Envoy":                answer(clustertest.SPDY, 403, ""),
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newSite(t, echoAtTheEnd, between)
-			addr, _, _ := s.tunnel(t)
-			testza.AssertEqual(t, "x", string(exchange(t, addr, []byte("x"))))
-			testza.AssertEqual(t, []string{clustertest.WebSocket, clustertest.SPDY}, s.upgrades())
+			works(t, s, clustertest.SPDY, clustertest.WebSocket)
+			works(t, s, clustertest.WebSocket)
 		})
 	}
+	s := newSite(t, echoAtTheEnd, func(h http.Handler) http.Handler { return h })
+	works(t, s, clustertest.SPDY)
 
-	// A proxy that fails is asked for SPDY by the supervisor's next try.
-	s := newSite(t, echoAtTheEnd, answer(clustertest.WebSocket, 502, "Bad Gateway"))
-	_, _, ended := s.tunnel(t)
-	testza.AssertEqual(t, "error upgrading connection: Bad Gateway", fmt.Sprint(<-ended))
-	addr, _, _ := s.tunnel(t)
-	testza.AssertEqual(t, "x", string(exchange(t, addr, []byte("x"))))
-	testza.AssertEqual(t, []string{clustertest.WebSocket, clustertest.SPDY}, s.upgrades())
-
-	// The words of a refusal are the same whichever is asked.
-	for _, protocol := range bothProtocols {
-		s := newSite(t, echoAtTheEnd, func(h http.Handler) http.Handler {
-			return answer(clustertest.WebSocket, 500, "no such pod")(answer(clustertest.SPDY, 500, "no such pod")(h))
-		})
-		s.conn.SPDYFirst.Store(protocol == clustertest.SPDY)
+	fails := func(s *site, protocol, why string) {
+		t.Helper()
 		_, _, ended := s.tunnel(t)
-		testza.AssertEqual(t, "error upgrading connection: no such pod", fmt.Sprint(<-ended))
+		testza.AssertEqual(t, "error upgrading connection: "+why, fmt.Sprint(<-ended))
 		testza.AssertEqual(t, []string{protocol}, s.upgrades())
+	}
+	// A proxy that fails is asked for the other by the supervisor's next try.
+	s = newSite(t, echoAtTheEnd, answer(clustertest.SPDY, 502, "Bad Gateway"))
+	fails(s, clustertest.SPDY, "Bad Gateway")
+	works(t, s, clustertest.WebSocket)
+
+	// The user's rights are the API server's to judge.
+	s = newSite(t, echoAtTheEnd, answer(clustertest.SPDY, 403, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Forbidden","code":403,"message":"you may not"}`))
+	fails(s, clustertest.SPDY, "you may not")
+	fails(s, clustertest.SPDY, "you may not")
+
+	// What a kubelet says is the same over both.
+	for _, protocol := range bothProtocols {
+		s := newSite(t, echoAtTheEnd, answer(protocol, 500, "no such pod"))
+		s.conn.WebSocketFirst.Store(protocol == clustertest.WebSocket)
+		fails(s, protocol, "no such pod")
 	}
 }
 

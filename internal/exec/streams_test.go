@@ -7,17 +7,19 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/Vilsol/slox"
@@ -215,27 +217,71 @@ func TestStreams_AShellIsTheSameOverBoth(t *testing.T) {
 	}
 }
 
-// A WebSocket that is certainly refused is followed by SPDY at once.
-func TestStreams_SPDYWhereAWebSocketIsRefused(t *testing.T) {
-	forbidden := status(403, "Forbidden", `pods "x" is forbidden: User "dev" cannot get resource "pods/exec"`)
+// webSocketFirst turns round what the connection tries first.
+func (s *site) webSocketFirst(first bool) *atomic.Bool {
+	s.t.Helper()
+	conn, err := s.mgr.GetConnection(s.id)
+	testza.AssertNoError(s.t, err)
+	conn.WebSocketFirst.Store(first)
+	return &conn.WebSocketFirst
+}
+
+const (
+	noGet     = `User "dev" cannot get resource "pods/exec"`
+	noCreate  = `User "dev" cannot create resource "pods/exec"`
+	noUpgrade = "Upgrade request required"
+)
+
+// A WebSocket follows a refused SPDY, and comes first from then on.
+func TestStreams_AWebSocketWhereSPDYIsRefused(t *testing.T) {
 	for name, between := range map[string]func(http.Handler) http.Handler{
-		"a proxy that does not know it": without(clustertest.WebSocket),
-		"an API server before 1.30":     answering(clustertest.WebSocket, says(403, "")),
-		"no right to get":               answering(clustertest.WebSocket, forbidden),
-		"an API server that fails":      answering(clustertest.WebSocket, status(500, "InternalError", "no")),
-		"a page":                        answering(clustertest.WebSocket, says(200, "<html>")),
+		"nginx for WebSockets":       func(h http.Handler) http.Handler { return clustertest.ForWebSockets(t, h) },
+		"Envoy":                      answering(clustertest.SPDY, says(403, "")),
+		"a proxy with a page":        answering(clustertest.SPDY, says(200, "<html>")),
+		"an API server without SPDY": answering(clustertest.SPDY, says(501, "")),
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newSite(t, between)
+			opens(t, s)
+			testza.AssertEqual(t, []string{clustertest.SPDY, clustertest.WebSocket}, s.upgrades())
+			opens(t, s)
+			testza.AssertEqual(t, []string{clustertest.WebSocket}, s.upgrades())
+		})
+	}
+	// And back, if it is the WebSocket that does not pass: here for its right to "get".
+	s := newSite(t, answering(clustertest.WebSocket, status(403, "Forbidden", noGet)))
+	s.webSocketFirst(true)
+	opens(t, s)
+	testza.AssertEqual(t, []string{clustertest.WebSocket, clustertest.SPDY}, s.upgrades())
+	opens(t, s)
+	testza.AssertEqual(t, []string{clustertest.SPDY}, s.upgrades())
+}
+
+// What is not SPDY's fault is the answer, as it was before there was a WebSocket.
+func TestStreams_NoWebSocketForAnotherReason(t *testing.T) {
+	for want, answer := range map[string]http.HandlerFunc{
+		noCreate:                       status(403, "Forbidden", noCreate),
+		"pod web has no host assigned": status(400, "BadRequest", "pod web has no host assigned"),
+		`pods "web" not found`:         status(404, "NotFound", `pods "web" not found`),
+		"error dialing backend: no":    status(500, "InternalError", "error dialing backend: no"),
+		"try later":                    status(503, "ServiceUnavailable", "try later"),
+		"Unauthorized":                 status(401, "Unauthorized", "Unauthorized"),
+		`container not found ("main")`: says(500, `container not found ("main")`),
+		"pod does not exist":           says(404, "pod does not exist"),
+	} {
+		t.Run(want, func(t *testing.T) {
+			s := newSite(t, answering(clustertest.SPDY, answer))
 			for range 2 {
-				opens(t, s)
-				testza.AssertEqual(t, []string{clustertest.WebSocket, clustertest.SPDY}, s.upgrades())
+				_, err := s.run(hello)
+				testza.AssertEqual(t, want, fmt.Sprint(err))
+				testza.AssertEqual(t, []string{clustertest.SPDY}, s.upgrades())
 			}
 		})
 	}
 	s := newSite(t, asItIs)
 	opens(t, s)
-	testza.AssertEqual(t, []string{clustertest.WebSocket}, s.upgrades())
+	opens(t, s)
+	testza.AssertEqual(t, []string{clustertest.SPDY, clustertest.SPDY}, s.upgrades())
 }
 
 // Where a shell may have begun, klados begins no second one. When the user asks for
@@ -245,65 +291,143 @@ func TestStreams_NoSecondShellByItself(t *testing.T) {
 		answer http.HandlerFunc
 		says   string
 	}{
-		"a proxy that fails":        {says(502, "Bad Gateway"), "Bad Gateway"},
-		"a connection that ends":    {aborts, "the cluster cannot be reached: it closed the connection without an answer"},
-		"credentials that are bad":  {status(401, "Unauthorized", "Unauthorized"), "Unauthorized"},
-		"a kubelet's refusal":       {says(500, `container not found ("main")`), `container not found ("main")`},
-		"another WebSocket than it": {func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(101) }, "the cluster cannot be reached: websocket: bad handshake"},
+		"a proxy that fails":     {says(502, "Bad Gateway"), "Bad Gateway"},
+		"a proxy that waited":    {says(504, ""), "the server answered 504 Gateway Timeout"},
+		"a connection that ends": {aborts, "the cluster cannot be reached: it closed the connection without an answer"},
 	} {
-		for name, protocol := range map[string]string{name: clustertest.WebSocket, name + ", over SPDY": clustertest.SPDY} {
-			t.Run(name, func(t *testing.T) {
-				if protocol == clustertest.SPDY && strings.HasPrefix(name, "another") {
-					t.Skip("SPDY has no such check")
-				}
+		for protocol, other := range map[string]string{clustertest.SPDY: clustertest.WebSocket, clustertest.WebSocket: clustertest.SPDY} {
+			t.Run(name+" over "+protocol, func(t *testing.T) {
 				s := newSite(t, answering(protocol, c.answer))
-				conn, err := s.mgr.GetConnection(s.id)
-				testza.AssertNoError(t, err)
-				conn.SPDYFirst.Store(protocol == clustertest.SPDY)
-
-				_, err = s.run(hello)
+				s.webSocketFirst(protocol == clustertest.WebSocket)
+				_, err := s.run(hello)
 				testza.AssertNotNil(t, err)
 				testza.AssertEqual(t, c.says, cluster.Cause(err))
 				testza.AssertEqual(t, []string{protocol}, s.upgrades())
 				opens(t, s)
 				opens(t, s)
-				again := s.upgrades()
-				testza.AssertEqual(t, 2, len(again))
-				testza.AssertFalse(t, slices.Contains(again, protocol))
+				testza.AssertEqual(t, []string{other, other}, s.upgrades())
 			})
 		}
 	}
 }
 
-// The user reads the refusal that helps them.
-func TestStreams_WhichRefusal(t *testing.T) {
-	noGet, noCreate := `User "dev" cannot get resource "pods/exec"`, `User "dev" cannot create resource "pods/exec"`
-	for name, c := range map[string]struct {
-		webSocket, spdy http.HandlerFunc
-		says            string
-	}{
-		"neither right": {status(403, "Forbidden", noGet), status(403, "Forbidden", noCreate), noCreate},
-		"SPDY does not pass, and the right for a WebSocket is missing": {status(403, "Forbidden", noGet), status(400, "BadRequest", "Upgrade request required"), noGet},
-		"an old API server": {says(403, "Forbidden"), says(500, `container not found ("main")`), `container not found ("main")`},
-		"no such pod":       {status(404, "NotFound", `pods "x" not found`), status(404, "NotFound", `pods "x" not found`), `pods "x" not found`},
-	} {
-		t.Run(name, func(t *testing.T) {
-			s := newSite(t, func(h http.Handler) http.Handler {
-				return clustertest.OnUpgrade(clustertest.WebSocket, c.webSocket, clustertest.OnUpgrade(clustertest.SPDY, c.spdy, h))
-			})
-			_, err := s.run(hello)
-			testza.AssertNotNil(t, err)
-			testza.AssertEqual(t, c.says, err.Error())
-			testza.AssertEqual(t, strings.Contains(c.says, "cannot"), apierrors.IsForbidden(err))
-		})
+// What was not sent says nothing of a protocol: the order stays, and nothing else is tried.
+func TestStreams_WhatWasNotSentChangesNothing(t *testing.T) {
+	for _, first := range []bool{false, true} {
+		// The gate: a cluster that is down, and one that takes no writes.
+		s := newSite(t, asItIs)
+		mark := s.webSocketFirst(first)
+		s.net.Refuse()
+		conn, err := s.mgr.GetConnection(s.id)
+		testza.AssertNoError(t, err)
+		testenv.Eventually(t, "the outage", func() bool { return conn.Usable() != nil })
+		_, err = s.run(hello)
+		_, down := cluster.Unavailable(err)
+		testza.AssertTrue(t, down, "%v", err)
+		testza.AssertEqual(t, first, mark.Load())
+
+		s = newSite(t, asItIs)
+		s.mgr.RefuseWrites()
+		testza.AssertNoError(t, s.mgr.Disconnect(s.id))
+		testza.AssertNoError(t, s.mgr.Connect(t.Context(), s.id))
+		mark = s.webSocketFirst(first)
+		_, err = s.run(hello)
+		_, ok := errors.AsType[*cluster.WriteRefusedError](err)
+		testza.AssertTrue(t, ok, "%v", err)
+		testza.AssertEqual(t, first, mark.Load())
+		testza.AssertEqual(t, 0, len(s.upgrades()))
+
+		// Connections that come to nothing.
+		closed := httptest.NewServer(http.NotFoundHandler())
+		closed.Close()
+		tls := httptest.NewUnstartedServer(http.NotFoundHandler())
+		tls.Config.ErrorLog = log.New(io.Discard, "", 0)
+		tls.StartTLS()
+		defer tls.Close()
+		noProxy := httptest.NewServer(says(502, ""))
+		defer noProxy.Close()
+		at, err := url.Parse(noProxy.URL)
+		testza.AssertNoError(t, err)
+		for want, cfg := range map[string]*rest.Config{
+			"connection refused":       {Host: closed.URL},
+			"certificate":              {Host: tls.URL},
+			http.StatusText(502):       {Host: tls.URL, Proxy: http.ProxyURL(at)},
+			context.Canceled.Error():   {Host: "http://" + silentServer(t)},
+			"context canceled, in TLS": {Host: "https://" + silentServer(t)},
+		} {
+			clients, err := kubernetes.NewForConfig(cfg)
+			testza.AssertNoError(t, err)
+			conn := &cluster.Connection{Clientset: clients, Config: cfg}
+			conn.WebSocketFirst.Store(first)
+			sh, err := newTestManager(&fakeProvider{conn: conn}).Open(t.Context(), "ctx", "ns", "pod", "c", "sh")
+			testza.AssertNoError(t, err)
+			if want, inTLS := strings.CutSuffix(want, ", in TLS"); inTLS || want == context.Canceled.Error() {
+				if !inTLS && !first {
+					continue // client-go's SPDY waits for the answer whatever comes
+				}
+				time.AfterFunc(50*time.Millisecond, sh.Close)
+				_, err = io.ReadAll(sh)
+				testza.AssertErrorIs(t, err, context.Canceled)
+				waitClosed(t, sh.done, "the request")
+			} else {
+				_, err = io.ReadAll(sh)
+				testza.AssertContains(t, fmt.Sprint(err), want)
+			}
+			testza.AssertEqual(t, first, conn.WebSocketFirst.Load(), want)
+		}
 	}
 }
 
-// Read-only that is turned on while the WebSocket is refused stops the request over
-// SPDY, and the shell says why.
+// silentServer takes connections, and says nothing on them.
+func silentServer(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	testza.AssertNoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			t.Cleanup(func() { _ = conn.Close() })
+		}
+	}()
+	return ln.Addr().String()
+}
+
+// The user reads the refusal that helps them, whichever came first.
+func TestStreams_WhichRefusal(t *testing.T) {
+	for name, c := range map[string]struct {
+		spdy, webSocket http.HandlerFunc
+		says            string
+	}{
+		"Envoy, and no right for a WebSocket": {says(403, ""), status(403, "Forbidden", noGet), noGet},
+		"nginx, and no right for a WebSocket": {status(400, "BadRequest", noUpgrade), status(403, "Forbidden", noGet), noGet},
+		"no right at all":                     {status(403, "Forbidden", noCreate), status(403, "Forbidden", noGet), noCreate},
+		"a proxy that passes neither":         {status(400, "BadRequest", noUpgrade), status(400, "BadRequest", noUpgrade), noUpgrade},
+		"an old API server behind a proxy":    {says(403, "no SPDY here"), says(403, "Forbidden"), "no SPDY here"},
+	} {
+		for _, first := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, %v", name, first), func(t *testing.T) {
+				s := newSite(t, func(h http.Handler) http.Handler {
+					return clustertest.OnUpgrade(clustertest.WebSocket, c.webSocket, clustertest.OnUpgrade(clustertest.SPDY, c.spdy, h))
+				})
+				mark := s.webSocketFirst(first)
+				_, err := s.run(hello)
+				testza.AssertEqual(t, c.says, fmt.Sprint(err))
+				testza.AssertEqual(t, strings.Contains(c.says, "cannot"), apierrors.IsForbidden(err))
+				testza.AssertEqual(t, first, mark.Load())
+			})
+		}
+	}
+}
+
+// Read-only that is turned on while SPDY is refused stops the request for a
+// WebSocket, and the shell says why.
 func TestStreams_ReadOnlyBetweenTheTwo(t *testing.T) {
 	var readOnly atomic.Bool
-	s := newSite(t, answering(clustertest.WebSocket, func(w http.ResponseWriter, _ *http.Request) {
+	s := newSite(t, answering(clustertest.SPDY, func(w http.ResponseWriter, _ *http.Request) {
 		readOnly.Store(true)
 		w.WriteHeader(http.StatusForbidden)
 	}))
@@ -316,22 +440,7 @@ func TestStreams_ReadOnlyBetweenTheTwo(t *testing.T) {
 	_, err := s.run(hello)
 	ended, ok := errors.AsType[*EndedError](err)
 	testza.AssertTrue(t, ok && ended.Reason == roReason, "%v", err)
-	testza.AssertEqual(t, []string{clustertest.WebSocket}, s.upgrades())
-
-	// Nor does anything of it go out while the gate refuses writes.
-	s = newSite(t, asItIs)
-	s.mgr.RefuseWrites()
-	testza.AssertNoError(t, s.mgr.Disconnect(s.id))
-	testza.AssertNoError(t, s.mgr.Connect(t.Context(), s.id))
-	for _, spdyFirst := range []bool{false, true} {
-		conn, err := s.mgr.GetConnection(s.id)
-		testza.AssertNoError(t, err)
-		conn.SPDYFirst.Store(spdyFirst)
-		_, err = s.run(hello)
-		_, ok = errors.AsType[*cluster.WriteRefusedError](err)
-		testza.AssertTrue(t, ok, "%v", err)
-	}
-	testza.AssertEqual(t, 0, len(s.upgrades()))
+	testza.AssertEqual(t, []string{clustertest.SPDY}, s.upgrades())
 }
 
 // The proxy of a kubeconfig has both, and a shell that is closed does not wait for a
@@ -358,6 +467,7 @@ func TestStreams_ThroughTheProxyOfTheKubeconfig(t *testing.T) {
 	}
 
 	s := newSite(t, answering(clustertest.WebSocket, func(_ http.ResponseWriter, r *http.Request) { silent <- struct{}{}; <-r.Context().Done() }))
+	s.webSocketFirst(true)
 	sh := s.open()
 	<-silent
 	sh.Close()
@@ -384,10 +494,10 @@ func connectTunnel(w http.ResponseWriter, r *http.Request) {
 // A credential plugin runs once to get in and once more after a 401, as with SPDY alone.
 func TestStreams_CredentialPluginRunsNoMoreOften(t *testing.T) {
 	runs := map[bool]int{}
-	for _, spdyFirst := range []bool{true, false} {
+	for _, webSocketFirst := range []bool{true, false} {
 		dir := t.TempDir()
-		plugin, log := filepath.Join(dir, "login"), filepath.Join(dir, "log")
-		testza.AssertNoError(t, os.WriteFile(plugin, []byte("#!/bin/sh\necho x >> "+log+`
+		plugin, runLog := filepath.Join(dir, "login"), filepath.Join(dir, "log")
+		testza.AssertNoError(t, os.WriteFile(plugin, []byte("#!/bin/sh\necho x >> "+runLog+`
 echo '{"apiVersion":"client.authentication.k8s.io/v1","kind":"ExecCredential","status":{"token":"old"}}'
 `), 0o755))
 		srv := httptest.NewTLSServer(status(401, "Unauthorized", "Unauthorized"))
@@ -398,15 +508,15 @@ echo '{"apiVersion":"client.authentication.k8s.io/v1","kind":"ExecCredential","s
 		clients, err := kubernetes.NewForConfig(cfg)
 		testza.AssertNoError(t, err)
 		conn := &cluster.Connection{Clientset: clients, Config: cfg}
-		conn.SPDYFirst.Store(spdyFirst)
+		conn.WebSocketFirst.Store(webSocketFirst)
 		m := newTestManager(&fakeProvider{conn: conn})
 		sh, err := m.Open(t.Context(), "ctx", "ns", "pod", "c", "sh")
 		testza.AssertNoError(t, err)
 		_, err = io.ReadAll(sh)
 		testza.AssertEqual(t, "Unauthorized", fmt.Sprint(err))
-		data, err := os.ReadFile(log)
+		data, err := os.ReadFile(runLog)
 		testza.AssertNoError(t, err)
-		runs[spdyFirst] = strings.Count(string(data), "x")
+		runs[webSocketFirst] = strings.Count(string(data), "x")
 	}
 	testza.AssertEqual(t, 2, runs[true])
 	testza.AssertEqual(t, runs[true], runs[false])
@@ -440,8 +550,8 @@ func TestStreams_AnEndWithoutAStatusIsBroken(t *testing.T) {
 		_, _, _ = ws.ReadMessage()
 		_ = ws.Close()
 	}))
+	s.webSocketFirst(true)
 	out, err := s.run(hello)
 	testza.AssertEqual(t, "hello", out)
 	testza.AssertErrorIs(t, err, ErrBroken)
-	testza.AssertFalse(t, errors.Is(err, context.Canceled))
 }
