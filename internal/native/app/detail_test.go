@@ -239,7 +239,7 @@ func TestAnObjectThatGoes(t *testing.T) {
 
 	r.sh.OpenObject(shell.ObjectID{GVR: synthetic.GVRPods, Namespace: api.Namespace(synthetic.GVRPods, 0), Name: "never"})
 	r.see("Pod never was not found")
-	testza.AssertEqual(t, []string{"Overview", "Logs", "Terminal", "Events", "Metrics", "YAML", "Drift"}, r.labels())
+	testza.AssertEqual(t, []string{"Overview", "Logs", "Terminal", "Related", "Events", "Metrics", "YAML", "Drift"}, r.labels())
 }
 
 func TestAnObjectThatMayNotBeRead(t *testing.T) {
