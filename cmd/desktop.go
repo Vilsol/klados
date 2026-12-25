@@ -74,6 +74,14 @@ func (d *wailsDesktop) consumeSuppressed(panelID string) bool {
 	return true
 }
 
+// suppressed is consumeSuppressed that leaves the mark.
+func (d *wailsDesktop) suppressed(panelID string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, ok := d.popIns[panelID]
+	return ok
+}
+
 func (d *wailsDesktop) BrowseKubeconfigFile() (string, error) {
 	return d.openFile("Import Kubeconfig", portal.Filter{Name: "All files", Patterns: []string{"*"}})
 }
@@ -121,6 +129,7 @@ func (d *wailsDesktop) OpenPanelWindow(panelID, title string) error {
 		URL:    fmt.Sprintf("%s/?panel=%s&%s=%s", d.serverURL, url.QueryEscape(panelID), server.TokenParam, d.token),
 	})
 
+	followPage(d.ctx, win, func() bool { return d.suppressed(panelID) })
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		if d.consumeSuppressed(panelID) {
 			return
@@ -272,6 +281,7 @@ func desktopMain(assets embed.FS) (err error) {
 	win := app.Window.NewWithOptions(winOpts)
 	win.RegisterHook(events.Linux.WindowLoadFinished, func(*application.WindowEvent) { confirmRenderer() })
 
+	followPage(ctx, win, func() bool { return false })
 	// Persist main-window geometry so the next launch restores it.
 	win.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) { saveGeometry(win, sess) })
 

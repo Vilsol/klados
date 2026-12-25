@@ -101,6 +101,10 @@ mise run e2e:preview     # klados plugin preview --serve, headless Chromium
 # (internal/cluster/realapi; Linux, the binaries come from nixpkgs). Run it after
 # changes of discovery, Sources, writes, or the synthetic API server:
 mise run test:realapi            # ...or with -run TestApply
+# Not in the gate either: the desktop app in its own web view, WebKitGTK, on a
+# virtual display (e2e/webview.mjs), as e2e:browser sees Chromium only. Run it after
+# changes of keys, the clipboard, the windows, or an update of Wails or WebKitGTK:
+mise run e2e:webview             # ...or with -- --rounds 40, the long run (memory)
 
 # Go — packages that don't need CGO (fast)
 go test ./internal/config/ ./internal/session/ ./internal/cluster/ ./internal/server/ ./internal/realtime/... -v
@@ -158,7 +162,11 @@ fall back to web equivalents (file inputs, `window.open`). `GetCapabilities`
 file dialogs (`cmd/filedialogs.go`) try the XDG desktop portal first
 (`internal/desktop/portal`, which the native client uses too), then GTK
 only if its file-chooser schema resolves (GTK aborts the process otherwise),
-then the downloads folder (save) or `ErrNoFileDialog` (open). Tests never reach
+then the downloads folder (save) or `ErrNoFileDialog` (open). What Wails leaves
+undone for a page on WebKitGTK is in `cmd/webview_linux.go` (`followPage`: a page
+whose process died is loaded again, closing a window asks its page first), and
+what WebKitGTK does otherwise with keys in `frontend/src/lib/utils/webkit-keys.ts`.
+Tests never reach
 the real session bus or display: `testenv` points both elsewhere, and D-Bus
 tests use a private bus that cannot activate services. `task dev` still hot-
 reloads: `wails3 dev` exports `FRONTEND_DEVSERVER_URL`, and the server reverse-

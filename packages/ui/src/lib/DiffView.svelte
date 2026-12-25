@@ -30,6 +30,7 @@
       '.cm-collapsedLines': { background: 'var(--color-surface-hover)', color: 'var(--color-muted)' },
     }),
     EditorView.editable.of(false),
+    EditorState.readOnly.of(true),
     EditorView.lineWrapping,
     yamlLang(),
     syntaxHighlighting(oneDarkHighlightStyle),

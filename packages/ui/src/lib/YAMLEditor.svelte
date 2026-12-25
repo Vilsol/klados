@@ -154,6 +154,7 @@
     const extensions = [
       ...baseExtensions(schema ?? null),
       EditorView.editable.of(!readonly),
+      EditorState.readOnly.of(readonly),
       EditorView.contentAttributes.of({
         'aria-label': `YAML of ${name}`,
         ...(readonly ? { tabindex: '0', 'aria-readonly': 'true' } : { 'aria-description': 'Escape, then Tab, leaves the editor' }),
