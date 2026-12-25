@@ -275,6 +275,7 @@ func (a *App) belowFocus() string {
 // goBelow shows a tab of the bottom panel, and gives it the keyboard. One in a
 // window of its own comes back: nothing else brings it before the user for sure.
 func (a *App) goBelow(w *gui.Window, t *bottomTab) {
+	a.sh.Visit(cluster.ContextID(t.ref.Context))
 	if p := a.windowOf(t.tab); p != nil {
 		p.leave()
 		return

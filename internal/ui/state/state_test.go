@@ -42,6 +42,7 @@ func (f *fake) call(what string, id cluster.ContextID) {
 
 func (f *fake) Saved() backend.Saved                                         { return f.saved }
 func (f *fake) Connect(id cluster.ContextID)                                 { f.call("connect", id) }
+func (f *fake) Visit(id cluster.ContextID)                                   { f.call("visit", id) }
 func (f *fake) Disconnect(id cluster.ContextID)                              { f.call("disconnect", id) }
 func (f *fake) Activate(id cluster.ContextID)                                { f.call("activate", id) }
 func (f *fake) WatchIssues(context.Context, func(services.KubeconfigIssues)) {}
