@@ -244,7 +244,7 @@ func (p *Projector) Invalidate(gvrs ...string) {
 		})
 	}
 	type result struct {
-		gvr                 string
+		gvr                string
 		changed, reproject bool
 	}
 	var results []result
