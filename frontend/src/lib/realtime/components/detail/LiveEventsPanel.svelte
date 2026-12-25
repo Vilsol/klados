@@ -2,8 +2,9 @@
   import {onDestroy, untrack} from "svelte";
   import {formatAge} from "$lib/utils/age";
   import EventTypeBadge from "$lib/event/EventTypeBadge.svelte";
-  import {classifySeverity, eventTimestamp, eventFirstTimestamp} from "$lib/event/event-columns";
+  import {classifySeverity, eventCount, eventTimestamp, eventFirstTimestamp} from "$lib/event/event-columns";
   import {extractMessageRefs, type MessageRef} from "$lib/event/event-refs";
+  import {timelineOf} from "$lib/event/event-timeline";
   import type {EventItem, InvolvedObjectRef} from "$lib/event/event-types";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import type {RealtimeClient} from "../../client";
@@ -117,7 +118,7 @@
 
 {#snippet timeline()}
   <div class="shrink-0" data-host-own>
-    <EventSeverityTimeline filteredItems={chosen} allItems={sorted} rangeMs={reach(sorted, upTo)} now={upTo} selectedWindow={brushed} onBrush={(w) => (brushed = w)} />
+    <EventSeverityTimeline timeline={timelineOf(chosen, sorted, reach(sorted, upTo), upTo)} now={upTo} selectedWindow={brushed} onBrush={(w) => (brushed = w)} />
   </div>
 {/snippet}
 
@@ -181,7 +182,7 @@
       <tbody>
         {#each visible as ev (ev.metadata?.uid ?? `${ev.reason}/${ev.metadata?.name}`)}
           {@const message = ev.message ?? ''}
-          {@const count = ev.count ?? 1}
+          {@const count = eventCount(ev)}
           {@const firstTs = eventFirstTimestamp(ev)}
           {@const lastTs = eventTimestamp(ev)}
           {@const source = ev.source?.component ?? ev.reportingController ?? ''}

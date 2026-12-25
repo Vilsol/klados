@@ -338,7 +338,7 @@ That is about 35 agent-hours without C and 40 with it.
 7. **`klados serve` follows the desktop default.** Recommended: yes, same code. Accept N1 (exports in serve are silent about partial content).
 8. **Stage C.** Recommended: do it after D as a separate, optional cleanup. It removes the second streaming transport and adds the Publish restriction. It is not required for one list pipeline.
 9. **Plugin enricher output outside the list.** `PluginEnricher` (old path) is also what puts `plugins.<key>` into unary `GetResource`/`ListResources` results (`ctx.k8s.list`, YAML refetch). Realtime objects (drawer, detail tabs) already lack it on the new engine, contrary to `PLUGIN_ARCHITECTURE.md:604`. Recommended: delete `PluginEnricher`, `OldPathBudget` and `pushLate` at D, and document that plugin output is visible as cells (list columns, overview fields) only.
-10. **Events page window (G8).** Recommended: accept the newest 500 for now. If needed later, kinds and reasons become server-side `cel:` filters like severity.
+10. **Events page window (G8).** Recommended: accept the newest 500 for now. If needed later, kinds and reasons become server-side `cel:` filters like severity. **Done otherwise:** the page has all events, filtered by `internal/ui/events` in the server.
 11. **The "Contextual autocomplete" preference (G9).** Recommended: remove it at D. Facets ignore the filter; facets under the filter are left for later.
 12. **F5, Refresh and the response-time label (G4).** Recommended: remove them. Lists are live.
 13. **Copy YAML from a row.** Recommended: like View YAML, read `GetResource` (real values, as on the old path). Do not copy the blanked cache.

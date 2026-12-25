@@ -2313,8 +2313,8 @@ display can show of N5.8.
   app, and in the palette. Its place is the list of `core.v1.events`, so history,
   namespaces, columns and the last kind of a cluster are those of any list.
 - **Who filters.** The engine has the events sorted; `events.Stream`
-  (`internal/ui/events`) filters, groups and counts them, over all there are and
-  not the newest 500 of the web app. The timeline needs every event anyway, and
+  (`internal/ui/events`) filters, groups and counts them, over all there are, for the
+  web app too (below). The timeline needs every event anyway, and
   a range, a text or a group then costs no View and no CEL over 50,000 objects. It
   does so on a goroutine of its own, five times a second at the most: 4 to 10 ms
   for 50,000. It is the `backend.List` under the page's `list.Table`, whose rows
@@ -2349,9 +2349,15 @@ display can show of N5.8.
   (2.0) with an event beside it. The list of 100,000 pods took 2.8 (5.8) to scroll in the
   same run. Not in these times: reading all events from the View takes the UI
   goroutine 0.9 ms (p95 1.6) between two frames, five times a second at the most.
-- **Otherwise than in the web app:** a range is applied when the button is released, and
-  with each key. A group opens its last event. Groups go by the name of the object, not
-  its UID. "Warning" is red here and in the timeline, amber elsewhere.
+- **The web app** has the same `Stream`, in the server (`internal/server/events.go`,
+  `/ws/events`, `lib/event/event-stream.svelte.ts`), since it had code of its own for the
+  newest 500 events alone. What was better in either page is in both: all events are
+  searched, also by the kind of the object and in any language; a list that was scrolled
+  stays where it is; the timeline with its keys and its words; groups by the name of the
+  object, sorted by what they show and not by what one of their events has; the filter is
+  there again after a visit to an object. Of a group, the web app's drawer has the sums.
+  A range is applied when the button is released, and with each key. "Warning" is red here
+  and in the timeline, amber elsewhere.
 - **Missing:** the filters are not kept between runs, and cannot be saved. The list has
   no export.
 

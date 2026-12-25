@@ -303,6 +303,13 @@ func (s *Server) registerStreams(mux *http.ServeMux) {
 		}
 	})
 
+	mux.HandleFunc("GET /ws/events", func(w http.ResponseWriter, r *http.Request) {
+		if conn, err := upgrader.Upgrade(w, r, nil); err == nil {
+			defer conn.Close()
+			s.serveEvents(conn)
+		}
+	})
+
 	mux.HandleFunc("GET /ws/manifest", func(w http.ResponseWriter, r *http.Request) {
 		if conn, err := upgrader.Upgrade(w, r, nil); err == nil {
 			defer conn.Close()

@@ -1,29 +1,23 @@
-import {describe, it, expect} from "vitest";
-import {
-  classifySeverity,
-  eventTimestamp,
-  involvedObjectKey,
-  formatObject,
-  involvedObjectOf,
-} from "../event-columns";
+import {describe, expect, it} from "vitest";
+import {classifySeverity, eventCount, eventFirstTimestamp, eventTimestamp} from "../event-columns";
 
-describe("event-columns helpers", () => {
+describe("event-columns", () => {
   it("classifies Warning vs Normal", () => {
-    expect(classifySeverity({type: "Warning"} as any)).toBe("Warning");
-    expect(classifySeverity({type: "Normal"} as any)).toBe("Normal");
-    expect(classifySeverity({} as any)).toBe("Normal");
+    expect(classifySeverity({type: "Warning"})).toBe("Warning");
+    expect(classifySeverity({type: "Normal"})).toBe("Normal");
+    expect(classifySeverity({})).toBe("Normal");
   });
-  it("falls back through timestamp fields", () => {
-    expect(eventTimestamp({lastTimestamp: "L", eventTime: "E"} as any)).toBe("L");
-    expect(eventTimestamp({eventTime: "E"} as any)).toBe("E");
-    expect(eventTimestamp({metadata: {creationTimestamp: "C"}} as any)).toBe("C");
-    expect(eventTimestamp({} as any)).toBe("");
-  });
-  it("uses uid as involvedObjectKey when present, falls back to ns/kind/name", () => {
-    expect(involvedObjectKey({involvedObject: {uid: "u1"}} as any)).toBe("u1");
-    expect(involvedObjectKey({involvedObject: {kind: "Pod", name: "p", namespace: "ns"}} as any)).toBe("ns/Pod/p");
-  });
-  it("formatObject renders Kind/Name", () => {
-    expect(formatObject(involvedObjectOf({involvedObject: {kind: "Pod", name: "p1"}} as any))).toBe("Pod/p1");
+
+  // The cases of TestEventEnricher (internal/resource/enrichers).
+  const metadata = {creationTimestamp: "2026-11-01T10:00:00Z"};
+  it.each([
+    [{metadata, firstTimestamp: "2026-11-01T10:00:00Z", lastTimestamp: "2026-11-01T10:05:00Z", count: 7}, "10:00:00Z", "10:05:00Z", 7],
+    [{metadata, eventTime: "2026-11-01T10:01:02Z"}, "10:01:02Z", "10:01:02Z", 1],
+    [{metadata, eventTime: "2026-11-01T10:01:02Z", series: {count: 4, lastObservedTime: "2026-11-01T10:09:00Z"}}, "10:01:02Z", "10:09:00Z", 4],
+    [{metadata, count: 0}, "10:00:00Z", "10:00:00Z", 1],
+  ])("reads when and how often: %o", (event, first, last, count) => {
+    expect(eventFirstTimestamp(event)).toContain(first);
+    expect(eventTimestamp(event)).toContain(last);
+    expect(eventCount(event)).toBe(count);
   });
 });

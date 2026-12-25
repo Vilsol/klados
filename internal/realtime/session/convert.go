@@ -87,6 +87,30 @@ func outdated(rec *realtime.Record, held, latest *realtime.ColumnSet, ids []stri
 	return false
 }
 
+// Row is rec as a Session sends it, with these columns.
+func Row(id uint32, rec *realtime.Record, columns []string) *kladosv1.Row {
+	return toRow(id, rec, rec.Columns.Latest(), columns)
+}
+
+// Status is st as a Session sends it.
+func Status(viewID, queryRev uint32, st realtime.Status) *kladosv1.ViewStatus {
+	return &kladosv1.ViewStatus{
+		ViewId:          viewID,
+		QueryRev:        queryRev,
+		State:           kladosv1.SourceState(st.State),
+		Message:         st.Message,
+		Synced:          uint32(st.Synced),
+		Since:           toTimestamp(st.Since),
+		Loaded:          clampCount(st.Loaded),
+		Expected:        clampCount(st.Expected),
+		DetailsPending:  clampCount(st.Details.Pending),
+		DetailsLoaded:   clampCount(st.Details.Loaded),
+		DetailsOnDemand: st.Details.OnDemand,
+		DetailsState:    kladosv1.SourceState(st.Details.State),
+		DetailsMessage:  st.Details.Message,
+	}
+}
+
 // Cell is a cell as a Session sends it.
 func Cell(c realtime.Cell) *kladosv1.Cell { return toCell(c) }
 

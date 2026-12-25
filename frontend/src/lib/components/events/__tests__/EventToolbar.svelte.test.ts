@@ -1,95 +1,75 @@
-import { describe, it, expect, vi } from "vitest";
-import { render, fireEvent, screen } from "@testing-library/svelte";
+import {fireEvent, render, screen} from "@testing-library/svelte";
+import {create} from "@bufbuild/protobuf";
+import {describe, expect, it, vi} from "vitest";
+import {ALL_EVENTS, type EventsFilter} from "$lib/event/event-stream.svelte";
+import {EventsAnswerSchema} from "../../../../gen/klados/v1/eventspage_pb";
 import EventToolbar from "../EventToolbar.svelte";
 
-vi.mock("@klados/ui", () => {
-  const Stub = () => ({});
-  return { Combobox: Stub };
+const answer = create(EventsAnswerSchema, {
+  total: 1200,
+  warnings: 1,
+  all: 1200,
+  kinds: [{value: "Pod", count: 1200}],
+  reasons: [{value: "BackOff", count: 3}],
 });
 
-function baseProps(overrides = {}) {
-  return {
-    showWarning: true,
-    showNormal: true,
-    onSeverityChange: vi.fn(),
-    availableKinds: ["Pod", "Deployment"],
-    selectedKinds: [],
-    onKindsChange: vi.fn(),
-    availableReasons: ["Scheduled", "BackOff"],
-    selectedReasons: [],
-    onReasonsChange: vi.fn(),
-    search: "",
-    onSearchChange: vi.fn(),
-    grouped: false,
-    onGroupedChange: vi.fn(),
-    paused: false,
+function toolbar(filter: Partial<EventsFilter> = {}, props: object = {}) {
+  const onchange = vi.fn();
+  render(EventToolbar, {
+    filter: {...ALL_EVENTS, ...filter},
+    answer,
+    onchange,
+    above: 0,
     onJumpToLatest: vi.fn(),
-    totalCount: 10,
-    warningCount: 2,
-    rangeLabel: "last 30m",
     columnMenuOpen: false,
     onColumnMenuToggle: vi.fn(),
-    timeWindow: null as null | { from: number; to: number },
-    onClearTimeWindow: vi.fn(),
-    ...overrides,
-  };
+    now: Date.now(),
+    ...props,
+  });
+  return onchange;
 }
 
 describe("EventToolbar", () => {
-  it("toggling Warning pill emits onSeverityChange with showWarning flipped", async () => {
-    const props = baseProps();
-    render(EventToolbar, { props });
-    await fireEvent.click(screen.getByText("Warning"));
-    expect(props.onSeverityChange).toHaveBeenCalledWith({ showWarning: false, showNormal: true });
-  });
-
-  it("typing in the search input fires onSearchChange", async () => {
-    const props = baseProps();
-    render(EventToolbar, { props });
-    const input = screen.getByPlaceholderText(/Search/i) as HTMLInputElement;
-    await fireEvent.input(input, { target: { value: "oom" } });
-    expect(props.onSearchChange).toHaveBeenCalledWith("oom");
-  });
-
-  it("Jump to latest is visible only when paused", () => {
-    const { rerender } = render(EventToolbar, { props: baseProps({ paused: false }) });
-    expect(screen.queryByTestId("jump-to-latest")).toBeNull();
-    rerender(baseProps({ paused: true }));
-    expect(screen.getByTestId("jump-to-latest")).toBeTruthy();
-  });
-
-  it("Jump to latest button fires onJumpToLatest", async () => {
-    const props = baseProps({ paused: true });
-    render(EventToolbar, { props });
-    await fireEvent.click(screen.getByTestId("jump-to-latest"));
-    expect(props.onJumpToLatest).toHaveBeenCalledTimes(1);
-  });
-
-  it("time-window chip × fires onClearTimeWindow", async () => {
-    const props = baseProps({ timeWindow: { from: Date.now() - 60_000, to: Date.now() } });
-    render(EventToolbar, { props });
-    await fireEvent.click(screen.getByTestId("time-window-chip"));
-    expect(props.onClearTimeWindow).toHaveBeenCalledTimes(1);
-  });
-
-  it("column-menu button fires onColumnMenuToggle", async () => {
-    const props = baseProps();
-    render(EventToolbar, { props });
-    await fireEvent.click(screen.getByTestId("column-menu-button"));
-    expect(props.onColumnMenuToggle).toHaveBeenCalledTimes(1);
-  });
-
-  it("grouped toggle fires onGroupedChange with flipped value", async () => {
-    const props = baseProps({ grouped: false });
-    render(EventToolbar, { props });
+  it("asks for warnings, normal events, a text and groups", async () => {
+    const onchange = toolbar({reasons: ["BackOff"]});
+    await fireEvent.click(screen.getByRole("button", {name: "Warning"}));
+    expect(onchange).toHaveBeenLastCalledWith({...ALL_EVENTS, reasons: ["BackOff"], hideWarnings: true});
+    await fireEvent.click(screen.getByRole("button", {name: "Normal"}));
+    expect(onchange).toHaveBeenLastCalledWith({...ALL_EVENTS, reasons: ["BackOff"], hideNormal: true});
+    await fireEvent.input(screen.getByPlaceholderText(/Search message/), {target: {value: "web"}});
+    expect(onchange).toHaveBeenLastCalledWith({...ALL_EVENTS, reasons: ["BackOff"], text: "web"});
     await fireEvent.click(screen.getByTestId("grouped-toggle"));
-    expect(props.onGroupedChange).toHaveBeenCalledWith(true);
+    expect(onchange).toHaveBeenLastCalledWith({...ALL_EVENTS, reasons: ["BackOff"], grouped: true});
   });
 
-  it("shows count badge text", () => {
-    render(EventToolbar, { props: baseProps({ totalCount: 42, warningCount: 7, rangeLabel: "last 30m" }) });
-    expect(screen.getByText(/42 events/)).toBeTruthy();
-    expect(screen.getByText(/7 warnings/)).toBeTruthy();
-    expect(screen.getByText(/last 30m/)).toBeTruthy();
+  it("takes a chosen range back", async () => {
+    const at = new Date(2026, 10, 1, 12).getTime();
+    const onchange = toolbar({from: at, to: at + 120_000}, {now: at});
+    expect(screen.getByTestId("time-window-chip").textContent).toContain("12:00 to 12:02");
+    await fireEvent.click(screen.getByTestId("time-window-chip"));
+    expect(onchange).toHaveBeenLastCalledWith(ALL_EVENTS);
+  });
+
+  it("says how many events there are, and how many the filter leaves", () => {
+    toolbar();
+    expect(screen.getByTestId("events-count").textContent).toBe("1,200 events · 1 warning");
+  });
+
+  it("says how many of all are left", () => {
+    toolbar({text: "x"}, {answer: create(EventsAnswerSchema, {total: 2, warnings: 0, all: 1200})});
+    expect(screen.getByTestId("events-count").textContent).toBe("2 of 1,200 events · 0 warnings");
+  });
+
+  it("goes to the latest event when it shows others", async () => {
+    const onJumpToLatest = vi.fn();
+    toolbar({}, {above: 12, onJumpToLatest});
+    expect(screen.getByTestId("paused").textContent).toBe("Paused, 12 above");
+    await fireEvent.click(screen.getByTestId("jump-to-latest"));
+    expect(onJumpToLatest).toHaveBeenCalled();
+  });
+
+  it("follows what comes otherwise", () => {
+    toolbar();
+    expect(screen.queryByTestId("jump-to-latest")).toBeNull();
   });
 });

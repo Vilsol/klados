@@ -1,94 +1,57 @@
-import {describe, it, expect, vi, beforeEach} from "vitest";
-import {render, fireEvent, screen} from "@testing-library/svelte";
+import {fireEvent, render, screen} from "@testing-library/svelte";
+import {beforeEach, describe, expect, it, vi} from "vitest";
+import type {EventItem, SeenEvent} from "$lib/event/event-types";
+
+const resolveOwnerGVR = vi.hoisted(() => vi.fn());
+vi.mock("$lib/stores/cluster.svelte", () => ({clusterStore: {resolveOwnerGVR}}));
+
 import EventDetailPanel from "../EventDetailPanel.svelte";
 
-// CodeMirror DOM operations don't work in jsdom — mock CodeBlock and CopyableValue
-vi.mock("@klados/ui", () => ({
-  CodeBlock: vi.fn(),
-  CopyableValue: vi.fn(),
-}));
-
-vi.mock("$lib/stores/cluster.svelte", () => ({
-  clusterStore: {
-    resolveOwnerGVR: vi.fn(),
-  },
-}));
-
-import {clusterStore} from "$lib/stores/cluster.svelte";
-
-const baseEvent = {
-  metadata: {uid: "e1", namespace: "default", creationTimestamp: "2026-04-15T10:00:00Z"},
-  type: "Warning",
-  reason: "BackOff",
-  message: "Back-off restarting failed container",
-  count: 3,
-  lastTimestamp: "2026-04-15T10:00:00Z",
-  involvedObject: {kind: "Pod", apiVersion: "v1", name: "my-pod", namespace: "default", uid: "pod-1"},
+const now = Date.parse("2026-04-15T10:05:00Z");
+const seen: SeenEvent = {
+  severity: "Warning", reason: "BackOff", kind: "Pod", name: "web-1", message: "back-off 5m", count: 3, first: now - 600_000, last: now - 60_000, grouped: false,
+};
+const event: EventItem = {
+  metadata: {uid: "u1", name: "ev1", namespace: "default"},
+  involvedObject: {kind: "Pod", name: "web-1", namespace: "default", uid: "p1", apiVersion: "v1"},
   source: {component: "kubelet", host: "node-1"},
+  reportingComponent: "kubelet",
 };
 
-beforeEach(() => {
-  vi.clearAllMocks();
-});
-
 describe("EventDetailPanel", () => {
-  it("renders severity badge, reason, and count", () => {
-    vi.mocked(clusterStore.resolveOwnerGVR).mockReturnValue("core.v1.pods");
-    render(EventDetailPanel, {
-      props: {event: baseEvent, now: Date.parse("2026-04-15T10:05:00Z")},
-    });
-    expect(screen.getByText("Warning")).toBeTruthy();
-    expect(screen.getByText("BackOff")).toBeTruthy();
-    expect(screen.getByText("3")).toBeTruthy();
+  beforeEach(() => resolveOwnerGVR.mockReset().mockReturnValue("core.v1.pods"));
+
+  it("shows what the row had, before the event is read", () => {
+    render(EventDetailPanel, {seen, now});
+    for (const text of ["Warning", "BackOff", "3", "10m ago", "back-off 5m"]) {
+      expect(screen.getAllByText(text).length).toBeGreaterThan(0);
+    }
+    expect(screen.getByTestId<HTMLButtonElement>("involved-object-card").disabled).toBe(true);
   });
 
-  it("fires onOpenInvolvedObject with ref + gvr when GVR resolves", async () => {
-    vi.mocked(clusterStore.resolveOwnerGVR).mockReturnValue("core.v1.pods");
-    const spy = vi.fn();
-    render(EventDetailPanel, {
-      props: {event: baseEvent, now: Date.now(), onOpenInvolvedObject: spy},
-    });
-    const card = screen.getByTestId("involved-object-card");
-    await fireEvent.click(card);
-    expect(spy).toHaveBeenCalledTimes(1);
-    expect(spy.mock.calls[0][1]).toBe("core.v1.pods");
-    expect(spy.mock.calls[0][0].kind).toBe("Pod");
-    expect(spy.mock.calls[0][0].name).toBe("my-pod");
+  it("opens the object that the event is about", async () => {
+    const onOpenInvolvedObject = vi.fn();
+    render(EventDetailPanel, {seen, event, now, onOpenInvolvedObject});
+    expect(screen.getByText("kubelet @ node-1")).toBeTruthy();
+    await fireEvent.click(screen.getByTestId("involved-object-card"));
+    expect(onOpenInvolvedObject).toHaveBeenCalledWith(event.involvedObject, "core.v1.pods");
   });
 
-  it("disables the involved-object card when no GVR resolves", () => {
-    vi.mocked(clusterStore.resolveOwnerGVR).mockReturnValue(undefined);
-    render(EventDetailPanel, {
-      props: {event: baseEvent, now: Date.now(), onOpenInvolvedObject: vi.fn()},
-    });
-    const card = screen.getByTestId("involved-object-card") as HTMLButtonElement;
-    expect(card.disabled).toBe(true);
-    expect(card.title).toContain("No descriptor registered for Kind Pod");
+  it("does not open one of a kind that klados does not know", () => {
+    resolveOwnerGVR.mockReturnValue(null);
+    render(EventDetailPanel, {seen, event, now, onOpenInvolvedObject: vi.fn()});
+    expect(screen.getByTestId<HTMLButtonElement>("involved-object-card").disabled).toBe(true);
   });
 
-  it("switches to YAML tab when clicked and shows YAML content", async () => {
-    vi.mocked(clusterStore.resolveOwnerGVR).mockReturnValue("core.v1.pods");
-    render(EventDetailPanel, {
-      props: {event: baseEvent, now: Date.now()},
-    });
+  it("shows the YAML", async () => {
+    const {container} = render(EventDetailPanel, {seen, event, now});
     await fireEvent.click(screen.getByText("YAML"));
-    expect(screen.queryByTestId("involved-object-card")).toBeNull();
+    expect(container.textContent).toContain("ev1");
   });
 
-  it("shows the grouped count strip for GroupedEvent inputs", () => {
-    vi.mocked(clusterStore.resolveOwnerGVR).mockReturnValue("core.v1.pods");
-    const grouped = {
-      key: "BackOff|pod-1",
-      reason: "BackOff",
-      involvedObject: {kind: "Pod", apiVersion: "v1", name: "my-pod", namespace: "default", uid: "pod-1"},
-      severity: "Warning" as const,
-      count: 17,
-      firstSeen: "2026-04-15T09:30:00Z",
-      lastSeen: "2026-04-15T10:00:00Z",
-      message: "repeating",
-      sample: baseEvent,
-    };
-    render(EventDetailPanel, {props: {event: grouped, now: Date.now()}});
-    expect(screen.getByText(/Grouped: 17 occurrences/)).toBeTruthy();
+  it("says that it is a group, and that the event is gone", () => {
+    render(EventDetailPanel, {seen: {...seen, grouped: true, count: 9}, event, gone: true, now});
+    expect(screen.getByText(/Grouped: 9 occurrences/)).toBeTruthy();
+    expect(screen.getByText(/forgotten this event/)).toBeTruthy();
   });
 });

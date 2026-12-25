@@ -264,21 +264,7 @@ func (s *session) queueStatus(v *viewSub, st realtime.Status) {
 	}
 	v.statusPending = false
 	v.statusSent, v.statusRev, v.lastStatus, v.statusAt = true, v.rev, st, time.Now()
-	s.control = append(s.control, &kladosv1.ServerMessage{Msg: &kladosv1.ServerMessage_ViewStatus{ViewStatus: &kladosv1.ViewStatus{
-		ViewId:          v.id,
-		QueryRev:        v.rev,
-		State:           kladosv1.SourceState(st.State),
-		Message:         st.Message,
-		Synced:          uint32(st.Synced),
-		Since:           toTimestamp(st.Since),
-		Loaded:          clampCount(st.Loaded),
-		Expected:        clampCount(st.Expected),
-		DetailsPending:  clampCount(st.Details.Pending),
-		DetailsLoaded:   clampCount(st.Details.Loaded),
-		DetailsOnDemand: st.Details.OnDemand,
-		DetailsState:    kladosv1.SourceState(st.Details.State),
-		DetailsMessage:  st.Details.Message,
-	}}})
+	s.control = append(s.control, &kladosv1.ServerMessage{Msg: &kladosv1.ServerMessage_ViewStatus{ViewStatus: Status(v.id, v.rev, st)}})
 }
 
 // loadDetails is the "Load details" button: demand for the view's Stores.
