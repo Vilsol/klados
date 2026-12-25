@@ -342,7 +342,8 @@ func (c *Config) treeLocked() (map[string]any, error) {
 		return nil, err
 	}
 	tree := map[string]any{}
-	return tree, decode(data, &tree)
+	err = decode(data, &tree)
+	return tree, err
 }
 
 func decode(data []byte, to any) error {

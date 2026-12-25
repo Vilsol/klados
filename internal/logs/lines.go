@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"io"
 	"slices"
 	"time"
@@ -64,12 +65,12 @@ func (m Mark) pass(br *bufio.Reader) (first []byte, gap bool, err error) {
 		b, err := br.ReadSlice('\n')
 		t := readLine(bytes.TrimSuffix(b, []byte("\n"))).Time
 		if len(b) > 0 && (t.IsZero() || t.After(m.Time)) {
-			if err == bufio.ErrBufferFull {
+			if errors.Is(err, bufio.ErrBufferFull) {
 				err = nil // the rest of it is read next
 			}
 			return bytes.Clone(b), left == m.Lines, err
 		}
-		for err == bufio.ErrBufferFull {
+		for errors.Is(err, bufio.ErrBufferFull) {
 			_, err = br.ReadSlice('\n')
 		}
 		if t.Equal(m.Time) {

@@ -266,7 +266,8 @@ func NewPluginInstaller(ctx context.Context, cfg *config.Config) (*PluginService
 	if s.loader, err = plugin.NewLoader(s.pluginsDir); err != nil {
 		return nil, err
 	}
-	return s, s.adoptConsents()
+	err = s.adoptConsents()
+	return s, err
 }
 
 func pluginsFolder() string { return filepath.Join(xdg.DataHome, "klados", "plugins") }

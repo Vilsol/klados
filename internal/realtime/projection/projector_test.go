@@ -68,8 +68,10 @@ func TestColumnSetComposition(t *testing.T) {
 		{Name: "sort:bad", Expr: "spec.n"},
 	}, OverviewFields: []resource.OverviewField{{Label: "Created", Expr: "metadata.creationTimestamp", RenderType: resource.RenderAge}}}
 	p := projection.New(context.Background(), projection.Options{
-		Descriptor:  func(string) *resource.Descriptor { return desc },
-		UserColumns: func(string) []resource.Column { return []resource.Column{{Name: "Name", Expr: "metadata.uid"}, {Name: "Mine", Expr: "spec.n * 2"}} },
+		Descriptor: func(string) *resource.Descriptor { return desc },
+		UserColumns: func(string) []resource.Column {
+			return []resource.Column{{Name: "Name", Expr: "metadata.uid"}, {Name: "Mine", Expr: "spec.n * 2"}}
+		},
 	})
 	cols := p.Columns("core.v1.things")
 	testza.AssertEqual(t, []string{"Name", "Name:health", "n", "n:a", "n:b", "sort:n", "Controlled By", "sort:Controlled By", "Mine"}, cols.IDs)

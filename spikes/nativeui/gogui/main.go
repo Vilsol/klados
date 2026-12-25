@@ -358,7 +358,7 @@ func tableView(w *gui.Window, app *App) gui.View {
 				OverscanPx: rowH,
 				Padding:    gui.PaddingNone,
 				ItemHeight: func(int, float32) float32 { return rowH },
-				ItemView: func(i int, _ float32) gui.View { return rowView(app, i) },
+				ItemView:   func(i int, _ float32) gui.View { return rowView(app, i) },
 			}),
 		},
 	})

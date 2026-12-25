@@ -5,8 +5,8 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
-	"runtime"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"sync"
@@ -898,4 +898,3 @@ func goroutineID() int64 {
 	id, _ := strconv.ParseInt(string(buf[:bytes.IndexByte(buf, ' ')]), 10, 64)
 	return id
 }
-

@@ -2,8 +2,6 @@ package helm
 
 import (
 	"context"
-	"crypto/sha1"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"strconv"
@@ -159,9 +157,3 @@ func (f *fakeResourceGetter) ListByLabel(_ context.Context, _, gvr, ns, selector
 }
 
 func (f *fakeResourceGetter) Kinds(_ string) []Kind { return f.kinds }
-
-// syntheticUIDStr mirrors the production helper for use in test assertions.
-func syntheticUIDStr(ns, name string) string {
-	h := sha1.Sum([]byte(ns + "/" + name))
-	return hex.EncodeToString(h[:])
-}

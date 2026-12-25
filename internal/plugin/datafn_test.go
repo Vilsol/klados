@@ -71,7 +71,6 @@ type functionsRig struct {
 	run      *fakeRunner
 	settings string
 	warned   []string
-	told     int
 }
 
 func newFunctions(t *testing.T) *functionsRig {
@@ -227,7 +226,10 @@ func TestDataWhileItIsComputedAnew(t *testing.T) {
 		w := r.watch(call("f", ""))
 		testza.AssertEqual(t, int64(1), value(w))
 		release := make(chan struct{})
-		r.run.script(func(_ context.Context, n int, _ plugin.DataCall) (string, error) { <-release; return fmt.Sprint(n), nil })
+		r.run.script(func(_ context.Context, n int, _ plugin.DataCall) (string, error) {
+			<-release
+			return fmt.Sprint(n), nil
+		})
 		at := time.Now()
 		w.Refresh()
 		time.Sleep(time.Minute)

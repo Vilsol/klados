@@ -479,7 +479,7 @@ func (s *MetricsService) GetPluginMetrics(ctx context.Context, clusterCtx, gvr, 
 
 	provider, err := s.getPrometheusProvider(clusterCtx)
 	if err != nil {
-		return map[string][]metrics.MetricResult{}, nil
+		return nil, err
 	}
 
 	vars := map[string]string{
@@ -652,10 +652,6 @@ func (s *MetricsService) collectThresholds(ctx context.Context, clusterCtx strin
 
 	var lines []metrics.ThresholdLine
 	for _, c := range pod.Spec.Containers {
-		type resourceSpec struct {
-			queryName string
-			qty       *corev1.ResourceList
-		}
 		for _, resource := range []struct {
 			queryName string
 			resName   corev1.ResourceName

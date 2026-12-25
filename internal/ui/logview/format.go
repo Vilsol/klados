@@ -282,7 +282,6 @@ func isWord(c byte) bool { return c >= 'a' && c <= 'z' || c >= '0' && c <= '9' |
 // fields are those of a line that is JSON, a row for each.
 type fields struct {
 	rows []term.StyledLine
-	deep int
 }
 
 // fieldsOf reads them without going down into the stack, however deep they lie,

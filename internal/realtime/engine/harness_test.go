@@ -187,8 +187,8 @@ type client struct {
 	objects map[uint32]*kladosv1.ObjectState
 	// Every ObjectState of each watch, in order.
 	objectLog map[uint32][]*kladosv1.ObjectState
-	streams map[uint32]*objectStream
-	fetched []*kladosv1.FetchedObject
+	streams   map[uint32]*objectStream
+	fetched   []*kladosv1.FetchedObject
 	// Object watch failures are recorded here when set, instead of failing
 	// the test.
 	watchErrs map[uint32]*kladosv1.SubError

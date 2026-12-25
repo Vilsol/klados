@@ -304,7 +304,8 @@ func applied(obj map[string]any, kind string, body any) (map[string]any, error) 
 		return nil, err
 	}
 	var out map[string]any
-	return out, utiljson.Unmarshal(doc, &out)
+	err = utiljson.Unmarshal(doc, &out)
+	return out, err
 }
 
 var (

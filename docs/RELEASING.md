@@ -12,8 +12,9 @@ publishes them on GitHub, with notes made from the merged pull requests.
    pre-release.
 4. Look at the release: it has the seven files below. Install the one of your system over the last release.
 
-If a job fails, nothing is published. Fix it on `main` and tag the next version, or delete the tag
-(`git push origin :v1.2.3`) as long as nothing was published for it.
+The workflow runs all of `ci.yml` on the commit of the tag, beside the builds. If a job fails, nothing is published.
+Fix it on `main` and tag the next version, or delete the tag (`git push origin :v1.2.3`) as long as nothing was
+published for it.
 
 | File | |
 |---|---|
@@ -21,6 +22,13 @@ If a job fails, nothing is published. Fix it on `main` and tag the next version,
 | `klados-x86_64.AppImage` | |
 | `klados-darwin-universal.zip` | `klados.app`, signed ad hoc: macOS asks before it opens it |
 | `klados-windows-amd64-installer.exe`, `klados-windows-amd64.exe` | Not signed: SmartScreen warns |
+
+## Known vulnerabilities
+
+`mise run ci:vuln` is a part of ci, so one that became known since the last merge stops a release, and a weekly run of
+ci on `main` tells of it before (GitHub ends such runs in a repository where nothing happens for 60 days). Update what
+has it. If there is no fix, or klados cannot be hurt by it, give it a line in `build/vuln/allowed.txt`, with the reason
+and a day after which it stops releases again.
 
 ## The version
 

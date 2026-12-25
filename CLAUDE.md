@@ -76,13 +76,23 @@ cd frontend && pnpm check:types
 ## Test
 
 ```bash
-# The CI gate (.github/workflows/ci.yml) — codegen, go vet (both tags),
-# go test -race, generated plugin types against their schemas, pnpm
-# check/test/build. Each CI step is one ci:* mise task.
+# The CI gate (.github/workflows/ci.yml, which a release waits for) — codegen,
+# go vet (both tags), golangci-lint and gofmt, known vulnerabilities, go test
+# -race, generated plugin types against their schemas, pnpm check/test/build.
+# Each CI step is one ci:* mise task.
 # Needs `mise install` once, plus GTK/WebKit dev headers for the desktop tag.
 mise run ci
 # ...and report every failure rather than stopping at the first:
 mise run --continue-on-error ci
+
+# Mistakes in the Go code of both modules. A finding that is none gets a rule with
+# its reason in .golangci.yml, no nolint comment. `main`: only what differs from it.
+mise run ci:lint
+mise run ci:lint main
+# Known vulnerabilities in what klados calls; those that may wait, and until when,
+# are in build/vuln/allowed.txt. Needs a network: without one it says so and passes.
+# Go only; `web` asks the npm registry about the packages of the web app.
+mise run ci:vuln
 
 # The Go tests of ci and native:check run through internal/testenv/gotest.sh: it
 # ends with a verdict of every part (ok, FAILED, MISSING), output in bin/test-logs.

@@ -65,7 +65,6 @@ func loadPods(t *testing.T, n int, first bool) sweep {
 			out.notFull++
 		}
 	}
-	recs = nil
 	out.perObject = float64(heap()-before) / float64(n)
 	out.stats = r.cluster.Stats()
 	return out

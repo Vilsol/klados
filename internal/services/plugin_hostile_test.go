@@ -82,7 +82,7 @@ func TestUninstall_LeavesNothingForTheNextOfTheName(t *testing.T) {
 	testza.AssertNotNil(t, err)
 
 	agreeTo(t, svc, archive)
-	time.Sleep(700 * time.Millisecond) // a change was written out half a second after it was made
+	time.Sleep(700 * time.Millisecond)                                                                     // a change was written out half a second after it was made
 	stored, _ := os.ReadFile(filepath.Join(xdg.DataHome, "klados", "plugins", "vault-ui", "storage.json")) // {} once it was loaded again
 	testza.AssertNotContains(t, string(stored), "s3cret")
 }

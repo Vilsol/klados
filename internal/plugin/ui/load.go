@@ -362,7 +362,7 @@ func (p *pluginLoad) locateManifest() {
 				return
 			}
 			src, err := io.ReadAll(io.LimitReader(f, MaxTemplateFile))
-			f.Close()
+			_ = f.Close()
 			if err != nil {
 				return
 			}

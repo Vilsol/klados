@@ -72,5 +72,6 @@ func (o *Once) Browser() (cfg config.VolumeBrowserConfig, err error) {
 	if err != nil {
 		return cfg, err
 	}
-	return cfg, json.Unmarshal(data, &cfg)
+	err = json.Unmarshal(data, &cfg)
+	return cfg, err
 }

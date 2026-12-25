@@ -26,7 +26,7 @@ type guest struct {
 	cluster *memory
 }
 
-func (g *guest) close() { g.rt.Close() }
+func (g *guest) close() { _ = g.rt.Close() }
 
 // run gives the module, started once, over the cluster w.
 func (p *Plugin) run(ctx context.Context, w *world, readOnly bool) (*guest, error) {
@@ -132,7 +132,8 @@ func (g *guest) enrich(ctx context.Context, gvr string, o map[string]any) (any, 
 		return nil, err
 	}
 	var v any
-	return v, utiljson.Unmarshal(out, &v)
+	err = utiljson.Unmarshal(out, &v)
+	return v, err
 }
 
 func (g *guest) data(ctx context.Context, name string, fn types.DataFunction, args json.RawMessage, about *plugin.Target, settings []byte) (any, error) {
@@ -148,7 +149,8 @@ func (g *guest) data(ctx context.Context, name string, fn types.DataFunction, ar
 		return nil, err
 	}
 	var v any
-	return v, utiljson.Unmarshal(out, &v)
+	err = utiljson.Unmarshal(out, &v)
+	return v, err
 }
 
 // maxSteps bounds an operation, as the app does.

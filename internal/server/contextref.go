@@ -48,14 +48,6 @@ func (f contextIDs) resolve(ref string) (string, bool) {
 	return f(ref)
 }
 
-// orRef is the id ref resolves to, else ref itself.
-func (f contextIDs) orRef(ref string) string {
-	if id, ok := f.resolve(ref); ok {
-		return id
-	}
-	return ref
-}
-
 func contextNotLoaded(ref string) string {
 	return fmt.Sprintf("context %q is not loaded", ref)
 }

@@ -572,9 +572,9 @@ func TestHold_EmptyHomeKubeconfig(t *testing.T) {
 	dir := t.TempDir()
 	b := writeFile(t, dir, "b.yaml", multiContextKubeconfig("https://b.invalid:6443", "prod"))
 	writeStateFiles(t, `{"kubeconfigPaths":["`+b+`"],"clusters":{"prod":{"displayName":"P"}}}`, `{}`)
-	app, svc := startApp(t)
+	app, _ := startApp(t)
 	testza.AssertNoError(t, app.session.Close())
-	app, svc = startApp(t)
+	app, svc := startApp(t)
 	testza.AssertLen(t, app.config.HeldNames(), 0)
 	testza.AssertLen(t, svc.ListKubeconfigIssues().Errors, 0)
 	app.config.Read(func(c *config.Config) {

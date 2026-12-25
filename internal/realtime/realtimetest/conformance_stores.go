@@ -704,7 +704,9 @@ func RunStoresConformanceWithProjector(t *testing.T, newStores func(*testing.T, 
 		if s := rec.LastStatus(); s.Loaded != 10 || s.Expected != 25 {
 			t.Fatalf("listener saw %d of %d", s.Loaded, s.Expected)
 		}
-		f.Push(key, func(s realtime.Sink) { s.SetStatus(realtime.Status{State: realtime.StateSyncing, Synced: 12, Expected: 4}) })
+		f.Push(key, func(s realtime.Sink) {
+			s.SetStatus(realtime.Status{State: realtime.StateSyncing, Synced: 12, Expected: 4})
+		})
 		Eventually(t, "progress", func() bool { return st.Status().Synced == 12 })
 		if s := st.Status(); s.Loaded != 10 || s.Expected != 10 {
 			t.Fatalf("progress %d of %d, want Expected raised to Loaded", s.Loaded, s.Expected)

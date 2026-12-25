@@ -41,7 +41,8 @@ func newAuthority(dir, name string) (*authority, error) {
 		return nil, err
 	}
 	a := &authority{dir: dir, cert: cert, key: key}
-	return a, a.write(name+".crt", "CERTIFICATE", der)
+	err = a.write(name+".crt", "CERTIFICATE", der)
+	return a, err
 }
 
 func certificate(name string) *x509.Certificate {
