@@ -68,10 +68,8 @@ func (ev *ev) bindData(root *pnode, s *bind) {
 	if decl == nil {
 		return
 	}
-	for name := range decl.f {
-		ev.dataOrder = append(ev.dataOrder, name)
-	}
-	sortStrings(ev.dataOrder)
+	// Those that others read come first: a when may read data.<name>, too.
+	ev.dataOrder = ev.t.sources
 	for _, name := range ev.dataOrder {
 		src := decl.child(name)
 		if w := src.get("when"); w != nil && w.expr != nil {
