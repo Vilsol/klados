@@ -277,6 +277,9 @@ func (s *Store) Cards() []Card {
 		if p.Components > 0 && p.Status == statusActive {
 			say(list.NoTone, parts(p.Components)+" JavaScript, which this client does not run. That is missing here; the desktop app has it, if you trust it there.")
 		}
+		for _, l := range p.LeavesOut {
+			say(list.NoTone, l)
+		}
 		for _, w := range p.ConflictWarnings {
 			say(list.Warn, w)
 		}

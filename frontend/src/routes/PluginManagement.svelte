@@ -44,6 +44,7 @@
     status: string;
     error?: string;
     conflictWarnings?: string[];
+    leavesOut?: string[];
     dir?: string;
     /** What it may do, in klados' words. */
     grants?: PluginGrant[];
@@ -439,6 +440,9 @@
                     {plugin.components === 1 ? "A part" : `${plugin.components} parts`} of its UI {plugin.components === 1 ? "is" : "are"} missing.
                   </p>
                 {/if}
+                {#each plugin.leavesOut ?? [] as line}
+                  <p class="text-xs text-muted mt-1 break-words" data-plugin-leaves-out>{line}</p>
+                {/each}
                 {#if plugin.conflictWarnings && plugin.conflictWarnings.length > 0}
                   <div class="mt-1 flex flex-col gap-0.5">
                     {#each plugin.conflictWarnings as warning}

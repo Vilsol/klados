@@ -275,6 +275,13 @@ describe("PluginManagement — consent", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("says what a plugin takes of klados' own", async () => {
+    const line = "Leaves out for Certificate (cert-manager.io): the tab Conditions";
+    mockListPlugins.mockResolvedValue([{name: "cm", version: "1.0.0", displayName: "Cert UI", status: "active", confirmed: true, leavesOut: [line]}]);
+    render(PluginManagement);
+    expect(await screen.findByText(line)).toBeTruthy();
+  });
+
   it("offers to confirm what is there from before, and what waits", async () => {
     consent.ReviewPlugin.mockResolvedValue({question: {...question, kind: "review", from: undefined}});
     mockListPlugins.mockResolvedValue([

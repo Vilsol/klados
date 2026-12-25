@@ -1,10 +1,12 @@
 package plugin
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/sasha-s/go-deadlock"
 
@@ -13,6 +15,7 @@ import (
 	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/resource"
+	words "github.com/Vilsol/klados/internal/visible"
 )
 
 type PluginStatus string
@@ -120,15 +123,18 @@ type PermsSummary struct {
 }
 
 type PluginInfo struct {
-	Name             string        `json:"name"`
-	Version          string        `json:"version"`
-	DisplayName      string        `json:"displayName"`
-	Description      string        `json:"description,omitempty"`
-	Status           string        `json:"status"`
-	Error            string        `json:"error,omitempty"`
-	ConflictWarnings []string      `json:"conflictWarnings,omitempty"`
-	Dir              string        `json:"dir"`
-	Permissions      *PermsSummary `json:"permissions,omitempty"`
+	Name             string   `json:"name"`
+	Version          string   `json:"version"`
+	DisplayName      string   `json:"displayName"`
+	Description      string   `json:"description,omitempty"`
+	Status           string   `json:"status"`
+	Error            string   `json:"error,omitempty"`
+	ConflictWarnings []string `json:"conflictWarnings,omitempty"`
+	// LeavesOut says what it takes of klados' own from the pages of kinds, which do
+	// not say it (resource.WithPlugins).
+	LeavesOut   []string      `json:"leavesOut,omitempty"`
+	Dir         string        `json:"dir"`
+	Permissions *PermsSummary `json:"permissions,omitempty"`
 	// Grants says what it may do.
 	Grants []Grant `json:"grants,omitempty"`
 	// Second: another klados owns the plugin (Owner), so nothing that it stores,
@@ -548,6 +554,7 @@ func (r *Registry) GetPlugins() []PluginInfo {
 	out := make([]PluginInfo, len(r.plugins), len(r.plugins)+len(r.reloading))
 	for i, p := range r.plugins {
 		out[i] = toPluginInfo(p)
+		out[i].LeavesOut = r.leavesOut(p)
 		out[i].Load = r.loadOf[p.Manifest.Name]
 	}
 	for name, info := range r.reloading {
@@ -593,6 +600,59 @@ func (r *Registry) shown(d *resource.Descriptor) *resource.Descriptor {
 	c := *d
 	c.Columns, c.KladosColumns = nil, true
 	return &c
+}
+
+// leavableTabs and leavableActions are what a plugin can leave out on the page of a kind
+// that klados knows from the cluster alone.
+var leavableActions = []string{"scale", "edit-yaml", "delete"}
+
+func leavableTabs() []string {
+	return append(slices.DeleteFunc(slices.Clone(resource.UniversalPanels), func(p string) bool { return p == "yaml" }), "status")
+}
+
+// builtinKinds have a descriptor of klados' own, from which a plugin takes nothing.
+var builtinKinds = sync.OnceValue(func() map[string]bool {
+	out := map[string]bool{}
+	for _, d := range resource.BuiltinDescriptors() {
+		out[d.GVR()] = true
+	}
+	return out
+})
+
+func (r *Registry) leavesOut(p *LoadedPlugin) (out []string) {
+	for _, d := range p.Descriptors {
+		if d = r.shown(d); p.Status != StatusActive || builtinKinds()[d.GVR()] {
+			continue
+		}
+		has := slices.Clone(d.DetailPanels)
+		for _, a := range d.Actions {
+			has = append(has, a.Name)
+		}
+		var all []string
+		left := func(what string, of []string) {
+			var labels []string
+			for _, name := range of {
+				if slices.Contains(d.Without, name) && !slices.Contains(has, name) {
+					labels = append(labels, strings.Replace(strings.ToUpper(name[:1])+name[1:], "Edit-yaml", "Edit YAML", 1))
+				}
+			}
+			if len(labels) > 1 {
+				what += "s"
+			}
+			if len(labels) > 0 {
+				all = append(all, what+" "+words.List(labels))
+			}
+		}
+		left("the tab", leavableTabs())
+		left("the action", leavableActions)
+		if len(d.Columns) > 0 {
+			all = append(all, "klados' own columns of its list")
+		}
+		if len(all) > 0 {
+			out = append(out, fmt.Sprintf("Leaves out for %s (%s): %s", plainMessage(cmp.Or(d.Kind, d.Resource)), plainMessage(d.Group), strings.Join(all, ", ")))
+		}
+	}
+	return out
 }
 
 // withKladosColumns puts klados' own Name and Namespace before the columns of a

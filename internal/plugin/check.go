@@ -287,7 +287,7 @@ func (c *checker) descriptor(rel, at string, kinds *resource.Registry) {
 		c.add(ui.SeverityWarning, at, rel+": without is passed over, for the tabs and actions of a kind that klados knows itself stay", "remove it")
 		return
 	}
-	own := append(slices.DeleteFunc(slices.Clone(resource.UniversalPanels), func(p string) bool { return p == "yaml" }), "status", "scale", "edit-yaml", "delete")
+	own := append(leavableTabs(), leavableActions...)
 	for _, name := range d.Without {
 		switch {
 		case name == "yaml":
