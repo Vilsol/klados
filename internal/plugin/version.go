@@ -13,8 +13,12 @@ import (
 // HostVersion is what a manifest's minHostVersion asks for. 2.1.0 has data
 // functions and actions (plugin_data, plugin_action, ui.invalidate, k8s.patch),
 // 2.2.0 operations (the status running of plugin_action), 2.3.0 the permission
-// backgroundWrites.
-const HostVersion = "2.3.0"
+// backgroundWrites, 2.4.0 descriptors for several kinds.
+const HostVersion = "2.4.0"
+
+// descriptorKinds is the first host that knows kinds in a descriptor. An older one
+// passes over what it does not know there, so the manifest has to ask for this one.
+const descriptorKinds = "2.4.0"
 
 // ABIVersion is the Wasm ABI this host speaks: the exports, their payloads
 // and the klados_host imports (docs/PLUGIN_ARCHITECTURE.md, Calling

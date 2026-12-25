@@ -275,3 +275,42 @@ func TestLoaderRefusesFilesElsewhere(t *testing.T) {
 		})
 	}
 }
+
+// A descriptor for several kinds is one for each; an older klados, which would pass
+// over kinds, is kept from it by what the manifest asks for.
+func TestLoaderDescriptorOfSeveralKinds(t *testing.T) {
+	loader, dir := makeLoader(t)
+	load := func(host, body string) (*LoadedPlugin, error) {
+		m := validManifest()
+		m["minHostVersion"] = host
+		m["extensions"] = map[string]any{"descriptors": []string{"d.yaml"}}
+		at := writeManifest(t, dir, "several", m)
+		testza.AssertNoError(t, os.WriteFile(filepath.Join(at, "d.yaml"), []byte(body), 0o600))
+		return loader.LoadPlugin(at)
+	}
+	const rest = "\ncolumns: [{name: Age, expr: metadata.creationTimestamp, renderType: age}]\nactions: [{name: restart}, {name: nope}]\nwithout: [conditions]\n"
+	const two = "kinds: [example.com.v1.widgets, core.v1.pods]"
+	p, err := load(descriptorKinds, two+rest)
+	testza.AssertNoError(t, err)
+	testza.AssertLen(t, p.Descriptors, 2)
+	testza.AssertEqual(t, []string{"example.com.v1.widgets", "core.v1.pods"}, []string{p.Descriptors[0].GVR(), p.Descriptors[1].GVR()})
+	kinds := newDescReg(t)
+	testza.AssertNoError(t, NewRegistry(context.Background()).Register(p, kinds))
+	for _, d := range p.Descriptors {
+		testza.AssertEqual(t, "test-plugin", d.Plugin)
+		testza.AssertLen(t, d.Actions, 1)
+		testza.AssertEqual(t, []string{"conditions"}, d.Without)
+	}
+
+	for body, says := range map[string]string{
+		two + "\ngroup: example.com":          "it has kinds, and group, version, resource or kind besides",
+		"kinds: []":                           "kinds takes 1 to 16 kinds",
+		"kinds: [pods]":                       `"pods" is no kind`,
+		"kinds: [core.v1.pods, core.v1.pods]": "stands there twice",
+	} {
+		_, err := load(descriptorKinds, body+rest)
+		testza.AssertContains(t, fmt.Sprint(err), says)
+	}
+	_, err = load("2.3.0", two+rest)
+	testza.AssertContains(t, fmt.Sprint(err), `kinds needs klados 2.4.0 or later: write "minHostVersion": "2.4.0"`)
+}

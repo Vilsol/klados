@@ -253,11 +253,14 @@ func (l *Loader) LoadPlugin(dir string) (*LoadedPlugin, error) {
 			}
 		}
 		for _, relPath := range manifest.Extensions.Descriptors {
-			d, err := loadDescriptor(filepath.Join(dir, relPath))
+			of, several, err := loadDescriptor(filepath.Join(dir, relPath))
+			if err == nil && several && minSemver.LT(semver.MustParse(descriptorKinds)) {
+				err = fmt.Errorf("kinds needs klados %s or later: write \"minHostVersion\": %q in the manifest, so that an older one says so", descriptorKinds, descriptorKinds)
+			}
 			if err != nil {
 				return nil, fmt.Errorf("loading descriptor %q: %w", relPath, err)
 			}
-			descriptors = append(descriptors, d)
+			descriptors = append(descriptors, of...)
 		}
 	}
 
@@ -358,18 +361,59 @@ func schemaViolations(err error) string {
 	return strings.Join(out, "; ")
 }
 
-func loadDescriptor(path string) (*resource.Descriptor, error) {
+// descriptorFile is a descriptor as a plugin writes it: of one kind, or the same for
+// each of several.
+type descriptorFile struct {
+	resource.Descriptor
+	Kinds []string `json:"kinds"`
+}
+
+// maxDescriptorKinds is what a template takes, too.
+const maxDescriptorKinds = 16
+
+// of gives one descriptor for each kind of the file.
+func (f *descriptorFile) of() ([]*resource.Descriptor, error) {
+	switch {
+	case f.Kinds == nil:
+		return []*resource.Descriptor{&f.Descriptor}, nil
+	case f.Group+f.Version+f.Resource+f.Kind != "":
+		return nil, errors.New("it has kinds, and group, version, resource or kind besides: write the one or the other")
+	case len(f.Kinds) == 0 || len(f.Kinds) > maxDescriptorKinds:
+		return nil, fmt.Errorf("kinds takes 1 to %d kinds", maxDescriptorKinds)
+	}
+	var out []*resource.Descriptor
+	for i, kind := range f.Kinds {
+		gvr, err := resource.ParseGVR(kind)
+		if err != nil || slices.Contains(f.Kinds[:i], kind) {
+			return nil, fmt.Errorf("kinds: %q is no kind, or stands there twice; one is written as apps.v1.deployments", kind)
+		}
+		d := f.Descriptor
+		d.Group, d.Version, d.Resource = gvr.Group, gvr.Version, gvr.Resource
+		// What is made of one is not made of the others.
+		d.Columns, d.OverviewFields = slices.Clone(d.Columns), slices.Clone(d.OverviewFields)
+		d.Actions, d.DetailPanels, d.Without = slices.Clone(d.Actions), slices.Clone(d.DetailPanels), slices.Clone(d.Without)
+		if d.LoadPlan != nil {
+			d.LoadPlan = new(*d.LoadPlan)
+		}
+		out = append(out, &d)
+	}
+	return out, nil
+}
+
+// loadDescriptor reads a file of descriptors. several: it has kinds.
+func loadDescriptor(path string) (of []*resource.Descriptor, several bool, err error) {
 	data, err := ReadFile(path, maxDescriptor)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	jsonData, err := k8syaml.YAMLToJSON(data)
 	if err != nil {
-		return nil, fmt.Errorf("converting YAML to JSON: %w", err)
+		return nil, false, fmt.Errorf("converting YAML to JSON: %w", err)
 	}
-	var d resource.Descriptor
-	if err := json.Unmarshal(jsonData, &d); err != nil {
-		return nil, fmt.Errorf("unmarshaling descriptor: %w", err)
+	var f descriptorFile
+	if err := json.Unmarshal(jsonData, &f); err != nil {
+		return nil, false, fmt.Errorf("unmarshaling descriptor: %w", err)
 	}
-	return &d, nil
+	of, err = f.of()
+	return of, f.Kinds != nil, err
 }
