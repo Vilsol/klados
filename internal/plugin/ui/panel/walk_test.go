@@ -267,7 +267,9 @@ func TestHealthOverTheEngine(t *testing.T) {
 	shows("a healthy, b unhealthy, c missing, d missing, e missing, far missing")
 	put("b", "4", "True")
 	shows("a healthy, b healthy, c missing, d missing, e missing, far missing")
-	testza.AssertLen(t, scope, 0, "one Source for all of the namespace")
+	if len(scope) > 0 {
+		t.Errorf("one Source for all of the namespace, and not one for %s, too", <-scope)
+	}
 	win.Close()
 	testza.AssertEqual(t, "apps.v1.deployments in shop ", <-gone)
 }
