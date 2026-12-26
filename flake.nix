@@ -67,7 +67,7 @@
 
                 src = lib.cleanSource ./.;
 
-                vendorHash = "sha256-X8Ab34Emp3d32WrUVlqVULY99TkSFr35gwhK+zA0spA=";
+                vendorHash = "sha256-P7Ssi11x0VQ7R3pFqFYZ2aHutW9MlA9vdKYBBc26pW0=";
 
                 # Wails' webview2 package has Windows-only `//go:embed`
                 # directives that trip `go mod download`'s embed resolver on
@@ -103,7 +103,7 @@
                 pnpmDeps = fetchPnpmDeps {
                   inherit (finalAttrs) pname version src;
                   inherit pnpm;
-                  hash = "sha256-d4UYl/qAN21M5/jg3+NRNNL/YTnu2IAHMKBoCd9Fcmg=";
+                  hash = "sha256-1MPBDpS48czajqrI84X53klDja3wdAxX+OEwvhylDSE=";
                   fetcherVersion = 3;
                 };
 
@@ -180,7 +180,6 @@
              , protoc-gen-go
              , protoc-gen-connect-go
              , protoc-gen-es
-             , util-linux
              , wayland
              , libxkbcommon
              , libglvnd
@@ -217,8 +216,6 @@
                     ./buf.gen.yaml
                     ./proto
                     ./internal
-                    ./spikes/nativeui/gogui/patches
-                    ./spikes/nativeui/shell/patches
                     ./build/appicon.png
                     ./build/notices
                     ./LICENSE
@@ -226,8 +223,8 @@
                 };
                 modRoot = "internal/native";
 
-                vendorHash = "sha256-j8KBIUtZBok3N8kCdzWC2gP9kMA6OhvkneL+baStzS8=";
-                # gogui.sh takes go-gui and go-glyph from the module cache to patch them.
+                vendorHash = "sha256-SQYUpko6uOOoFKW+NhnwBNk4gIzM4rCAP7MdMxIo/QM=";
+                # build/notices reads the licences of whole modules.
                 proxyVendor = true;
                 overrideModAttrs = _: { preBuild = ""; };
 
@@ -238,7 +235,6 @@
                   protoc-gen-go
                   protoc-gen-connect-go
                   protoc-gen-es
-                  util-linux
                 ];
 
                 env.CGO_ENABLED = 0;
@@ -251,9 +247,7 @@
 
                 preBuild = ''
                   (cd ../.. && HOME=$TMPDIR buf generate)
-                  modfile=$(bash ./gogui.sh)
-                  (cd ../.. && go run ./build/notices -modfile "$modfile" klados-native)
-                  export GOFLAGS="$GOFLAGS -modfile=$modfile"
+                  (cd ../.. && go run ./build/notices klados-native)
                 '';
 
                 desktopItems = [

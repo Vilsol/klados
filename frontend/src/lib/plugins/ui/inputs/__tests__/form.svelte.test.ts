@@ -244,6 +244,14 @@ describe("FormState", () => {
     }
   });
 
+  it("checks what is typed also when what drew it first is gone, as in a dialog that is drawn again", () => {
+    const f = open({});
+    $effect.root(() => void f.apply(model([text("a", {required: true})], 0)))();
+    expect(get(f, "a").problem?.message).toBe("This field is required.");
+    get(f, "a").edit("x", "typing");
+    expect(get(f, "a").problem).toBeUndefined();
+  });
+
   it("is reactive", () => {
     const f = open(model([text("a", {required: true})], 0));
     const seen: (string | undefined)[] = [];

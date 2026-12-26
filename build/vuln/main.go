@@ -1,15 +1,15 @@
 // Command vuln fails for a known vulnerability in what klados calls:
 //
-//	go run ./build/vuln           # the three Go programs
+//	go run ./build/vuln           # all of it
 //	go run ./build/vuln native    # one of server, desktop, native, web
 //
 // For the Go programs it runs govulncheck, which counts only functions that can be
 // reached. It fetches the list of all modules from vuln.go.dev and then
 // vulnerabilities by their number, and sends nothing.
 //
-// The npm packages of the web app are looked up only when it is named, because the
-// npm registry gets their names and versions for that. It gets nothing else:
-// `pnpm audit` would send the folders of the workspace and who depends on whom.
+// For the web app it sends the names and versions of its npm packages to the npm
+// registry, and nothing else: `pnpm audit` would send the folders of the
+// workspace and who depends on whom.
 //
 // allowed.txt has those that wait for a fix. Without a network there is no
 // answer, which is a failure in CI alone.
@@ -47,14 +47,14 @@ var parts = map[string]func(context.Context) ([]found, error){
 	// With the tags of their releases.
 	"server":  goProgram("server", ".", "headless"),
 	"desktop": goProgram("desktop", ".", "production"),
-	"native":  native,
+	"native":  goProgram("native", "internal/native", "", "CGO_ENABLED=0"),
 	"web":     func(ctx context.Context) ([]found, error) { return web(ctx, registry) },
 }
 
 func main() {
 	names := os.Args[1:]
 	if len(names) == 0 {
-		names = []string{"server", "desktop", "native"}
+		names = []string{"server", "desktop", "native", "web"}
 	}
 	if err := run(names); err != nil {
 		fmt.Fprintln(os.Stderr, "vuln:", err)
@@ -175,16 +175,6 @@ func goProgram(part, dir, tags string, env ...string) func(context.Context) ([]f
 		}
 		return called(part, bytes.NewReader(out))
 	}
-}
-
-func native(ctx context.Context) ([]found, error) {
-	cmd := exec.CommandContext(ctx, "internal/native/workspace.sh")
-	cmd.Stderr = os.Stderr
-	work, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("internal/native/workspace.sh: %w", err)
-	}
-	return goProgram("native", "internal/native", "", "CGO_ENABLED=0", "GOWORK="+strings.TrimSpace(string(work)))(ctx)
 }
 
 // called reads what govulncheck writes: the vulnerable functions that the

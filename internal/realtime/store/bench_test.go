@@ -106,8 +106,8 @@ func benchIngest(b *testing.B, gen *generator, gvr string, cols []string, n int)
 	}
 	estimate := st.Bytes()
 
-	stores.SetBudget(estimate / 2)
-	for !st.RowsOnly() || st.Bytes() > estimate/2 {
+	stores.SetBudget(estimate - 1)
+	for !st.RowsOnly() || st.Bytes() >= estimate {
 		time.Sleep(time.Millisecond)
 	}
 	rows := heap()

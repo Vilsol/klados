@@ -25,10 +25,11 @@ published for it.
 
 ## Known vulnerabilities
 
-`mise run ci:vuln` is a part of ci, so one that became known since the last merge stops a release, and a weekly run of
-ci on `main` tells of it before (GitHub ends such runs in a repository where nothing happens for 60 days). Update what
-has it. If there is no fix, or klados cannot be hurt by it, give it a line in `build/vuln/allowed.txt`, with the reason
-and a day after which it stops releases again.
+`mise run ci:vuln` looks for them in the Go modules and in the npm packages of the web app. It is a part of ci, so one
+that became known since the last merge stops a release, and a weekly run of ci on `main` tells of it before (GitHub
+ends such runs in a repository where nothing happens for 60 days). Update what has it. If there is no fix, or klados
+cannot be hurt by it, give it a line in `build/vuln/allowed.txt`, with the reason and a day after which it stops
+releases again.
 
 ## The version
 

@@ -583,19 +583,27 @@ func TestMetrics_APanic(t *testing.T) {
 		testza.AssertEqual(t, "", h.got.Error)
 
 		for what, cause := range map[string]func(){
-			"an answer":           func() { time.Sleep(11 * time.Second) },
-			"a change of cluster": func() { w.setFacts(func(f *Facts) { f.Trouble = "away" }); time.Sleep(time.Second) },
+			"an answer":           func() {},
+			"a change of cluster": func() { w.setFacts(func(f *Facts) { f.Trouble = "away" }) },
 		} {
 			before := count()
 			falls.Store(true)
 			cause()
+			// No longer than to the first: the next answer is a good one again.
+			for range 110 {
+				time.Sleep(100 * time.Millisecond)
+				synctest.Wait()
+				if count() > before {
+					break
+				}
+			}
 			testza.AssertEqual(t, before+1, count(), what)
 			testza.AssertTrue(t, h.look(), what)
 			testza.AssertTrue(t, h.got.Known, what)
 			testza.AssertEqual(t, caught.Err.Error(), h.got.Error, what)
 			w.setFacts(func(f *Facts) { f.Trouble = "" })
 			prom.take()
-			time.Sleep(time.Minute)
+			time.Sleep(65 * time.Second) // to between two answers, which come every 10 s
 			testza.AssertTrue(t, len(prom.take()) > 5, what)
 			h.look()
 			testza.AssertEqual(t, "", h.got.Error, what)

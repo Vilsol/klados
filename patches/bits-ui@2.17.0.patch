@@ -1,0 +1,25 @@
+diff --git a/dist/bits/utilities/dismissible-layer/use-dismissable-layer.svelte.js b/dist/bits/utilities/dismissible-layer/use-dismissable-layer.svelte.js
+--- a/dist/bits/utilities/dismissible-layer/use-dismissable-layer.svelte.js
++++ b/dist/bits/utilities/dismissible-layer/use-dismissable-layer.svelte.js
+@@ -42,14 +42,19 @@
+         watch([() => this.opts.enabled.current, () => this.opts.ref.current], () => {
+             if (!this.opts.enabled.current || !this.opts.ref.current)
+                 return;
+-            afterSleep(1, () => {
++            // klados: not for a layer that is closed by then. Its ref still says the element it had (svelte does
++            // not compute a $derived again after the end of its component), and it would stay the topmost for ever.
++            const timer = afterSleep(1, () => {
+                 if (!this.opts.ref.current)
+                     return;
+                 globalThis.bitsDismissableLayers.set(this, this.#behaviorType);
+                 unsubEvents();
+                 unsubEvents = this.#addEventListeners();
+             });
+-            return cleanup;
++            return () => {
++                clearTimeout(timer);
++                cleanup();
++            };
+         });
+         onDestroyEffect(() => {
+             this.#resetState.destroy();

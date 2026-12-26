@@ -3,6 +3,7 @@
 // new model changes what a field looks like and what is wrong with it, never
 // what is in it.
 import {untrack} from "svelte";
+import {apart} from "$lib/utils/apart.svelte";
 import type {Input, ReadOnly} from "../model";
 import {type Draft, draftProblem, type Problem, toDraft, toValue} from "./draft";
 import type {FormHost, FormRefusal, FormValues} from "./host";
@@ -261,7 +262,7 @@ export class FormState {
       const fields = (model.inputs ?? []).map((input) => {
         let field = this.#all.get(input.id);
         if (!field || field.input.type !== input.type) {
-          field = new Field(this, input);
+          field = apart(() => new Field(this, input));
           this.#all.set(input.id, field);
         }
         field.apply(input, !this.#unsent.has(field));

@@ -3596,8 +3596,11 @@ async function yamlChecks(browser) {
         assert((await main.locator(".cm-content").innerText()).includes("-typed"), `the edit is gone after way ${i + 1}`);
       }
       page.off("dialog", refuse);
-      page.once("dialog", (d) => d.accept());
+      const accepted = new Promise((said) => {
+        page.once("dialog", (d) => said(d.accept()));
+      });
       await leaves[1]();
+      await accepted; // or the page may be closed before it is
       await until("the cluster's page", async () => (await hash()) === `#/c/${server.ctx}`, 5000);
     });
   } finally {

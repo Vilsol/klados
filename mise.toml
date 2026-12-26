@@ -353,10 +353,10 @@ depends = ["generate:proto", "ci:embed-placeholder"]
 run = "build/lint.sh"
 
 # What may wait, and until when: build/vuln/allowed.txt. Without a network it says so
-# and passes, but for CI. `mise run ci:vuln web` asks the npm registry about the
-# packages of the web app, which is not a part of ci.
+# and passes, but for CI. The npm registry gets the names and versions of the packages
+# of the web app, and nothing else goes out.
 [tasks."ci:vuln"]
-description = "Known vulnerabilities in the Go functions that klados reaches: server, desktop app, native client (`mise run ci:vuln native` for one of them)"
+description = "Known vulnerabilities in the Go functions that klados reaches (server, desktop app, native client) and in the npm packages of the web app (`mise run ci:vuln native` or `web` for one of them)"
 depends = ["generate:proto", "ci:embed-placeholder"]
 run = "go run ./build/vuln"
 
@@ -464,8 +464,7 @@ nix shell --inputs-from . nixpkgs#dpkg nixpkgs#rpm nixpkgs#cpio nixpkgs#binutils
 
 # The native client (CLAUDE.md, "Native client"): internal/ui in the main
 # module, which ci tests, and internal/native, a module of its own on go-gui.
-# Not in ci; native:check is a part of the merge gate. gogui.sh prints the
-# modfile with the patched go-gui.
+# Not in ci; native:check is a part of the merge gate.
 [tasks."native:check"]
 description = "Build, vet and test the native client, headless (not in ci)"
 depends = ["native:build", "native:test"]
@@ -473,12 +472,12 @@ dir = "internal/native"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-go vet -modfile "$(./gogui.sh)" ./...
+go vet ./...
 go mod tidy -diff || { echo "internal/native/go.mod is behind; run: (cd internal/native && go mod tidy)" >&2; exit 1; }
 '''
 
 [tasks."native:build"]
-description = "Build the native client into bin/klados-native (no cgo, go-gui patches applied)"
+description = "Build the native client into bin/klados-native (no cgo)"
 depends = ["generate:proto"]
 dir = "internal/native"
 run = '''
@@ -495,7 +494,7 @@ if [ -e /etc/NIXOS ]; then
     echo "native:build: without its libraries the client draws with the CPU, slowly, unless LD_LIBRARY_PATH has them" >&2
   fi
 fi
-CGO_ENABLED=0 go build "${flags[@]}" -modfile "$(./gogui.sh)" -o ../../bin/klados-native .
+CGO_ENABLED=0 go build "${flags[@]}" -o ../../bin/klados-native .
 '''
 
 [tasks."native:run"]
@@ -534,11 +533,10 @@ sb() { env -u KUBECONFIG -u DISPLAY -u WAYLAND_DISPLAY HOME="$sandbox" XDG_CONFI
 bad=0
 internal/testenv/gotest.sh '' ./internal/ui/... || bad=1
 cd internal/native
-modfile="$(./gogui.sh)" || exit 1
-../testenv/gotest.sh 'app=4 widgets/list=2' -modfile="$modfile" ./... || bad=1
+../testenv/gotest.sh 'app=4 widgets/list=2' ./... || bad=1
 # 100,000 pods, which would take the race detector minutes; as native:build
 # does it, without cgo, so little is compiled again.
-CGO_ENABLED=0 sb go test -timeout 5m -modfile "$modfile" -run '^TestChecks1To5$' ./app || bad=1
+CGO_ENABLED=0 sb go test -timeout 5m -run '^TestChecks1To5$' ./app || bad=1
 exit $bad
 '''
 
@@ -552,11 +550,10 @@ run = '''
 set -euo pipefail
 export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOPATH="$(go env GOPATH)" GOMAXPROCS="${GOMAXPROCS:-4}" CGO_ENABLED=0
 sandbox="$(mktemp -d)"; trap 'rm -rf "$sandbox"' EXIT
-modfile="$(./gogui.sh)"
 env -u KUBECONFIG -u DISPLAY -u WAYLAND_DISPLAY HOME="$sandbox" XDG_CONFIG_HOME="$sandbox/.config" \
   XDG_STATE_HOME="$sandbox/.local/state" XDG_DATA_HOME="$sandbox/.local/share" XDG_CACHE_HOME="$sandbox/.cache" \
   DBUS_SESSION_BUS_ADDRESS="unix:path=$sandbox/no-bus" KLADOS_LOG_LEVEL=warn \
-  go test -run '^$' -bench . -benchtime 2000x -timeout 15m -modfile "$modfile" ./widgets/list ./widgets/logview ./widgets/chart ./app
+  go test -run '^$' -bench . -benchtime 2000x -timeout 15m ./widgets/list ./widgets/logview ./widgets/chart ./app
 '''
 
 # Allocations and the best of several rounds, so that it holds on a busy machine;
@@ -570,11 +567,10 @@ run = '''
 set -euo pipefail
 export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOPATH="$(go env GOPATH)" GOMAXPROCS="${GOMAXPROCS:-4}" CGO_ENABLED=0
 sandbox="$(mktemp -d)"; trap 'rm -rf "$sandbox"' EXIT
-modfile="$(./gogui.sh)"
 env -u KUBECONFIG -u DISPLAY -u WAYLAND_DISPLAY HOME="$sandbox" XDG_CONFIG_HOME="$sandbox/.config" \
   XDG_STATE_HOME="$sandbox/.local/state" XDG_DATA_HOME="$sandbox/.local/share" XDG_CACHE_HOME="$sandbox/.cache" \
   DBUS_SESSION_BUS_ADDRESS="unix:path=$sandbox/no-bus" KLADOS_LOG_LEVEL=error NATIVE_BUDGET=1 \
-  go test -count 1 -p 1 -run '^TestBudget' -v -timeout 10m -modfile "$modfile" ./widgets/editor ./app |
+  go test -count 1 -p 1 -run '^TestBudget' -v -timeout 10m ./widgets/editor ./app |
   grep --line-buffered -E ' of |BUDGET|limits.txt|^(--- FAIL|FAIL|ok|panic)|waited in vain'
 '''
 
@@ -590,7 +586,7 @@ core="$(p at-spi2-core^out)"
 export ATSPI_REGISTRYD="$core/libexec/at-spi2-registryd" ATSPI_PYTHON="$(p python3^out)/bin/python3"
 export ATSPI_PYTHONPATH="$(echo "$(p python3Packages.pygobject3^out)"/lib/python3*/site-packages)"
 export ATSPI_TYPELIBS="$core/lib/girepository-1.0:$(p glib^out)/lib/girepository-1.0:$(p gobject-introspection-unwrapped^out)/lib/girepository-1.0"
-go test -count 1 -run '^TestLibatspi$' -v -modfile "$(./gogui.sh)" ./readertest
+go test -count 1 -run '^TestLibatspi$' -v ./readertest
 exec nix shell --inputs-from ../.. nixpkgs#xorg-server nixpkgs#xdotool nixpkgs#dbus -c nix develop "path:$(realpath ../../spikes/nativeui)#gogui" -c ./atspi.sh
 '''
 
