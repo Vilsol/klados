@@ -393,8 +393,8 @@ const ends = async (app, how) => {
   how();
   const end = await Promise.race([app.ended, sleep(20_000)]);
   assert(end?.code === 0, `klados (${pid}) ended with ${JSON.stringify(end)}`);
-  // A page that is in a loop then ends after 10 s of the processor, by a limit of WebKit's own.
-  await until("the end of its processes", () => all.every((p) => processesOf(p).length === 0), 90_000);
+  // A page that is in a loop then ends after 10 s of the processor, by a limit of WebKit's own: minutes on a busy machine.
+  await until("the end of its processes", () => all.every((p) => processesOf(p).length === 0), 300_000);
 };
 
 // ---------------------------------------------------------------------------
