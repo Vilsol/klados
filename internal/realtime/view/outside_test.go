@@ -121,6 +121,7 @@ func TestOutside_OrdersTheWholeList(t *testing.T) {
 		w = most.Window(realtime.WindowRequest{Limit: 10})
 		testza.AssertTrue(t, !w.Provisional && w.Reading == r && w.Trouble == "")
 		testza.AssertEqual(t, realtime.StateLive, most.Status().State)
+		testza.AssertEqual(t, version, plain.Version(), "a list with another order does not notice")
 
 		// Between two readings only objects come, go and change.
 		f.Push(key, func(s realtime.Sink) {
@@ -129,6 +130,7 @@ func TestOutside_OrdersTheWholeList(t *testing.T) {
 			s.Delete("c", "")
 		})
 		testza.AssertEqual(t, "b d a aa e f", rows(most))
+		version = plain.Version()
 		testza.AssertNil(t, o.next(), "one question in 15 seconds, for all of them")
 
 		time.Sleep(every)
@@ -145,7 +147,7 @@ func TestOutside_OrdersTheWholeList(t *testing.T) {
 		least, _ := f.View(byUse(false))
 		o.next().tells(map[string]float64{"a": 5, "b": 0, "e": 1})
 		testza.AssertEqual(t, "b e a aa d f", rows(least), "without a value: last in both directions")
-		testza.AssertEqual(t, version+1, plain.Version(), "the list with another order only had the change of the objects")
+		testza.AssertEqual(t, version, plain.Version())
 	})
 }
 

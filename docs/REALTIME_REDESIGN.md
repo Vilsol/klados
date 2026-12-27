@@ -1976,16 +1976,16 @@ What changed in this design because of it: the `Fidelity` type, its ordering and
 
 ## 23. Sorting by what is not in the objects: CPU and memory
 
-The owner, after an hour with the native client: "You should be able to sort by CPU and RAM
-in list." The order has to be right for the whole list, so the pod that uses most is on top
+The owner, after an hour with the native client: "You should be able to sort by CPU and RAM in
+list." The order has to be right for the whole list, so the pod that uses most is on top
 wherever it was.
 
 ### 23.1 What was there, and why it does not do
 
 - **Derived cells and enrichers** compute from the object, at ingest.
-- **Plugin outputs** come later than the object, and go into its Record: the Store commits
-  the object again (`Reproject`). For the use of pods every round would be a commit of every
-  pod, told to every View, window and object watch of the cluster, whoever sorts by what.
+- **Plugin outputs** come later than the object, and go into its Record: the Store commits the
+  object again (`Reproject`). For the use of pods every round would be a commit of every pod,
+  told to every View, window and object watch of the cluster, whoever sorts by what.
 
 So the values stay outside of the Records, and only the View that is sorted by them has them.
 
@@ -2000,19 +2000,19 @@ So the values stay outside of the Records, and only the View that is sorted by t
   the family's orders, off the lock as after any burst. Between two answers the order is kept
   as always, in O(log n) for an object that comes, goes or changes. Views with another sort
   are other families and notice nothing.
-- **Order**: by the value; equal ones, and those without a value, by namespace and name
-  (not by UID, as elsewhere: most pods of a cluster are equal, and a list by UID looks
-  random). Those without a value are last in both directions. Values are rounded to 1m of a
-  CPU and 1 MiB, so pods that do nothing do not change places.
+- **Order**: by the value; equal ones, and those without a value, by namespace and name (not
+  by UID, as elsewhere: most pods of a cluster are equal, and a list by UID looks random).
+  Those without a value are last in both directions. Values are rounded to 1m of a CPU and 1
+  MiB, so pods that do nothing do not change places.
 - **The first answer** is waited for as a detail sort waits for details (22.7): arrival order,
   `Provisional`, then the order once. The native client keeps the rows of the sort before
   until then, so they move once. An error ends the wait, too: the rows are by name then, and
   `WindowResult.Trouble` says why. A later error keeps the last Reading, and says so as well.
 - **What the cells say** has to be what the rows are sorted by, or 90m stands above 120m:
-  `WindowResult.Reading` goes with the window, and the native client takes the number from
-  it. The line beside it is still that of the last minutes.
-- The CEL filter, facets and sums do not know these columns. An export of the native client has the order, as
-  it uses the same View.
+  `WindowResult.Reading` goes with the window, and the native client takes the number from it.
+  The line beside it is still that of the last minutes.
+- The CEL filter, facets and sums do not know these columns. An export of the native client
+  has the order, as it uses the same View.
 
 ### 23.3 Who is asked, and how often
 
@@ -2020,8 +2020,9 @@ One question for a scope, for all who are sorted by it: any window, upwards or d
 from metrics-server CPU and memory in one, also for the cells of an unsorted list. It is asked
 
 - only while somebody holds the View, and a question under way ends with the last who does;
-- only once the last answer was looked at (`Window`): a list behind another page, or in a
-  browser that takes no more, asks nothing, however long it is open;
+- only once the last answer was looked at (`Window`): a list behind another page, in a
+  minimized window of the native client, or in a browser that takes no more, asks nothing,
+  however long it is open;
 - not before the list has loaded, so that its size is known (23.4), and it is known what the
   cluster has metrics from;
 - every 15 s, or at the pace of metrics-server (the window of its answer, up to a minute), or
@@ -2044,19 +2045,21 @@ Measured on 27 December 2026 with `GOMAXPROCS=2` (Ryzen 5 7600X, load average 6)
 | 20,000 | 8.4 MB, 5.6 MB (0.4) | 154 ms, 44 ms | (between them) | 24 ms |
 | 100,000 | 42 MB, 28 MB (2.2) | 799 ms, 203 ms, 440 MB allocated | 0.8 s, 550 MB allocated, 10 MB of answer | 135 ms, 20 MB allocated |
 
-klados asks for protobuf. The whole round of 20,000 pods with the fake metrics-server is 90 ms, of which
-3.6 MB are kept. The order alone would do for 100,000; what is asked of the cluster would not:
-half a gigabyte of garbage in Prometheus four times a minute is what ends a small one. So the
-limit is **20,000 objects** (`metrics.MostUsed`): above it nothing is asked, the list is by name, and
-says that fewer namespaces have to be selected. The same limit holds for the cells of the
-rows on screen where metrics-server is the only source (it was 200).
+klados asks for protobuf. The whole round of 20,000 pods with the fake metrics-server is 90
+ms, of which 3.6 MB are kept. In the native client the order is on screen 0.1 s after the
+click if the answer was there for the cells already. The order alone would do for 100,000;
+what is asked of the cluster would not: half a gigabyte of garbage in Prometheus four times a
+minute is what ends a small one. So the limit is **20,000 objects** (`metrics.MostUsed`):
+above it nothing is asked, the list is by name, and says that fewer namespaces have to be
+selected. The same limit holds for the cells of the rows on screen where metrics-server is the
+only source (it was 200).
 
 Not tried: a real metrics-server and a real Prometheus.
 
 ### 23.5 In the list
 
-- The order changes only with an answer, and not under the hands of the user: for two
-  seconds after the pointer moved over the rows, or a key was used, the list stays as it is.
+- The order changes only with an answer, and not under the hands of the user: for two seconds
+  after the pointer moved over the rows, or a key was used, the list stays as it is.
 - At its top the list stays at the top, whatever is selected: who sorts by use looks at the
   first ones. Further down the row under the pointer, the selected one or the first one holds
   its place, as in every list.
@@ -2065,9 +2068,10 @@ Not tried: a real metrics-server and a real Prometheus.
 ### 23.6 The web app
 
 Its Views have the sort already: `sort.column_id` is `use:cpu` or `use:memory`, with
-`provisional_order` until the first answer. Its list lacks the rest, which was left: the two columns are no
-columns of the list but an addition of the page (`sparklineColumns`), with values of
-`GetListMetrics` for 200 rows at most. It takes: the cells of the Reading in `toCells`, and rows sent again
-when only the Reading changed (`session/views.go`, about 30 lines); `Trouble` in
-`ViewStatus` or `WindowState` (proto); the columns in the column settings of the list instead of the
-menu's switches, with title, arrow, number and line; and the stillness of 23.5.
+`provisional_order` until the first answer. Its list lacks the rest, which was left: the two
+columns are no columns of the list but an addition of the page (`sparklineColumns`), with
+values of `GetListMetrics` for 200 rows at most. It takes: the cells of the Reading in
+`toCells`, and rows sent again when only the Reading changed (`session/views.go`, about 30
+lines); `Trouble` in `ViewStatus` or `WindowState` (proto); the columns in the column settings
+of the list instead of the menu's switches, with title, arrow, number and line; and the
+stillness of 23.5.
