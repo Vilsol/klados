@@ -297,7 +297,7 @@ func (p *Panel) Close() {
 func (p *Panel) Inline(w *gui.Window) gui.View {
 	content := p.draw(w)
 	return contained{p, gui.Row(gui.ContainerCfg{
-		Sizing: gui.FitFit, MaxWidth: p.Width, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(4), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), VAlign: gui.VAlignMiddle, Clip: true, Content: content,
+		Sizing: gui.FitFit, MaxWidth: p.Width, Padding: gui.PaddingNone, Spacing: look.SpaceXS.Gap(), SizeBorder: gui.NoBorder, Radius: gui.NoRadius, VAlign: gui.VAlignMiddle, Clip: true, Content: content,
 	})}
 }
 
@@ -360,7 +360,7 @@ func (p *Panel) draw(w *gui.Window) []gui.View {
 func (p *Panel) View(w *gui.Window) gui.View {
 	content := p.draw(w)
 	return contained{p, gui.Column(gui.ContainerCfg{
-		Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(16), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Content: content,
+		Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: look.SectionGap.Gap(), SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Content: content,
 		AmendLayout: func(ctx gui.EventCtx) {
 			look.RevealFocus(w, ctx.Layout, &p.focus)
 			if width := ctx.Layout.Shape.Width; width != p.width {
@@ -409,7 +409,7 @@ func (at Place) panel() (out []gui.View) {
 	}
 	for i, notice := range m.Notices {
 		out = append(out, at.group(gui.ContainerCfg{ID: at.ID(fmt.Sprintf("notice-%d", i)), A11YRole: gui.AccessRoleGroup},
-			at.Text(panelview.Clean(notice), Ink{Size: small, Color: at.Colors.Muted})))
+			at.Text(panelview.Clean(notice), Ink{Size: small(), Color: at.Colors.Muted})))
 	}
 	return out
 }
@@ -423,7 +423,7 @@ type contained struct {
 func (c contained) GenerateLayout(w *gui.Window) (out gui.Layout) {
 	defer func() {
 		if r := recover(); r != nil {
-			at := Place{Window: w, Colors: look.Current(), Width: max(c.p.width, 200), Panel: c.p}
+			at := Place{Window: w, Colors: look.Current(), Width: max(c.p.width, look.Px(200)), Panel: c.p}
 			out = at.failed(c.p.log("panel", "", r)).GenerateLayout(w)
 		}
 	}()
@@ -441,6 +441,7 @@ type memoized struct {
 	v     any
 	width float32
 	c     *look.Colors
+	drawn look.Measure
 	frame uint64
 }
 
@@ -448,13 +449,13 @@ type memoized struct {
 // once. It is forgotten in the first frame that does not ask for it.
 func memo[T any](at Place, of any, what string, make func() T) T {
 	p, key := at.Panel, memoKey{of, what}
-	if m := p.memo[key]; m != nil && m.width == at.Width && m.c == at.Colors {
+	if m := p.memo[key]; m != nil && m.width == at.Width && m.c == at.Colors && m.drawn == look.Measured() {
 		m.frame = p.frame
 		return m.v.(T)
 	}
 	p.Made++
 	v := make()
-	p.memo[key] = &memoized{v: v, width: at.Width, c: at.Colors, frame: p.frame}
+	p.memo[key] = &memoized{v: v, width: at.Width, c: at.Colors, drawn: look.Measured(), frame: p.frame}
 	return v
 }
 
@@ -666,7 +667,7 @@ func (at Place) Block(b *panelview.Block) (view gui.View) {
 	case panelview.Failed:
 		return at.failure(errors.New(b.Error))
 	case panelview.Unavailable:
-		return at.Text(because("Not available", b.Error), Ink{Size: small, Color: at.Colors.Muted})
+		return at.Text(because("Not available", b.Error), Ink{Size: small(), Color: at.Colors.Muted})
 	}
 	draw := drawn[kindOf(b)]
 	if draw == nil || b.V == nil {
@@ -735,17 +736,17 @@ func (at Place) failure(err error, buttons ...gui.View) gui.View {
 	if why == "" {
 		why = "No reason was given"
 	}
-	in := at.In(at.Width - 2*13 - 24)
+	in := at.In(at.Width - inset(look.CalloutPadX, look.CalloutBorder) - look.IconLarge.Px() - look.CalloutGap.Px())
 	content := []gui.View{
-		in.Text("This part could not be shown", Ink{Size: medium, Color: c.Tones[toneError].Text, Bold: true}),
-		in.Text(why, Ink{Size: small, Color: c.Fg, Mono: true}),
+		in.Text("This part could not be shown", Ink{Size: medium(), Color: c.Tones[toneError].Text, Bold: true}),
+		in.Text(why, Ink{Size: small(), Color: c.Fg, Mono: true}),
 	}
 	if plugin := at.Panel.opt.Plugin; plugin != "" {
-		content = append(content, in.Text("Plugin "+panelview.Plain(plugin), Ink{Size: small, Color: c.Muted}))
+		content = append(content, in.Text("Plugin "+panelview.Plain(plugin), Ink{Size: small(), Color: c.Muted}))
 	}
 	return at.box(toneError, gui.ContainerCfg{
 		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "This part could not be shown", A11YDescription: why},
-	}, at.Icon("circle-x", "", 16, c.Tones[toneError].Text), in.column(2, append(content, buttons...)...))
+	}, at.Icon("circle-x", "", look.IconLarge, c.Tones[toneError].Text), in.column(look.SpaceXXS, append(content, buttons...)...))
 }
 
 // unknown is what stands for a type that this renderer cannot draw. The host
@@ -754,9 +755,9 @@ func (at Place) failure(err error, buttons ...gui.View) gui.View {
 func (at Place) unknown(kind string) gui.View {
 	kind = panelview.Head(panelview.Plain(kind), 40)
 	return at.group(gui.ContainerCfg{
-		Sizing: gui.FillFit, Padding: gui.NewPadding(8, 12, 8, 12), SizeBorder: gui.BorderPx(1), ColorBorder: at.Colors.Border, Radius: gui.RadiusPx(4),
+		Sizing: gui.FillFit, Padding: look.Pad(look.CalloutPadY, look.CalloutPadX), SizeBorder: look.CalloutBorder.Border(), ColorBorder: at.Colors.Border, Radius: look.CalloutRadius.Radius(),
 		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: missingLabel + kind},
-	}, at.In(at.Width-26).Text("This part needs a newer version of this klados window ("+kind+")", Ink{Size: small, Color: at.Colors.Muted}))
+	}, at.In(at.Width-inset(look.CalloutPadX, look.CalloutBorder)).Text("This part needs a newer version of this klados window ("+kind+")", Ink{Size: small(), Color: at.Colors.Muted}))
 }
 
 const missingLabel = "Not shown: "
@@ -791,18 +792,22 @@ func (at Place) skeleton(kind, key string) gui.View {
 	}
 	bar := func(width, height float32) gui.View { return at.bar(min(width, at.Width), height, color) }
 	var content gui.View
-	pair := func(a, b gui.View) gui.View { return at.column(6, a, b) }
+	pair := func(a, b gui.View) gui.View { return at.column(look.SpaceS, a, b) }
 	switch kind {
 	case "text":
-		content = bar(at.Width*2/3, 12)
+		content = bar(at.Width*2/3, look.Px(12))
 	case "input":
-		content = bar(at.Width, 30)
+		content = bar(at.Width, look.Px(30))
 	case "fields":
-		content = at.cells(columnsFor(at.Width, 160, 24, 3), 24, 12, func(int, Place) []gui.View { return []gui.View{pair(bar(64, 12), bar(112, 12))} }, 3)
+		content = at.cells(columnsFor(at.Width, look.Px(160), look.FieldsColumnGap.Px(), 3), look.FieldsColumnGap, look.FieldsRowGap, func(int, Place) []gui.View {
+			return []gui.View{pair(bar(look.Px(64), look.Px(12)), bar(look.Px(112), look.Px(12)))}
+		}, 3)
 	case "stats":
-		content = at.cells(columnsFor(at.Width, look.Room(112), 12, 3), 12, 12, func(int, Place) []gui.View { return []gui.View{pair(bar(40, 24), bar(64, 12))} }, 3)
+		content = at.cells(columnsFor(at.Width, look.TileWidth.Px(), look.TileGap.Px(), 3), look.TileGap, look.TileGap, func(int, Place) []gui.View {
+			return []gui.View{pair(bar(look.Px(40), look.Px(24)), bar(look.Px(64), look.Px(12)))}
+		}, 3)
 	default:
-		content = at.column(8, bar(at.Width/3, 12), bar(at.Width, 12), bar(at.Width*5/6, 12))
+		content = at.column(look.SpaceM, bar(at.Width/3, look.Px(12)), bar(at.Width, look.Px(12)), bar(at.Width*5/6, look.Px(12)))
 	}
 	return at.group(gui.ContainerCfg{Sizing: gui.FillFit, A11YRole: gui.AccessRoleImage, A11YState: gui.AccessStateBusy, A11YCfg: gui.A11YCfg{A11YLabel: "Loading"}}, content)
 }

@@ -111,7 +111,7 @@ type Table struct {
 	viewW, viewH   float32
 	under          float32 // Cover
 	rowH           float64
-	gutter         float32
+	gutter, scale  float32
 	picking        Picking
 	follows        bool
 	column         func(*Column)
@@ -168,7 +168,7 @@ type Table struct {
 // New is a Table without a source, which shows nothing yet.
 func New(o Options) *Table {
 	t := &Table{
-		query: o.Query, save: o.Save, clock: o.Now, column: o.Column, rowH: float64(o.RowHeight), gutter: o.Gutter, picking: o.Picking, follows: o.Follows, begin: o.Top,
+		query: o.Query, save: o.Save, clock: o.Now, column: o.Column, rowH: float64(o.RowHeight), gutter: o.Gutter, scale: 1, picking: o.Picking, follows: o.Follows, begin: o.Top,
 		tell: o.Seen, learn: o.Reading, byUID: map[string]*Row{}, old: map[string]*Row{}, placed: map[string]int{}, pointer: -1,
 	}
 	if t.clock == nil {
@@ -209,7 +209,7 @@ func (t *Table) Columns() []Column { return t.cols() }
 
 func (t *Table) cols() []Column {
 	if t.fitted == nil {
-		t.fitted = t.lay.fit(t.viewW+t.under-t.gutter, t.oneNamespace)
+		t.fitted = t.lay.fit((t.viewW+t.under-t.gutter)/t.scale, t.oneNamespace)
 		if t.held != nil {
 			t.fitted = t.inPlace(t.fitted)
 		}

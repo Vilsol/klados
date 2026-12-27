@@ -56,7 +56,7 @@ func (r *rig) key(k gui.KeyCode, mods gui.Modifier) {
 
 // mouse is at a column and row of the text.
 func (r *rig) mouse(kind gui.EventType, col, row float32) {
-	r.w.EventFn(&gui.Event{Type: kind, MouseX: r.x + gutter + (col+0.5)*r.p.CellW, MouseY: r.y + (row+0.5)*r.p.CellH, MouseButton: gui.MouseLeft})
+	r.w.EventFn(&gui.Event{Type: kind, MouseX: r.x + gutter() + (col+0.5)*r.p.CellW, MouseY: r.y + (row+0.5)*r.p.CellH, MouseButton: gui.MouseLeft})
 }
 
 func (r *rig) until(what string, done func() bool) {

@@ -81,7 +81,7 @@ func (l *List) onPress(ctx gui.EventCtx) {
 	switch {
 	case e.Modifiers.Has(gui.ModShift) && l.ticks():
 		l.T.PickTo(row)
-	case e.Modifiers.Has(gui.ModCtrl) && l.T.Picking() != core.PickNone, l.ticks() && ctx.Layout.Shape.ID == l.id("body-pinned") && e.MouseX < Gutter:
+	case e.Modifiers.Has(gui.ModCtrl) && l.T.Picking() != core.PickNone, l.ticks() && ctx.Layout.Shape.ID == l.id("body-pinned") && e.MouseX < l.px.gutter:
 		l.T.Pick(row)
 	case l.onCell(row, ctx):
 	default:
@@ -260,7 +260,7 @@ func (l *List) onHeadLeave(ctx gui.EventCtx) {
 
 func (l *List) onHeadPress(ctx gui.EventCtx) {
 	ctx.Consume()
-	if l.ticks() && l.inPinned(ctx) && ctx.Event.MouseX < Gutter {
+	if l.ticks() && l.inPinned(ctx) && ctx.Event.MouseX < l.px.gutter {
 		l.T.PickAll()
 		l.again(ctx.Window)
 		return

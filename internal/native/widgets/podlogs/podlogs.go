@@ -188,20 +188,20 @@ func (v *View) View(w *gui.Window) gui.View {
 		}
 		content = append(content, v.log.View(w))
 	} else {
-		message := []gui.View{wrapped(n.Text, toneColor(c, n.Tone), 14, 560, gui.TextAlignCenter)}
+		message := []gui.View{look.Wrapped(n.Text, toneColor(c, n.Tone), look.TextBody.Set(), 560, gui.TextAlignCenter)}
 		if n.Retry {
 			message = append(message, v.retry(c))
 		}
 		content = append(content, gui.Column(gui.ContainerCfg{
 			// The keyboard that was in the text stays while another one is read.
-			ID: v.FocusID(), Focusable: true, FocusSkip: true, Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PadAll(24), Spacing: gui.SpacingPx(12),
-			SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), HAlign: gui.HAlignCenter, VAlign: gui.VAlignMiddle,
+			ID: v.FocusID(), Focusable: true, FocusSkip: true, Sizing: gui.FillFill, Color: c.Bg, Padding: look.PadAll(look.SpaceXXL), Spacing: look.SpaceL.Gap(),
+			SizeBorder: gui.NoBorder, Radius: gui.NoRadius, HAlign: gui.HAlignCenter, VAlign: gui.VAlignMiddle,
 			A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: n.Text}, Content: message,
 		}))
 	}
 	return gui.Column(gui.ContainerCfg{
 		ID: v.opt.ID, Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing,
-		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true, Content: content,
+		SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Clip: true, Content: content,
 	})
 }
 
@@ -209,27 +209,18 @@ func toneColor(c *look.Colors, t model.Tone) gui.Color {
 	return [...]gui.Color{model.Quiet: c.Muted, model.Warn: c.Warn, model.Bad: c.Bad}[t]
 }
 
-func wrapped(text string, color gui.Color, size, width float32, align gui.TextAlignment) gui.View {
-	style := gui.CurrentTheme().TextStyleBody
-	style.Color, style.Size, style.Align = color, look.Size(size), align
-	return gui.Column(gui.ContainerCfg{
-		Sizing: gui.FillFit, MaxWidth: width, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
-		Content: []gui.View{gui.Text(gui.TextCfg{Text: text, TextStyle: style, Mode: gui.TextModeWrap, Sizing: gui.FillFit})},
-	})
-}
-
 func (v *View) retry(c *look.Colors) gui.View {
 	return look.Button{ID: v.id("retry"), Label: "Try again", Do: func(*gui.Window) { v.Model.Retry() }}.View(c)
 }
 
 func (v *View) banner(c *look.Colors, n model.Notice) gui.View {
-	content := []gui.View{wrapped(n.Text, toneColor(c, n.Tone), 12, 0, gui.TextAlignLeft)}
+	content := []gui.View{look.Wrapped(n.Text, toneColor(c, n.Tone), look.TextSmall.Set(), 0, gui.TextAlignLeft)}
 	if n.Retry {
 		content = append(content, v.retry(c))
 	}
 	return gui.Row(gui.ContainerCfg{
-		ID: v.id("banner"), Sizing: gui.FillFit, Color: c.Surface, Padding: gui.NewPadding(5, 10, 5, 10), Spacing: gui.SpacingPx(8), VAlign: gui.VAlignMiddle,
-		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: n.Text}, Content: content,
+		ID: v.id("banner"), Sizing: gui.FillFit, Color: c.Surface, Padding: look.Pad(look.StripPadY, look.StripPadX), Spacing: look.StripGap.Gap(), VAlign: gui.VAlignMiddle,
+		SizeBorder: gui.NoBorder, Radius: gui.NoRadius, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: n.Text}, Content: content,
 	})
 }
 
@@ -250,7 +241,7 @@ func (v *View) toolbar(w *gui.Window, c *look.Colors, n model.Notice) gui.View {
 	first := []gui.View{
 		whose(w, c),
 		gui.Row(gui.ContainerCfg{
-			ID: v.id("says"), Sizing: gui.FillFit, Padding: gui.NewPadding(0, 4, 0, 4), SizeBorder: gui.NoBorder, Clip: true,
+			ID: v.id("says"), Sizing: gui.FillFit, Padding: gui.PadVH(0, look.SpaceXS.Px()), SizeBorder: gui.NoBorder, Clip: true,
 			A11YRole: gui.AccessRoleStaticText, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: says},
 			Content: []gui.View{look.Small(says, c.Muted)},
 		}),
@@ -284,7 +275,7 @@ func (v *View) toolbar(w *gui.Window, c *look.Colors, n model.Notice) gui.View {
 			log.SetFormats(on)
 		}),
 	}
-	if v.Width == 0 || v.Width >= oneLine {
+	if v.Width == 0 || v.Width >= look.Px(oneLine) {
 		return look.Strip(v.id("bar"), c, append(first, toggles...)...)
 	}
 	return gui.Column(gui.ContainerCfg{
@@ -335,7 +326,7 @@ func (v *View) containers(w *gui.Window, c *look.Colors) gui.View {
 		label = "No container"
 	}
 	return v.menu.View(w, c, look.Button{
-		ID: v.id("container"), Label: look.Cut(w, label, 12, false, 200) + "  ▾", Says: "Container: " + label, Disabled: len(all) < 2,
+		ID: v.id("container"), Label: look.Cut(w, label, look.ButtonText.Set(), false, look.Px(200)) + "  ▾", Says: "Container: " + label, Disabled: len(all) < 2,
 	}, items, func(w *gui.Window, name string) {
 		if name == allContainers {
 			v.Model.ShowAll()
@@ -347,18 +338,9 @@ func (v *View) containers(w *gui.Window, c *look.Colors) gui.View {
 }
 
 func (v *View) toggle(id, label, says string, ink gui.Color, on bool, set func(bool)) gui.View {
-	style := gui.CurrentTheme().TextStyleBody
-	style.Size, style.Color = look.Size(12), ink
-	return gui.Row(gui.ContainerCfg{
-		Sizing: gui.FitFit, Padding: gui.NewPadding(0, 8, 0, 0), SizeBorder: gui.NoBorder,
-		Content: []gui.View{gui.Checkbox(gui.CheckboxCfg{
-			ID: v.id(id), Label: label, Selected: on, TextStyleLabel: style, Size: gui.SomeF(14), Radius: gui.RadiusPx(3), A11YCfg: gui.A11YCfg{A11YLabel: says},
-			OnClick: func(ctx gui.EventCtx) {
-				set(!on)
-				ctx.Consume()
-				ctx.Window.InvalidateLayout()
-			},
-		})},
+	return look.Tick(v.id(id), label, says, ink, on, func(w *gui.Window, on bool) {
+		set(on)
+		w.InvalidateLayout()
 	})
 }
 
@@ -403,11 +385,11 @@ func (v *View) pods(c *look.Colors) gui.View {
 		all = look.Button{ID: v.id("pods-all"), Label: "All off", Says: "Switch all pods off", Do: func(*gui.Window) { v.Model.SwitchAll(false) }}
 	}
 	return gui.Row(gui.ContainerCfg{
-		Sizing: gui.FillFit, Color: c.Surface, Padding: gui.NewPadding(6, 10, 6, 10), Spacing: gui.SpacingPx(10), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+		Sizing: gui.FillFit, Color: c.Surface, Padding: look.Pad(look.StripPadY, look.StripPadX), Spacing: look.SpaceL.Gap(), SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
 		Content: []gui.View{all.View(c), gui.Column(gui.ContainerCfg{
-			ID: v.id("switches"), Scrollable: true, ScrollMode: gui.ScrollVerticalOnly, ScrollbarCfgX: &gui.ScrollbarCfg{Overflow: gui.ScrollbarHidden}, Clip: true, Sizing: gui.FillFit, MaxHeight: podsHeight, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
+			ID: v.id("switches"), Scrollable: true, ScrollMode: gui.ScrollVerticalOnly, ScrollbarCfgX: &gui.ScrollbarCfg{Overflow: gui.ScrollbarHidden}, Clip: true, Sizing: gui.FillFit, MaxHeight: look.Px(podsHeight), Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
 			A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "Pods and containers to show"}, Content: []gui.View{gui.Wrap(gui.ContainerCfg{
-				Sizing: gui.FixedFit, Width: max(v.Width-podsMargin, 160), Padding: gui.NewPadding(3, 0, 3, 0), Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder, Content: switches,
+				Sizing: gui.FixedFit, Width: max(v.Width-look.Px(podsMargin), look.Px(160)), Padding: gui.PadVH(look.SpaceXS.Px(), 0), Spacing: look.SpaceS.Gap(), SizeBorder: gui.NoBorder, Content: switches,
 			})},
 		})},
 	})

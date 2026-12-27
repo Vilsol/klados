@@ -64,7 +64,7 @@ func edits(u *user, key, does string) {
 func TestAUserAtAnOverview(t *testing.T) {
 	m := uitest.New(t, all())
 	m.AllowWrites = true
-	r := open(t, m, 1280, 2400)
+	r := open(t, m, 1280, 2800)
 	r.sh.OpenCluster(r.id("prod"))
 	r.rows(30)
 	r.patch(synthetic.GVRPods, podOf(t))

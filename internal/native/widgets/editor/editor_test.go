@@ -222,10 +222,10 @@ func TestSelect_Mouse(t *testing.T) {
 
 	// At the numbers, lines.
 	_, y = r.point(r.at("kind"))
-	r.mouse(gui.EventMouseDown, r.e.x-foldWidth-20, y, gui.ModNone)
+	r.mouse(gui.EventMouseDown, r.e.x-foldWidth()-20, y, gui.ModNone)
 	_, y = r.point(r.at("metadata"))
-	r.mouse(gui.EventMouseMove, r.e.x-foldWidth-20, y, gui.ModNone)
-	r.mouse(gui.EventMouseUp, r.e.x-foldWidth-20, y, gui.ModNone)
+	r.mouse(gui.EventMouseMove, r.e.x-foldWidth()-20, y, gui.ModNone)
+	r.mouse(gui.EventMouseUp, r.e.x-foldWidth()-20, y, gui.ModNone)
 	testza.AssertEqual(t, "kind: Pod\nmetadata:\n", r.e.S.Doc.SelectedText())
 }
 
@@ -244,7 +244,7 @@ func TestSelect_ScrollsBeyondTheEdge(t *testing.T) {
 func TestFolds(t *testing.T) {
 	r := newRig(t, object, 900, 700)
 	_, y := r.point(r.at("spec"))
-	arrow := r.e.x - foldWidth/2
+	arrow := r.e.x - foldWidth()/2
 	r.mouse(gui.EventMouseDown, arrow, y, gui.ModNone)
 	testza.AssertContains(t, r.rows(), "spec: … 8 lines")
 	testza.AssertNotContains(t, r.rows(), "  nodeName: null")

@@ -39,6 +39,7 @@ func TestRelated(t *testing.T) {
 		return n
 	}
 	u := start(t, m)
+	u.client.resize(1280, 1000)
 	u.click("item", "prod")
 	u.click("treeitem", "Deployments")
 	u.reads("grid", "Deployments", "1 items, Live")

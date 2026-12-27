@@ -47,12 +47,10 @@ func (v *View) banner(c *look.Colors, n core.Notice) gui.View {
 			v.Focus(w)
 		})
 	}
-	style := gui.CurrentTheme().TextStyleBody
-	style.Color, style.Size = toneColor(c, n.Tone), look.Size(12)
 	text := gui.Row(gui.ContainerCfg{
-		ID: v.id("banner"), Sizing: gui.FillFit, Padding: gui.NewPadding(3, 0, 3, 0), SizeBorder: gui.NoBorder,
+		ID: v.id("banner"), Sizing: gui.FillFit, Padding: gui.PadVH(look.SpaceXS.Px(), 0), SizeBorder: gui.NoBorder,
 		A11YRole: gui.AccessRoleStaticText, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: n.Text},
-		Content: []gui.View{gui.Text(gui.TextCfg{Text: cut(n.Text), TextStyle: style, Mode: gui.TextModeWrap, Sizing: gui.FillFit})},
+		Content: []gui.View{gui.Text(gui.TextCfg{Text: cut(n.Text), TextStyle: look.PlainStyle(toneColor(c, n.Tone), look.TextSmall.Set()), Mode: gui.TextModeWrap, Sizing: gui.FillFit})},
 	})
 	if v.narrow() && len(do) > 0 {
 		return gui.Column(gui.ContainerCfg{

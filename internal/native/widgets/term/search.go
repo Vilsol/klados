@@ -101,9 +101,8 @@ func (w *Terminal) searchBarView() gui.View {
 		return look.Button{ID: w.id(id), Label: label, Do: do}.View(c)
 	}
 	return look.Strip(w.id("search"), c,
-		gui.Input(gui.InputCfg{
-			ID: w.id("find"), Text: s.query, Placeholder: "Find", Width: 280, A11YCfg: gui.A11YCfg{A11YLabel: "Find in the terminal"},
-			Colors: gui.ColorSet{Base: c.Bg, Border: c.Border, BorderFocus: c.Accent}, Padding: gui.NewPadding(3, 8, 3, 8),
+		gui.Input(look.Typed(c, true, gui.InputCfg{
+			ID: w.id("find"), Text: s.query, Placeholder: "Find", Width: look.Px(280), A11YCfg: gui.A11YCfg{A11YLabel: "Find in the terminal"},
 			OnTextChanged: func(text string, _ gui.EventCtx) {
 				s.query = text
 				w.runSearch()
@@ -122,7 +121,7 @@ func (w *Terminal) searchBarView() gui.View {
 					ctx.Consume()
 				}
 			},
-		}),
+		})),
 		toggle("case", "Aa", "Match case", &s.caseSensitive),
 		toggle("regexp", ".*", "Regular expression", &s.regex),
 		button("previous", "Previous", func(*gui.Window) { w.step(-1) }),

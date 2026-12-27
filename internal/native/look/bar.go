@@ -2,12 +2,6 @@ package look
 
 import "github.com/go-gui-org/go-gui/gui"
 
-// BarWidth is the width of a Bar.
-const BarWidth = 12
-
-// minThumb is how small a Bar's thumb gets.
-const minThumb = 32
-
 // Bar is a scroll bar: a canvas of its own beside what it scrolls, because a
 // canvas draws its text over all else. Its fields are set once; it keeps
 // whether it is under the pointer.
@@ -33,7 +27,7 @@ func Thumb(track, size, content, pos float64) (at, length float64, ok bool) {
 	if content <= size || track <= 0 {
 		return 0, 0, false
 	}
-	length = min(max(track*size/content, minThumb), track)
+	length = min(max(track*size/content, float64(BarThumb.Px())), track)
 	return (track - length) * min(max(pos/(content-size), 0), 1), length, true
 }
 
@@ -41,7 +35,7 @@ func Thumb(track, size, content, pos float64) (at, length float64, ok bool) {
 // does. It is asked for when the frame is drawn, after the layout.
 func (b *Bar) View(c *Colors, version func() uint64) gui.View {
 	cfg := gui.DrawCanvasCfg{
-		ID: b.ID, Sizing: gui.FixedFill, Width: BarWidth, Clip: true, Color: c.Bg,
+		ID: b.ID, Sizing: gui.FixedFill, Width: BarSize.Px(), Clip: true, Color: c.Bg,
 		VersionFn: func() uint64 { return version()<<8 ^ b.version },
 		OnDraw: func(dc *gui.DrawContext) {
 			color := c.Thumb
@@ -49,10 +43,16 @@ func (b *Bar) View(c *Colors, version func() uint64) gui.View {
 				color = c.ThumbHot
 			}
 			size, content, pos := b.Range()
+			pad := BarPad.Px()
+			thick := dc.Height
+			if !b.Across {
+				thick = dc.Width
+			}
+			thick = max(thick-2*pad+1, 1)
 			if at, length, ok := Thumb(b.track(dc.Width, dc.Height), size, content, pos); ok && b.Across {
-				dc.FilledRoundedRect(float32(at)+2, 3, float32(length)-4, dc.Height-5, 3, color)
+				dc.FilledRoundedRect(float32(at)+2, pad, float32(length)-4, thick, thick/2, color)
 			} else if ok {
-				dc.FilledRoundedRect(3, float32(at)+2, dc.Width-5, float32(length)-4, 3, color)
+				dc.FilledRoundedRect(pad, float32(at)+2, thick, float32(length)-4, thick/2, color)
 			}
 		},
 		OnClick:       b.press,
@@ -65,11 +65,11 @@ func (b *Bar) View(c *Colors, version func() uint64) gui.View {
 	}
 	says := "Scroll up and down"
 	if b.Across {
-		cfg.Sizing, cfg.Width, cfg.Height, says = gui.FillFixed, 0, BarWidth, "Scroll sideways"
+		cfg.Sizing, cfg.Width, cfg.Height, says = gui.FillFixed, 0, BarSize.Px(), "Scroll sideways"
 	}
 	// A canvas is an image to assistive technology, whatever it is for.
 	return gui.Row(gui.ContainerCfg{
-		Sizing: cfg.Sizing, Width: cfg.Width, Height: cfg.Height, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+		Sizing: cfg.Sizing, Width: cfg.Width, Height: cfg.Height, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
 		A11YRole: gui.AccessRoleScrollBar, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{gui.DrawCanvas(cfg)},
 	})
 }

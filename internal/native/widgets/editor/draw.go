@@ -357,13 +357,13 @@ func (e *Editor) drawGutter(dc *gui.DrawContext) {
 			return
 		}
 		n := strconv.Itoa(r.Line + 1)
-		dc.Text(dc.Width-foldWidth-numberPad-float32(len(n))*v.CharWidth, look.Snap(dc, y+(v.LineHeight-e.fontH)/2), n, style)
-		x, middle := dc.Width-foldWidth/2-3, y+v.LineHeight/2
+		dc.Text(dc.Width-foldWidth()-numberPad()-float32(len(n))*v.CharWidth, look.Snap(dc, y+(v.LineHeight-e.fontH)/2), n, style)
+		x, middle, at := dc.Width-foldWidth()/2-3, y+v.LineHeight/2, look.Px(2)
 		switch {
 		case r.Hides > 0:
-			dc.Polyline([]float32{x - 2, middle - 4, x + 2, middle, x - 2, middle + 4}, e.c.Fg, 1.5)
+			dc.Polyline([]float32{x - at, middle - 2*at, x + at, middle, x - at, middle + 2*at}, e.c.Fg, 1.5)
 		case e.hasBody(r.Line):
-			dc.Polyline([]float32{x - 4, middle - 2, x, middle + 2, x + 4, middle - 2}, e.c.Muted, 1.5)
+			dc.Polyline([]float32{x - 2*at, middle - at, x, middle + at, x + 2*at, middle - at}, e.c.Muted, 1.5)
 		}
 	})
 	dc.FilledRect(dc.Width-1, 0, 1, dc.Height, e.c.Border)

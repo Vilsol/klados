@@ -94,7 +94,7 @@ func TestWhereAColumnWouldGo(t *testing.T) {
 		line float32
 	}
 	at := func(id string, x float32) drop {
-		r.l.moving = &moving{id: id, x: x}
+		r.l.moving = &moving{id: id, x: r.l.px.gutter + x}
 		to, line := r.l.dropAt()
 		return drop{to, line}
 	}

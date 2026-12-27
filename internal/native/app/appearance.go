@@ -7,7 +7,6 @@ import (
 	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/native/look"
-	"github.com/Vilsol/klados/internal/native/widgets/list"
 	"github.com/Vilsol/klados/internal/ui/prefs"
 )
 
@@ -31,6 +30,7 @@ func (a *App) dress(w *gui.Window) {
 	if s := set.ContainerStateColors; s != nil {
 		own.Creating, own.Starting, own.Healthy = s.Creating, s.Starting, s.Healthy
 	}
+	look.SetSizes(a.ownSizes())
 	light, dark := look.Theme(false, size, own), look.Theme(true, size, own)
 	switch a.theme() {
 	case "light":
@@ -41,7 +41,7 @@ func (a *App) dress(w *gui.Window) {
 		w.FollowSystemAppearance(light, dark)
 	}
 	if a.sh != nil {
-		a.sh.SetRowHeights(look.Room(list.RowHeight), look.Room(list.CompactRowHeight))
+		a.sh.SetRowHeights(look.ListRow.Px(), look.ListRowCompact.Px())
 	}
 	for _, p := range a.popped {
 		if p.w != nil {

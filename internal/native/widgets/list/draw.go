@@ -10,18 +10,41 @@ import (
 	core "github.com/Vilsol/klados/internal/ui/list"
 )
 
-const (
-	padX     = 8
-	square   = 10 // a container
-	squareAt = 18 // from one to the next
-	groupGap = 12
-	dot      = 9 // health
-	badgeH   = 20
-	badgePad = 7
-	// sparkText is the room of the value beside its line, which is not drawn if
-	// there is less for it than sparkLeast.
-	sparkText, sparkLeast = 92, 20
-)
+// sparkText is the room of the value beside its line, which is not drawn if there is
+// little left for it.
+const sparkText = 92
+
+// sizes are those of what is drawn with every row, for the text size of the theme.
+type sizes struct {
+	pad, gutter                              float32
+	badgePad, badgeH, badgeRadius, badgeLine float32
+	dot, dotGap                              float32
+	square, squareRadius                     float32
+	squareStep, groupGap                     float32 // from one square to the next, and more
+	tick, tickRadius, tickLine               float32
+	bar, barWidth                            float32
+	arrow, arrowGap                          float32
+	gap                                      float32 // between chips, and to small signs
+	more                                     float32 // the room of a …
+	mark                                     float32 // of a plugin's column
+	placeholder, spark, sparkLeast, opened   float32
+}
+
+func sizesNow(smallH float32) sizes {
+	line := look.BadgeBorder.Set()
+	return sizes{
+		pad: look.ListPadX.Px(), gutter: look.ListCheckRoom.Px(),
+		badgePad: look.BadgePadX.Px() + line, badgeH: 2*(look.BadgePadY.Px()+line) + smallH, badgeRadius: look.BadgeRadius.Px(), badgeLine: line,
+		dot: look.DotSize.Px(), dotGap: look.DotGap.Px(),
+		square: look.SquareSize.Px(), squareRadius: look.SquareRadius.Px(),
+		squareStep: look.SquareSize.Px() + look.SquareGap.Px(), groupGap: look.SquareGroupGap.Px(),
+		tick: look.CheckSize.Px(), tickRadius: look.CheckRadius.Px(), tickLine: look.CheckBorder.Set(),
+		bar: look.GaugeHeight.Px(), barWidth: look.Px(56),
+		arrow: look.Px(8), arrowGap: look.SpaceS.Px(),
+		gap: look.SpaceXS.Px(), more: look.Px(18), mark: look.Px(14),
+		placeholder: look.Px(10), spark: look.Px(sparkText), sparkLeast: look.Px(20), opened: look.Px(3),
+	}
+}
 
 // origin is where column 0 of a half is drawn.
 func (l *List) origin(pinned bool) float32 {
@@ -30,9 +53,6 @@ func (l *List) origin(pinned bool) float32 {
 	}
 	return -l.T.Left()
 }
-
-// markWidth is what the mark at the title of a plugin's column takes.
-const markWidth = 14
 
 func (l *List) drawHead(dc *gui.DrawContext, pinned bool) {
 	l.Draws++
@@ -60,46 +80,46 @@ func (l *List) drawHead(dc *gui.DrawContext, pinned bool) {
 		if l.moving != nil && c.ID == l.moving.id {
 			dc.FilledRect(x, 0, s.W-1, dc.Height-1, l.c.Selected)
 		}
-		room := s.W - 2*padX
+		room := s.W - 2*l.px.pad
 		if sorted {
-			room -= 14
+			room -= l.px.arrow + l.px.arrowGap
 		}
 		if c.Plugin != "" {
-			room -= markWidth
+			room -= l.px.mark
 		}
 		measure := func(t string) float32 { return dc.TextWidth(t, style) }
 		title := core.Cut(c.Title, room, measure)
 		width := measure(title)
-		tx := x + padX
+		tx := x + l.px.pad
 		if c.Align == resource.AlignRight {
-			tx = x + s.W - padX - width
+			tx = x + s.W - l.px.pad - width
 		}
 		dc.Text(look.Snap(dc, tx), y, title, style)
 		if c.Plugin != "" {
 			mark := gui.CurrentTheme().TextStyleIconSmall
-			mark.Color, mark.Size = l.c.Muted, look.Size(13)
-			mx := tx + width + 4
+			mark.Color, mark.Size = l.c.Muted, look.Size(look.ButtonIcon.Set())
+			mx := tx + width + l.px.gap
 			if c.Align == resource.AlignRight {
-				mx = tx - markWidth
+				mx = tx - l.px.mark
 			} else {
-				width += markWidth
+				width += l.px.mark
 			}
 			dc.Text(look.Snap(dc, mx), y+1, gui.IconPlug, mark)
 		}
 		if sorted {
-			ax, ay := tx+width+6, dc.Height/2
+			ax, ay := tx+width+l.px.arrowGap, dc.Height/2
 			if c.Align == resource.AlignRight {
-				ax = tx - 14
+				ax = tx - l.px.arrow - l.px.arrowGap
 			}
 			color := l.c.Accent
 			if says, _ := l.T.Order(); says != "" {
 				color = l.c.Muted // not in this order yet
 			}
-			d := float32(2.5)
+			d := l.px.arrow * 0.3125
 			if sort.Descending {
 				d = -d
 			}
-			dc.FilledPolygon([]float32{ax, ay + d, ax + 4, ay - d, ax + 8, ay + d}, color)
+			dc.FilledPolygon([]float32{ax, ay + d, ax + l.px.arrow/2, ay - d, ax + l.px.arrow, ay + d}, color)
 		}
 		line, w := l.c.Border, float32(1)
 		if i == l.drag || (i == l.headOver && l.edgeOver) {
@@ -175,7 +195,7 @@ func (l *List) drawBody(dc *gui.DrawContext, pinned bool) {
 				l.drawTick(dc, y, h, m)
 			}
 			if r.Key.UID == l.T.Opened() {
-				dc.FilledRect(0, y, 3, h, l.c.Accent)
+				dc.FilledRect(0, y, l.px.opened, h, l.c.Accent)
 			}
 		}
 	})
@@ -227,7 +247,7 @@ func Solid(c *look.Colors, t core.Tone) gui.Color {
 }
 
 func (l *List) drawCell(dc *gui.DrawContext, r *core.Row, col core.Column, c *core.Cell, x, y, w, h float32) {
-	left, room := x+padX, w-2*padX
+	left, room := x+l.px.pad, w-2*l.px.pad
 	if room <= 0 {
 		return
 	}
@@ -242,19 +262,19 @@ func (l *List) drawCell(dc *gui.DrawContext, r *core.Row, col core.Column, c *co
 		l.drawChips(dc, c, left, y, room, h)
 		return
 	case core.Loading:
-		dc.FilledRoundedRect(left, y+h/2-5, min(64, room), 10, 4, l.c.Placeholder)
+		dc.FilledRoundedRect(left, y+(h-l.px.placeholder)/2, min(6*l.px.placeholder, room), l.px.placeholder, l.px.badgeRadius, l.c.Placeholder)
 		return
 	case core.Progress:
-		bar := min(56, room*0.4)
-		by := y + h/2 - 3
-		dc.FilledRoundedRect(left, by, bar, 6, 3, l.c.Placeholder)
+		bar, high := min(l.px.barWidth, room*0.4), l.px.bar
+		by := y + (h-high)/2
+		dc.FilledRoundedRect(left, by, bar, high, high/2, l.c.Placeholder)
 		if c.Fraction > 0 {
-			dc.FilledRoundedRect(left, by, max(bar*c.Fraction, 6), 6, 3, l.ink(Solid(l.c, c.Tone)))
+			dc.FilledRoundedRect(left, by, max(bar*c.Fraction, high), high, high/2, l.ink(Solid(l.c, c.Tone)))
 		}
-		left, room = left+bar+8, room-bar-8
+		left, room = left+bar+l.px.pad, room-bar-l.px.pad
 	case core.Spark:
-		if line := lineRoom(room); line > 0 {
-			left, room = left+line+6, room-line-6
+		if line := l.lineRoom(room); line > 0 {
+			left, room = left+line+l.px.dotGap, room-line-l.px.dotGap
 		}
 	}
 	if col.ID == core.NameID && r.Health != core.NoHealth {
@@ -265,8 +285,9 @@ func (l *List) drawCell(dc *gui.DrawContext, r *core.Row, col core.Column, c *co
 		case core.Progressing:
 			color = l.c.Creating
 		}
+		dot := l.px.dot
 		dc.FilledCircle(left+dot/2, y+h/2, dot/2, l.ink(color))
-		left, room = left+dot+7, room-dot-7
+		left, room = left+dot+l.px.dotGap, room-dot-l.px.dotGap
 	}
 	if room <= 0 || c.Text == "" {
 		return
@@ -297,8 +318,8 @@ func (l *List) drawCell(dc *gui.DrawContext, r *core.Row, col core.Column, c *co
 }
 
 // lineRoom is what a Spark's value leaves to its line, 0 if that is too little.
-func lineRoom(room float32) float32 {
-	if line := room - look.Room(sparkText); line >= sparkLeast {
+func (l *List) lineRoom(room float32) float32 {
+	if line := room - l.px.spark; line >= l.px.sparkLeast {
 		return line
 	}
 	return 0
@@ -307,7 +328,7 @@ func lineRoom(room float32) float32 {
 // drawLines draws the lines of column i, whose cells are Sparks: first what is
 // under all of them, then all of them, as one shape each.
 func (l *List) drawLines(dc *gui.DrawContext, i int, x, w, h float32) {
-	x, w = x+padX, lineRoom(w-2*padX)
+	x, w = x+l.px.pad, l.lineRoom(w-2*l.px.pad)
 	if w == 0 {
 		return
 	}
@@ -339,8 +360,12 @@ func (l *List) drawLines(dc *gui.DrawContext, i int, x, w, h float32) {
 }
 
 func (l *List) drawBadge(dc *gui.DrawContext, c *core.Cell, col core.Column, left, y, room, h float32) {
-	text := c.Fit(room-2*badgePad, l.measureSmall)
-	w := l.measureSmall(text) + 2*badgePad
+	around, dot := 2*l.px.badgePad, l.px.dot
+	if c.Dot {
+		around = dot + l.px.dotGap
+	}
+	text := c.Fit(room-around, l.measureSmall)
+	w := l.measureSmall(text) + around
 	switch col.Align {
 	case resource.AlignRight:
 		left += max(room-w, 0)
@@ -351,7 +376,7 @@ func (l *List) drawBadge(dc *gui.DrawContext, c *core.Cell, col core.Column, lef
 	if c.Dot {
 		dc.FilledCircle(left+dot/2, y+h/2, dot/2, l.ink(Solid(l.c, c.Tone)))
 		style := l.small
-		dc.Text(look.Snap(dc, left+2*badgePad), look.Snap(dc, y+(h-l.smallH)/2), text, style)
+		dc.Text(look.Snap(dc, left+around), look.Snap(dc, y+(h-l.smallH)/2), text, style)
 		return
 	}
 	l.drawBox(dc, text, left, y, w, h, tone)
@@ -360,11 +385,11 @@ func (l *List) drawBadge(dc *gui.DrawContext, c *core.Cell, col core.Column, lef
 // drawChips draws the texts of a list next to each other, as many as there is
 // room for.
 func (l *List) drawChips(dc *gui.DrawContext, c *core.Cell, left, y, room, h float32) {
-	const gap, more = 4, 18 // the room of a …
+	gap, badgePad := l.px.gap, l.px.badgePad
 	for i, text := range c.Parts {
 		here := room
 		if i < len(c.Parts)-1 {
-			here -= more
+			here -= l.px.more
 		}
 		if text = core.Cut(text, here-2*badgePad, l.measureSmall); i > 0 && text != c.Parts[i] {
 			style := l.small
@@ -379,13 +404,15 @@ func (l *List) drawChips(dc *gui.DrawContext, c *core.Cell, left, y, room, h flo
 }
 
 func (l *List) drawBox(dc *gui.DrawContext, text string, left, y, w, h float32, tone look.Tone) {
-	badgeH := look.Room(badgeH)
+	badgeH, radius, border := l.px.badgeH, l.px.badgeRadius, l.px.badgeLine
 	left, top := look.Snap(dc, left), look.Snap(dc, y+(h-badgeH)/2)
-	dc.FilledRoundedRect(left, top, w, badgeH, 4, l.ink(tone.Fill))
-	dc.RoundedRect(left+0.5, top+0.5, w-1, badgeH-1, 4, l.ink(tone.Line), 1)
+	dc.FilledRoundedRect(left, top, w, badgeH, radius, l.ink(tone.Fill))
+	if border > 0 {
+		dc.RoundedRect(left+border/2, top+border/2, w-border, badgeH-border, radius, l.ink(tone.Line), border)
+	}
 	style := l.small
 	style.Color = tone.Text
-	dc.Text(look.Snap(dc, left+badgePad), look.Snap(dc, top+(badgeH-l.smallH)/2), text, style)
+	dc.Text(look.Snap(dc, left+l.px.badgePad), look.Snap(dc, top+(badgeH-l.smallH)/2), text, style)
 }
 
 // drawContainers draws a square per container: init containers, then the main
@@ -397,15 +424,18 @@ func (l *List) drawContainers(dc *gui.DrawContext, c *core.Cell, x, y, end, h fl
 		}
 		return l.ink(color)
 	}
+	square, radius := l.px.square, l.px.squareRadius
 	x, top := x+2, look.Snap(dc, y+(h-square)/2)
 	for i, sq := range c.Containers {
 		if i > 0 && c.Containers[i-1].Group != sq.Group {
-			dc.FilledRect(look.Snap(dc, x-3), top+square/2, 7, 1, fade(l.c.Muted))
-			x += groupGap
+			// In the middle of the space, half as long as what is added to it.
+			long := l.px.groupGap / 2
+			dc.FilledRect(look.Snap(dc, x-(l.px.squareStep-square)+(l.px.squareStep-square+l.px.groupGap-long)/2), top+square/2, long, 1, fade(l.c.Muted))
+			x += l.px.groupGap
 		}
 		room := end - x
 		if i < len(c.Containers)-1 {
-			room -= 22 // the next one, or a …
+			room -= l.px.squareStep + l.px.gap // the next one, or a …
 		}
 		if room < square {
 			style := l.small
@@ -415,17 +445,17 @@ func (l *List) drawContainers(dc *gui.DrawContext, c *core.Cell, x, y, end, h fl
 		}
 		left := look.Snap(dc, x)
 		outline := func(color gui.Color) {
-			dc.RoundedRect(left+0.75, top+0.75, square-1.5, square-1.5, 2.5, fade(color), 1.5)
+			dc.RoundedRect(left+0.75, top+0.75, square-1.5, square-1.5, max(radius-0.5, 0), fade(color), 1.5)
 		}
 		switch sq.State {
 		case "creating":
-			dc.FilledRoundedRect(left, top, square, square, 3, fade(l.c.Creating))
+			dc.FilledRoundedRect(left, top, square, square, radius, fade(l.c.Creating))
 		case "starting":
-			dc.FilledRoundedRect(left, top, square, square, 3, fade(l.c.Starting))
+			dc.FilledRoundedRect(left, top, square, square, radius, fade(l.c.Starting))
 		case "healthy":
-			dc.FilledRoundedRect(left, top, square, square, 3, fade(l.c.Healthy))
+			dc.FilledRoundedRect(left, top, square, square, radius, fade(l.c.Healthy))
 		case "crashloop":
-			dc.FilledRoundedRect(left, top, square, square, 3, fade(l.c.Failed))
+			dc.FilledRoundedRect(left, top, square, square, radius, fade(l.c.Failed))
 		case "failed":
 			outline(l.c.Failed)
 		case "completed":
@@ -436,18 +466,19 @@ func (l *List) drawContainers(dc *gui.DrawContext, c *core.Cell, x, y, end, h fl
 			outline(l.c.Thumb)
 		}
 		if sq.Restarts > 0 {
-			dc.RoundedRect(left-2.75, top-2.75, square+5.5, square+5.5, 5, fade(l.c.Creating), 1.5)
+			away := l.px.square * 0.275
+			dc.RoundedRect(left-away, top-away, square+2*away, square+2*away, radius+2, fade(l.c.Creating), 1.5)
 		}
-		x += squareAt
+		x += l.px.squareStep
 	}
 }
 
 func (l *List) drawPlaceholders(dc *gui.DrawContext, pinned bool, row int, y float32) {
 	x0 := l.origin(pinned)
 	for i := range l.T.Columns() {
-		if s := l.T.Spans()[i]; s.Held == pinned && s.W > 3*padX {
-			w := (s.W - 2*padX) * (0.4 + float32((row+i)%4)*0.1)
-			dc.FilledRoundedRect(x0+s.X+padX, y+l.T.RowHeight()/2-5, min(w, 240), 10, 4, l.c.Placeholder)
+		if s := l.T.Spans()[i]; s.Held == pinned && s.W > 3*l.px.pad {
+			w := (s.W - 2*l.px.pad) * (0.4 + float32((row+i)%4)*0.1)
+			dc.FilledRoundedRect(x0+s.X+l.px.pad, y+(l.T.RowHeight()-l.px.placeholder)/2, min(w, 24*l.px.placeholder), l.px.placeholder, l.px.badgeRadius, l.c.Placeholder)
 		}
 	}
 }
@@ -455,7 +486,7 @@ func (l *List) drawPlaceholders(dc *gui.DrawContext, pinned bool, row int, y flo
 // natural is the width that shows what a column has on screen in full.
 func (l *List) natural(col int) float32 {
 	c := l.T.Columns()[col]
-	w := l.measureSmall(c.Title)*1.1 + 22
+	w := l.measureSmall(c.Title)*1.1 + l.px.arrow + 2*l.px.arrowGap
 	l.T.Rows(func(_ int, _ float32, r *core.Row) {
 		if r == nil {
 			return
@@ -464,24 +495,24 @@ func (l *List) natural(col int) float32 {
 		var need float32
 		switch cell.Kind {
 		case core.Badge:
-			need = l.measureSmall(cell.Text) + 2*badgePad
+			need = l.measureSmall(cell.Text) + 2*l.px.badgePad
 		case core.Containers:
-			need = float32(len(cell.Containers))*squareAt + 2*groupGap
+			need = float32(len(cell.Containers))*l.px.squareStep + 2*l.px.groupGap
 		case core.Progress:
-			need = l.measure(cell.Text)*1.7 + 8
+			need = l.measure(cell.Text)*1.7 + l.px.pad
 		case core.Spark:
-			need = look.Room(sparkText) + 60
+			need = l.px.spark + 3*l.px.sparkLeast
 		case core.Chips:
 			for _, text := range cell.Parts {
-				need += l.measureSmall(text) + 2*badgePad + 4
+				need += l.measureSmall(text) + 2*l.px.badgePad + l.px.gap
 			}
 		default:
 			need = l.measure(cell.Text)
 		}
 		if c.ID == core.NameID && r.Health != core.NoHealth {
-			need += dot + 7
+			need += l.px.dot + l.px.dotGap
 		}
 		w = max(w, need)
 	})
-	return float32(math.Ceil(float64(w))) + 2*padX + 1
+	return float32(math.Ceil(float64(w))) + 2*l.px.pad + 1
 }

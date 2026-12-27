@@ -8,6 +8,7 @@ import (
 	"github.com/go-gui-org/go-glyph"
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
 	"github.com/Vilsol/klados/internal/ui/panelview"
 )
@@ -43,12 +44,12 @@ func (at Place) layout(runs []gui.RichTextRun, wrap float32) *glyph.Layout {
 
 // rich is a text of the host's parsing: paragraphs, lists, code, tables.
 func (at Place) rich(id string, doc *model.RichText) gui.View {
-	at = at.In(min(at.Width, prose))
-	at.Ink = Ink{Size: medium}
+	at = at.In(min(at.Width, look.Px(prose)))
+	at.Ink = Ink{Size: medium()}
 	levels := panelview.Levels(doc)
 	n := 0
 	next := func() string { n++; return id + ":p" + strconv.Itoa(n) }
-	return at.sized(at.Width, at.column(8, at.richBlocks(next, doc.Blocks, levels, 0)...))
+	return at.sized(at.Width, at.column(look.SpaceM, at.richBlocks(next, doc.Blocks, levels, 0)...))
 }
 
 // maxRich is how deep quotes and lists go.
@@ -67,7 +68,7 @@ func (at Place) richBlocks(next func() string, blocks []model.RichBlock, levels 
 			bold := at
 			bold.Ink.Bold = true
 			if slices.Index(levels, panelview.Or(b.Level, 4)) == 0 {
-				bold.Ink.Size = medium + 1
+				bold.Ink.Size = medium() + 1
 			}
 			out = append(out, at.heading(panelview.TextOf(panelview.Pieces(b.Inlines)), bold.paragraph(next(), &b.Inlines)))
 		case model.RichBlockKindParagraph:
@@ -82,7 +83,7 @@ func (at Place) richBlocks(next func() string, blocks []model.RichBlock, levels 
 				}
 			}
 		case model.RichBlockKindList:
-			const indent = 22
+			indent, gap := look.Px(22), look.SpaceS.Px()
 			in := at.In(at.Width - indent)
 			items := make([]gui.View, len(b.Items))
 			for i, item := range b.Items {
@@ -91,21 +92,21 @@ func (at Place) richBlocks(next func() string, blocks []model.RichBlock, levels 
 					mark = strconv.Itoa(i+panelview.Or(b.Start, 1)) + "."
 				}
 				items[i] = gui.Row(bare(gui.ContainerCfg{A11YRole: gui.AccessRoleListItem, Content: []gui.View{
-					gui.Row(bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: indent - 6, HAlign: gui.HAlignEnd, Content: []gui.View{
-						at.Silent(mark, Ink{Size: medium, Color: c.Muted}, false),
+					gui.Row(bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: indent - gap, HAlign: gui.HAlignEnd, Content: []gui.View{
+						at.Silent(mark, Ink{Size: medium(), Color: c.Muted}, false),
 					}})),
-					gui.Row(bare(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: 6, Height: 1})),
-					in.sized(in.Width, in.column(4, in.richBlocks(next, item, levels, depth+1)...)),
+					gui.Row(bare(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: gap, Height: 1})),
+					in.sized(in.Width, in.column(look.SpaceXS, in.richBlocks(next, item, levels, depth+1)...)),
 				}}))
 			}
-			out = append(out, at.group(gui.ContainerCfg{Spacing: gui.SpacingPx(4), A11YRole: gui.AccessRoleList}, items...))
+			out = append(out, at.group(gui.ContainerCfg{Spacing: look.SpaceXS.Gap(), A11YRole: gui.AccessRoleList}, items...))
 		case model.RichBlockKindCode:
 			out = append(out, at.code(next(), b, panelview.Or(b.Text, ""), panelview.Or(b.Language, ""), "Code", true, false, false))
 		case model.RichBlockKindQuote:
-			in := at.In(at.Width - 14)
+			in := at.In(at.Width - look.SpaceL.Px() - look.Px(2))
 			in.Ink.Color = c.Muted
-			out = append(out, gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(12), A11YRole: gui.AccessRoleGroup, Content: []gui.View{
-				gui.Row(bare(gui.ContainerCfg{Sizing: gui.FixedFill, Width: 2, Color: c.Border})), in.column(8, in.richBlocks(next, b.Blocks, levels, depth+1)...),
+			out = append(out, gui.Row(bare(gui.ContainerCfg{Spacing: look.SpaceL.Gap(), A11YRole: gui.AccessRoleGroup, Content: []gui.View{
+				gui.Row(bare(gui.ContainerCfg{Sizing: gui.FixedFill, Width: look.Px(2), Color: c.Border})), in.column(look.SpaceM, in.richBlocks(next, b.Blocks, levels, depth+1)...),
 			}})))
 		case model.RichBlockKindRule:
 			out = append(out, gui.Row(bare(gui.ContainerCfg{Sizing: gui.FillFixed, Height: 1, Color: c.Border})))
@@ -249,7 +250,7 @@ func (at Place) richTable(next func() string, b *model.RichBlock) gui.View {
 		columns = max(columns, len(row))
 	}
 	if columns = min(columns, 20); columns == 0 {
-		return at.fit(0)
+		return at.fit(none)
 	}
 	rows := b.Rows[:min(len(b.Rows), maxCells/columns)]
 	at.Ink = Ink{}
@@ -261,14 +262,14 @@ func (at Place) richTable(next func() string, b *model.RichBlock) gui.View {
 			widest := func(row [][]model.RichInline, bold bool) {
 				if i < len(row) {
 					text := panelview.Head(panelview.TextOf(panelview.Pieces(row[i])), maxTitle)
-					widths[i] = max(widths[i], at.width(text, at.style(Ink{Bold: bold}))+18)
+					widths[i] = max(widths[i], at.width(text, at.style(Ink{Bold: bold}))+2*cellPad()+2)
 				}
 			}
 			widest(b.Header, true)
 			for _, row := range rows {
 				widest(row, false)
 			}
-			widths[i] = min(max(widths[i], 40), 400)
+			widths[i] = min(max(widths[i], look.Px(40)), look.Px(400))
 			all += widths[i]
 		}
 		if all > at.Width {
@@ -281,9 +282,9 @@ func (at Place) richTable(next func() string, b *model.RichBlock) gui.View {
 	line := func(cells [][]model.RichInline, k Ink) gui.View {
 		out := make([]gui.View, 0, columns)
 		for i := range columns {
-			in := at.In(widths[i] - 16)
+			in := at.In(widths[i] - 2*cellPad())
 			in.Ink = k
-			cell := bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: widths[i], Padding: gui.NewPadding(6, 8, 6, 8), A11YRole: gui.AccessRoleGridCell})
+			cell := bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: widths[i], Padding: look.Pad(look.TablePadY, look.TablePadX), A11YRole: gui.AccessRoleGridCell})
 			if i < len(cells) {
 				cell.Content = []gui.View{in.paragraph(next(), &cells[i])}
 			}

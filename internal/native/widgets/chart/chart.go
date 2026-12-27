@@ -19,13 +19,6 @@ import (
 )
 
 const (
-	gutter   = 68 // the labels of the values, as wide on every chart of a page
-	below    = 18 // those of the times
-	above    = 6
-	beside   = 6
-	small    = 11
-	headH    = 26
-	stroke   = 1.5
 	hit      = 8 // how near an event is read
 	drags    = 4 // what is less is a click
 	doubles  = 400 * time.Millisecond
@@ -33,6 +26,23 @@ const (
 )
 
 // dashes tell apart what has no colour of its own, or is seen without.
+// sizes are those of what is drawn, for the text size of the theme.
+type sizes struct {
+	gutter        float32 // the labels of the values, as wide on every chart of a page
+	below         float32 // those of the times
+	above, beside float32
+	height        float32
+	stroke        float32
+}
+
+func (v *View) sizesNow() sizes {
+	height := look.ChartHeight.Px()
+	if v.Height > 0 {
+		height = look.Px(v.Height)
+	}
+	return sizes{gutter: look.Px(68), below: look.Px(18), above: look.Px(6), beside: look.Px(6), height: height, stroke: look.ChartLine.Set()}
+}
+
 var dashes = [4][2]float32{{}, {9, 4}, {2, 3}, {18, 5}}
 
 // View is a chart of a page. The charts that have the same Span show the same
@@ -40,7 +50,7 @@ var dashes = [4][2]float32{{}, {9, 4}, {2, 3}, {18, 5}}
 type View struct {
 	ID     string
 	Span   *core.Span
-	Height float32 // of the canvas
+	Height float32 // of the canvas, as at the usual text size; 0 is that of charts
 	// Name is for a screen reader, where the title is not enough.
 	Name string
 	// Note stands beside the title: that what is drawn is not what was asked for, say.
@@ -59,6 +69,8 @@ type View struct {
 	Draws   int
 	is      look.Drawing
 	version uint64 // of the lines
+	px      sizes
+	drawn   look.Measure
 	over    uint64 // and of what is over them
 	look    *look.Colors
 	shown   core.Range
@@ -76,7 +88,7 @@ type View struct {
 }
 
 func New(id string, span *core.Span) *View {
-	return &View{ID: id, Span: span, Height: 200, is: look.NewDrawing(), slots: map[string]int{}, off: map[string]bool{}, c: core.New(core.Data{})}
+	return &View{ID: id, Span: span, is: look.NewDrawing(), slots: map[string]int{}, off: map[string]bool{}, c: core.New(core.Data{})}
 }
 
 // Set has the chart show d. What the user chose stays.
@@ -122,8 +134,10 @@ func (v *View) style(i int, c *look.Colors) (gui.Color, [2]float32) {
 // prepare works out what only new data, another time or another theme change.
 func (v *View) prepare(w *gui.Window, c *look.Colors, width float32) {
 	shown := v.Span.Shown()
-	if v.look != c || v.shown != shown {
-		v.look, v.shown = c, shown
+	measure := look.Measured()
+	v.px = v.sizesNow()
+	if v.look != c || v.shown != shown || v.drawn != measure {
+		v.look, v.shown, v.drawn = c, shown, measure
 		v.axis = v.c.Values(shown, v.hidden)
 		v.summary = v.c.Summary(shown, v.hidden, time.Local)
 		v.version++
@@ -144,18 +158,18 @@ func (v *View) prepare(w *gui.Window, c *look.Colors, width float32) {
 	}
 }
 
-func (v *View) plotW() float32 { return v.width - gutter - beside }
-func (v *View) plotH() float32 { return v.Height - above - below }
+func (v *View) plotW() float32 { return v.width - v.px.gutter - v.px.beside }
+func (v *View) plotH() float32 { return v.px.height - v.px.above - v.px.below }
 
-func (v *View) x(t float64) float32 { return gutter + float32(v.shown.Pos(t, float64(v.plotW()))) }
+func (v *View) x(t float64) float32 { return v.px.gutter + float32(v.shown.Pos(t, float64(v.plotW()))) }
 func (v *View) y(value float64) float32 {
 	h := v.plotH()
-	return above + h - float32(v.axis.Pos(value, float64(h)))
+	return v.px.above + h - float32(v.axis.Pos(value, float64(h)))
 }
 
 // timeAt is the time at x of the canvas.
 func (v *View) timeAt(x float32) float64 {
-	return v.shown.Value(float64(min(max(x-gutter, 0), v.plotW())), float64(v.plotW()))
+	return v.shown.Value(float64(min(max(x-v.px.gutter, 0), v.plotW())), float64(v.plotW()))
 }
 
 // View is the chart in so much room.
@@ -172,7 +186,7 @@ func (v *View) View(w *gui.Window, width float32) gui.View {
 		content = append(content, v.legend(w, c))
 	}
 	return gui.Column(gui.ContainerCfg{
-		ID: v.ID + ":chart", Sizing: gui.FixedFit, Width: width, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(2), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+		ID: v.ID + ":chart", Sizing: gui.FixedFit, Width: width, Padding: gui.PaddingNone, Spacing: look.SpaceXXS.Gap(), SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
 		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: v.name()}, Content: content,
 	})
 }
@@ -194,7 +208,7 @@ func (v *View) plot() gui.View {
 	}
 	return gui.Stack(gui.ContainerCfg{
 		ID: v.ID, Focusable: true, OnKeyDown: v.onKey, OnChar: v.onChar, A11YRole: gui.AccessRoleImage, A11YCfg: gui.A11YCfg{A11YLabel: v.name(), A11YDescription: says},
-		Sizing: gui.FillFixed, Height: v.Height, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true,
+		Sizing: gui.FillFixed, Height: v.px.height, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Clip: true,
 		Content: []gui.View{gui.DrawCanvas(lines), gui.DrawCanvas(over)},
 	})
 }
@@ -204,19 +218,19 @@ func (v *View) head(w *gui.Window, c *look.Colors) gui.View {
 	if v.table {
 		kind, says = "Chart", "Show "+v.name()+" as a chart"
 	}
-	room := v.width - 70
+	room := v.width - look.Px(70)
 	var buttons []gui.View
 	if v.Span.Zoomed() {
-		room -= 90
+		room -= look.Px(90)
 		buttons = append(buttons, look.Button{ID: v.ID + ":reset", Label: "Reset zoom", Says: "Reset zoom of " + v.name(), Bare: true, Do: v.reset}.View(c))
 	}
 	buttons = append(buttons, look.Button{ID: v.ID + ":table", Label: kind, Says: says, Bare: true, Do: func(w *gui.Window) {
 		v.table = !v.table
 		w.InvalidateLayout()
 	}}.View(c))
-	title := look.Cut(w, v.c.Title, 13, true, max(room, 40))
-	content := []gui.View{look.Strong(title, c.Fg, 13)}
-	left := max(room-look.Width(w, title)*13/12-16, 0)
+	title := look.Cut(w, v.c.Title, look.ChartTitle.Set(), true, max(room, 40))
+	content := []gui.View{look.Strong(title, c.Fg, look.ChartTitle.Set())}
+	left := max(room-look.TextWidth(w, title, look.ChartTitle.Set(), true)-2*look.SpaceM.Px(), 0)
 	live := func(id, says string, text gui.View) gui.View {
 		return gui.Row(gui.ContainerCfg{
 			ID: v.ID + id, Sizing: gui.FitFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive,
@@ -224,7 +238,7 @@ func (v *View) head(w *gui.Window, c *look.Colors) gui.View {
 		})
 	}
 	if v.Note != "" {
-		content = append(content, live(":note", v.Note, look.Small(look.Cut(w, v.Note, 12, false, left), c.Tones[list.Warn].Text)))
+		content = append(content, live(":note", v.Note, look.Small(look.Cut(w, v.Note, look.TextSmall.Set(), false, left), c.Tones[list.Warn].Text)))
 	} else if v.on && !v.table {
 		now := core.Clock(v.at.T, v.shown, time.Local)
 		seen := map[string]bool{}
@@ -234,7 +248,7 @@ func (v *View) head(w *gui.Window, c *look.Colors) gui.View {
 			}
 			seen[m.Label] = true
 		}
-		text := look.Small(look.Cut(w, now, 12, false, left), c.Muted)
+		text := look.Small(look.Cut(w, now, look.TextSmall.Set(), false, left), c.Muted)
 		if v.focused {
 			// A screen reader says where the keys took the cursor.
 			text = live(":now", v.c.Says(v.at, v.shown, v.hidden, time.Local), text)
@@ -242,7 +256,7 @@ func (v *View) head(w *gui.Window, c *look.Colors) gui.View {
 		content = append(content, text)
 	}
 	return gui.Row(gui.ContainerCfg{
-		Sizing: gui.FillFixed, Height: headH, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), VAlign: gui.VAlignMiddle, Clip: true,
+		Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: look.SpaceM.Gap(), SizeBorder: gui.NoBorder, Radius: gui.NoRadius, VAlign: gui.VAlignMiddle, Clip: true,
 		Content: append(append(content, look.Gap()), buttons...),
 	})
 }
@@ -262,11 +276,11 @@ func (v *View) legend(w *gui.Window, c *look.Colors) gui.View {
 	}
 	// room is for a name, beside its line and what is read there.
 	room := func(now string, gap float32) float32 {
-		beside := readingW
+		beside := look.Px(readingW)
 		if tm := w.TextMeasurer(); tm != nil {
-			beside = max(beside, tm.TextWidth(now, look.StrongStyle(c.Fg, 12)))
+			beside = max(beside, tm.TextWidth(now, look.StrongStyle(c.Fg, look.TextSmall.Set())))
 		}
-		return min(v.width-keyW-2*gap-12-beside, 200)
+		return min(v.width-look.Px(keyW)-2*gap-look.Px(12)-beside, look.Px(200))
 	}
 	var items []gui.View
 	keys := len(v.c.Series)
@@ -281,7 +295,7 @@ func (v *View) legend(w *gui.Window, c *look.Colors) gui.View {
 		}
 		clear := c.Bg.WithOpacity(0)
 		items = append(items, gui.Button(gui.ButtonCfg{
-			ID: v.ID + ":series-" + s.Name, Padding: gui.NewPadding(2, 6, 2, 4), SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(3),
+			ID: v.ID + ":series-" + s.Name, Padding: look.Pad(look.SpaceXS, look.SpaceS), SizeBorder: gui.BorderPx(1), Radius: look.ButtonRadius.Radius(),
 			Colors:   gui.ColorSet{Base: clear, Hover: c.Hover, Click: c.Hover, Focus: clear, Border: clear, BorderFocus: c.Accent},
 			A11YRole: gui.AccessRoleCheckbox, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: s.Name, A11YDescription: now},
 			OnClick: func(ctx gui.EventCtx) {
@@ -289,7 +303,7 @@ func (v *View) legend(w *gui.Window, c *look.Colors) gui.View {
 				v.off[s.Name], v.look = !v.off[s.Name], nil
 				ctx.Window.InvalidateLayout()
 			},
-			Content: []gui.View{v.key(fmt.Sprint(":key-", i), color, dash, 2), look.Small(look.Cut(w, s.Name, 12, false, room(now, gui.CurrentTheme().SpacingMedium)), ink), reading(now, ink)},
+			Content: []gui.View{v.key(fmt.Sprint(":key-", i), color, dash, 2), look.Small(look.Cut(w, s.Name, look.TextSmall.Set(), false, room(now, gui.CurrentTheme().SpacingMedium)), ink), reading(now, ink)},
 		}))
 	}
 	if left := len(v.c.Series) - keys; left > 0 {
@@ -301,11 +315,11 @@ func (v *View) legend(w *gui.Window, c *look.Colors) gui.View {
 	for i, l := range v.c.Limits {
 		now := value(at.Limits, i)
 		items = append(items, gui.Row(gui.ContainerCfg{
-			ID: fmt.Sprint(v.ID, ":limit-", i), Sizing: gui.FitFit, Padding: gui.NewPadding(3, 7, 3, 5), Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle,
-			Content: []gui.View{v.key(fmt.Sprint(":limit-key-", i), inkOf(l.Tone, c), [2]float32{4, 3}, 1), look.Small(look.Cut(w, l.Label, 12, false, room(now, 6)), c.Muted), reading(now, c.Muted)},
+			ID: fmt.Sprint(v.ID, ":limit-", i), Sizing: gui.FitFit, Padding: gui.PadVH(look.SpaceXS.Px()+1, look.SpaceS.Px()+1), Spacing: look.SpaceS.Gap(), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle,
+			Content: []gui.View{v.key(fmt.Sprint(":limit-key-", i), inkOf(l.Tone, c), [2]float32{4, 3}, 1), look.Small(look.Cut(w, l.Label, look.TextSmall.Set(), false, room(now, look.SpaceS.Px())), c.Muted), reading(now, c.Muted)},
 		}))
 	}
-	return gui.Wrap(gui.ContainerCfg{Sizing: gui.FixedFit, Width: v.width, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(2), SizeBorder: gui.NoBorder, Content: items})
+	return gui.Wrap(gui.ContainerCfg{Sizing: gui.FixedFit, Width: v.width, Padding: gui.PaddingNone, Spacing: look.SpaceXXS.Gap(), SizeBorder: gui.NoBorder, Content: items})
 }
 
 // readingW is room for most values, and keyW that of the line before a name.
@@ -313,12 +327,12 @@ const readingW, keyW = float32(62), float32(22)
 
 // reading is as wide whatever the value, so that nothing moves with the cursor.
 func reading(value string, ink gui.Color) gui.View {
-	return gui.Row(gui.ContainerCfg{Sizing: gui.FitFit, MinWidth: readingW, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: []gui.View{look.Strong(value, ink, 12)}})
+	return gui.Row(gui.ContainerCfg{Sizing: gui.FitFit, MinWidth: look.Px(readingW), Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: []gui.View{look.Strong(value, ink, look.TextSmall.Set())}})
 }
 
 func (v *View) key(id string, color gui.Color, dash [2]float32, width float32) gui.View {
 	return gui.DrawCanvas(gui.DrawCanvasCfg{
-		ID: v.ID + id, Sizing: gui.FixedFixed, Width: keyW, Height: 14, Version: v.is.Version(v.version), OnDraw: func(dc *gui.DrawContext) {
+		ID: v.ID + id, Sizing: gui.FixedFixed, Width: look.Px(keyW), Height: look.Px(14), Version: v.is.Version(v.version), OnDraw: func(dc *gui.DrawContext) {
 			y := look.Snap(dc, dc.Height/2) + width/2
 			dc.DashedLine(0, y, dc.Width, y, color, width, dash[0], dash[1])
 		},
@@ -339,15 +353,16 @@ func inkOf(tone list.Tone, c *look.Colors) gui.Color {
 
 // cells of the table.
 const (
-	rowH  = 22
+	rowH  = 24
 	timeW = 130
 	cellW = 96
 )
 
 // values is the table: a row for each time, the newest first.
 func (v *View) values(w *gui.Window, c *look.Colors) gui.View {
+	rowH, timeW, cellW := look.Px(rowH), look.Px(timeW), look.Px(cellW)
 	var cols []int
-	most := max(int((v.width-timeW-look.BarWidth)/cellW), 1)
+	most := max(int((v.width-timeW-look.BarSize.Px())/cellW), 1)
 	left := 0
 	for i := range v.c.Series {
 		switch {
@@ -364,8 +379,8 @@ func (v *View) values(w *gui.Window, c *look.Colors) gui.View {
 	}
 	cell := func(text string, width float32, ink gui.Color) gui.View {
 		return gui.Row(gui.ContainerCfg{
-			Sizing: gui.FixedFit, Width: width, Padding: gui.NewPadding(2, 8, 2, 4), SizeBorder: gui.NoBorder, Clip: true, A11YRole: gui.AccessRoleGridCell, A11YCfg: gui.A11YCfg{A11YLabel: text},
-			Content: []gui.View{look.Small(look.Cut(w, text, 12, false, width-12), ink)},
+			Sizing: gui.FixedFit, Width: width, Padding: gui.PadVH(0, look.SpaceS.Px()), SizeBorder: gui.NoBorder, Clip: true, A11YRole: gui.AccessRoleGridCell, A11YCfg: gui.A11YCfg{A11YLabel: text},
+			Content: []gui.View{look.Small(look.Cut(w, text, look.TextSmall.Set(), false, width-2*look.SpaceS.Px()), ink)},
 		})
 	}
 	titles := []gui.View{cell("Time", timeW, c.Muted)}
@@ -376,9 +391,9 @@ func (v *View) values(w *gui.Window, c *look.Colors) gui.View {
 	if left > 0 {
 		content = append(content, look.Small(fmt.Sprintf("%d more series have no room. Switch others off below to see them.", left), c.Muted))
 	}
-	rows := v.Height - rowH - 1
+	rows := v.px.height - rowH - 1
 	content = append(content, gui.VirtualList(gui.VirtualListCfg{
-		ID: v.ID + ":rows", Sizing: gui.FillFixed, Height: rows, ItemCount: len(times), Color: c.Bg, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+		ID: v.ID + ":rows", Sizing: gui.FillFixed, Height: rows, ItemCount: len(times), Color: c.Bg, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
 		A11YCfg:    gui.A11YCfg{A11YLabel: "Values of " + v.name()},
 		ItemHeight: func(int, float32) float32 { return rowH },
 		ItemKey:    func(i int) string { return fmt.Sprint(times[i]) },
@@ -394,7 +409,7 @@ func (v *View) values(w *gui.Window, c *look.Colors) gui.View {
 		},
 	}))
 	return gui.Column(gui.ContainerCfg{
-		ID: v.ID + ":values", Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+		ID: v.ID + ":values", Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
 		A11YRole: gui.AccessRoleGrid, A11YCfg: gui.A11YCfg{A11YLabel: v.name(), A11YDescription: fmt.Sprintf("%d rows, the newest first", len(times))}, Content: content,
 	})
 }

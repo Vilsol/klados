@@ -17,14 +17,15 @@ import (
 
 const (
 	offers     = 8 // that show at a time
-	offerRow   = 22
 	helpWidth  = 420
 	helpLength = 600
 	// hintAfter is how long the pointer has to stay on a word.
 	hintAfter = 500 * time.Millisecond
 	mostLinks = 3
-	linkRow   = 20
 )
+
+func offerRow() float32 { return look.Px(26) }
+func linkRow() float32  { return look.Px(22) }
 
 // hint is what is known of the word under the pointer.
 type hint struct {
@@ -106,10 +107,10 @@ func (e *Editor) float(w *gui.Window, cfg gui.ContainerCfg, x, y, height float32
 	if below := e.y + y + height; below > float32(window)-4 && e.y+y-e.S.View.LineHeight-height > 0 {
 		y -= e.S.View.LineHeight + height + 4
 	}
-	width := min(helpWidth, e.width+e.gutterWidth())
+	width := min(look.Px(helpWidth), e.width+e.gutterWidth())
 	cfg.Float, cfg.FloatZIndex, cfg.Sizing, cfg.Width = true, 40, gui.FixedFit, width
 	cfg.FloatOffsetX, cfg.FloatOffsetY = e.x-e.ownX+max(min(x, e.width-width), -e.gutterWidth()), e.y-e.ownY+y+2
-	cfg.Color, cfg.ColorBorder, cfg.SizeBorder, cfg.Radius = c.Surface, c.Border, gui.BorderPx(1), gui.RadiusPx(4)
+	cfg.Color, cfg.ColorBorder, cfg.SizeBorder, cfg.Radius = c.Surface, c.Border, look.TipBorder.Border(), look.TipRadius.Radius()
 	cfg.Shadow = &gui.BoxShadow{Color: gui.RGBA(0, 0, 0, 80), OffsetY: 3, BlurRadius: 10}
 	return gui.Column(cfg)
 }
@@ -118,7 +119,7 @@ func (e *Editor) prose(s string, color gui.Color) gui.View {
 	if r := []rune(s); len(r) > helpLength {
 		s = string(r[:helpLength]) + "…"
 	}
-	return gui.Text(gui.TextCfg{Text: s, TextStyle: look.PlainStyle(color, 12), Mode: gui.TextModeWrap, Sizing: gui.FillFit})
+	return gui.Text(gui.TextCfg{Text: s, TextStyle: look.PlainStyle(color, look.TipText.Set()), Mode: gui.TextModeWrap, Sizing: gui.FillFit})
 }
 
 // help is what floats over the text.
@@ -133,12 +134,12 @@ func (e *Editor) help(w *gui.Window) []gui.View {
 			content = append(content, e.link(w, i, url))
 		}
 		return []gui.View{e.float(w, gui.ContainerCfg{
-			ID: e.id("hint"), Padding: gui.PadAll(8), Spacing: gui.SpacingPx(2), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: e.hint.text}, Content: content,
+			ID: e.id("hint"), Padding: look.Pad(look.TipPadY, look.TipPadX), Spacing: look.SpaceXXS.Gap(), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: e.hint.text}, Content: content,
 			OnMouseMove: func(ctx gui.EventCtx) { // it stays, so that its links can be reached
 				ctx.Window.SetMouseCursorArrow()
 				ctx.Consume()
 			},
-		}, e.hint.x, e.hint.y, 16+15*lines+linkRow*float32(len(content)-1))}
+		}, e.hint.x, e.hint.y, 2*look.TipPadY.Px()+look.Px(15)*lines+linkRow()*float32(len(content)-1))}
 	}
 	return nil
 }
@@ -159,9 +160,9 @@ func (e *Editor) links() []string {
 func (e *Editor) link(w *gui.Window, n int, url string) gui.View {
 	clear := e.c.Surface.WithOpacity(0)
 	return gui.Button(gui.ButtonCfg{
-		ID: e.id("link-" + strconv.Itoa(n)), Sizing: gui.FitFixed, Height: linkRow - 2, Padding: gui.NewPadding(0, 4, 0, 4), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(3),
+		ID: e.id("link-" + strconv.Itoa(n)), Sizing: gui.FitFixed, Height: linkRow() - 2, Padding: gui.PadVH(0, look.SpaceXS.Px()), SizeBorder: gui.NoBorder, Radius: look.ButtonRadius.Radius(),
 		Colors:   gui.ColorSet{Base: clear, Hover: e.c.Hover, Click: e.c.Hover, Focus: clear, Border: clear, BorderFocus: e.c.Accent},
-		A11YRole: gui.AccessRoleLink, A11YCfg: gui.A11YCfg{A11YLabel: url}, Content: []gui.View{look.Small(look.CutMiddle(w, url, 12, false, helpWidth-30), e.c.Link)},
+		A11YRole: gui.AccessRoleLink, A11YCfg: gui.A11YCfg{A11YLabel: url}, Content: []gui.View{look.Small(look.CutMiddle(w, url, look.TextSmall.Set(), false, look.Px(helpWidth-30)), e.c.Link)},
 		OnClick: func(ctx gui.EventCtx) {
 			e.opt.Open(ctx.Window, url)
 			e.noHint(ctx.Window)
@@ -190,7 +191,7 @@ func (e *Editor) offered(w *gui.Window) gui.View {
 		code := e.style
 		code.Color = c.Fg
 		content = append(content, gui.Row(gui.ContainerCfg{
-			ID: e.id("offer-" + item.Label), Sizing: gui.FillFixed, Height: look.Room(offerRow), Color: color, Padding: gui.NewPadding(0, 8, 0, 8), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(2),
+			ID: e.id("offer-" + item.Label), Sizing: gui.FillFixed, Height: offerRow(), Color: color, Padding: gui.PadVH(0, look.SpaceM.Px()), Spacing: look.SpaceM.Gap(), SizeBorder: gui.NoBorder, Radius: look.MenuItemRadius.Radius(),
 			VAlign: gui.VAlignMiddle, Clip: true, A11YRole: gui.AccessRoleListItem, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: item.Label, A11YDescription: says},
 			Content: []gui.View{gui.Text(gui.TextCfg{Text: item.Label, TextStyle: code}), look.Gap(), look.Small(detail, c.Muted)},
 			OnClick: func(ctx gui.EventCtx) {
@@ -204,17 +205,17 @@ func (e *Editor) offered(w *gui.Window) gui.View {
 			},
 		}))
 	}
-	height := float32(len(content))*look.Room(offerRow) + 8
+	height := float32(len(content))*offerRow() + 2*look.MenuPad.Px()
 	if doc := p.Filtered[p.Selected].Doc; doc != "" {
 		content = append(content, look.Rule(c), gui.Row(gui.ContainerCfg{
-			ID: e.id("offer"), Sizing: gui.FillFit, Padding: gui.PadAll(6), SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGroup,
+			ID: e.id("offer"), Sizing: gui.FillFit, Padding: look.PadAll(look.SpaceS), SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGroup,
 			A11YCfg: gui.A11YCfg{A11YLabel: p.Filtered[p.Selected].Label + ": " + doc}, Content: []gui.View{e.prose(doc, c.Muted)},
 		}))
-		height += 14 + 15*float32(min(len(doc), helpLength)/60+1)
+		height += 2*look.SpaceS.Px() + look.Px(15)*float32(min(len(doc), helpLength)/60+1)
 	}
 	row, x := e.S.Caret(p.List.From)
 	return e.float(w, gui.ContainerCfg{
-		ID: e.id("offers"), Padding: gui.PadAll(3), Spacing: gui.NoSpacing, A11YRole: gui.AccessRoleList, A11YCfg: gui.A11YCfg{A11YLabel: "Completions"}, Content: content,
+		ID: e.id("offers"), Padding: look.PadAll(look.MenuPad), Spacing: gui.NoSpacing, A11YRole: gui.AccessRoleList, A11YCfg: gui.A11YCfg{A11YLabel: "Completions"}, Content: content,
 	}, x, e.S.View.LineY(row)+e.S.View.LineHeight, height)
 }
 

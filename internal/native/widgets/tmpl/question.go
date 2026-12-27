@@ -14,7 +14,6 @@ import (
 )
 
 const (
-	questionWidth = 520
 	// maxChange is the room of a value in a preview.
 	maxChange = 300
 )
@@ -72,7 +71,7 @@ func (p *Panel) ask() {
 		}
 		w.Dialog(gui.DialogCfg{
 			DialogType: gui.DialogCustom, A11YCfg: gui.A11YCfg{A11YLabel: q.Title()}, FocusID: focus, CustomView: p.question, OnCancelNo: escaped,
-			Width: min(questionWidth, float32(width)-24), Padding: gui.PadAll(18), Color: c.Surface, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(8),
+			Width: min(look.DialogWidth.Px(), float32(width)-look.SpaceXXL.Px()), Padding: look.PadAll(look.DialogPad), Color: c.Surface, ColorBorder: c.Border, SizeBorder: look.DialogBorder.Border(), Radius: look.DialogRadius.Radius(),
 		})
 	})
 }
@@ -92,14 +91,14 @@ func (p *Panel) question(w *gui.Window) gui.View {
 		return gui.Row(bare(gui.ContainerCfg{Sizing: gui.FitFit}))
 	}
 	width, height := w.WindowSize()
-	at := Place{Window: w, Colors: c, Width: min(questionWidth, float32(width)-24) - 38, Raised: true, Panel: p}
+	at := Place{Window: w, Colors: c, Width: min(look.DialogWidth.Px(), float32(width)-look.SpaceXXL.Px()) - inset(look.DialogPad, look.DialogBorder), Raised: true, Panel: p}
 	edge := c.Accent
 	if q.Danger {
 		edge = c.Tones[list.Bad].Text
 	}
-	in := at.In(at.Width - 28)
+	in := at.In(at.Width - look.Px(4) - 2*look.CalloutPadX.Px())
 	facts := []gui.View{in.heading("What klados will do", in.Silent("What klados will do", Ink{Bold: true}, true))}
-	const names = 64
+	names := look.Px(64)
 	for _, f := range q.Facts() {
 		facts = append(facts, gui.Row(bare(gui.ContainerCfg{Content: []gui.View{
 			in.sized(names, in.In(names).Line(f.Name, Ink{Color: c.Muted}, "")), in.sized(in.Width-names, in.In(in.Width-names).Text(f.Text, Ink{})),
@@ -111,7 +110,7 @@ func (p *Panel) question(w *gui.Window) gui.View {
 	for _, t := range []struct {
 		text string
 		ink  Ink
-	}{{q.PluginTexts.Title, Ink{Size: medium, Bold: true}}, {q.PluginTexts.Body, Ink{Size: medium}}} {
+	}{{q.PluginTexts.Title, Ink{Size: medium(), Bold: true}}, {q.PluginTexts.Body, Ink{Size: medium()}}} {
 		if t.text != "" {
 			texts = append(texts, in.Text(unturned(panelview.Head(t.text, maxText)), t.ink))
 		}
@@ -126,14 +125,14 @@ func (p *Panel) question(w *gui.Window) gui.View {
 	var below []gui.View
 	if want := q.PluginTexts.TypeToConfirm; want != "" {
 		says := "Type " + panelview.Plain(want) + " to confirm"
-		below = append(below, at.column(4, at.Text(panelview.Head(says, 200), Ink{}), at.typed(p.questionID("typed"), says, q, func() { p.answer(q, true) })))
+		below = append(below, at.column(look.SpaceXS, at.Text(panelview.Head(says, 200), Ink{}), at.typed(p.questionID("typed"), says, q, func() { p.answer(q, true) })))
 	}
 	if q.Problem != "" {
 		below = append(below, at.live(p.questionID("problem"), panelview.Head(q.Problem, 500), c.Tones[list.Bad].Text))
 	}
 	button := func(id, label string, primary, stop bool, off string, do func()) gui.View {
-		press := Press{ID: p.questionID(id), Role: gui.AccessRoleButton, Says: label, Border: c.Border, Hot: c.Hover, Radius: 4, Padding: gui.NewPadding(6, 12, 6, 12), Off: off != "" || stop, Tells: off, Keys: look.NoRepeat, Do: func(*gui.Window) { do() }}
-		ink := Ink{Size: medium}
+		press := Press{ID: p.questionID(id), Role: gui.AccessRoleButton, Says: label, Border: c.Border, Hot: c.Hover, Off: off != "" || stop, Tells: off, Keys: look.NoRepeat, Do: func(*gui.Window) { do() }}.Large()
+		ink := Ink{Size: look.LargeButtonText.Set()}
 		switch {
 		case off != "":
 			ink.Color, press.Hot = c.Muted, gui.Color{}
@@ -148,13 +147,13 @@ func (p *Panel) question(w *gui.Window) gui.View {
 	if !q.Ready() {
 		off = "What is asked for has to be typed first"
 	}
-	below = append(below, gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(8), HAlign: gui.HAlignRight, Content: []gui.View{
+	below = append(below, gui.Row(bare(gui.ContainerCfg{Spacing: look.SpaceM.Gap(), HAlign: gui.HAlignRight, Content: []gui.View{
 		button("no", "Cancel", false, false, "", func() { p.answer(q, false) }), button("yes", q.Verb(), true, !q.Read, off, func() { p.answer(q, true) }),
 	}})))
 	title := panelview.Head(q.Title(), 300)
-	return at.column(12, append([]gui.View{
-		at.heading(title, at.Silent(title, Ink{Size: 16, Bold: true}, true)),
-		at.group(gui.ContainerCfg{ID: p.questionID("body"), Spacing: gui.SpacingPx(12), MaxHeight: max(float32(height)-140-60*float32(len(below)), 90), Scrollable: true}, middle...),
+	return at.column(look.DialogGap, append([]gui.View{
+		at.heading(title, at.Silent(title, Ink{Size: look.TextTitle.Set(), Bold: true}, true)),
+		at.group(gui.ContainerCfg{ID: p.questionID("body"), Spacing: look.DialogGap.Gap(), MaxHeight: max(float32(height)-look.Px(140)-look.Px(60)*float32(len(below)), look.Px(90)), Scrollable: true}, middle...),
 	}, below...)...)
 }
 
@@ -171,9 +170,9 @@ func unturned(s string) string {
 // edged is a box with a thick line before it.
 func (at Place) edged(edge gui.Color, says string, content ...gui.View) gui.View {
 	return gui.Row(bare(gui.ContainerCfg{
-		Color: at.Colors.Bg, Radius: gui.RadiusPx(4), Clip: true, A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{
-			gui.Row(bare(gui.ContainerCfg{Sizing: gui.FixedFill, Width: 4, Color: edge})),
-			gui.Column(bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: at.Width - 4, Padding: gui.NewPadding(8, 12, 8, 12), Spacing: gui.SpacingPx(3), Content: content})),
+		Color: at.Colors.Bg, Radius: look.CalloutRadius.Radius(), Clip: true, A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{
+			gui.Row(bare(gui.ContainerCfg{Sizing: gui.FixedFill, Width: look.Px(4), Color: edge})),
+			gui.Column(bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: at.Width - look.Px(4), Padding: look.Pad(look.CalloutPadY, look.CalloutPadX), Spacing: look.SpaceXS.Gap(), Content: content})),
 		},
 	}))
 }
@@ -185,10 +184,8 @@ func (at Place) live(id, text string, color gui.Color) gui.View {
 
 func (at Place) typed(id, says string, q *panelview.Question, enter func()) gui.View {
 	c := at.Colors
-	return gui.Input(gui.InputCfg{
-		ID: id, Text: q.Typed, Sizing: gui.FillFit, A11YCfg: gui.A11YCfg{A11YLabel: says}, TextStyle: at.style(Ink{Size: medium, Mono: true}),
-		Padding: gui.NewPadding(6, 10, 6, 10), Radius: gui.RadiusPx(4), SizeBorder: gui.BorderPx(1),
-		Colors: gui.ColorSet{Base: c.Bg, Hover: c.Bg, Focus: c.Bg, Click: c.Bg, Border: c.Border, BorderFocus: c.Accent},
+	return gui.Input(look.Typed(c, false, gui.InputCfg{
+		ID: id, Text: q.Typed, Sizing: gui.FillFit, A11YCfg: gui.A11YCfg{A11YLabel: says}, TextStyle: at.style(Ink{Size: look.FieldText.Set(), Mono: true}),
 		OnTextChanged: func(text string, ctx gui.EventCtx) {
 			q.Typed = text
 			ctx.Window.InvalidateLayout()
@@ -199,7 +196,7 @@ func (at Place) typed(id, says string, q *panelview.Question, enter func()) gui.
 				enter()
 			}
 		},
-	})
+	}))
 }
 
 // changes is the preview: what the cluster says that would change.
@@ -207,7 +204,7 @@ func (at Place) changes(p *Panel, q *panelview.Question) []gui.View {
 	c := at.Colors
 	id := p.questionID("changes")
 	again := func(label string) gui.View {
-		return at.fit(0, Press{ID: p.questionID("preview"), Role: gui.AccessRoleButton, Says: label, Border: c.Border, Hot: c.Hover, Radius: 4, Padding: gui.NewPadding(4, 8, 4, 8), Do: func(*gui.Window) { p.actions.Preview(q) }}.
+		return at.fit(none, Press{ID: p.questionID("preview"), Role: gui.AccessRoleButton, Says: label, Border: c.Border, Hot: c.Hover, Do: func(*gui.Window) { p.actions.Preview(q) }}.InRow().
 			View(at, at.Silent(label, Ink{}, false)))
 	}
 	first := q.Changes
@@ -250,16 +247,16 @@ func (at Place) change(id string, v *services.ActionPreview) []gui.View {
 	}
 	out = append(out, at.live(id, says, ink))
 	if v.Object != "" {
-		in := at.In(at.Width - 18)
+		in := at.In(at.Width - inset(look.SpaceM, look.TableBorder))
 		text := v.Object
 		if v.Cut {
 			text += "\n…"
 		}
-		out = append(out, gui.Column(gui.ContainerCfg{ID: id + ":object", Sizing: gui.FillFit, MaxHeight: 240, Scrollable: true, Focusable: true, Color: c.Bg, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), Padding: gui.PadAll(8),
+		out = append(out, gui.Column(gui.ContainerCfg{ID: id + ":object", Sizing: gui.FillFit, MaxHeight: look.Px(240), Scrollable: true, Focusable: true, Color: c.Bg, ColorBorder: c.Border, SizeBorder: look.TableBorder.Border(), Radius: look.TableRadius.Radius(), Padding: look.PadAll(look.SpaceM),
 			A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "The new object"}, Content: []gui.View{in.Text(text, Ink{Mono: true})}}))
 	}
 	if len(v.Changes) > 0 {
-		in := at.In(at.Width - 18)
+		in := at.In(at.Width - inset(look.SpaceM, look.TableBorder))
 		lines := make([]gui.View, 0, 2*len(v.Changes)+1)
 		for _, ch := range v.Changes {
 			value := func(sign, json string) gui.View {
@@ -279,7 +276,7 @@ func (at Place) change(id string, v *services.ActionPreview) []gui.View {
 		if v.More > 0 {
 			lines = append(lines, in.Text(fmt.Sprintf("%s more changes", list.Count(v.More)), Ink{Color: c.Muted}))
 		}
-		out = append(out, gui.Column(gui.ContainerCfg{ID: id + ":list", Sizing: gui.FillFit, MaxHeight: 240, Scrollable: true, Focusable: true, Color: c.Bg, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), Padding: gui.PadAll(8), Spacing: gui.SpacingPx(2),
+		out = append(out, gui.Column(gui.ContainerCfg{ID: id + ":list", Sizing: gui.FillFit, MaxHeight: look.Px(240), Scrollable: true, Focusable: true, Color: c.Bg, ColorBorder: c.Border, SizeBorder: look.TableBorder.Border(), Radius: look.TableRadius.Radius(), Padding: look.PadAll(look.SpaceM), Spacing: look.SpaceXXS.Gap(),
 			A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "Changes"}, Content: lines}))
 	}
 	return out

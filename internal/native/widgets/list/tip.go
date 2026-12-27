@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/native/look"
 	core "github.com/Vilsol/klados/internal/ui/list"
 )
 
@@ -64,7 +65,7 @@ func (l *List) pointAtTitle(col int, w *gui.Window) {
 	l.noTip(w)
 	if col >= 0 && l.T.Columns()[col].Why != "" {
 		from, _ := l.titleSpan(col)
-		l.tipSoon(tip{head: true, col: col, x: from + padX, y: -14}, w)
+		l.tipSoon(tip{head: true, col: col, x: from + look.ListPadX.Px(), y: -look.Px(14)}, w)
 	}
 }
 
@@ -108,14 +109,13 @@ func (l *List) tipView() []gui.View {
 	var views []gui.View
 	width := float32(0)
 	for _, s := range lines {
-		s = core.Cut(s, 520, l.measureSmall)
+		s = core.Cut(s, look.Px(520), l.measureSmall)
 		width = max(width, l.measureSmall(s))
 		views = append(views, l.text(s, l.small, l.c.Fg))
 	}
-	const pad = 7
 	return []gui.View{gui.Column(gui.ContainerCfg{
-		ID: l.id("tip"), Float: true, FloatOffsetX: min(l.tip.x, max(l.width-width-2*pad, 0)), FloatOffsetY: l.tip.y + 18, FloatAutoFlip: true, FloatZIndex: 40,
-		Sizing: gui.FitFit, Color: l.c.Surface, ColorBorder: l.c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), Padding: gui.PadAll(pad), Spacing: gui.SpacingPx(2),
+		ID: l.id("tip"), Float: true, FloatOffsetX: min(l.tip.x, max(l.width-width-2*look.TipPadX.Px(), 0)), FloatOffsetY: l.tip.y + look.Px(18), FloatAutoFlip: true, FloatZIndex: 40,
+		Sizing: gui.FitFit, Color: l.c.Surface, ColorBorder: l.c.Border, SizeBorder: look.TipBorder.Border(), Radius: look.TipRadius.Radius(), Padding: look.Pad(look.TipPadY, look.TipPadX), Spacing: look.SpaceXXS.Gap(),
 		Shadow:   &gui.BoxShadow{Color: gui.RGBA(0, 0, 0, 80), OffsetY: 3, BlurRadius: 10},
 		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: text}, Content: views,
 	})}

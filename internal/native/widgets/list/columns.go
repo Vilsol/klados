@@ -171,7 +171,7 @@ func (l *List) openMenu(id string, w *gui.Window) {
 		return
 	}
 	from, _ := l.titleSpan(i)
-	l.pressRight(w, l.headX+from+padX, l.headY+look.Room(headerHeight)-4)
+	l.pressRight(w, l.headX+from+l.px.pad, l.headY+look.ListHead.Px()-4)
 }
 
 // menu is behind the header, where a press of the right button gets to: it
@@ -194,7 +194,7 @@ func (l *List) menu(w *gui.Window) gui.View {
 			items = append(items, gui.MenuItemText("hide", "Hide column"))
 		}
 	}
-	return gui.ContextMenu(w, gui.ContextMenuCfg{
+	return look.ContextMenu(w, gui.ContextMenuCfg{
 		ID: id, Sizing: gui.FillFill, Padding: gui.PaddingNone, FloatZIndex: 50, Items: items,
 		OnAnyClick: func(ctx gui.EventCtx) {
 			col, _ := l.columnUnder(ctx.Event.MouseX)

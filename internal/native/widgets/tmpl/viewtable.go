@@ -9,6 +9,7 @@ import (
 	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/native/look"
 	rows "github.com/Vilsol/klados/internal/native/widgets/list"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
 	"github.com/Vilsol/klados/internal/realtime"
@@ -59,7 +60,7 @@ func (at Place) viewTable(k string, d *model.BlockTable) gui.View {
 		return at.failure(r.err)
 	}
 	if refused := p.opt.Site.View(r.t.GVR); refused != "" {
-		return at.Text(because("Not available", refused), Ink{Size: small, Color: at.Colors.Muted})
+		return at.Text(because("Not available", refused), Ink{Size: small(), Color: at.Colors.Muted})
 	}
 	v := p.views[k]
 	if v == nil || v.t.GVR != r.t.GVR || v.id != id {
@@ -77,13 +78,13 @@ func (at Place) viewTable(k string, d *model.BlockTable) gui.View {
 
 func (at Place) newView(id, k string, t *panelview.ViewTable) *viewed {
 	v := &viewed{at: at, id: id, k: k, t: t, side: &rows.Side{Title: "Actions"}}
-	o := list.Options{RowHeight: rows.RowHeight, Now: at.Panel.opt.Now, Layout: t.Layout(t.SortOf(at.Memory(), k)), Picking: list.PickNone, Query: func(s realtime.Sort, _ realtime.Filter) {
+	o := list.Options{RowHeight: look.ListRow.Px(), Now: at.Panel.opt.Now, Layout: t.Layout(t.SortOf(at.Memory(), k)), Picking: list.PickNone, Query: func(s realtime.Sort, _ realtime.Filter) {
 		v.t.SetSort(v.at.Memory(), k, s)
 		v.ask()
 	}}
 	switch panelview.Or(t.Table.Select, "") {
 	case model.BlockTableSelectMulti:
-		o.Picking, o.Gutter = list.PickMany, rows.Gutter
+		o.Picking, o.Gutter = list.PickMany, look.ListCheckRoom.Px()
 	case model.BlockTableSelectSingle:
 		o.Picking = list.PickOne
 	}
@@ -160,7 +161,7 @@ func (v *viewed) view() gui.View {
 	if at.Window.IsFocus(v.id + ":rows") {
 		border = c.Accent
 	}
-	height, body := float32(viewWaits), t.Body()
+	height, body := look.Px(viewWaits), t.Body()
 	content := []gui.View{nil}
 	switch {
 	case body == list.BodyRows:
@@ -171,7 +172,7 @@ func (v *viewed) view() gui.View {
 		if empty == nil {
 			empty = "Nothing to show"
 		}
-		content = append(content, at.group(gui.ContainerCfg{Padding: gui.PadAll(12)}, at.In(at.Width-26).empty(empty)...))
+		content = append(content, at.group(gui.ContainerCfg{Padding: look.PadAll(look.SpaceL)}, at.In(at.Width-inset(look.SpaceL, look.TableBorder)).empty(empty)...))
 	}
 	content[0] = gui.Column(bare(gui.ContainerCfg{Sizing: gui.FillFixed, Height: height, Content: []gui.View{grid}}))
 
@@ -191,7 +192,7 @@ func (v *viewed) view() gui.View {
 		out = append(out, bulk)
 	}
 	out = append(out, gui.Column(bare(gui.ContainerCfg{
-		ID: v.id + ":grid", Sizing: gui.FillFit, Color: ground, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), Clip: true, Content: content,
+		ID: v.id + ":grid", Sizing: gui.FillFit, Color: ground, ColorBorder: border, SizeBorder: look.TableBorder.Border(), Radius: look.TableRadius.Radius(), Clip: true, Content: content,
 	})))
 	if says := v.says(); says != nil {
 		out = append(out, says)
@@ -199,7 +200,7 @@ func (v *viewed) view() gui.View {
 	if d.Footer != nil {
 		out = append(out, at.Text(title(d.Footer), Ink{Color: c.Muted}))
 	}
-	return at.column(8, out...)
+	return at.column(look.SpaceM, out...)
 }
 
 // says is how many rows there are, and what is not right with them, once that
@@ -256,16 +257,16 @@ func (v *viewed) actions() {
 	}
 	for bar.inline = 2; bar.inline > 0 && bar.room(at) > at.Width/3; bar.inline-- {
 	}
-	v.side.Width = bar.room(at) + 2*cellPad
+	v.side.Width = bar.room(at) + 2*cellPad()
 	if at.Panel.actions.Busy() {
-		v.side.Width += 20 // the sign of what runs
+		v.side.Width += look.Px(20) // the sign of what runs
 	}
-	in := at.In(v.side.Width - 2*cellPad)
+	in := at.In(v.side.Width - 2*cellPad())
 	v.side.Row = func(key realtime.ObjectKey) gui.View {
 		bar := bar
 		bar.id, bar.more, bar.row = v.id+":do:"+key.UID, "More actions for "+panelview.Plain(key.Name), v.row(key)
 		bar.menu = func(w *gui.Window) { v.l.OpenMenuOf(w, key) }
-		return gui.Row(bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: v.side.Width, Padding: gui.NewPadding(0, cellPad, 0, cellPad), HAlign: gui.HAlignRight, Content: []gui.View{in.actions(bar)}}))
+		return gui.Row(bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: v.side.Width, Padding: gui.NewPadding(0, cellPad(), 0, cellPad()), HAlign: gui.HAlignRight, Content: []gui.View{in.actions(bar)}}))
 	}
 }
 

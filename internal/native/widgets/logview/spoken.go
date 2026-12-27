@@ -102,7 +102,7 @@ func (s *spoken) Bounds(at int) (x, y, w, h float32) {
 	if next, _ := shown.Pos(at + 1); next.Line == p.Line {
 		w = float32(next.Cell-p.Cell) * l.p.CellW
 	}
-	return l.x + gutter + float32(col)*l.p.CellW, l.y + float32(row)*l.p.CellH, w, l.p.CellH
+	return l.x + gutter() + float32(col)*l.p.CellW, l.y + float32(row)*l.p.CellH, w, l.p.CellH
 }
 
 func (s *spoken) At(x, y float32) int {

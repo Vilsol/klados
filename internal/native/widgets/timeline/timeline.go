@@ -14,12 +14,6 @@ import (
 )
 
 const (
-	barsHeight = 44
-	// axisHeight and captionHeight have text in them (look.Room).
-	axisHeight    = 17
-	captionHeight = 18
-	padX          = 12
-	axisSize      = 11
 	// near is how close to an end of the range a press takes hold of it.
 	near = 5
 )
@@ -96,27 +90,28 @@ func (v *View) View(w *gui.Window) gui.View {
 		over    int
 		focused bool
 		c       *look.Colors
-	}{v.tl, v.brush, v.on, v.over, focused, c}
+		measure look.Measure
+	}{v.tl, v.brush, v.on, v.over, focused, c, look.Measured()}
 	if v.drawn != any(state) {
 		v.drawn = state
 		v.version++
 	}
 	legend := func(color gui.Color, word string) []gui.View {
-		return []gui.View{look.Dot(color, 8), look.Small(word, c.Muted)}
+		return []gui.View{look.Dot(color, look.DotSmall.Set()), look.Small(word, c.Muted)}
 	}
 	width := v.w
-	words := look.Cut(w, v.says(), 12, false, max(width-look.Width(w, "Warning")-look.Width(w, "Normal")-60, 60))
+	words := look.Cut(w, v.says(), look.TextSmall.Set(), false, max(width-look.Width(w, "Warning")-look.Width(w, "Normal")-look.Px(60), 60))
 	caption := append([]gui.View{look.Small(words, c.Muted), look.Gap()}, append(legend(c.Failed, "Warning"), legend(normalInk(c), "Normal")...)...)
-	if width < 420 {
+	if width < look.Px(420) {
 		caption = caption[:1]
 	}
 	return gui.Column(gui.ContainerCfg{
-		ID: v.opt.ID, Sizing: gui.FillFixed, Height: barsHeight + look.Room(axisHeight) + look.Room(captionHeight), Focusable: true, Padding: gui.NewPadding(0, padX, 0, padX), Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder,
+		ID: v.opt.ID, Sizing: gui.FillFixed, Height: barsHeight() + look.Px(17) + look.Px(20), Focusable: true, Padding: gui.PadVH(0, look.ListBarPadX.Px()), Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder,
 		A11YRole: gui.AccessRoleSlider, A11YCfg: gui.A11YCfg{A11YLabel: "When the events were", A11YDescription: v.says()},
 		OnKeyDown: v.onKey,
 		Content: []gui.View{
 			gui.Row(gui.ContainerCfg{
-				Sizing: gui.FillFixed, Height: look.Room(captionHeight), Padding: gui.PaddingNone, Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Clip: true, Content: caption,
+				Sizing: gui.FillFixed, Height: look.Px(20), Padding: gui.PaddingNone, Spacing: look.DotGap.Gap(), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Clip: true, Content: caption,
 			}),
 			gui.Column(gui.ContainerCfg{
 				Sizing: gui.FillFill, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, AmendLayout: v.place, Content: []gui.View{gui.DrawCanvas(gui.DrawCanvasCfg{
@@ -127,6 +122,9 @@ func (v *View) View(w *gui.Window) gui.View {
 		},
 	})
 }
+
+// barsHeight is that of the bars, without the axis below them.
+func barsHeight() float32 { return look.Px(44) }
 
 func normalInk(c *look.Colors) gui.Color { return look.Over(c.Muted.WithOpacity(0.6), c.Bg) }
 
@@ -261,6 +259,7 @@ func (v *View) onKey(ctx gui.EventCtx) {
 
 func (v *View) draw(dc *gui.DrawContext, c *look.Colors, focused bool) {
 	v.Draws++
+	barsHeight := barsHeight()
 	tl, n := v.tl, len(v.tl.Bins)
 	at := func(i int) float32 { return look.Snap(dc, dc.Width*float32(i)/float32(n)) }
 	if known := tl.Oldest.Sub(tl.From); known > 0 && !tl.Oldest.IsZero() {
@@ -317,7 +316,8 @@ func (v *View) draw(dc *gui.DrawContext, c *look.Colors, focused bool) {
 // hatch draws slanted lines over what is left of x.
 func hatch(dc *gui.DrawContext, x float32, color gui.Color) {
 	const apart = 9
-	for from := float32(-barsHeight); from < x; from += apart {
+	barsHeight := barsHeight()
+	for from := -barsHeight; from < x; from += apart {
 		left, right := max(from, 0), min(from+barsHeight, x)
 		dc.Line(left, barsHeight-(left-from), right, barsHeight-(right-from), color, 1)
 	}
@@ -325,10 +325,11 @@ func hatch(dc *gui.DrawContext, x float32, color gui.Color) {
 }
 
 func (v *View) axis(dc *gui.DrawContext, c *look.Colors) {
-	style := look.PlainStyle(c.Muted, axisSize)
+	barsHeight := barsHeight()
+	style := look.PlainStyle(c.Muted, look.ChartAxisText.Set())
 	slot := dc.Width / float32(len(v.tl.Bins))
 	end := float32(0)
-	for _, tick := range v.tl.Ticks(float64(90/slot), v.opt.Now().Location()) {
+	for _, tick := range v.tl.Ticks(float64(look.Px(90)/slot), v.opt.Now().Location()) {
 		x := look.Snap(dc, float32(tick.At)*slot)
 		width := dc.TextWidth(tick.Label, style)
 		dc.FilledRect(x, barsHeight, 1, 4, c.Thumb)
@@ -336,7 +337,7 @@ func (v *View) axis(dc *gui.DrawContext, c *look.Colors) {
 		if left < end {
 			continue
 		}
-		dc.Text(look.Snap(dc, left), barsHeight+4, tick.Label, style)
+		dc.Text(look.Snap(dc, left), barsHeight+look.SpaceXS.Px(), tick.Label, style)
 		end = left + width + 8
 	}
 }

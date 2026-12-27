@@ -235,7 +235,7 @@ func watches(c *uitest.Cluster) (n int) {
 
 // What runs, runs for the object of the row, wherever that is by then.
 func TestTheRowsOfATableDoWhatTheirObjectCan(t *testing.T) {
-	u, prod := near(t, true, 1000, 800)
+	u, prod := near(t, true, 1000, 900)
 	lists := watches(prod)
 	u.click("item", neighbour(3))
 	u.sees("group", "Pod "+neighbour(3))
@@ -298,7 +298,7 @@ func TestTheRowsOfATableDoWhatTheirObjectCan(t *testing.T) {
 }
 
 func TestAnEmptyTableOverAView(t *testing.T) {
-	u, _ := near(t, false, 1000, 800)
+	u, _ := near(t, false, 1000, 900)
 	u.click("tab", "Marked")
 	u.sees("text", "Nobody is marked")
 	u.sees("text", "0 items")
