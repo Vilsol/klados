@@ -58,7 +58,7 @@ func (t *Table) ClearSelection() {
 	t.version++
 }
 
-// SetOpened marks the object with this UID as the one shown beside the list,
+// SetOpened marks the object with this UID as the one shown over the list,
 // "" for none.
 func (t *Table) SetOpened(uid string) {
 	if t.opened != uid {

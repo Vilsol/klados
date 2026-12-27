@@ -456,7 +456,7 @@ func (a *App) pane(w *gui.Window, c *look.Colors, p *page, on string, content gu
 	o := p.o
 	full, says := "Full page", "Give the object the whole page"
 	if a.sh.Place().Full {
-		full, says = "Beside the list", "Put the object beside the list"
+		full, says = "Over the list", "Put the object over the list"
 	}
 	room := width - look.Room(250)
 	copies := []gui.View{look.Button{ID: "object:copy", Label: "Copy name", Bare: true, Do: func(w *gui.Window) { w.SetClipboard(o.ID.Name) }}.View(c)}

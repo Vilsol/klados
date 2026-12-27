@@ -1170,7 +1170,7 @@ in the filter box. **The owner's go or no-go for the full port is here**
 | N2.4 | **Done** (7.5.1). Column prefs: width, order, pin, hide, persistence per kind and cluster | `internal/ui/list/`, `internal/ui/shell/`, `internal/ui/backend/` | N2.3 |
 | N2.5 | **Done** (7.5.1). Widget: column resize, reorder, pinned columns, sticky header, horizontal scroll | `internal/native/widgets/list/` | N2.4 |
 | N2.6 | **Done** (7.5.2). Selection, bulk bar, bulk delete dialog with typed confirmation and delete impact, Delete key | `internal/ui/list/picks.go`, `internal/ui/shell/change.go`, `internal/native/app/change.go`, `internal/services/` | N2.1, N2.3 |
-| N2.7 | **Done** (7.5.2), but for plugin items, of which there are none yet. Row context menu, with declarative plugin items, kept inside the window; YAML beside the list | `internal/native/widgets/list/picks.go`, `internal/native/app/change.go` | N2.6 |
+| N2.7 | **Done** (7.5.2), but for plugin items, of which there are none yet. Row context menu, with declarative plugin items, kept inside the window; YAML over the list | `internal/native/widgets/list/picks.go`, `internal/native/app/change.go` | N2.6 |
 | N2.8 | **Done** ("As built in N2.8" below). Smart search in Go with a shared table of golden cases, also run by Vitest; autocomplete | `internal/ui/search/`, `internal/native/widgets/list/filter.go`, `testdata/search/`, `frontend/src/lib/search/__tests__/` | 1 |
 | N2.9 | **Done** (7.5.3). Saved filters; namespace selector and favourites | `internal/ui/shell/filters.go`, `internal/ui/shell/pick.go`, `internal/ui/backend/`, `internal/native/app/filters.go` | N2.8 |
 | N2.10 | **Done** (7.5.3). Load plans: details chip, "Load details", metadata-first placeholder | `internal/ui/list/status.go`, `internal/native/widgets/list/` | N2.3 |
@@ -1948,6 +1948,17 @@ read) and has no toolkit; `internal/native/app/detail.go` is the page and its ba
 `app/panel.go` a tab that the template renderer draws, `widgets/tmpl/host.go` the
 host blocks.
 
+**Where.** An object opens in a drawer over the right of its list (`App.content`,
+`drawerWidth`), as in the web app, half as wide as both have room and then as the user
+drags its edge; “Full page” or Alt+Enter gives it all of that, and so does a window with
+no room for both (720 px). The list under it does not move: its columns stand and are as
+wide as if nothing lay over them, a click on another row opens that one, and Escape
+closes the drawer. What can be seen of it ends where the drawer begins: its buttons, its
+filter and its bars are there, and the columns can be scrolled from under the drawer, the
+pinned ones giving way where they are wider than the room (`list.Table.Cover`). So
+nothing lies behind the drawer that could take a click, and the web's list ends there,
+too, though that lays its columns out anew.
+
 **Tabs** are the `detailPanels` of the kind in the web app's order:
 
 | Kinds | Tabs |
@@ -2398,7 +2409,7 @@ display can show of N5.8.
   keyboard (Shift+F6 from the rows): Left and Right choose a step, with Shift they
   take in more or less, Home and End, Enter goes to the rows. Escape has all of the
   time again, there and in the rows.
-- **An event** opens beside the list as any object does, with the tabs of the web
+- **An event** opens over the list as any object does, with the tabs of the web
   app's drawer (Details, YAML). Details has links to the object, to what controls
   that, and to the objects that the message names, and says when the object is gone
   or another one has its name.

@@ -71,7 +71,7 @@ func TestAWholeSession(t *testing.T) {
 	for _, box := range []string{"Hide managedFields", "Indent guides", "Word wrap"} {
 		u.click("checkbox", box)
 	}
-	for _, button := range []string{"Copy", "Copy name", "Refresh", "Give the object the whole page", "Put the object beside the list"} {
+	for _, button := range []string{"Copy", "Copy name", "Refresh", "Give the object the whole page", "Put the object over the list"} {
 		u.click("button", button)
 	}
 	u.click("link", "Namespace ns-000")

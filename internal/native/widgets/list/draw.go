@@ -119,7 +119,7 @@ func (l *List) drawEdge(dc *gui.DrawContext, pinned bool) {
 		}
 		return
 	}
-	if l.T.Left() > 0 {
+	if _, _, at := l.T.Across(); at > 0 {
 		for i := range 8 {
 			dc.FilledRect(float32(i), 0, 1, dc.Height, l.c.Scrim.WithOpacity(0.3*float32(8-i)/8))
 		}

@@ -351,7 +351,7 @@ func (a *App) rowMenu(row realtime.ObjectKey) []gui.MenuItemCfg {
 		items = append(items, gui.MenuSubtitle(counted(many, "object")+" selected"), gui.MenuItemText("names", "Copy the names"))
 	} else {
 		items = append(items,
-			gui.MenuItemText("open", "Open"), gui.MenuItemText("yaml", "View YAML beside the list"), gui.MenuItemText("yaml-below", "View YAML in the bottom panel"))
+			gui.MenuItemText("open", "Open"), gui.MenuItemText("yaml", "View YAML"), gui.MenuItemText("yaml-below", "View YAML in the bottom panel"))
 		if own, ok := a.sh.OwnerOf(row); ok {
 			items = append(items, gui.MenuItemText("owner", "Go to "+own.Kind+" "+look.CutMiddle(a.w, own.Name, 13, false, 260)))
 		}

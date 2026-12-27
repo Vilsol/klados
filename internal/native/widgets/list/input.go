@@ -198,12 +198,8 @@ func (l *List) follow(w *gui.Window, at func(x, y float32), done func()) {
 // across is how much of the columns that scroll sideways is in view, and how
 // wide they are.
 func (l *List) across() (size, content float64) {
-	for _, s := range l.T.Spans() {
-		if !s.Held {
-			content = max(content, float64(s.X+s.W))
-		}
-	}
-	return float64(l.width - l.T.PinnedWidth()), content
+	s, c, _ := l.T.Across()
+	return float64(s), float64(c)
 }
 
 // inPinned says whether ctx is of the header canvas of the pinned columns.

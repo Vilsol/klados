@@ -1,7 +1,7 @@
 group "Deployment app-0000000"
 text "app-0000000"
 button "Copy name"
-button "Put the object beside the list"
+button "Put the object over the list"
 button "Close the object"
 text "Deployment"
 text "in"

@@ -15,6 +15,8 @@ type Bar struct {
 	ID string
 	// Across: it scrolls sideways, and lies below.
 	Across bool
+	// Over: it lies over what it scrolls, which shows behind it.
+	Over bool
 	// Range is how much is in view, of how much, and how far it is scrolled.
 	Range func() (size, content, pos float64)
 	// Scroll goes to a position, which may be out of range, and Wheel does
@@ -57,6 +59,9 @@ func (b *Bar) View(c *Colors, version func() uint64) gui.View {
 		OnMouseMove:   func(ctx gui.EventCtx) { b.hover(ctx.Window, true) },
 		OnMouseLeave:  func(ctx gui.EventCtx) { b.hover(ctx.Window, false) },
 		OnMouseScroll: b.Wheel,
+	}
+	if b.Over {
+		cfg.Color = c.Bg.WithOpacity(0)
 	}
 	says := "Scroll up and down"
 	if b.Across {

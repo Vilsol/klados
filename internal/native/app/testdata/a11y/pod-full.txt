@@ -2,7 +2,7 @@ splitter "Width of the sidebar" (232 pixels. Left and Right change it, Home make
 group "Pod pod-0000000"
 text "pod-0000000"
 button "Copy name"
-button "Put the object beside the list"
+button "Put the object over the list"
 button "Close the object"
 text "Pod"
 text "in"

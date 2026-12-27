@@ -100,6 +100,7 @@ type Table struct {
 	pinnedW, mainW float32
 	pinnedRoom     float32
 	viewW, viewH   float32
+	under          float32 // Cover
 	rowH           float64
 	gutter         float32
 	picking        Picking
@@ -194,7 +195,7 @@ func (t *Table) Columns() []Column { return t.cols() }
 
 func (t *Table) cols() []Column {
 	if t.fitted == nil {
-		t.fitted = t.lay.fit(t.viewW-t.gutter, t.oneNamespace)
+		t.fitted = t.lay.fit(t.viewW+t.under-t.gutter, t.oneNamespace)
 		if t.held != nil {
 			t.fitted = t.inPlace(t.fitted)
 		}
