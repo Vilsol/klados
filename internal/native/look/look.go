@@ -160,7 +160,7 @@ func theme(name string, base gui.Theme, c *Colors, size int) gui.Theme {
 	cfg.ColorTextOnSelect, cfg.ColorTextOnAccent = White, White
 	cfg.SizeFocusRing = gui.SomeF(0) // the border says it on every fill (Button.View); a ring inside it would be a second one
 	larger := float32(size) / UsualSize
-	px := func(l *Length) float32 { return l.set * larger }
+	px := func(l *Length) float32 { return l.Set() * larger }
 	pad := func(y, x *Length) gui.Padding { return gui.PadVH(px(y), px(x)) }
 	cfg.PaddingField, cfg.PaddingButton = pad(FieldPadY, FieldPadX), pad(ButtonPadY, ButtonPadX)
 	cfg.PaddingSmall = pad(TipPadY, TipPadX) // that of a tooltip; a menu has its own, below
@@ -211,7 +211,7 @@ func Theme(dark bool, size int, own Own) gui.Theme {
 	if again, ok := made.LoadOrStore(name, c); ok {
 		c = again.(*Colors) // something may be kept under it
 	}
-	if ownSizes != "" {
+	if ownSizes != "" && !usual {
 		name += sizesOf + ownSizes // not in made: there are as many as steps of a slider
 	}
 	return theme(name, base, c, size)

@@ -22,6 +22,7 @@ func TestSizes_Table(t *testing.T) {
 			testza.AssertFalse(t, of[l.Name], l.ID+": "+l.Name)
 			seen[l.ID], of[l.Name] = true, true
 			testza.AssertEqual(t, l, Sized(l.ID))
+			testza.AssertLen(t, l.Also(), len(l.also), l.ID)
 			testza.AssertNil(t, l.Fits(float64(l.Default)), l.ID)
 			testza.AssertTrue(t, l.Least < l.Most && l.Step > 0 && l.Name != "", l.ID)
 			testza.AssertTrue(t, math.Mod(float64(l.Default-l.Least), float64(l.Step)) == 0, l.ID)
@@ -57,4 +58,90 @@ func TestPx(t *testing.T) {
 		gui.SetTheme(Theme(false, size, Own{}))
 		testza.AssertEqual(t, want, [4]float32{Px(0), Px(1), Px(5), Px(12)}, size)
 	}
+}
+
+// What is made in a Scope has its theme and sizes, also in another one, and the window goes
+// on as it was.
+func TestScope(t *testing.T) {
+	t.Cleanup(func() {
+		SetSizes(nil)
+		gui.SetTheme(ThemeDark)
+	})
+	SetSizes(map[string]float64{"button.pad-x": 20, "field.pad-x": 30})
+	w := gui.NewTestWindow(t, gui.WindowCfg{Width: 300, Height: 200, State: new(int)})
+	w.SetTheme(Theme(true, 16, Own{}))
+	pads, colors := map[string]float32{}, map[string]*Colors{}
+	seen := func(name string) gui.View {
+		pads[name], pads[name+" of a field"] = ButtonPadX.Px(), gui.CurrentTheme().Cfg.PaddingField.Left
+		colors[name] = Current()
+		return Text(name, Current().Fg, 12)
+	}
+	in := func(s Scope, name string, more ...gui.View) gui.View {
+		return s.View(func(*gui.Window) gui.View {
+			return gui.Column(gui.ContainerCfg{Content: append([]gui.View{seen(name)}, more...)})
+		})
+	}
+	w.SetView(func(*gui.Window) gui.View {
+		return gui.Column(gui.ContainerCfg{Content: []gui.View{
+			in(Scope{Dark: true, Text: 16, Usual: true}, "usual", in(Scope{Text: 24}, "light, large, as set")),
+			gui.ViewFunc(func(*gui.Window) gui.View { return seen("window") }),
+		}})
+	})
+	w.FrameFn()
+	testza.AssertEqual(t, map[string]float32{
+		"usual": 10, "usual of a field": 10, "light, large, as set": 30, "light, large, as set of a field": 45, "window": 20, "window of a field": 30,
+	}, pads)
+	testza.AssertEqual(t, map[string]bool{"usual": true, "light, large, as set": false, "window": true}, map[string]bool{
+		"usual": colors["usual"].Dark, "light, large, as set": colors["light, large, as set"].Dark, "window": colors["window"].Dark,
+	})
+	testza.AssertEqual(t, float32(20), ButtonPadX.Set())
+}
+
+func TestSlider(t *testing.T) {
+	s := Slider{ID: "a:slider", Says: "Size", Width: 114, Least: 10, Most: 20, Step: 0.5, Value: 15}
+	var done []float32
+	s.Do, s.Done = func(_ *gui.Window, v float32) { s.Value = v }, func() { done = append(done, s.Value) }
+	w := gui.NewTestWindow(t, gui.WindowCfg{Width: 300, Height: 200, State: new(int)})
+	w.SetTheme(ThemeDark)
+	w.SetView(func(w *gui.Window) gui.View {
+		return gui.Column(gui.ContainerCfg{Sizing: gui.FillFill, Padding: gui.PadAll(50), SizeBorder: gui.NoBorder, Content: []gui.View{s.View(w, &Dark)}})
+	})
+	w.FrameFn()
+	do := func(kind gui.EventType, x float32) {
+		w.EventFn(&gui.Event{Type: kind, MouseButton: gui.MouseLeft, MouseX: x, MouseY: 60})
+		w.FrameFn()
+	}
+	// The thumb is 14 wide and goes 100 pixels: 10 of them are 1.
+	do(gui.EventMouseDown, 50+7+50+5)
+	testza.AssertEqual(t, float32(15), s.Value, "a press on the thumb")
+	do(gui.EventMouseMove, 50+7+50+5+12)
+	testza.AssertEqual(t, float32(16), s.Value, "in steps")
+	do(gui.EventMouseMove, 50+7+50+5+17)
+	testza.AssertEqual(t, float32(16.5), s.Value)
+	do(gui.EventMouseMove, 1000)
+	testza.AssertEqual(t, float32(20), s.Value)
+	do(gui.EventMouseUp, 1000)
+	do(gui.EventMouseMove, 60)
+	testza.AssertEqual(t, float32(20), s.Value)
+	do(gui.EventMouseDown, 50+7+31)
+	do(gui.EventMouseUp, 50+7+31)
+	testza.AssertEqual(t, float32(13), s.Value, "a press beside the thumb")
+	testza.AssertEqual(t, []float32{15, 20, 20, 13}, done)
+
+	key := func(k gui.KeyCode, mods gui.Modifier, want float32) {
+		w.EventFn(&gui.Event{Type: gui.EventKeyDown, KeyCode: k, Modifiers: mods})
+		w.FrameFn()
+		testza.AssertEqual(t, want, s.Value)
+	}
+	key(gui.KeyRight, 0, 13.5)
+	key(gui.KeyUp, gui.ModShift, 18.5)
+	key(gui.KeyRight, gui.ModShift, 20)
+	key(gui.KeyLeft, gui.ModShift, 15)
+	key(gui.KeyDown, 0, 14.5)
+	key(gui.KeyLeft, gui.ModCtrl, 14.5)
+	key(gui.KeyHome, 0, 10)
+	key(gui.KeyEnd, 0, 20)
+	w.EventFn(&gui.Event{Type: gui.EventMouseScroll, MouseX: 100, MouseY: 60, ScrollY: -3})
+	w.FrameFn()
+	testza.AssertEqual(t, float32(20), s.Value, "the wheel is for the page")
 }

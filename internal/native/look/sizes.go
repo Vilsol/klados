@@ -25,7 +25,7 @@ var (
 
 	// Text that belongs to no component with a size of its own.
 	text      = component("text", "Text")
-	TextSmall = text.size("small", "Labels, bars and notes", 12, 8, 24, 0.5)
+	TextSmall = text.size("small", "Labels, bars and notes", 12, 8, 24, 0.5).in("strip")
 	TextBody  = text.size("body", "Text to read", 14, 8, 28, 0.5)
 
 	// The button of the window: bars, dialogs, pages.
