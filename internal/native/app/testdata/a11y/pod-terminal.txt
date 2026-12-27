@@ -24,9 +24,11 @@ tab "Metrics"
 tab "YAML"
 tab "Drift"
 button "Open in the bottom panel"
-button "Shell: bash" selected
-button "Shell: sh"
+button "Shell: Automatic" selected
 button "Shell: zsh"
+button "Shell: bash"
+button "Shell: ash"
+button "Shell: sh"
 text "in"
 button "Container: app"
 group "No shell can be opened: this preview was started without --allow-writes" live

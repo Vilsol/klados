@@ -449,7 +449,7 @@ func (a *App) onRowMenu(w *gui.Window, what string, row realtime.ObjectKey) {
 	case "yaml-below":
 		a.goBelow(w, a.yamlBelow(w, ref))
 	case "terminal":
-		a.goBelow(w, a.shellsBelow(ref))
+		a.showBelow(w, detail.Terminal, ref, "")
 	case shell.Browse:
 		a.browse(w, ref)
 	case browseWith:

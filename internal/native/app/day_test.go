@@ -65,8 +65,6 @@ func TestAWorkingDay(t *testing.T) {
 	u.check("a shell beside them", func(u *user) {
 		u.press("F6", "F6", "F6")
 		u.press("Alt+T")
-		u.sees("button", "Open bash in app")
-		u.click("button", "Open bash in app")
 		u.reads("terminal", bash, "$")
 		u.types("echo works")
 		u.press("Enter")

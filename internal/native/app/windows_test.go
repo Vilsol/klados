@@ -112,8 +112,6 @@ func TestAShellInAWindow(t *testing.T) {
 	u, prod, name := operator(t)
 	bash := "bash in app of pod " + name
 	u.press("Alt+T")
-	u.isAt("button", "Open bash in app")
-	u.press("Enter")
 	u.reads("terminal", bash, "$")
 	u.types("echo before")
 	u.press("Enter")

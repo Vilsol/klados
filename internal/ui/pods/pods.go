@@ -12,6 +12,9 @@ import (
 	"github.com/Vilsol/klados/internal/ui/backend"
 )
 
+// defaultContainer is the annotation that kubectl goes by.
+const defaultContainer = "kubectl.kubernetes.io/default-container"
+
 // Kind of a container.
 type Kind int
 
@@ -70,6 +73,9 @@ func (c Container) Says() (text string, bad bool) {
 type Pod struct {
 	UID        string
 	Containers []Container
+	// Default is the container that somebody who names none means: the first one, or
+	// that of the annotation for this. "" while there are none.
+	Default string
 	// Gone: there is none of that name.
 	Gone bool
 	// Over is why nothing runs in it any more, "" while something may, and
@@ -120,6 +126,11 @@ func (p *Pod) Read(o backend.Object) bool {
 	}
 	for _, c := range pod.Spec.EphemeralContainers {
 		add(Ephemeral, c.Name, pod.Status.EphemeralContainerStatuses)
+	}
+	if p.Default = pod.Annotations[defaultContainer]; len(p.Containers) == 0 {
+		p.Default = ""
+	} else if _, there := p.Container(p.Default); !there {
+		p.Default = p.Containers[0].Name
 	}
 	return true
 }

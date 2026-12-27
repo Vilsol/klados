@@ -22,10 +22,21 @@ tab "Metrics"
 tab "YAML"
 tab "Drift"
 button "Open in the bottom panel"
-button "Shell: bash" selected
-button "Shell: sh"
+button "Shell: Automatic" selected
 button "Shell: zsh"
+button "Shell: bash"
+button "Shell: ash"
+button "Shell: sh"
 text "in"
 button "Container: app"
-group "Nothing runs in the pod until you open a shell. What you do there changes the container." live
-button "Open bash in app" selected focused
+button "Open another shell in app"
+role-28 "Shells of the pod"
+tab "bash in app" selected
+button "Close bash in app"
+button "Clear the terminal"
+button "Smaller text"
+text "13"
+button "Larger text"
+terminal "bash in app of pod pod-0000000" (app@pod-0000000:/$) focused
+scrollbar "Scroll up and down"
+group "The shell gets all keys. Ctrl+Shift+M, then Tab: leave it" live

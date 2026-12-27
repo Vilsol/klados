@@ -169,7 +169,7 @@ func (a *App) yamlBelow(w *gui.Window, ref realtime.ObjectRef) *bottomTab {
 }
 
 // showBelow shows the logs, the shells or the YAML of an object in the bottom panel,
-// of the container if that is not "".
+// of the container if that is not "". If the pod has no shell yet one opens.
 func (a *App) showBelow(w *gui.Window, id string, ref realtime.ObjectRef, container string) {
 	var t *bottomTab
 	switch id {
@@ -178,7 +178,7 @@ func (a *App) showBelow(w *gui.Window, id string, ref realtime.ObjectRef, contai
 	case detail.Terminal:
 		t = a.shellsBelow(ref)
 		if v, ok := t.tab.(*podshell.Tab); ok {
-			v.Model.Choose(container)
+			v.Model.Want(container)
 		}
 	default:
 		t = a.logsBelow(w, ref)

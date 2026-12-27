@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/realtime"
@@ -17,6 +18,14 @@ func (b *Backend) ReadOnly(id cluster.ContextID) bool { return b.app.ReadOnly(st
 
 func (b *Backend) Refused(id cluster.ContextID, action, gvr string, objects ...services.ObjectName) string {
 	return b.app.RefusalNow(string(id), action, gvr, objects...)
+}
+
+func (b *Backend) AskRefused(ctx context.Context, id cluster.ContextID, action, gvr string, object services.ObjectName, fn func(string)) {
+	once(ctx, b, func(ctx context.Context) string {
+		ctx, cancel := context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		return b.app.Refusal(ctx, string(id), action, gvr, object)
+	}, fn)
 }
 
 func (b *Backend) RefusedSome(id cluster.ContextID, action, gvr string, objects ...services.ObjectName) string {

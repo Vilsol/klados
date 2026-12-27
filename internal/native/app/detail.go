@@ -176,7 +176,9 @@ func (a *App) openTab(w *gui.Window, p *page, t detail.Tab) tab {
 		return a.openLogs(w, p)
 	case detail.Terminal:
 		a.term.view = a.term.shells.Tab(p.o.Ctx, p.o.Ref)
-		a.term.view.Model.Choose(a.takeGoal(p).container)
+		if g := a.takeGoal(p); g.of == p.o.ID {
+			a.term.view.Model.Want(g.container)
+		}
 		return a.term.view
 	case detail.Metrics:
 		o := p.o
@@ -352,7 +354,11 @@ func (a *App) tabBar(w *gui.Window, p *page, on string, c *look.Colors, width fl
 					Colors:  gui.ColorSet{Base: clear, Hover: c.Hover, Click: c.Hover, Focus: clear, Border: clear, BorderFocus: c.Accent},
 					A11YCfg: gui.A11YCfg{A11YLabel: t.Label, A11YDescription: from}, Content: content,
 					OnClick: func(ctx gui.EventCtx) {
-						a.choose(ctx.Window, t.ID)
+						if t.ID == detail.Terminal {
+							a.showTerminal(ctx.Window)
+						} else {
+							a.choose(ctx.Window, t.ID)
+						}
 						ctx.Consume()
 					},
 				}),

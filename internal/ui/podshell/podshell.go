@@ -27,6 +27,7 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/exec"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/pods"
@@ -34,7 +35,7 @@ import (
 )
 
 // Names are the shells to choose from, as in the web app.
-var Names = []string{"bash", "sh", "zsh"}
+var Names = append([]string{exec.Auto}, exec.Names...)
 
 const (
 	// scrollback is how much of a terminal is kept beyond its screen.
@@ -89,9 +90,10 @@ type Session struct {
 	In backend.Container
 	// command is that of the Tab that opened it.
 	command string
-	// Shell is its name.
-	Shell string
-	Term  *term.Terminal
+	// Asked is the shell that was asked for, and Shell the one that runs, "" while
+	// that is not known (exec.Auto).
+	Asked, Shell string
+	Term         *term.Terminal
 	// Docked: it is in the bottom panel, not on the page of its pod.
 	Docked bool
 
@@ -105,7 +107,6 @@ type Session struct {
 	unwatch context.CancelFunc
 
 	wrote atomic.Bool
-	typed bool
 	ended bool
 	err   error
 	// cut: the connection of the context is gone, by the user's will.
@@ -145,16 +146,22 @@ func (s *Shells) Close(x *Session) {
 }
 
 func (s *Shells) open(in backend.Container, shell string, pod pods.Pod, docked bool) *Session {
-	x := &Session{In: in, Shell: shell, Docked: docked, all: s, ready: make(chan struct{}), pod: pod, before: pod}
-	for taken := true; taken; {
-		x.nr++
-		taken = slices.ContainsFunc(s.all, func(y *Session) bool { return y.In == in && y.Shell == x.Shell && y.nr == x.nr })
+	x := &Session{In: in, Asked: shell, Docked: docked, all: s, ready: make(chan struct{}), pod: pod, before: pod}
+	if shell != exec.Auto {
+		x.Shell = shell
 	}
+	x.count()
 	x.Term = term.New(term.Options{Cols: 80, Rows: 24, ScrollbackBytes: scrollback, Reply: func(p []byte) { x.sh.Answer(p) }})
 	var ctx, watched context.Context
 	ctx, x.cancel = context.WithCancel(s.ctx)
 	watched, x.unwatch = context.WithCancel(s.ctx)
-	x.sh = s.b.OpenShell(ctx, in, shell, x, x.end)
+	x.sh = s.b.OpenShell(ctx, in, shell, x, func(name string) {
+		if name != x.Shell {
+			x.Shell = name
+			x.count()
+			s.opt.Changed()
+		}
+	}, x.end)
 	close(x.ready)
 	s.b.WatchObject(watched, realtime.ObjectRef{Context: string(in.Context), GVR: "core.v1.pods", Namespace: in.Namespace, Name: in.Pod}, func(o backend.Object) {
 		if x.pod.Read(o); x.before.UID == "" {
@@ -165,6 +172,15 @@ func (s *Shells) open(in backend.Container, shell string, pod pods.Pod, docked b
 	s.all = append(slices.Clone(s.all), x)
 	s.Show(x)
 	return x
+}
+
+// count tells it from others of its name in its container.
+func (x *Session) count() {
+	x.nr = 0
+	for taken := true; taken; {
+		x.nr++
+		taken = slices.ContainsFunc(x.all.all, func(y *Session) bool { return y != x && y.In == x.In && y.Shell == x.Shell && y.nr == x.nr })
+	}
 }
 
 // Write takes what the program writes, on the shell's goroutine.
@@ -184,20 +200,17 @@ func (x *Session) end(err error) {
 }
 
 // Input is what the user types, and Resize the size of their terminal.
-func (x *Session) Input(p []byte) {
-	x.typed = true
-	x.sh.Input(p)
-}
+func (x *Session) Input(p []byte) { x.sh.Input(p) }
 
 func (x *Session) Resize(cols, rows int) { x.sh.Resize(cols, rows) }
 
 // Ended says whether the shell is over, Missing that it never began because the
-// container seems not to have it.
+// container does not have it.
 func (x *Session) Ended() bool { return x.ended }
 
 func (x *Session) Missing() bool {
-	code, ok := x.code()
-	return ok && (code == 126 || code == 127) && !x.typed
+	_, missing := errors.AsType[*exec.NotFoundError](x.err)
+	return missing
 }
 
 func (x *Session) code() (int, bool) {
@@ -207,7 +220,7 @@ func (x *Session) code() (int, bool) {
 
 // Title names the shell in its pod, and Where the pod.
 func (x *Session) Title() string {
-	title := x.Shell + " in " + x.In.Name
+	title := cmp.Or(x.Shell, "shell") + " in " + x.In.Name
 	if x.nr > 1 {
 		title += ", " + strconv.Itoa(x.nr)
 	}
@@ -239,10 +252,15 @@ func (x *Session) Says() (text string, tone list.Tone) {
 		return "The cluster does not answer. The shell goes on if it is back in time", list.Warn
 	}
 	if !x.wrote.Load() {
+		if x.Shell == "" {
+			return "Opening a shell in " + x.In.Name + "…", list.Info
+		}
 		return "Opening " + x.Title() + "…", list.Info
 	}
 	return "", list.Info
 }
+
+const none = "No shell could be opened: "
 
 // why is the reason of the end.
 func (x *Session) why() (string, list.Tone) {
@@ -255,12 +273,12 @@ func (x *Session) why() (string, list.Tone) {
 		return strings.ToUpper(refused.Reason[:1]) + refused.Reason[1:], list.Warn
 	case x.err == nil:
 		return "The shell has ended", list.Info
-	case x.Missing():
-		return x.Shell + " did not start: " + x.In.Name + " seems not to have it", list.Bad
 	}
 	over := "The shell has ended: "
-	if !x.wrote.Load() {
-		over = "No shell could be opened: "
+	if x.Missing() {
+		return none + x.err.Error(), list.Bad
+	} else if !x.wrote.Load() {
+		over = none
 	}
 	// The end of a container kills what runs in it.
 	if !exited || code == 137 {
@@ -332,6 +350,9 @@ type Tab struct {
 	docked    bool
 	pod       pods.Pod
 	container string
+	// wants: a shell is to be opened, asking: whether that is allowed is not known yet.
+	wants, asking bool
+	ctx           context.Context
 }
 
 // Tab is the one on the page of a pod, which it follows until ctx ends.
@@ -357,12 +378,13 @@ func (t *Tab) Dock() {
 }
 
 func (s *Shells) tab(ctx context.Context, t *Tab) *Tab {
+	t.ctx = ctx
 	s.b.WatchObject(ctx, t.ref, func(o backend.Object) {
 		if !t.pod.Read(o) {
 			return
 		}
 		if _, ok := t.pod.Container(t.container); !ok && len(t.pod.Containers) > 0 {
-			t.container = t.pod.Containers[0].Name
+			t.container = t.pod.Default
 		}
 		s.opt.Changed()
 	})
@@ -379,6 +401,37 @@ func (t *Tab) Choose(container string) {
 	t.container = container
 	t.opt.Changed()
 }
+
+// Want is for a user who asked for a shell in a container, "" for any. If there is one it
+// is shown, and else it is to be opened once Due says so; but not beside one that runs in
+// the other tab of the pod, to which this one leads.
+func (t *Tab) Want(container string) {
+	if container != "" {
+		t.Choose(container)
+	}
+	there := func(x *Session) bool { return container == "" || !x.ended && x.In.Name == container }
+	if x := t.Shown(); x != nil && there(x) {
+		return
+	}
+	if i := slices.IndexFunc(t.Sessions(), there); i >= 0 {
+		t.Show(t.Sessions()[i])
+		return
+	}
+	if t.wants || slices.ContainsFunc(t.Elsewhere(), func(x *Session) bool { return !x.ended && there(x) }) {
+		return
+	}
+	t.wants, t.asking = true, true
+	t.b.AskRefused(t.ctx, cluster.ContextID(t.ref.Context), "exec", t.ref.GVR, services.ObjectName{Namespace: t.ref.Namespace, Name: t.ref.Name}, func(string) {
+		t.asking = false
+		t.opt.Changed()
+	})
+}
+
+// Wanted says whether a shell is to be opened, and Due whether it can be: the container
+// runs, and whether the user may is known. Drop is for when they may not.
+func (t *Tab) Wanted() bool { return t.wants }
+func (t *Tab) Due() bool    { return t.wants && !t.asking && t.Waits() == "" }
+func (t *Tab) Drop()        { t.wants = false }
 
 // Gone says whether there is no such pod.
 func (t *Tab) Gone() bool { return t.pod.Gone }
@@ -402,6 +455,7 @@ func (t *Tab) Next() string { return cmp.Or(t.Command, t.Name) }
 func (t *Tab) Begin() *Session { return t.BeginWith(t.Next()) }
 
 func (t *Tab) BeginWith(shell string) *Session {
+	t.wants = false
 	x := t.open(backend.Container{Context: cluster.ContextID(t.ref.Context), Namespace: t.ref.Namespace, Pod: t.ref.Name, Name: t.container}, shell, t.pod, t.docked)
 	x.command = t.Command
 	return x

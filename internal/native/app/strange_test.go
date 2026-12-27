@@ -338,5 +338,5 @@ func TestContainersOfOneName(t *testing.T) {
 	u.sees("menuitem", "sidecar")
 	u.press("Escape")
 	u.client.choose(u.w, detail.Terminal)
-	u.sees("button", "Open bash in app")
+	u.sees("button", "Open a shell in app")
 }

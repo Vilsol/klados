@@ -96,7 +96,7 @@ object that fills it, the conformance suite compares the models.
 | B07 | Logs of a pod: containers, previous, times, from the start, search, formats | yes; keeps lines over a restart, merges all containers by time | `ui/podlogs`, `widgets/logview` | `TestLogsByKeyboard`, `TestFieldsOfALine` |
 | B07 | Download of a log | yes; all of it, or the lines that are shown | `savelog.go` | `TestDownloadOfALog` |
 | B08 | Logs of a workload, of a Job and of the jobs of a CronJob | yes; pods that come later are there, and a note says which came and went | `ui/podlogs/set.go` | `TestLogsOfAWorkload`, `TestLogsOfACronJob` |
-| B09 | Terminal: containers, shells, several, search, sizes, links | yes; programs cannot reach the clipboard | `ui/podshell`, `ui/term` | `TestShellByKeyboard`, `TestWhatAProgramCannotDo`, `TestFullScreenPrograms` |
+| B09 | Terminal: a click opens the best shell of the container (zsh, bash, ash, sh; `internal/exec`, for both); containers, shells, several, search, sizes, links | yes; programs cannot reach the clipboard | `ui/podshell`, `ui/term` | `TestShellByKeyboard`, `TestAShellOpensForWhoAsks`, `TestNoShellInTheContainer`, `TestWhatAProgramCannotDo`, `TestFullScreenPrograms` |
 
 ### 1.3 Charts (C)
 

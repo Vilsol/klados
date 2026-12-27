@@ -75,7 +75,23 @@ func (a *App) termComes() bool {
 // hasTerminal says whether the open object can have shells.
 func (a *App) hasTerminal() bool { return a.page.has(detail.Terminal) }
 
-func (a *App) showTerminal(w *gui.Window) { a.choose(w, detail.Terminal) }
+// showTerminal is for a user who asks for the terminal of the open pod: a shell opens if
+// there is none. Where the tab is only that of the object before, or one on the way
+// through the tabs, nothing opens by itself.
+func (a *App) showTerminal(w *gui.Window) {
+	if a.page == nil {
+		return
+	}
+	a.goal = goal{of: a.page.o.ID}
+	a.choose(w, detail.Terminal)
+	if len(a.page.tabs) == 0 {
+		return // the tab opens with the goal, once it is there
+	}
+	if a.goal.of == a.page.o.ID && a.terminalShown() { // it was open
+		a.term.view.Model.Want("")
+	}
+	a.goal = goal{}
+}
 
 // ref is the pod of a shell.
 func ref(x *model.Session) realtime.ObjectRef {
@@ -96,7 +112,7 @@ func (a *App) goToShell(w *gui.Window, x *model.Session) {
 		Context: x.In.Context, GVR: podsGVR, Object: shell.ObjectID{GVR: podsGVR, Namespace: x.In.Namespace, Name: x.In.Pod}, Full: a.sh.Place().Full,
 	})
 	if a.page != nil && a.page.o.Ref == a.term.come {
-		a.showTerminal(w) // of the page that was open
+		a.choose(w, detail.Terminal) // of the page that was open
 	}
 }
 

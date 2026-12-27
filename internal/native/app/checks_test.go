@@ -239,8 +239,6 @@ func TestCheck15(t *testing.T) {
 	})
 	u.click("item", name)
 	u.press("Alt+T")
-	u.isAt("button", "Open bash in app")
-	u.press("Enter")
 	u.isAt("terminal", "bash in app of pod "+name)
 	u.press("F5", "Ctrl+R")
 	u.until("the keys to reach the program", func() bool {

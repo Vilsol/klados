@@ -333,17 +333,18 @@ func (t *opened) openPanel(w *gui.Window, act *model.Action, notYet func(string)
 	case g.of != of: // the tab was opened with it
 	case g.edit:
 		a.editYAML(w)
+	case id == detail.Terminal:
+		a.term.view.Model.Want(g.container)
 	case g.container == "":
 	case id == detail.Logs:
 		a.logs.view.Model.Show(g.container)
 	case id == detail.AggregateLogs: // of all its containers
-	case id == detail.Terminal:
-		a.term.view.Model.Choose(g.container)
 	}
 	a.goal = goal{}
 }
 
-// goal is what an openPanel wants of the tab that it opens.
+// goal is what an openPanel wants of the tab that it opens, and that the user asked for a
+// terminal.
 type goal struct {
 	of        shell.ObjectID
 	container string
