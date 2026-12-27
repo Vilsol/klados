@@ -111,7 +111,7 @@ object that fills it, the conformance suite compares the models.
 | # | Feature | Native | Where | Shown by |
 |---|---|---|---|---|
 | D01 | Start where the last run ended | yes; back and forward too | `restore.go`, `ui/shell` | `TestRestore`, `TestCloseAndComeBack` |
-| D02 | Header: cluster, namespaces, connection, plugin widgets; drains under way | yes; drains are with the operations at the bottom left | `header.go` | `TestHeader_*`, `TestNamespaces`, `TestAUserWithAPlugin` |
+| D02 | Header: cluster, namespaces, connection, plugin widgets; drains under way | yes, the namespaces as the same text field with its list below it; drains are with the operations at the bottom left | `header.go`, `namespaces.go`, `ui/shell/pick.go` | `TestHeader_*`, `TestNamespaces*`, `TestAUserWithAPlugin` |
 | D02 | Read-only switched with a click in the header | otherwise: on the page of the settings, by cluster; the header shows how the client was started | `settings.go` | `TestCheck56`, `TestSettings_OfACluster` |
 | D03 | Sidebar: groups, custom resources, plugin entries, width, collapse | yes; filter and favourites, which the web has not | `side.go`, `ui/shell/sidebar.go` | `TestSidebar_*` (`IsTheWebApps` compares the groups) |
 | D03 | Port-forwards in the sidebar | yes | `side.go`, `forwards.go` | `TestForwards_WhatBecomesOfThem` |
@@ -119,7 +119,7 @@ object that fills it, the conformance suite compares the models.
 | D04 | Bottom panel: YAML | yes; edited there too, one place at a time for each object | `bottom.go`, `unsaved.go` | `TestChecks30And35`, `TestEditInTheBottomPanel`, `TestEditInOnePlace` |
 | D04 | Windows of their own | yes, every tab of the bottom panel: logs, terminals, volumes, YAML, also while it is edited. A template has none in the web app either: its log goes to the bottom panel with a button, and from there into a window. Never seen on a real display | `windows.go` | `TestLogsInAWindow`, `TestAShellInAWindow`, `TestEditInAWindow`, `TestAVolumeInAWindow…`, `TestALogOfATemplateBelow` |
 | D05 | Command palette | yes; Helm releases and the kinds that the sidebar leaves out were missing until now; objects, places and filters are more than the web has | `ui/shell/palette.go` | `TestPalette_*`, `TestChecksOfHelm` |
-| D06 | Help of the shortcuts; the user's own keys | yes, changed here too | `shortcuts.go`, `settinglists.go`, `ui/keys` | `TestKeys_*`, `TestSettings_Keys` |
+| D06 | Help of the shortcuts; the user's own keys | yes, with a search, in two columns, and with the keys of lists, logs, terminals and the YAML; keys are changed here too | `help.go`, `shortcuts.go`, `settinglists.go`, `ui/keys` | `TestHelp`, `TestKeys_*`, `TestSettings_Keys` |
 | D07 | Toasts, errors to copy, leftover volume pods | yes; news of what went well are in the status bar | `overlay.go`, `volume.go` | `TestErrors_CanBeCopied`, `TestLeftoverHelperPods` |
 | D08 | Page of an object, beside the list and whole | yes | `detail.go` | `TestAPodByKeyboard`, `TestNothingFlashes`, `TestAnObjectThatGoes` |
 | D09 | The 15 actions of the toolbar | yes; drain is a tab | `toolbar.go`, `ui/shell/actions.go` | `TestToolbar_*`, `TestActions_AreTheWebApps` |

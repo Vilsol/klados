@@ -8,8 +8,6 @@ import (
 	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/native/look"
-	"github.com/Vilsol/klados/internal/realtime"
-	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
@@ -19,7 +17,6 @@ type overlayKind int
 const (
 	noOverlay overlayKind = iota
 	overPalette
-	overNamespaces
 	overColumns
 	overFilters
 	overValues
@@ -27,12 +24,12 @@ const (
 )
 
 type overlay struct {
-	kind       overlayKind
-	palette    *shell.Palette
-	namespaces *shell.NamespacePicker
-	columns    *shell.ColumnPicker
-	filters    *shell.FilterPicker
-	values     *picksValues
+	kind    overlayKind
+	palette *shell.Palette
+	columns *shell.ColumnPicker
+	filters *shell.FilterPicker
+	values  *picksValues
+	help    *helpPage
 	// before had the keyboard when it was opened, "" for what the screen gives
 	// it to by itself.
 	before string
@@ -54,14 +51,14 @@ func (o overlay) chosen() string {
 	switch o.kind {
 	case overPalette:
 		at = o.palette.At
-	case overNamespaces:
-		at = o.namespaces.At
 	case overColumns:
 		at = o.columns.At
 	case overFilters:
 		at = o.filters.At
 	case overValues:
 		at = o.values.At
+	case overHelp:
+		return "" // its lines are only read
 	}
 	return "over:row-" + strconv.Itoa(at)
 }
@@ -102,10 +99,6 @@ func (a *App) openSwitcher(w *gui.Window) {
 	a.openOverlay(w, overlay{kind: overPalette, palette: a.sh.OpenSwitcher()})
 }
 
-func (a *App) openNamespaces(w *gui.Window) {
-	a.openOverlay(w, overlay{kind: overNamespaces, namespaces: a.sh.OpenNamespaces()})
-}
-
 func (a *App) openColumns(w *gui.Window) {
 	a.openOverlay(w, overlay{kind: overColumns, columns: shell.OpenColumns(a.columnsTable().Layout())})
 }
@@ -127,8 +120,6 @@ func (a *App) overlays(w *gui.Window, c *look.Colors) []gui.View {
 	switch a.overlay.kind {
 	case overPalette:
 		content = a.palette(w, c)
-	case overNamespaces:
-		content = a.namespaces(w, c)
 	case overColumns:
 		content = a.columns(w, c)
 	case overFilters:
@@ -312,83 +303,6 @@ func (a *App) palette(w *gui.Window, c *look.Colors) gui.View {
 		}))
 	}
 	return overBox("over:palette", says, width, c, content...)
-}
-
-func (a *App) namespaces(w *gui.Window, c *look.Colors) gui.View {
-	p := a.overlay.namespaces
-	snap := a.sh.Snapshot()
-	found := p.Rows(snap.Namespaces, snap.Selected, a.sh.Favorites())
-	p.Move(0, len(found))
-	width, height := overSize(w, len(found))
-	width = min(width, 460)
-	keys := a.pickerKeys(&p.Cursor, len(found), height)
-	content := []gui.View{a.input(inputID, "Find a namespace", p.Filter(), func(t string) {
-		p.SetFilter(t)
-		reveal(w, overList, 0)
-	}, func(w *gui.Window) {
-		if p.At < len(found) {
-			if name := found[p.At].Name; name != "" {
-				a.sh.SelectNamespaces(name)
-			} else {
-				a.sh.SelectNamespaces()
-			}
-			a.closeOverlay(w)
-		}
-	}, func(k gui.KeyCode, w *gui.Window) bool {
-		if k == gui.KeySpace {
-			if p.At < len(found) {
-				a.sh.ToggleNamespace(found[p.At].Name)
-			}
-			return true
-		}
-		return keys(k, w)
-	})}
-	if len(found) == 0 {
-		content = append(content, gui.Row(gui.ContainerCfg{Padding: gui.PadAll(10), SizeBorder: gui.NoBorder, Content: []gui.View{look.Small("No namespace has that in its name", c.Muted)}}))
-	} else {
-		content = append(content, overRowsView(len(found), height, c, func(i int) string { return "n:" + found[i].Name }, func(i int) gui.View {
-			f := found[i]
-			var mark []gui.View
-			if f.Selected {
-				mark = append(mark, look.Icon(gui.IconCheck, c.Link, 13))
-			}
-			line := []gui.View{gui.Row(gui.ContainerCfg{Sizing: gui.FixedFit, Width: 16, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: mark}), look.Text(look.Cut(w, f.Label, 13, false, width-100-float32(len(f.Note))*7), c.Fg, 13), look.Gap()}
-			if f.Note != "" {
-				line = append(line, look.Text(f.Note, c.Muted, 11))
-			}
-			if f.Name != "" && (f.Favorite || i == p.At) {
-				star, says := gui.IconStarO, "Make "+f.Name+" a favourite"
-				if f.Favorite {
-					star, says = gui.IconStar, f.Name+" is no longer a favourite"
-				}
-				line = append(line, look.Button{ID: "over:star-" + strconv.Itoa(i), Icon: star, Says: says, Bare: true, Do: func(*gui.Window) { a.sh.ToggleFavorite(f.Name) }}.View(c))
-			}
-			return overLine("over:row-"+strconv.Itoa(i), strings.TrimSpace(f.Label+" "+f.Note), i == p.At, f.Selected, c, func(*gui.Window) { a.sh.ToggleNamespace(f.Name) }, line...)
-		}))
-	}
-	hint := "Enter: only this one  ·  Space or a click: one more, or one less"
-	if favorite := a.hint([2]string{"favorite", "favourite"}); favorite != "" {
-		hint += "  ·  " + favorite
-	}
-	if snap.Namespaces.Status.State == realtime.StateForbidden {
-		hint = "You may not list the namespaces: type the name of one"
-	} else if n := len(snap.Namespaces.Names); n > height {
-		hint = list.Count(n) + " namespaces  ·  " + hint
-	}
-	return overBox("over:namespaces", "Choose namespaces", width, c, append(content, gui.Row(gui.ContainerCfg{
-		Sizing: gui.FillFit, Padding: gui.NewPadding(2, 10, 2, 10), SizeBorder: gui.NoBorder, Content: []gui.View{wrapped(hint, c.Muted, 11)},
-	}))...)
-}
-
-// atNamespace is the one that the keys are at in the picker, "" for none.
-func (a *App) atNamespace() string {
-	if p := a.overlay.namespaces; a.overlay.kind == overNamespaces {
-		snap := a.sh.Snapshot()
-		if found := p.Rows(snap.Namespaces, snap.Selected, a.sh.Favorites()); p.At < len(found) {
-			return found[p.At].Name
-		}
-	}
-	return ""
 }
 
 func (a *App) columns(w *gui.Window, c *look.Colors) gui.View {

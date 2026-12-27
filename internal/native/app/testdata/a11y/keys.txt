@@ -1,13 +1,21 @@
 dialog "Keys"
+textbox "Find a key by what it does, or by its name" focused
 button "Change the keys…"
-heading "General"
+heading "Basics"
 item "Ctrl+K: Find a kind, an object, a cluster or a command"
-item "?: Show the keys"
-heading "Navigation"
-item "Ctrl+B: Show or hide the sidebar"
-item "Alt+C: Switch cluster"
-heading "Resources"
-item "Ctrl+N or Ctrl+Shift+N: Create an object"
-item "Ctrl+O or Ctrl+Shift+A: Apply a manifest"
+item "/ or Ctrl+F: Filter the list, or search the text"
+heading "Lists"
+item "Up or Down or PgUp or PgDn or Home or End: Go through the rows"
+item "Enter: Open the row; again, go to its YAML"
+heading "Logs"
+item "Up or PgUp or Home: Go up; at the first line, read older ones" disabled
+item "End: Go to the end, and follow it" disabled
+heading "Terminal"
+item "Ctrl+Shift+M: Leave the terminal, which has all other keys" disabled
+item "Ctrl+Shift+C or Ctrl+C: Copy; the second one only what is selected" disabled
+heading "YAML"
+item "Ctrl+E: Edit it, or stop" disabled
+item "Ctrl+S: Save" disabled
 scrollbar "Horizontal scrollbar"
 scrollbar "Vertical scrollbar"
+text "Dimmed: not on this screen"

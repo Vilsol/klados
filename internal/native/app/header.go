@@ -59,9 +59,10 @@ func (a *App) header(w *gui.Window, c *look.Colors) gui.View {
 		names, mark = names+look.Width(w, mark)-look.Width(w, short), short
 	}
 	names = max(names, 110)
+	field := min(names*0.4, 200) + 45
 	if snap.Active != "" {
 		kc, _ := snap.Context(snap.Active)
-		taken := min(look.Width(w, kc.DisplayName)+50, names*0.6, 320) + min(look.Width(w, a.sh.Selection())+50, names*0.4, 200)
+		taken := min(look.Width(w, kc.DisplayName)+50, names*0.6, 320) + field + 5
 		right = append(a.widgets(w, c, &a.added.header, plugins.HeaderWidget, names-taken), right...)
 	}
 	right = append(right, look.Badge(mark, c.Tones[tone]))
@@ -74,9 +75,9 @@ func (a *App) header(w *gui.Window, c *look.Colors) gui.View {
 		content = append(content, trouble)
 	}
 	if snap.Active != "" {
-		content = append(content, look.Button{
-			ID: "header:namespaces", Label: look.Cut(w, a.sh.Selection(), 12, false, min(names*0.4, 200)) + "  ▾", Says: "Namespaces: " + a.sh.Selection(), Do: a.openNamespaces,
-		}.View(c))
+		content = append(content, a.namespaces(w, c, field))
+	} else {
+		a.names = nil
 	}
 	return gui.Row(gui.ContainerCfg{
 		ID: "header:bar", Sizing: gui.FillFixed, Height: look.Room(headerHeight), Color: c.Surface, Padding: gui.NewPadding(0, 12, 0, 8), Spacing: gui.SpacingPx(8),

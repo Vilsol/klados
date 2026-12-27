@@ -48,12 +48,13 @@ func (a *App) sizeSide(width float32) {
 	a.keepSide()
 }
 
-// favorite is what the keys are at that can be a favourite: a namespace in its
-// picker, or a kind.
+// favorite is what the keys are at that can be a favourite: a namespace in the list
+// of them, or a kind.
 func (a *App) favorite() (namespace, gvr string) {
 	switch {
-	case a.overlay.kind != noOverlay:
+	case a.names != nil:
 		return a.atNamespace(), ""
+	case a.overlay.kind != noOverlay:
 	case a.w.FocusID() == sideID:
 		return "", a.sh.Sidebar.Kind(a.sh.Snapshot())
 	case a.listShown() && strings.HasPrefix(a.w.FocusID(), listID):

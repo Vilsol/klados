@@ -1288,8 +1288,16 @@ Parallel: {N2.1, N2.3, N2.8}, then {N2.2, N2.4, N2.9}, {N2.5, N2.10, N2.12},
   replaces it. A filter goes into the box as finished words. `search.Saved` is
   `savedFilterToQuery`, but quotes a value that needs it. When this becomes the
   main app: append them to `savedFilters` of `config.json` once.
-- **Namespaces.** After those that are selected come the favourites, and then
-  the five used last, as they were when the picker was opened. The favourites
+- **Namespaces.** A text field in the header with its list right below it, as in
+  the web app (`Combobox.svelte`); the rules are in `internal/ui/shell/pick.go`, the
+  drawing in `app/namespaces.go`. Typing filters; Enter or a click adds a name or
+  takes it out, and the list stays open; "All namespaces" and the cross go back to
+  all; Escape, Tab or a click elsewhere close it. Beyond the web app: Alt+N opens
+  it with its text selected, Shift+Enter shows one name alone, "All namespaces" can be
+  reached with the keys, and the field is there too while the names are not known,
+  when any name can be typed.
+  After those that are selected come the favourites, and then
+  the five used last, as they were when the list was opened. The favourites
   are `favoriteNamespaces` of `config.json`, until the user changes them here
   (Ctrl+D or the star): from then on `session-native.json` has them. The web
   app offers them first, too, changes them in its settings only, and has none
@@ -2577,8 +2585,7 @@ group of mostly separate screens.
 
 **Shortcuts** (`internal/native/app/shortcuts.go`; what a chord is and how
 conflicts end is `internal/ui/keys`). `commandList` is the one registry: the help,
-the palette and the hints come from it, `widgetGroups` beside it says which keys a
-part of the window has for itself. An `id` is the web app's where that has the
+the palette and the hints come from it. An `id` is the web app's where that has the
 command, as config.json keeps the user's keys (`keybindings`) under it: they are
 used here, and changed on the page “Keys” of the settings. The user's choice of a key comes before klados'
 own; the help says what lost its key, and why one of the user's cannot be used.
@@ -2586,6 +2593,20 @@ None works in a shell. In a text those work that the text has no use for; over a
 picker or a dialog only those that say so. A key that a part of the window has a use
 for too (`/`, Ctrl+F, Delete, Ctrl+A, Ctrl+Shift+C) goes to that first.
 `TestKeys_NoTwoCommandsHaveTheSame` finds a conflict.
+
+**The help** (`?`, `app/help.go`; the search and the columns are `internal/ui/keys/help.go`)
+is laid out by `helpGroups`: a line there is a command, with a title shorter than that of
+the palette, or keys that a part of the window has for itself. The groups go from what
+is needed all day outwards: Basics (find, filter, open, close, back, cluster,
+namespaces), Lists, The filter of a list, The columns of a list, The field of the
+namespaces, Objects, Logs, Terminal, YAML, Charts, Bottom panel and windows, The
+window. What a list does is together, whether a command does it or the list
+itself, as nobody who looks for a key knows which. It has two columns where each gets
+420 pixels, no group is in both, and they are split where the higher one is lowest. The
+field above filters by the words of a line and of its group, and by key ("ctrl+j",
+"w"). What does nothing on the screen from which the help was opened is dimmed and
+not left out: who looks a key up is often on the way to where it works. A command
+without a key of klados' that the user gave one is under "Other commands".
 
 **The palette** (`internal/ui/shell/palette.go`) has the headings of the web app in
 its order, with objects of the open list, places and saved filters among them. What

@@ -3,6 +3,7 @@ package shell
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"runtime/pprof"
 	"slices"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	"github.com/Vilsol/klados/internal/ui/backend/inproc"
 	"github.com/Vilsol/klados/internal/ui/boot"
 	"github.com/Vilsol/klados/internal/ui/detail"
+	"github.com/Vilsol/klados/internal/ui/keys"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/state"
 	"github.com/Vilsol/klados/internal/ui/uitest"
@@ -710,17 +712,110 @@ func TestNamespacePicker(t *testing.T) {
 	testza.AssertEqual(t, "not in the cluster", p.Rows(known, nil, nil)[2].Note)
 	testza.AssertEqual(t, "All namespaces*", names()[0])
 	p.At = 3
-	p.SetFilter("WEB")
+	p.Type("WEB")
+	testza.AssertEqual(t, 1, p.At, "the first name, not all of them")
+	p.At = 2
+	p.Type("WEB ")
+	testza.AssertEqual(t, 2, p.At)
+	testza.AssertEqual(t, []string{"All namespaces*", "web", "web-2", "a-web"}, names())
+	p.Move(-1, 4)
+	p.Move(-1, 4)
+	testza.AssertEqual(t, 3, p.At, "around the names")
+	p.Type("kube")
+	testza.AssertEqual(t, []string{"All namespaces*"}, names())
+	p.Move(0, 1)
+	testza.AssertEqual(t, 1, p.At, "Enter would choose nothing")
+	p.Type("")
 	testza.AssertEqual(t, 0, p.At)
-	p.At = 1
-	p.SetFilter("WEB ")
-	testza.AssertEqual(t, 1, p.At)
-	testza.AssertEqual(t, []string{"web", "web-2", "a-web"}, names())
-	p.SetFilter("kube")
-	testza.AssertLen(t, names(), 0)
+	p.Type("kube")
 	known = backend.Namespaces{Status: realtime.Status{State: realtime.StateForbidden}}
-	testza.AssertEqual(t, []string{"Use “kube”"}, names())
-	testza.AssertEqual(t, "kube", p.Rows(known, nil, nil)[0].Name)
+	testza.AssertEqual(t, []string{"All namespaces*", "Use “kube”"}, names())
+	testza.AssertEqual(t, "kube", p.Rows(known, nil, nil)[1].Name)
+}
+
+// The keys of the field of the namespaces, which are those of the web app's.
+func TestNamespaces_Keys(t *testing.T) {
+	w := open(t, uitest.New(t, map[string]synthetic.Config{"a": uitest.Pods(30)}))
+	w.OpenCluster(w.id("a"))
+	w.until("the namespaces", func() bool { return w.Snapshot().Namespaces.Status.State == realtime.StateLive })
+	p := w.OpenNamespaces()
+	press := func(chord string, closes bool) {
+		t.Helper()
+		c, ok := keys.Parse(chord)
+		testza.AssertTrue(t, ok, chord)
+		took, closed := w.NamespaceKey(p, c, 2)
+		testza.AssertEqual(t, !strings.HasSuffix(chord, "Tab"), took, chord)
+		testza.AssertEqual(t, closes, closed, chord)
+	}
+	is := func(text string, at int, selected ...string) {
+		t.Helper()
+		testza.AssertEqual(t, text, p.Text())
+		testza.AssertEqual(t, at, p.At)
+		testza.AssertEqual(t, selected, append([]string{}, w.Snapshot().Selected...))
+	}
+
+	is("", 0, []string{}...)
+	press("Down", false)
+	press("Enter", false)
+	is("", 1, "ns-000")
+	press("PgDn", false)
+	press("Enter", false)
+	is("", 3, "ns-000", "ns-002")
+	press("Enter", false)
+	is("", 3, "ns-000")
+	press("Down", false)
+	press("Enter", true)
+	is("", 0, []string{}...)
+
+	p.Type("001")
+	press("Enter", false)
+	is("001", 1, "ns-001")
+	press("Shift+Tab", true)
+
+	p = w.OpenNamespaces()
+	is("ns-001", 1, "ns-001") // to be edited, and the list has all of them
+	testza.AssertLen(t, w.NamespaceRows(p), 4)
+	p.Type("ns-00")
+	press("Down", false)
+	press("Shift+Enter", true)
+	is("ns-00", 2, "ns-002") // the last used come first
+	p.Type("nowhere")
+	press("Enter", false)
+	press("Shift+Enter", false)
+	is("nowhere", 1, "ns-002")
+	press("Tab", true)
+	press("Escape", true)
+
+	took, closed := w.NamespaceKey(p, keys.Chord{Key: "Home"}, 2)
+	testza.AssertFalse(t, took || closed, "that is the text's")
+}
+
+func TestNamespaces_WhereTheyAreNotKnown(t *testing.T) {
+	m := uitest.New(t, map[string]synthetic.Config{"a": uitest.Pods(30)})
+	m.Clusters["a"].Wrap(func(api http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/v1/namespaces" {
+				api.ServeHTTP(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Forbidden","code":403,"message":"namespaces is forbidden"}`))
+		})
+	})
+	w := open(t, m)
+	w.OpenCluster(w.id("a"))
+	testza.AssertEqual(t, "Reading the namespaces…", w.NamespaceNote())
+	w.until("an answer", func() bool { return w.Snapshot().Namespaces.Status.State == realtime.StateForbidden })
+	testza.AssertEqual(t, "You may not list the namespaces: type the name of one", w.NamespaceNote())
+	p := w.OpenNamespaces()
+	p.Type("ns-001")
+	w.NamespaceKey(p, keys.Chord{Key: "Enter"}, 2)
+	testza.AssertEqual(t, []string{"ns-001"}, w.Snapshot().Selected)
+	testza.AssertEqual(t, "ns-001", w.NamespaceText())
+	testza.AssertTrue(t, w.NamespaceRows(p)[1].Selected)
+	testza.AssertLen(t, w.NamespaceRows(p), 2)
+	w.rows(10)
 }
 
 func TestCursor(t *testing.T) {

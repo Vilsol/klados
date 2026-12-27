@@ -132,6 +132,12 @@ type App struct {
 	logsLeft []session.BottomLog
 
 	overlay overlay
+	// names is the list of the namespaces while it is open, below its field, which
+	// has the keyboard then; namesBefore had it before, "" for what the screen gives
+	// it to by itself. namesOn: the field had the keyboard in the last frame.
+	names       *shell.NamespacePicker
+	namesBefore string
+	namesOn     bool
 	// change is asked about, or being done, in a dialog; nil for none.
 	change *shell.Change
 	// doing are those that were begun without a question, until they end.

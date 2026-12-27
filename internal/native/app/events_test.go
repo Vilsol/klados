@@ -95,7 +95,7 @@ func TestEvents_FromTheSidebarThePaletteAndBack(t *testing.T) {
 	// Those of the selected namespaces.
 	u.press("Alt+N")
 	u.types("ns-001")
-	u.press("Enter")
+	u.press("Shift+Enter")
 	u.lists("event-001", "event-004", "event-007", "event-010")
 	u.sees("group", "33 events, 4 warnings")
 }
@@ -338,7 +338,7 @@ func TestEvents_InWordsWhenThereAreNone(t *testing.T) {
 		u.isAt("grid", "Event Stream")
 		u.press("Alt+N")
 		u.types("ns-001")
-		u.press("Enter")
+		u.press("Shift+Enter")
 		u.sees("group", "No events in ns-001…")
 		e.Put(uitest.Event{Name: "first", Namespace: "ns-001"})
 		u.lists("first")

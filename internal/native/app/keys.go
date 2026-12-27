@@ -188,7 +188,7 @@ func (a *App) escape(w *gui.Window) bool {
 	case strings.HasPrefix(id, "object:") && a.page != nil && a.tab().Escape(w):
 	case id == sideID && a.sh.Sidebar.Filter != "":
 		a.sh.Sidebar.Filter = ""
-	case id == sideID:
+	case id == sideID, id == namesID:
 		a.home = true
 	case a.listShown() && a.sh.List().Table.PickedCount() > 0:
 		a.sh.List().Table.Unpick()
@@ -213,7 +213,7 @@ func (a *App) inText(w *gui.Window) bool {
 		return true
 	}
 	switch id := w.FocusID(); id {
-	case setSearch, sideFilter, clusterBox, inputID, listFilter, yamlID + ":text:find", yamlID + ":text:line", driftID + ":text:find", driftID + ":text:line":
+	case setSearch, sideFilter, clusterBox, inputID, namesID, listFilter, yamlID + ":text:find", yamlID + ":text:line", driftID + ":text:find", driftID + ":text:line":
 		return true
 	}
 	if p := a.settingsPanel(); p != nil && p.p.AtForm(w) != nil {
@@ -276,8 +276,6 @@ func (a *App) arrived(w *gui.Window, from, to shell.Place) {
 func (a *App) homeID() string {
 	p := a.sh.Place()
 	switch {
-	case a.overlay.kind == overHelp:
-		return helpID
 	case a.overlay.kind != noOverlay:
 		return inputID
 	case a.bottom.Whole:

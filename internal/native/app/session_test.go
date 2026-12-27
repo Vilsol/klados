@@ -78,7 +78,7 @@ func TestAWholeSession(t *testing.T) {
 	u.sees("group", "Namespace ns-000")
 	u.click("button", "Close the object")
 
-	u.click("button", "Namespaces: All namespaces")
+	u.click("combobox", "Namespaces: All namespaces")
 	u.click("item", "ns-001…")
 	u.press("Escape")
 	u.reads("grid", "Pods", "10 items, Live")
