@@ -36,7 +36,7 @@ type popped struct {
 // windowCommands are those for logs and windows.
 func (a *App) windowCommands() []command {
 	return []command{
-		{id: "pop-out", group: inPanel, title: "Open the tab of the bottom panel, or the logs or the terminal, in a window of its own", keys: "Alt+W", when: a.canPopOut, do: a.popOut},
+		{id: "pop-out", group: inPanel, title: "Open the tab of the bottom panel, or the logs, the terminal or the YAML of the page, in a window of its own", keys: "Alt+W", when: a.canPopOut, do: a.popOut},
 		{id: "windows-back", group: inPanel, title: "Put all windows back into the bottom panel", when: func() bool { return len(a.popped) > 0 }, do: func(*gui.Window) {
 			for _, p := range slices.Clone(a.popped) {
 				p.leave()
@@ -104,13 +104,16 @@ func (a *App) canPopOut() bool { return a.popsBelow() || a.canGoToBottom() }
 // popsBelow says whether the bottom panel shows something for a window of its own.
 func (a *App) popsBelow() bool { return a.bottom.Open() && a.bottom.On() != nil }
 
-// popOut moves the tab of the bottom panel, or the logs or the shells on the page
-// when the keyboard is not in the panel, into a window of its own.
+// popOut moves the tab of the bottom panel, or that of the page when the keyboard is not
+// in the panel, into a window of its own.
 func (a *App) popOut(w *gui.Window) {
 	if a.canGoToBottom() && !(a.inBottom() && a.popsBelow()) {
 		a.toBottom(w)
 	}
-	t := a.bottom.On()
+	a.popTab(w, a.bottom.On())
+}
+
+func (a *App) popTab(w *gui.Window, t *bottomTab) {
 	p := &popped{a: a, net: a.newNet(), t: t, entering: true}
 	a.popped = append(a.popped, p)
 	a.takeOut(w, t, false)

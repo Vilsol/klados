@@ -21,7 +21,7 @@ const (
 
 	// Below this width the sidebar goes over the content, when asked for.
 	narrowWindow = 800
-	// Below this one there is no room for an object beside its list.
+	// Below this one there is no room for an object and some of its list.
 	narrowContent = 720
 	minSide       = 180
 	maxSide       = 480
@@ -44,7 +44,7 @@ func (a *App) view(w *gui.Window) gui.View {
 		a.room -= a.sideWidth + gripWidth
 	}
 	a.term.shells.Hide()
-	a.sh.ShowEvents(a.page == nil || a.beside())
+	a.sh.ShowEvents(a.page == nil || a.inDrawer())
 	a.keepFocus(w)
 	a.settleQuestion(w)
 	a.settleDialog(w)
@@ -194,6 +194,9 @@ func (a *App) content(w *gui.Window, c *look.Colors) gui.View {
 	if a.sh.Place().Plugin != (shell.PluginPage{}) {
 		return a.placePart(func(w *gui.Window, c *look.Colors) gui.View { return a.pluginPlace(w, c, a.room) })(w, c)
 	}
+	if a.list != nil {
+		a.list.Covered = a.covered()
+	}
 	list := part{of: a.listOf, name: "the list", again: a.listAnew}
 	if a.listOf == nil {
 		list.of = "list"
@@ -205,15 +208,31 @@ func (a *App) content(w *gui.Window, c *look.Colors) gui.View {
 	object := func(width float32) gui.View {
 		return a.net.part(&part{of: a.page, name: "the object", width: width}, func() gui.View { return a.object(w, c, width) })
 	}
-	if !a.beside() {
+	if !a.inDrawer() {
 		return object(a.room)
 	}
-	size := a.besideWidth()
-	return row(main, a.gripView(w, objectGrip, c, "Width of the object", size, -1, func(width float32) { a.objectWidth = width }, a.room/2), object(size))
+	size := a.drawerWidth()
+	return row(main, gui.Row(gui.ContainerCfg{
+		Sizing: gui.FitFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+		Shadow: &gui.BoxShadow{Color: gui.RGBA(0, 0, 0, 110), BlurRadius: 48},
+		Content: []gui.View{
+			a.gripView(w, objectGrip, c, "Width of the object", size, -1, func(width float32) { a.objectWidth = width }, a.room/2), object(size),
+		},
+	}))
 }
 
-// besideWidth is that of an object beside its list.
-func (a *App) besideWidth() float32 {
+// covered is how much of the list lies under the open object. What is there of it ends
+// where that begins, so that all of its buttons, its bars and its last columns can be
+// reached, but its columns stand as if it went on: none moves when an object opens.
+func (a *App) covered() float32 {
+	if a.page == nil || !a.inDrawer() {
+		return 0
+	}
+	return a.drawerWidth() + gripWidth
+}
+
+// drawerWidth is that of an object over its list.
+func (a *App) drawerWidth() float32 {
 	if a.objectWidth == 0 {
 		a.objectWidth = a.room / 2
 	}
@@ -255,8 +274,12 @@ func (a *App) gripView(w *gui.Window, id string, c *look.Colors, says string, wi
 	if a.grip == id || w.IsFocus(id) {
 		color = c.Accent
 	}
+	line := gui.NewPadding(0, 2, 0, 2)
+	if side < 0 {
+		line = gui.NewPadding(0, gripWidth-1, 0, 0) // the edge of what lies over the rest
+	}
 	return gui.Row(gui.ContainerCfg{
-		ID: id, Focusable: true, Sizing: gui.FixedFill, Width: gripWidth, Color: c.Bg, Padding: gui.NewPadding(0, 2, 0, 2),
+		ID: id, Focusable: true, Sizing: gui.FixedFill, Width: gripWidth, Color: c.Bg, Padding: line,
 		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Hover: gui.HoverStyle{Color: c.Accent, Cursor: gui.CursorResizeEW}, A11YRole: gui.AccessRoleSplitter,
 		A11YCfg: gui.A11YCfg{A11YLabel: says, A11YDescription: strconv.Itoa(int(width)) + " pixels. Left and Right change it, Home makes it as it was at first"},
 		Content: []gui.View{box(gui.FillFill, color)},

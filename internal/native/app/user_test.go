@@ -408,7 +408,11 @@ func (u *user) drag(role, name string, from, to spot) {
 func (u *user) wheel(role, name string, notches float32) {
 	u.Helper()
 	h := u.point(role, name)
-	u.w.EventFn(&gui.Event{Type: gui.EventMouseScroll, MouseX: h.x, MouseY: h.y, ScrollY: -notches})
+	u.wheelAt(h.x, h.y, notches)
+}
+
+func (u *user) wheelAt(x, y, notches float32) {
+	u.w.EventFn(&gui.Event{Type: gui.EventMouseScroll, MouseX: x, MouseY: y, ScrollY: -notches})
 	u.settle()
 }
 

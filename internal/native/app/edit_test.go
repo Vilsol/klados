@@ -206,7 +206,7 @@ func TestUnsavedEdits(t *testing.T) {
 		testza.AssertTrue(t, u.client.yaml.Model.Editing(), name)
 		testza.AssertFalse(t, u.w.CloseRequested(), name)
 	}
-	// Only put beside the list or not, it stays.
+	// Only put over the list or in its place, it stays.
 	u.press("Alt+Enter")
 	testza.AssertEqual(t, mine, u.yaml())
 	u.press("Alt+Enter")

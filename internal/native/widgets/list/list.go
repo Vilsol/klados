@@ -116,6 +116,10 @@ type List struct {
 	bodyY   float32
 	width   float32 // of the rows
 	height  float32
+	// Covered is how much of the list lies under something that ends where the list
+	// does (core.Table.Cover). The list is drawn in the room beside it, and its rows
+	// go on right up to that, behind the bar to scroll with.
+	Covered, covered float32
 
 	vbar, hbar look.Bar
 
@@ -172,11 +176,12 @@ func New(t *core.Table, opt Options) *List {
 	l.hbar = look.Bar{
 		ID: l.id("hbar"), Across: true,
 		Range: func() (size, content, pos float64) {
-			size, content = l.across()
-			return size, content, float64(t.Left())
+			s, c, at := t.Across()
+			return float64(s), float64(c), float64(at)
 		},
 		Scroll: func(w *gui.Window, pos float64) {
-			t.ScrollLeft(float32(pos) - t.Left())
+			_, _, at := t.Across()
+			t.ScrollLeft(float32(pos) - at)
 			l.again(w)
 		},
 		Wheel: l.onWheel,
@@ -496,19 +501,21 @@ func (l *List) grid(w *gui.Window) gui.View {
 		Content: []gui.View{
 			l.menu(w),
 			l.titles(),
-			halves("head", canvas(gui.DrawCanvasCfg{ID: "corner", Sizing: gui.FixedFill, Width: l.sideWidth() + look.BarWidth, OnDraw: l.drawCorner}),
+			halves("head", canvas(gui.DrawCanvasCfg{ID: "corner", Sizing: gui.FixedFill, Width: l.sideWidth() + l.lane(), OnDraw: l.drawCorner}),
 				gui.DrawCanvasCfg{OnClick: l.onHeadPress, OnMouseMove: l.onHeadMove, OnMouseLeave: l.onHeadLeave, OnMouseScroll: l.onWheel}, l.drawHead),
 		},
 	})
+	bar, over := l.bar(version)
 	body := stack(gui.ContainerCfg{
 		Sizing:      gui.FillFill,
 		AmendLayout: l.placeRows,
 		Content: append([]gui.View{
 			l.rowMenu(w),
 			l.rows(),
-			halves("body", l.side(l.vbar.View(l.c, version)), gui.DrawCanvasCfg{
+			halves("body", l.side(bar), gui.DrawCanvasCfg{
 				OnClick: l.onPress, OnMouseMove: l.onMove, OnMouseLeave: l.onLeave, OnMouseScroll: l.onWheel,
 			}, l.drawBody),
+			over,
 			l.message(),
 		}, l.tipView()...),
 	})
@@ -544,6 +551,25 @@ func (l *List) grid(w *gui.Window) gui.View {
 			}
 		},
 		Content: content,
+	})
+}
+
+// lane is the room that the rows leave to the bar to scroll with.
+func (l *List) lane() float32 {
+	if l.Covered > 0 {
+		return 0
+	}
+	return look.BarWidth
+}
+
+// bar is that beside the rows, or over them.
+func (l *List) bar(version func() uint64) (beside, over gui.View) {
+	l.vbar.Over = l.lane() == 0
+	if !l.vbar.Over {
+		return l.vbar.View(l.c, version), none()
+	}
+	return none(), gui.Row(gui.ContainerCfg{
+		Sizing: gui.FillFill, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Content: []gui.View{look.Gap(), l.vbar.View(l.c, version)},
 	})
 }
 
@@ -636,8 +662,9 @@ func (l *List) placeRows(ctx gui.EventCtx) {
 	}
 	s := stack.Shape
 	l.bodyY = s.Y
-	if w, h := s.Width-look.BarWidth-l.sideWidth(), s.Height; w != l.width || h != l.height {
-		l.width, l.height = w, h
+	if w, h := s.Width-l.lane()-l.sideWidth(), s.Height; w != l.width || h != l.height || l.Covered != l.covered {
+		l.width, l.height, l.covered = w, h, l.Covered
+		l.T.Cover(max(l.Covered-look.BarWidth, 0))
 		l.T.Frame(w, h)
 		ctx.Window.InvalidateLayout() // the columns are placed by the width
 	}

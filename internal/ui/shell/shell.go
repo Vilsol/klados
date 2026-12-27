@@ -44,7 +44,7 @@ type Place struct {
 	Context cluster.ContextID
 	// GVR is the kind listed.
 	GVR string
-	// Object is open beside the list, or, if Full, in its place. The zero one
+	// Object is open over the list, or, if Full, in its place. The zero one
 	// is none.
 	Object ObjectID
 	Full   bool
@@ -378,7 +378,7 @@ func (s *Shell) CloseObject() {
 	}
 }
 
-// SetFull gives the open object the whole page, or puts it beside the list.
+// SetFull gives the open object the whole page, or puts it over the list.
 func (s *Shell) SetFull(full bool) {
 	if p := s.Place(); p.Object != (ObjectID{}) && p.Full != full {
 		p.Full = full

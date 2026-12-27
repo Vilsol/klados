@@ -1170,7 +1170,7 @@ in the filter box. **The owner's go or no-go for the full port is here**
 | N2.4 | **Done** (7.5.1). Column prefs: width, order, pin, hide, persistence per kind and cluster | `internal/ui/list/`, `internal/ui/shell/`, `internal/ui/backend/` | N2.3 |
 | N2.5 | **Done** (7.5.1). Widget: column resize, reorder, pinned columns, sticky header, horizontal scroll | `internal/native/widgets/list/` | N2.4 |
 | N2.6 | **Done** (7.5.2). Selection, bulk bar, bulk delete dialog with typed confirmation and delete impact, Delete key | `internal/ui/list/picks.go`, `internal/ui/shell/change.go`, `internal/native/app/change.go`, `internal/services/` | N2.1, N2.3 |
-| N2.7 | **Done** (7.5.2), but for plugin items, of which there are none yet. Row context menu, with declarative plugin items, kept inside the window; YAML beside the list | `internal/native/widgets/list/picks.go`, `internal/native/app/change.go` | N2.6 |
+| N2.7 | **Done** (7.5.2), but for plugin items, of which there are none yet. Row context menu, with declarative plugin items, kept inside the window; YAML over the list | `internal/native/widgets/list/picks.go`, `internal/native/app/change.go` | N2.6 |
 | N2.8 | **Done** ("As built in N2.8" below). Smart search in Go with a shared table of golden cases, also run by Vitest; autocomplete | `internal/ui/search/`, `internal/native/widgets/list/filter.go`, `testdata/search/`, `frontend/src/lib/search/__tests__/` | 1 |
 | N2.9 | **Done** (7.5.3). Saved filters; namespace selector and favourites | `internal/ui/shell/filters.go`, `internal/ui/shell/pick.go`, `internal/ui/backend/`, `internal/native/app/filters.go` | N2.8 |
 | N2.10 | **Done** (7.5.3). Load plans: details chip, "Load details", metadata-first placeholder | `internal/ui/list/status.go`, `internal/native/widgets/list/` | N2.3 |
@@ -1956,6 +1956,17 @@ read) and has no toolkit; `internal/native/app/detail.go` is the page and its ba
 `app/panel.go` a tab that the template renderer draws, `widgets/tmpl/host.go` the
 host blocks.
 
+**Where.** An object opens in a drawer over the right of its list (`App.content`,
+`drawerWidth`), as in the web app, half as wide as both have room and then as the user
+drags its edge; “Full page” or Alt+Enter gives it all of that, and so does a window with
+no room for both (720 px). The list under it does not move: its columns stand and are as
+wide as if nothing lay over them, a click on another row opens that one, and Escape
+closes the drawer. What can be seen of it ends where the drawer begins: its buttons, its
+filter and its bars are there, and the columns can be scrolled from under the drawer, the
+pinned ones giving way where they are wider than the room (`list.Table.Cover`). So
+nothing lies behind the drawer that could take a click, and the web's list ends there,
+too, though that lays its columns out anew.
+
 **Tabs** are the `detailPanels` of the kind in the web app's order:
 
 | Kinds | Tabs |
@@ -2231,10 +2242,12 @@ display can show of N5.8.
 - **A tab belongs to the window.** What it shows goes on behind another object, kind
   or cluster and in the list of clusters, and says so when its cluster goes away.
   Hidden, it draws nothing; a log goes on being read (7.8.1).
-- **Moving there.** Alt+J, or the arrow down beside the tabs of a pod (it has its room on every tab), moves the Logs or
-  the Terminal tab as it is: the same view, with its lines, its place, its search and
-  its shells. The page goes back to what it showed before. The menu of a pod in a list
-  opens them there too. A shell is on the page of its pod, in the Terminal tab or in a
+- **Moving there.** Each tab of an object that can be there, Logs, Terminal and YAML, has
+  a small button for it, as in the web app, whichever tab is shown, and Alt+J is that of
+  the one on screen (`App.putBelow`). Logs and shells that the page has go there as they
+  are: the same view, with its lines, its place, its search and its shells. The page goes
+  back to what it showed before if it showed them. The YAML is there, too. The menu of a
+  pod in a list opens them there too. A shell is on the page of its pod, in the Terminal tab or in a
   template, or in the panel, never in both (`podshell.Session.Docked`); each says where
   the other one is, and Alt+S goes to it wherever that is. The ID of a terminal goes by
   that too, so of several terminal blocks one draws it. Logs can be open in all three.
@@ -2242,7 +2255,7 @@ display can show of N5.8.
   from 120 px to 80 %, with the mouse, the grip and its arrows, or Alt+Up and Alt+Down.
   Alt+Enter gives it all the room, which going somewhere takes back. Its height and
   whether it is open are kept, its tabs are not. An empty one that is open says what
-  it is for.
+  it is for; without a tab it is there only if the user opens it.
 - **Keys.** Ctrl+J opens and closes it, F6 goes there, Ctrl+PgDn and Ctrl+PgUp go
   through the tabs of the part that has the keyboard, the arrows on the tabs too,
   Ctrl+W or Delete closes one, Escape leaves. In a shell all of them are the shell's,
@@ -2333,7 +2346,7 @@ display can show of N5.8.
   deleted. Of a pod that is gone the cluster has nothing: how many containers that were
   is said. The button also has the lines that are shown, as they are shown: what was read,
   without what is filtered out.
-- **Windows** (Alt+W, or the button in the bottom panel). The tab goes there as it is:
+- **Windows** (Alt+W, or the button that each tab of the bottom panel has). The tab goes there as it is:
   the same view, with its lines, place and search, the same shells. Alt+J, "Put back" or
   closing the window puts it back into the panel; Ctrl+W closes it for good, and asks if a
   shell runs. A window has the mark of the preview, the read-only hint, the colours of
@@ -2353,8 +2366,14 @@ display can show of N5.8.
   later are there; order by time (there by arrival); containers can be switched off; one
   switch for formats and levels; JSON opens; a tab that goes into a window keeps its
   lines (there the log starts anew).
-- **Not tried on a real display**, which the tests cannot show: that the window opens
-  where the compositor wants it and takes the keyboard; drawing two windows at the pace of
+- **Seen on Wayland and X11**, headless and without a graphics card (Weston 15 in an
+  Xvfb, drawn by the CPU and by GL in software, and an Xvfb alone, 2026-12-27): a log and
+  a shell go into windows, which come up in front and have the keyboard, and are put back
+  with the button and with Alt+J. That a tab is back when its window is closed was seen on
+  X11 only: the buttons of the title bars that libdecor draws did nothing in that Weston,
+  those of the main window neither (Hyprland draws none). A window that has not the
+  keyboard takes a click only to get it (go-gui).
+- **Not tried on a real display:** drawing two windows at the pace of
   two screens; a main window on another workspace while a log runs in a second one
   (go-gui goes on with it after a second); a different scale for each screen; the taskbar
   (both windows have the class `klados-native`); input methods in the second window.
@@ -2406,7 +2425,7 @@ display can show of N5.8.
   keyboard (Shift+F6 from the rows): Left and Right choose a step, with Shift they
   take in more or less, Home and End, Enter goes to the rows. Escape has all of the
   time again, there and in the rows.
-- **An event** opens beside the list as any object does, with the tabs of the web
+- **An event** opens over the list as any object does, with the tabs of the web
   app's drawer (Details, YAML). Details has links to the object, to what controls
   that, and to the objects that the message names, and says when the object is gone
   or another one has its name.

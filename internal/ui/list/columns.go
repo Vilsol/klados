@@ -445,15 +445,15 @@ func (t *Table) Spans() []Span {
 			loose += c.base()
 		}
 	}
-	grow := float32(1)
-	if extra := t.viewW - total; extra > 0 && loose > 0 {
+	room, grow := t.viewW+t.under, float32(1)
+	if extra := room - total; extra > 0 && loose > 0 {
 		grow = 1 + extra/loose
 	}
 	t.spans = make([]Span, len(t.cols()))
 	t.pinnedW, t.mainW = t.gutter, 0
-	t.pinnedRoom = t.viewW
-	if total > t.viewW && t.lay.Pinned() < len(t.cols()) {
-		t.pinnedRoom = float32(int(t.viewW * 2 / 3))
+	t.pinnedRoom = room
+	if total > room && t.lay.Pinned() < len(t.cols()) {
+		t.pinnedRoom = float32(int(room * 2 / 3))
 	}
 	for i, c := range t.cols() {
 		w := c.base()
@@ -473,21 +473,53 @@ func (t *Table) Spans() []Span {
 	return t.spans
 }
 
+// Cover says that so much of the list lies under something, at its right end, which
+// the width of Frame is without. The columns stand as if it did not, and all of them
+// can be scrolled to where they are in view.
+func (t *Table) Cover(width float32) {
+	if width != t.under {
+		t.under = width
+		t.version++
+		t.refit()
+	}
+}
+
 // PinnedWidth is how much of the viewport the pinned columns take: at most two
-// thirds, unless there is room for all or nothing else shows.
+// thirds, unless there is room for all or nothing else shows. Of a list that is
+// covered they take less the further it is scrolled, down to that.
 func (t *Table) PinnedWidth() float32 {
 	t.Spans()
-	return min(t.pinnedW, t.pinnedRoom)
+	all, least := t.pinned()
+	return max(all-t.left, least)
+}
+
+// pinned is how much they take of a list that is not scrolled, and at least.
+func (t *Table) pinned() (all, least float32) {
+	all = min(t.pinnedW, t.pinnedRoom)
+	if t.under > 0 && t.mainW > 0 {
+		return all, min(all, float32(int(t.viewW*2/3)))
+	}
+	return all, all
+}
+
+// Across is what scrolls sideways: how much of it is in view, how wide it is, and how
+// far it is scrolled.
+func (t *Table) Across() (size, content, at float32) {
+	t.Spans()
+	all, least := t.pinned()
+	return t.viewW - least, t.mainW + all - least, t.left
 }
 
 func (t *Table) maxLeft() float32 {
-	return max(0, t.mainW-(t.viewW-min(t.pinnedW, t.pinnedRoom)))
+	all, _ := t.pinned()
+	return max(0, all+t.mainW-t.viewW)
 }
 
-// Left is how far the columns that are not pinned are scrolled.
+// Left is how far the columns that are not pinned are scrolled behind those that are.
 func (t *Table) Left() float32 {
 	t.Spans()
-	return t.left
+	all, least := t.pinned()
+	return max(t.left-(all-least), 0)
 }
 
 // ScrollLeft scrolls sideways by dx pixels.
@@ -546,10 +578,11 @@ func (t *Table) RevealColumn(i int) {
 	if s.Held {
 		return
 	}
-	room := t.viewW - t.PinnedWidth()
-	if s.X < t.left {
-		t.ScrollLeft(s.X - t.left)
-	} else if end := s.X + s.W; end > t.left+room {
-		t.ScrollLeft(min(end-room, s.X) - t.left)
+	all, least := t.pinned()
+	first, last := s.X+all-least, all+s.X+s.W-t.viewW // where it begins and ends in view
+	if first < t.left {
+		t.ScrollLeft(first - t.left)
+	} else if last > t.left {
+		t.ScrollLeft(min(last, first) - t.left)
 	}
 }

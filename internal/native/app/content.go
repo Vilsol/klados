@@ -10,13 +10,13 @@ import (
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
-// beside says whether an open object lies beside its list, and not in its
-// place.
-func (a *App) beside() bool { return !a.sh.Place().Full && a.room >= narrowContent }
+// inDrawer says whether an open object lies over the right of its list, and not in
+// the place of it.
+func (a *App) inDrawer() bool { return !a.sh.Place().Full && a.room >= narrowContent }
 
 // listShown says whether there are rows to give the keyboard to.
 func (a *App) listShown() bool {
-	if a.list == nil || a.sh.Place().Page != "" || (a.page != nil && !a.beside()) {
+	if a.list == nil || a.sh.Place().Page != "" || (a.page != nil && !a.inDrawer()) {
 		return false
 	}
 	_, instead := a.sh.Page()
@@ -26,7 +26,7 @@ func (a *App) listShown() bool {
 // listComes says whether the place has a list that is not there yet: it can be
 // filtered already.
 func (a *App) listComes() bool {
-	return a.sh.List() != nil && a.sh.Place().Page == "" && (a.page == nil || a.beside()) && !a.listShown()
+	return a.sh.List() != nil && a.sh.Place().Page == "" && (a.page == nil || a.inDrawer()) && !a.listShown()
 }
 
 // earlyFilter is the filter box until then, if there is something in it or the
@@ -73,10 +73,7 @@ func (a *App) main(w *gui.Window, c *look.Colors) gui.View {
 	if l.Events != nil {
 		return a.eventsView(w, c, l)
 	}
-	width := a.room
-	if a.page != nil {
-		width -= a.besideWidth() + gripWidth
-	}
+	width := a.room - a.covered()
 	head := []gui.View{look.Strong(a.sh.Label(l.GVR), c.Fg, 15), look.Small(apiOf(l.GVR), c.Muted)}
 	head = append(append(head, a.columnsOf(c, l)...), look.Gap())
 	if l.Table.PickedCount() > 0 {

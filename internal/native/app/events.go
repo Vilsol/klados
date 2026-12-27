@@ -114,7 +114,7 @@ func (a *App) eventsView(w *gui.Window, c *look.Colors, l *shell.List) gui.View 
 	head = append(head, look.Tip(w, eventsID+"status", st.Message, a.eventsSay("status", st.Label, st.Tone, c)))
 	if st.Message != "" && t.Body() != list.BodyStatus {
 		used := 1.4*look.Width(w, a.sh.Label(l.GVR)) + look.Width(w, eventsCount(out, f)) + look.Width(w, st.Label) + 70
-		if left := a.room - used; left > 60 {
+		if left := a.room - a.covered() - used; left > 60 {
 			head = append(head, look.Small(look.Cut(w, st.Message, 12, false, left), c.Muted))
 		}
 	}

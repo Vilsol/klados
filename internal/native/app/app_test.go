@@ -227,7 +227,7 @@ func TestNarrowWindow(t *testing.T) {
 	r.key(gui.KeyEnter, 0)
 	r.toYAML()
 	r.resize(600, 400)
-	testza.AssertFalse(t, r.beside())
+	testza.AssertFalse(t, r.inDrawer())
 	testza.AssertFalse(t, r.shows("Workloads"))
 	r.focused(yamlText)
 	r.key(gui.KeyB, gui.ModCtrl)
