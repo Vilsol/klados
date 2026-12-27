@@ -92,6 +92,7 @@ type List struct {
 	small  gui.TextStyle
 	head   gui.TextStyle
 	mono   gui.TextStyle
+	icon   gui.TextStyle // of a plugin
 	bodyH  float32
 	smallH float32
 	headH  float32
@@ -142,9 +143,10 @@ type List struct {
 	moving       *moving
 	headX, headY float32 // of the header in the window
 
-	timer  *time.Timer
-	timeAt time.Time
-	closed bool
+	timer    *time.Timer
+	timeAt   time.Time
+	closed   bool
+	suggests bool // whether the keyboard is there or not (FilterInPage)
 
 	points []float32 // of the line that is drawn
 
@@ -301,6 +303,8 @@ func (l *List) setStyles(w *gui.Window) {
 	l.mono = gui.TextStyle{Family: theme.TextStyleCodeSmall.Family, Size: look.Size(look.ListText.Set() - 1), Color: l.c.Fg}
 	l.small.Size, l.head.Size = look.Size(look.BadgeText.Set()), look.Size(look.ListHeadText.Set())
 	l.head.Color, l.head.LetterSpacing = l.c.Muted, 0.5
+	l.icon = theme.TextStyleIconSmall
+	l.icon.Color, l.icon.Size = l.c.Muted, look.Size(look.ButtonIcon.Set())
 	width := func(style gui.TextStyle) func(string) float32 {
 		if tm == nil {
 			return func(s string) float32 { return float32(len(s)) * style.Size * 0.6 }
@@ -350,6 +354,16 @@ func (l *List) Rows(w *gui.Window) gui.View {
 	l.bare = true
 	l.prepare(w)
 	return l.grid(w)
+}
+
+// InPage is the widget with room for so many rows, where a page scrolls around it.
+func (l *List) InPage(w *gui.Window, rows int) gui.View {
+	l.prepare(w)
+	return gui.Column(gui.ContainerCfg{
+		Sizing: gui.FillFit, Color: l.c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Content: []gui.View{
+			l.toolbar(), gui.Column(gui.ContainerCfg{Sizing: gui.FillFixed, Height: l.Height(rows), Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: []gui.View{l.grid(w)}}),
+		},
+	})
 }
 
 func (l *List) prepare(w *gui.Window) {
@@ -566,7 +580,7 @@ func (l *List) lane() float32 {
 	if l.Covered > 0 {
 		return 0
 	}
-	return look.BarSize.Px()
+	return l.px.scroll
 }
 
 // bar is that beside the rows, or over them.
@@ -671,7 +685,7 @@ func (l *List) placeRows(ctx gui.EventCtx) {
 	l.bodyY = s.Y
 	if w, h := s.Width-l.lane()-l.sideWidth(), s.Height; w != l.width || h != l.height || l.Covered != l.covered {
 		l.width, l.height, l.covered = w, h, l.Covered
-		l.T.Cover(max(l.Covered-look.BarSize.Px(), 0))
+		l.T.Cover(max(l.Covered-l.px.scroll, 0))
 		l.T.Frame(w, h)
 		ctx.Window.InvalidateLayout() // the columns are placed by the width
 	}

@@ -28,6 +28,7 @@ type sizes struct {
 	more                                     float32 // the room of a …
 	mark                                     float32 // of a plugin's column
 	placeholder, spark, sparkLeast, opened   float32
+	head, scroll                             float32 // the titles, and the bar to scroll with
 }
 
 func sizesNow(smallH float32) sizes {
@@ -43,6 +44,7 @@ func sizesNow(smallH float32) sizes {
 		arrow: look.Px(8), arrowGap: look.SpaceS.Px(),
 		gap: look.SpaceXS.Px(), more: look.Px(18), mark: look.Px(14),
 		placeholder: look.Px(10), spark: look.Px(sparkText), sparkLeast: look.Px(20), opened: look.Px(3),
+		head: look.ListHead.Px(), scroll: look.BarSize.Px(),
 	}
 }
 
@@ -96,15 +98,13 @@ func (l *List) drawHead(dc *gui.DrawContext, pinned bool) {
 		}
 		dc.Text(look.Snap(dc, tx), y, title, style)
 		if c.Plugin != "" {
-			mark := gui.CurrentTheme().TextStyleIconSmall
-			mark.Color, mark.Size = l.c.Muted, look.Size(look.ButtonIcon.Set())
 			mx := tx + width + l.px.gap
 			if c.Align == resource.AlignRight {
 				mx = tx - l.px.mark
 			} else {
 				width += l.px.mark
 			}
-			dc.Text(look.Snap(dc, mx), y+1, gui.IconPlug, mark)
+			dc.Text(look.Snap(dc, mx), y+1, gui.IconPlug, l.icon)
 		}
 		if sorted {
 			ax, ay := tx+width+l.px.arrowGap, dc.Height/2

@@ -255,10 +255,12 @@ func Tipped(id, text string, view gui.View) gui.View {
 
 // TippedInPage is Tipped where the text takes room of its own, and lies over nothing.
 func TippedInPage(id, text string, view gui.View) gui.View {
-	return gui.Column(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Spacing: TipGap.Gap(), Content: []gui.View{view, inPage{tipView(id, text)}}})
+	return gui.Column(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Spacing: TipGap.Gap(), Content: []gui.View{view, InPage(tipView(id, text))}})
 }
 
-// inPage is a view that would lie over the page, in it.
+// InPage is a view that would lie over the page, in it: to be looked at beside others.
+func InPage(view gui.View) gui.View { return inPage{view} }
+
 type inPage struct{ gui.View }
 
 func (v inPage) GenerateLayout(w *gui.Window) gui.Layout {

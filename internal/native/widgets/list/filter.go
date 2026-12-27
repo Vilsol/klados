@@ -26,6 +26,18 @@ const (
 	recount = 250 * time.Millisecond
 )
 
+// FilterInPage is the box to filter in alone. What could come next is below it whether it
+// has the keyboard or not, and lies over nothing.
+func (l *List) FilterInPage(w *gui.Window, width float32) gui.View {
+	l.prepare(w)
+	if !l.suggests {
+		l.filterBox(w, width) // which takes the filter in
+		l.suggests = true
+		l.suggest(w)
+	}
+	return l.filterBox(w, width)
+}
+
 // filterBox is the box with its finished words and, below, what is wrong with
 // them and what could come next.
 func (l *List) filterBox(w *gui.Window, width float32) gui.View {
@@ -37,7 +49,7 @@ func (l *List) filterBox(w *gui.Window, width float32) gui.View {
 	}
 	b.Settle()
 	if on := w.IsFocus(l.id("filter")); on != l.typing {
-		if l.typing = on; on {
+		if l.typing = on; on || l.suggests {
 			l.suggest(w)
 		} else {
 			b.Shut()
@@ -103,7 +115,11 @@ func (l *List) filterBox(w *gui.Window, width float32) gui.View {
 		}))
 	}
 	if len(b.Offers) > 0 {
-		column = append(column, l.offers(w, min(max(width, look.Px(240)), look.Px(460))))
+		offers := l.offers(w, min(max(width, look.Px(240)), look.Px(460)))
+		if l.suggests {
+			offers = look.InPage(offers)
+		}
+		column = append(column, offers)
 	}
 	return gui.Column(gui.ContainerCfg{
 		Sizing: gui.FixedFit, Width: width, Padding: gui.PaddingNone, Spacing: look.SpaceXS.Gap(), SizeBorder: gui.NoBorder, Content: column,

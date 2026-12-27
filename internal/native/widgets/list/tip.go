@@ -65,7 +65,7 @@ func (l *List) pointAtTitle(col int, w *gui.Window) {
 	l.noTip(w)
 	if col >= 0 && l.T.Columns()[col].Why != "" {
 		from, _ := l.titleSpan(col)
-		l.tipSoon(tip{head: true, col: col, x: from + look.ListPadX.Px(), y: -look.Px(14)}, w)
+		l.tipSoon(tip{head: true, col: col, x: from + l.px.pad, y: -look.Px(14)}, w)
 	}
 }
 

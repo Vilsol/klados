@@ -58,9 +58,14 @@ func (v *View) drawLines(dc *gui.DrawContext) {
 	v.drawMarks(dc, c)
 	v.drawLimits(dc, c)
 	if len(shapes) == 0 || !hasRuns(shapes) {
-		text, style := "No values", look.PlainStyle(c.Muted, look.TextSmall.Set())
+		text, style := "No values", inked(v.px.text, c.Muted)
 		dc.Text(v.px.gutter+(v.plotW()-dc.TextWidth(text, style))/2, v.px.above+v.plotH()/2-dc.FontHeight(style)/2, text, style)
 	}
+}
+
+func inked(style gui.TextStyle, c gui.Color) gui.TextStyle {
+	style.Color = c
+	return style
 }
 
 func hasRuns(shapes []core.Shape) bool {
@@ -73,21 +78,21 @@ func hasRuns(shapes []core.Shape) bool {
 }
 
 func (v *View) drawScales(dc *gui.DrawContext, c *look.Colors) {
-	style := look.PlainStyle(c.Muted, look.ChartAxisText.Set())
+	style := inked(v.px.axis, c.Muted)
 	high := dc.FontHeight(style)
 	bottom := look.Snap(dc, v.px.above+v.plotH())
-	for _, tick := range v.c.Unit.Ticks(v.axis, max(int(v.plotH()/look.Px(30)), 2)) {
+	for _, tick := range v.c.Unit.Ticks(v.axis, max(int(v.plotH()/v.px.row), 2)) {
 		y := look.Snap(dc, v.y(tick.At))
 		dc.FilledRect(v.px.gutter, y, v.plotW(), 1, c.Line)
-		dc.Text(look.Snap(dc, v.px.gutter-look.SpaceM.Px()-dc.TextWidth(tick.Label, style)), look.Snap(dc, min(y-high/2, bottom-high/2)), tick.Label, style)
+		dc.Text(look.Snap(dc, v.px.gutter-v.px.label-dc.TextWidth(tick.Label, style)), look.Snap(dc, min(y-high/2, bottom-high/2)), tick.Label, style)
 	}
 	free := float32(0)
-	for _, tick := range core.TimeTicks(v.shown, max(int(v.plotW()/look.Px(80)), 1), time.Local) {
+	for _, tick := range core.TimeTicks(v.shown, max(int(v.plotW()/v.px.column), 1), time.Local) {
 		x := look.Snap(dc, v.x(tick.At))
 		dc.FilledRect(x, v.px.above, 1, v.plotH(), c.Line)
 		width := dc.TextWidth(tick.Label, style)
 		if at := min(x-width/2, dc.Width-width); at >= free {
-			dc.Text(look.Snap(dc, at), look.Snap(dc, bottom+look.SpaceXS.Px()), tick.Label, style)
+			dc.Text(look.Snap(dc, at), look.Snap(dc, bottom+v.px.tick), tick.Label, style)
 			free = at + width + 12
 		}
 	}
@@ -117,7 +122,7 @@ func (v *View) drawBars(dc *gui.DrawContext, c *look.Colors, shapes []core.Shape
 // together, at the beginning, where they do not hide the newest values. A name that
 // would be on another is left to the legend.
 func (v *View) drawLimits(dc *gui.DrawContext, c *look.Colors) {
-	style := look.StrongStyle(c.Fg, look.ChartAxisText.Set()-1)
+	style := inked(v.px.limit, c.Fg)
 	high := dc.FontHeight(style)
 	type name struct {
 		y     float32
@@ -164,7 +169,7 @@ func (v *View) drawLimits(dc *gui.DrawContext, c *look.Colors) {
 		style.Color = n.color
 		width := dc.TextWidth(text, style)
 		dc.FilledRect(v.px.gutter+2, y, width+4, high, c.Bg.WithOpacity(0.65))
-		dc.Text(look.Snap(dc, v.px.gutter+look.SpaceXS.Px()), look.Snap(dc, y), text, style)
+		dc.Text(look.Snap(dc, v.px.gutter+v.px.tick), look.Snap(dc, y), text, style)
 		used = append(used, y)
 	}
 }
@@ -188,7 +193,7 @@ func (v *View) drawMarks(dc *gui.DrawContext, c *look.Colors) {
 		} else if m.Tone == list.Warn {
 			dc.FilledRect(x, v.px.above, 1, v.plotH(), color.WithOpacity(0.3))
 		}
-		half := look.Px(4)
+		half := v.px.mark
 		dc.FilledPolygon([]float32{x - half, bottom, x + 0.5, bottom - 2*half + 1, x + half + 1, bottom}, color)
 	}
 }
@@ -221,8 +226,8 @@ func (v *View) drawOver(dc *gui.DrawContext) {
 			}
 			if y := v.y(value); y >= top-1 && y <= top+h+1 && v.c.Kind != core.Bar {
 				color, _ := v.style(i, c)
-				dc.FilledCircle(x+0.5, y, look.Px(5), c.Bg)
-				dc.FilledCircle(x+0.5, y, look.Px(5)-1.5, color)
+				dc.FilledCircle(x+0.5, y, v.px.point, c.Bg)
+				dc.FilledCircle(x+0.5, y, v.px.point-1.5, color)
 			}
 		}
 	}

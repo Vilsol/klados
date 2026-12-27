@@ -48,10 +48,6 @@ import (
 	"github.com/Vilsol/klados/internal/ui/yamledit"
 )
 
-// numberPad is on either side of the line numbers, foldWidth is for the arrows after them.
-func numberPad() float32 { return look.CodePadX.Px() }
-func foldWidth() float32 { return look.IconLarge.Px() }
-
 // Options of an Editor.
 type Options struct {
 	// ID is unique in the window, has a ":" (go-gui then takes it as it is), and
@@ -87,12 +83,15 @@ type Editor struct {
 	// lines are those of a comparison (NewDiff).
 	lines []yamledit.Line
 
-	c        *look.Colors
-	syntax   *syntax
-	theme    string
-	style    gui.TextStyle
-	fontH    float32
-	advances map[string]float32
+	c      *look.Colors
+	syntax *syntax
+	theme  string
+	style  gui.TextStyle
+	fontH  float32
+	// numberPad is on either side of the line numbers, foldWidth is for the arrows after
+	// them, each of which is two of foldArrow high.
+	numberPad, foldWidth, foldArrow float32
+	advances                        map[string]float32
 
 	is      look.Drawing
 	version uint64 // of all that is drawn, but for the session's own
@@ -235,6 +234,7 @@ func (e *Editor) setStyles(w *gui.Window) {
 		e.syntax = &dark
 	}
 	e.style = gui.TextStyle{Family: theme.TextStyleCodeSmall.Family, Size: look.Size(look.CodeText.Set()), Color: e.c.Fg}
+	e.numberPad, e.foldWidth, e.foldArrow = look.CodePadX.Px(), look.IconLarge.Px(), look.Px(2)
 	v := &e.S.View
 	if tm == nil {
 		e.fontH, v.CharWidth, v.Measure = e.style.Size*1.2, e.style.Size*0.6, nil
@@ -378,8 +378,8 @@ func (e *Editor) left() float32 { return e.S.View.CharWidth / 2 }
 
 func (e *Editor) gutterWidth() float32 {
 	if e.lines != nil {
-		return 2*float32(e.numbers())*e.S.View.CharWidth + 3*numberPad() + foldWidth()
+		return 2*float32(e.numbers())*e.S.View.CharWidth + 3*e.numberPad + e.foldWidth
 	}
 	digits := max(3, len(strconv.Itoa(e.S.Doc.Text().Lines())))
-	return float32(digits)*e.S.View.CharWidth + 2*numberPad() + foldWidth()
+	return float32(digits)*e.S.View.CharWidth + 2*e.numberPad + e.foldWidth
 }

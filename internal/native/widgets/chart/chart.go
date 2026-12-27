@@ -33,6 +33,11 @@ type sizes struct {
 	above, beside float32
 	height        float32
 	stroke        float32
+	label, tick   float32 // from a label to its scale: of a value, and of a time or a limit
+	row, column   float32 // the least between two values, and two times, that are named
+	mark, point   float32
+	axis, limit   gui.TextStyle // without a colour
+	text          gui.TextStyle
 }
 
 func (v *View) sizesNow() sizes {
@@ -40,7 +45,11 @@ func (v *View) sizesNow() sizes {
 	if v.Height > 0 {
 		height = look.Px(v.Height)
 	}
-	return sizes{gutter: look.Px(68), below: look.Px(18), above: look.Px(6), beside: look.Px(6), height: height, stroke: look.ChartLine.Set()}
+	return sizes{
+		gutter: look.Px(68), below: look.Px(18), above: look.Px(6), beside: look.Px(6), height: height, stroke: look.ChartLine.Set(),
+		label: look.SpaceM.Px(), tick: look.SpaceXS.Px(), row: look.Px(30), column: look.Px(80), mark: look.Px(4), point: look.Px(5),
+		axis: look.PlainStyle(gui.Color{}, look.ChartAxisText.Set()), limit: look.StrongStyle(gui.Color{}, look.ChartAxisText.Set()-1), text: look.PlainStyle(gui.Color{}, look.TextSmall.Set()),
+	}
 }
 
 var dashes = [4][2]float32{{}, {9, 4}, {2, 3}, {18, 5}}

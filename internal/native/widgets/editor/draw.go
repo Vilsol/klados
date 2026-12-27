@@ -357,8 +357,8 @@ func (e *Editor) drawGutter(dc *gui.DrawContext) {
 			return
 		}
 		n := strconv.Itoa(r.Line + 1)
-		dc.Text(dc.Width-foldWidth()-numberPad()-float32(len(n))*v.CharWidth, look.Snap(dc, y+(v.LineHeight-e.fontH)/2), n, style)
-		x, middle, at := dc.Width-foldWidth()/2-3, y+v.LineHeight/2, look.Px(2)
+		dc.Text(dc.Width-e.foldWidth-e.numberPad-float32(len(n))*v.CharWidth, look.Snap(dc, y+(v.LineHeight-e.fontH)/2), n, style)
+		x, middle, at := dc.Width-e.foldWidth/2-3, y+v.LineHeight/2, e.foldArrow
 		switch {
 		case r.Hides > 0:
 			dc.Polyline([]float32{x - at, middle - 2*at, x + at, middle, x - at, middle + 2*at}, e.c.Fg, 1.5)

@@ -171,7 +171,7 @@ func (l *List) openMenu(id string, w *gui.Window) {
 		return
 	}
 	from, _ := l.titleSpan(i)
-	l.pressRight(w, l.headX+from+l.px.pad, l.headY+look.ListHead.Px()-4)
+	l.pressRight(w, l.headX+from+l.px.pad, l.headY+l.px.head-4)
 }
 
 // menu is behind the header, where a press of the right button gets to: it

@@ -20,14 +20,15 @@ type Bar struct {
 
 	over    bool
 	version uint64
+	least   float64 // the thumb, as of the last View
 }
 
-// Thumb is where the thumb is on a track; ok is false when all is in view.
-func Thumb(track, size, content, pos float64) (at, length float64, ok bool) {
+// thumb is where the thumb is on a track; ok is false when all is in view.
+func (b *Bar) thumb(track, size, content, pos float64) (at, length float64, ok bool) {
 	if content <= size || track <= 0 {
 		return 0, 0, false
 	}
-	length = min(max(track*size/content, float64(BarThumb.Px())), track)
+	length = min(max(track*size/content, b.least), track)
 	return (track - length) * min(max(pos/(content-size), 0), 1), length, true
 }
 
@@ -35,6 +36,7 @@ func Thumb(track, size, content, pos float64) (at, length float64, ok bool) {
 // does. It is asked for when the frame is drawn, after the layout.
 func (b *Bar) View(c *Colors, version func() uint64) gui.View {
 	pad := BarPad.Px()
+	b.least = float64(BarThumb.Px())
 	cfg := gui.DrawCanvasCfg{
 		ID: b.ID, Sizing: gui.FixedFill, Width: BarSize.Px(), Clip: true, Color: c.Bg,
 		VersionFn: func() uint64 { return version()<<8 ^ b.version },
@@ -49,7 +51,7 @@ func (b *Bar) View(c *Colors, version func() uint64) gui.View {
 				thick = dc.Width
 			}
 			thick = max(thick-2*pad+1, 1)
-			if at, length, ok := Thumb(b.track(dc.Width, dc.Height), size, content, pos); ok && b.Across {
+			if at, length, ok := b.thumb(b.track(dc.Width, dc.Height), size, content, pos); ok && b.Across {
 				dc.FilledRoundedRect(float32(at)+2, pad, float32(length)-4, thick, thick/2, color)
 			} else if ok {
 				dc.FilledRoundedRect(pad, float32(at)+2, thick, float32(length)-4, thick/2, color)
@@ -101,7 +103,7 @@ func (b *Bar) press(ctx gui.EventCtx) {
 	shape := ctx.Layout.Shape
 	track, origin := b.track(shape.Width, shape.Height), along(shape.X, shape.Y)
 	size, content, pos := b.Range()
-	at, length, ok := Thumb(track, size, content, pos)
+	at, length, ok := b.thumb(track, size, content, pos)
 	if !ok {
 		return
 	}
