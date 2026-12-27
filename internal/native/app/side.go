@@ -342,29 +342,34 @@ func (l sideLine) view(w *gui.Window, c *look.Colors, width float32) gui.View {
 			content = append(content, look.Gap(), look.Small(note, c.Muted))
 		}
 	}
-	bg, border := c.Surface, c.Surface
-	if l.shown {
-		bg = c.Hover
-		border = bg
-	}
-	if l.cursor {
-		border = c.Accent
-	}
 	cfg := gui.ContainerCfg{
-		ID: "side:" + l.Key, Sizing: gui.FillFill, Color: bg, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: look.SideRadius.Radius(),
-		Padding: gui.PadVH(0, look.SidePadX.Px()), Spacing: gui.NoSpacing, VAlign: gui.VAlignMiddle, Clip: true,
+		ID: "side:" + l.Key, Sizing: gui.FillFixed, Height: look.SideRow.Px(), Color: c.Surface, SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
+		Padding: gui.NewPadding(0, look.SidePadX.Px()+1, 0, in+look.SidePadX.Px()+1), Spacing: gui.NoSpacing, VAlign: gui.VAlignMiddle, Clip: true,
 		A11YRole: role, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: content,
 		OnClick: func(ctx gui.EventCtx) {
 			l.click(ctx.Window)
 			ctx.Consume()
 		},
 	}
+	hot := false
 	if !l.Leaf() || l.Available {
-		cfg.Hover = gui.HoverStyle{Color: c.Hover, Cursor: gui.CursorPointingHand}
+		cfg.Hover, hot = gui.HoverStyle{Cursor: gui.CursorPointingHand}, w.IsHovered(cfg.ID)
 	}
-	return gui.Row(gui.ContainerCfg{
-		Sizing: gui.FillFixed, Height: look.SideRow.Px(), Color: c.Surface, Padding: gui.NewPadding(0, 0, 0, in), SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Content: []gui.View{gui.Row(cfg)},
-	})
+	if l.shown || l.cursor || hot {
+		// What marks it begins where its group does, and only these rows have it: the
+		// sidebar is drawn anew with every frame of a list.
+		bg, border := c.Surface, c.Surface
+		if l.shown || hot {
+			bg, border = c.Hover, c.Hover
+		}
+		if l.cursor {
+			border = c.Accent
+		}
+		cfg.Padding, cfg.Content = gui.NewPadding(0, 0, 0, in), []gui.View{gui.Row(gui.ContainerCfg{
+			Sizing: gui.FillFill, Color: bg, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: look.SideRadius.Radius(), Padding: gui.PadVH(0, look.SidePadX.Px()), Spacing: gui.NoSpacing, VAlign: gui.VAlignMiddle, Clip: true, Content: content,
+		})}
+	}
+	return gui.Row(cfg)
 }
 
 // space is room of a width between two things in a row.

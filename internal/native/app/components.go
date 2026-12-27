@@ -277,18 +277,19 @@ func (a *App) componentList(w *gui.Window, c *look.Colors, width float32) gui.Vi
 				border = c.Accent
 			}
 		}
-		line := []gui.View{gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: []gui.View{wrapped(f.Name, ink, look.TextBody.Set())}})}
+		content := []gui.View{wrapped(f.Name, ink, look.TextBody.Set())}
 		if n := len(changedSizes(f.Component)); n > 0 {
-			line = append(line, look.Badge(strconv.Itoa(n), c.Tones[list.Info]))
+			content = []gui.View{gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: look.SpaceS.Gap(), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: []gui.View{
+				gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: content}), look.Badge(strconv.Itoa(n), c.Tones[list.Info]),
+			}})}
 			says += ", " + strconv.Itoa(n) + " changed"
 		}
-		content := []gui.View{gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, MinHeight: look.Px(22), Padding: gui.PaddingNone, Spacing: look.SpaceS.Gap(), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: line})}
 		if f.sizes != nil {
 			content = append(content, wrapped(sizeNames(f.sizes), c.Muted, look.TextSmall.Set()))
 			says += ": " + sizeNames(f.sizes)
 		}
 		rows = append(rows, gui.Column(gui.ContainerCfg{
-			ID: id, Sizing: gui.FillFit, Color: bg, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: gui.NoRadius, Padding: look.Pad(look.SpaceXS, look.SpaceL), Spacing: look.SpaceXXS.Gap(),
+			ID: id, Sizing: gui.FillFit, MinHeight: look.Px(32), VAlign: gui.VAlignMiddle, Color: bg, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: gui.NoRadius, Padding: look.Pad(look.SpaceXS, look.SpaceL), Spacing: look.SpaceXXS.Gap(),
 			Hover: gui.HoverStyle{Color: c.Hover, Cursor: gui.CursorPointingHand}, AmendLayout: comesIntoView(&p.shown), A11YRole: gui.AccessRoleListItem, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: content,
 			OnClick: func(ctx gui.EventCtx) {
 				ctx.Consume()
