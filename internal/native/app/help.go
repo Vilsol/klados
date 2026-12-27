@@ -243,21 +243,20 @@ func (a *App) helpNow() []keys.Group {
 
 const (
 	// helpWidth is the most that the help has use for, helpColumn the least that one
-	// of two columns needs.
+	// of two columns needs, as at the usual text size.
 	helpWidth, helpColumn = 1180, 420
-	helpGap               = 28
-	keySize, keyHeight    = 11, 20
 )
 
 func (a *App) help(w *gui.Window, c *look.Colors) gui.View {
 	p := a.overlay.help
 	window, height := w.WindowSize()
-	width := min(float32(window)-24, look.Room(helpWidth))
+	width := min(float32(window)-2*look.SpaceL.Px(), look.Px(helpWidth))
 	groups := keys.Find(p.groups, p.query)
-	inner := width - 18 - 24
+	// The scroll bar is over the right of it.
+	inner, gap := overRoom(width)-look.PaletteRowPadX.Px()-look.SpaceXL.Px(), look.SpaceXXL.Px()
 	columns := [][]keys.Group{groups}
-	column := (inner - helpGap) / 2
-	if column >= look.Room(helpColumn) {
+	column := (inner - gap) / 2
+	if column >= look.Px(helpColumn) {
 		heights := make([]float32, len(groups))
 		for i, g := range groups {
 			heights[i] = helpHeight(w, g, column)
@@ -279,15 +278,17 @@ func (a *App) help(w *gui.Window, c *look.Colors) gui.View {
 		}
 		lines[i] = gui.Column(gui.ContainerCfg{Sizing: gui.FixedFit, Width: column, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Content: content})
 	}
-	room := float32(height) - min(float32(height)*0.1, 90) - look.Room(100)
+	// Beside the lines are the field above them, a line of text below, and what is between.
+	room := float32(height) - overTop(w) - 2*look.PalettePad.Px() - 2*look.PaletteGap.Px() - look.Px(35+25) - look.SpaceL.Px()
+	step := look.Px(40)
 	content := []gui.View{
-		gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.NewPadding(2, 10, 2, 10), Spacing: gui.SpacingPx(10), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: []gui.View{
-			look.Strong("Keys", c.Fg, 15),
+		gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.NewPadding(0, 0, 0, look.PaletteRowPadX.Px()), Spacing: look.PaletteRowGap.Gap(), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: []gui.View{
+			look.Strong("Keys", c.Fg, look.TextTitle.Set()),
 			a.input(inputID, "Find a key by what it does, or by its name", p.query, func(t string) {
 				p.query = t
 				w.ScrollVerticalTo(helpID, 0)
 			}, func(*gui.Window) {}, func(k gui.KeyCode, w *gui.Window) bool {
-				by, ok := map[gui.KeyCode]float32{gui.KeyUp: 40, gui.KeyDown: -40, gui.KeyPageUp: room - 40, gui.KeyPageDown: 40 - room}[k]
+				by, ok := map[gui.KeyCode]float32{gui.KeyUp: step, gui.KeyDown: -step, gui.KeyPageUp: room - step, gui.KeyPageDown: step - room}[k]
 				if ok {
 					w.ScrollVerticalBy(helpID, by)
 				} else if k == gui.KeyEscape {
@@ -302,32 +303,35 @@ func (a *App) help(w *gui.Window, c *look.Colors) gui.View {
 		}}),
 	}
 	if len(groups) == 0 {
-		content = append(content, gui.Row(gui.ContainerCfg{Padding: gui.PadAll(10), SizeBorder: gui.NoBorder, Content: []gui.View{look.Small("No key does that", c.Muted)}}))
+		content = append(content, overNote("No key does that", c))
 	} else {
 		content = append(content, gui.Column(gui.ContainerCfg{
-			ID: helpID, Sizing: gui.FillFit, MaxHeight: room, Scrollable: true, Padding: gui.NewPadding(0, 14, 6, 10), Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder,
+			ID: helpID, Sizing: gui.FillFit, MaxHeight: room, Scrollable: true, Padding: gui.NewPadding(0, look.SpaceXL.Px(), look.SpaceS.Px(), look.PaletteRowPadX.Px()), Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder,
 			A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "Keys"},
-			Content: []gui.View{gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(helpGap), SizeBorder: gui.NoBorder, Content: lines})},
+			Content: []gui.View{gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(gap), SizeBorder: gui.NoBorder, Content: lines})},
 		}))
 	}
 	if off {
-		content = append(content, gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.NewPadding(2, 10, 2, 10), SizeBorder: gui.NoBorder, Content: []gui.View{look.Text("Dimmed: not on this screen", c.Muted, 11)}}))
+		content = append(content, overNote("Dimmed: not on this screen", c))
 	}
 	return overBox("over:keys", "Keys", width, c, content...)
 }
 
 func helpTitle(name string, c *look.Colors) gui.View {
 	return gui.Row(gui.ContainerCfg{
-		ID: "help:" + name, Sizing: gui.FillFixed, Height: look.Room(32), Padding: gui.NewPadding(0, 0, 4, 0), SizeBorder: gui.NoBorder, VAlign: gui.VAlignBottom,
-		A11YRole: gui.AccessRoleHeading, A11YCfg: gui.A11YCfg{A11YLabel: name}, Content: []gui.View{look.Strong(name, c.Fg, 13)},
+		ID: "help:" + name, Sizing: gui.FillFixed, Height: helpHead(), Padding: gui.NewPadding(0, 0, look.SpaceXS.Px(), 0), SizeBorder: gui.NoBorder, VAlign: gui.VAlignBottom,
+		A11YRole: gui.AccessRoleHeading, A11YCfg: gui.A11YCfg{A11YLabel: name}, Content: []gui.View{look.Strong(name, c.Fg, look.TextBody.Set())},
 	})
 }
+
+// helpHead is how high the title of a group is, with the room above it.
+func helpHead() float32 { return look.Px(38) }
 
 // chordWidth is the room that the boxes of a chord take.
 func chordWidth(w *gui.Window, chord keys.Chord) (width float32) {
 	for i, part := range chord.Parts() {
 		if i > 0 {
-			width += look.Width(w, "+") + 4
+			width += look.TextWidth(w, "+", look.KeyText.Set(), false) + 2*look.KeyGap.Px()
 		}
 		width += keyWidth(w, part)
 	}
@@ -335,7 +339,7 @@ func chordWidth(w *gui.Window, chord keys.Chord) (width float32) {
 }
 
 func keyWidth(w *gui.Window, part string) float32 {
-	return max(look.Width(w, sign(part))*keySize/12+12, look.Room(keyHeight))
+	return max(look.TextWidth(w, sign(part), look.KeyText.Set(), false)+2*(look.KeyPadX.Px()+look.KeyBorder.Set()), look.KeyHeight.Px())
 }
 
 // sign is what is on a key: an arrow for those that have one.
@@ -350,7 +354,7 @@ func sign(part string) string {
 func keyRows(w *gui.Window, l keys.Line, width float32) (out [][]keys.Chord) {
 	left := float32(0)
 	for _, chord := range l.Keys {
-		need := chordWidth(w, chord) + 8
+		need := chordWidth(w, chord) + look.SpaceM.Px()
 		if left < need {
 			out, left = append(out, nil), width
 		}
@@ -365,11 +369,11 @@ func keyRows(w *gui.Window, l keys.Line, width float32) (out [][]keys.Chord) {
 func helpKeys(w *gui.Window, l keys.Line, column float32) (on [][]keys.Chord, width float32) {
 	most := column * 0.45
 	on = keyRows(w, l, most)
-	width = min(look.Width(w, l.Mouse)*keySize/12+2, most)
+	width = min(look.Width(w, l.Mouse)+2, most)
 	for _, chords := range on {
 		all := float32(0)
 		for _, chord := range chords {
-			all += chordWidth(w, chord) + 8
+			all += chordWidth(w, chord) + look.SpaceM.Px()
 		}
 		width = max(width, all)
 	}
@@ -378,18 +382,18 @@ func helpKeys(w *gui.Window, l keys.Line, column float32) (on [][]keys.Chord, wi
 
 // helpHeight is about how high a group is.
 func helpHeight(w *gui.Window, g keys.Group, column float32) float32 {
-	height := look.Room(32)
+	height, small := helpHead(), look.TextSmall.Px()*1.25
 	for _, l := range g.Lines {
 		on, beside := helpKeys(w, l, column)
-		text := math.Ceil(float64(look.Width(w, l.What)/(column-beside-10))) * float64(look.Size(15))
+		text := float32(math.Ceil(float64(look.TextWidth(w, l.What, look.TextBody.Set(), false)/(column-beside-look.SpaceL.Px())))) * look.TextBody.Px() * 1.25
 		if l.Note != "" {
-			text += float64(look.Size(14))
+			text += small
 		}
 		rows := len(on)
 		if l.Mouse != "" {
 			rows++
 		}
-		height += max(float32(text), float32(rows)*look.Room(keyHeight+2)) + 6
+		height += max(text, float32(rows)*(look.KeyHeight.Px()+look.SpaceXS.Px())) + 2*look.SpaceXS.Px()
 	}
 	return height
 }
@@ -399,13 +403,13 @@ func helpRow(w *gui.Window, c *look.Colors, group string, l keys.Line, column fl
 	if l.Off {
 		ink, state = c.Muted, gui.AccessStateDisabled
 	}
-	text := []gui.View{wrapped(l.What, ink, 12)}
+	text := []gui.View{wrapped(l.What, ink, look.TextBody.Set())}
 	if l.Note != "" {
 		tone := c.Link
 		if l.Problem {
 			tone = c.Warn
 		}
-		text = append(text, wrapped(l.Note, tone, 11))
+		text = append(text, wrapped(l.Note, tone, look.TextSmall.Set()))
 	}
 	var on []gui.View
 	all, beside := helpKeys(w, l, column)
@@ -414,10 +418,10 @@ func helpRow(w *gui.Window, c *look.Colors, group string, l keys.Line, column fl
 		for _, chord := range chords {
 			line = append(line, chordView(w, c, chord, ink))
 		}
-		on = append(on, gui.Row(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Content: line}))
+		on = append(on, gui.Row(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: look.SpaceM.Gap(), SizeBorder: gui.NoBorder, Content: line}))
 	}
 	if l.Mouse != "" {
-		on = append(on, look.Text(look.Cut(w, l.Mouse, keySize, false, beside), c.Muted, keySize))
+		on = append(on, look.Small(look.Cut(w, l.Mouse, look.TextSmall.Set(), false, beside), c.Muted))
 	}
 	name := keys.Resolved{Chords: l.Keys}.String()
 	if name != "" && l.Mouse != "" {
@@ -425,14 +429,14 @@ func helpRow(w *gui.Window, c *look.Colors, group string, l keys.Line, column fl
 	}
 	if name += l.Mouse; name == "" {
 		name = "None"
-		on = append(on, look.Text(name, c.Muted, keySize))
+		on = append(on, look.Small(name, c.Muted))
 	}
 	return gui.Row(gui.ContainerCfg{
-		ID: "help:" + group + " " + name + " " + l.What, Sizing: gui.FillFit, Padding: gui.NewPadding(3, 0, 3, 0), Spacing: gui.SpacingPx(10), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle,
+		ID: "help:" + group + " " + name + " " + l.What, Sizing: gui.FillFit, Padding: gui.PadVH(look.SpaceXS.Px(), 0), Spacing: look.SpaceL.Gap(), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle,
 		A11YRole: gui.AccessRoleListItem, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: strings.TrimSpace(name + ": " + l.What + " " + l.Note)},
 		Content: []gui.View{
 			gui.Column(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Content: text}),
-			gui.Column(gui.ContainerCfg{Sizing: gui.FixedFit, Width: beside, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(2), SizeBorder: gui.NoBorder, HAlign: gui.HAlignRight, Content: on}),
+			gui.Column(gui.ContainerCfg{Sizing: gui.FixedFit, Width: beside, Padding: gui.PaddingNone, Spacing: look.SpaceXS.Gap(), SizeBorder: gui.NoBorder, HAlign: gui.HAlignRight, Content: on}),
 		},
 	})
 }
@@ -443,12 +447,12 @@ func chordView(w *gui.Window, c *look.Colors, chord keys.Chord, ink gui.Color) g
 	var content []gui.View
 	for i, part := range chord.Parts() {
 		if i > 0 {
-			content = append(content, look.Text("+", c.Muted, keySize))
+			content = append(content, look.Text("+", c.Muted, look.KeyText.Set()))
 		}
 		content = append(content, gui.Row(gui.ContainerCfg{
-			Sizing: gui.FixedFixed, Width: keyWidth(w, part), Height: look.Room(keyHeight), Color: c.Bg, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4),
-			Padding: gui.PaddingNone, HAlign: gui.HAlignCenter, VAlign: gui.VAlignMiddle, Content: []gui.View{look.Text(sign(part), ink, keySize)},
+			Sizing: gui.FixedFixed, Width: keyWidth(w, part), Height: look.KeyHeight.Px(), Color: c.Bg, ColorBorder: c.Border, SizeBorder: look.KeyBorder.Border(), Radius: look.KeyRadius.Radius(),
+			Padding: gui.PaddingNone, HAlign: gui.HAlignCenter, VAlign: gui.VAlignMiddle, Content: []gui.View{look.Text(sign(part), ink, look.KeyText.Set())},
 		}))
 	}
-	return gui.Row(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(2), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: content})
+	return gui.Row(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: look.KeyGap.Gap(), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: content})
 }

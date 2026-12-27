@@ -109,6 +109,7 @@ func TestAUserAtAForm(t *testing.T) {
 		u.sees("text", "2027-01-01")
 	})
 	u.check("a choice, and one that depends on it", func(u *user) {
+		u.client.resize(1280, 900)
 		u.sees("radio", "any")
 		u.press("Tab")
 		u.isAt("combobox", "Pool")

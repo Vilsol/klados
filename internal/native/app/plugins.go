@@ -84,18 +84,18 @@ func (a *App) consent(q *services.PluginQuestion, words plugins.Asked, width flo
 	c := look.Current()
 	var content []gui.View
 	for _, why := range q.Reasons {
-		content = append(content, wrapped(why, c.Fg, 13))
+		content = append(content, wrapped(why, c.Fg, look.TextBody.Set()))
 	}
-	content = append(append(content, wrapped(q.Scope, c.Muted, 12)), grants(q.Grants, q.From != "" || q.Kind == services.QuestionReview, c)...)
+	content = append(append(content, wrapped(q.Scope, c.Muted, look.TextSmall.Set())), grants(q.Grants, q.From != "" || q.Kind == services.QuestionReview, c)...)
 	if words.Components != "" {
-		content = append(content, wrapped(words.Components, c.Muted, 12))
+		content = append(content, wrapped(words.Components, c.Muted, look.TextSmall.Set()))
 	}
-	says := []gui.View{look.Small("The plugin says", c.Muted), wrapped(words.Said, c.Fg, 13)}
+	says := []gui.View{look.Small("The plugin says", c.Muted), wrapped(words.Said, c.Fg, look.TextBody.Set())}
 	if q.Source != "" {
-		content = append(content, wrapped("It comes from "+q.Source, c.Muted, 12))
+		content = append(content, wrapped("It comes from "+q.Source, c.Muted, look.TextSmall.Set()))
 	}
 	return append(content, gui.Column(gui.ContainerCfg{
-		Sizing: gui.FillFit, Color: c.Bg, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), Padding: gui.NewPadding(8, 12, 8, 12), Spacing: gui.SpacingPx(3),
+		Sizing: gui.FillFit, Color: c.Bg, ColorBorder: c.Border, SizeBorder: look.CalloutBorder.Border(), Radius: look.CalloutRadius.Radius(), Padding: look.Pad(look.CalloutPadY, look.CalloutPadX), Spacing: look.SpaceXS.Gap(),
 		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "The plugin says"}, Content: says,
 	}))
 }
@@ -103,7 +103,7 @@ func (a *App) consent(q *services.PluginQuestion, words plugins.Asked, width flo
 // grants say what a plugin may do, the most dangerous first.
 func grants(list []plugin.Grant, marksNew bool, c *look.Colors) []gui.View {
 	if len(list) == 0 {
-		return []gui.View{wrapped("It asks for no permissions.", c.Fg, 13)}
+		return []gui.View{wrapped("It asks for no permissions.", c.Fg, look.TextBody.Set())}
 	}
 	var out []gui.View
 	for _, g := range list {
@@ -117,7 +117,7 @@ func grants(list []plugin.Grant, marksNew bool, c *look.Colors) []gui.View {
 		if marksNew && g.New {
 			text += "  (new)"
 		}
-		content := []gui.View{wrapped(text, ink, 13)}
+		content := []gui.View{wrapped(text, ink, look.TextBody.Set())}
 		if len(g.Uses) > 0 {
 			more = strings.Join(g.Uses, "\n")
 		}
@@ -133,22 +133,22 @@ func grants(list []plugin.Grant, marksNew bool, c *look.Colors) []gui.View {
 			more = strings.TrimPrefix(more+"\nNothing in the plugin uses "+strings.Join(verbs, ", ")+".", "\n")
 		}
 		if more != "" {
-			content = append(content, wrapped(panelview.Clean(more), c.Muted, 11))
+			content = append(content, wrapped(panelview.Clean(more), c.Muted, look.TextSmall.Set()))
 		}
-		out = append(out, gui.Row(bareRow(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: gui.SpacingPx(8), Content: []gui.View{
-			look.Text(sign, ink, 13), gui.Column(bareRow(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: gui.SpacingPx(1), Content: content})),
+		out = append(out, gui.Row(bareRow(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: look.SpaceM.Gap(), Content: []gui.View{
+			look.Text(sign, ink, look.TextBody.Set()), gui.Column(bareRow(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: look.SpaceXXS.Gap(), Content: content})),
 		}})))
 	}
 	return out
 }
 
 // wrapRow is a row that goes on in the next line where the room ends.
-func wrapRow(gap float32, content ...gui.View) gui.View {
-	return gui.Wrap(bareRow(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: gui.SpacingPx(gap), VAlign: gui.VAlignMiddle, Content: content}))
+func wrapRow(gap *look.Length, content ...gui.View) gui.View {
+	return gui.Wrap(bareRow(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: gap.Gap(), VAlign: gui.VAlignMiddle, Content: content}))
 }
 
 func bareRow(cfg gui.ContainerCfg) gui.ContainerCfg {
-	cfg.SizeBorder, cfg.Radius = gui.NoBorder, gui.RadiusPx(0)
+	cfg.SizeBorder, cfg.Radius = gui.NoBorder, gui.NoRadius
 	if !cfg.Padding.IsSet() {
 		cfg.Padding = gui.PaddingNone
 	}
@@ -157,13 +157,13 @@ func bareRow(cfg gui.ContainerCfg) gui.ContainerCfg {
 
 // pluginsPage is what manages the plugins.
 func (a *App) pluginsPage(w *gui.Window, c *look.Colors, width float32) gui.View {
-	content := []gui.View{look.Strong("Plugins", c.Fg, 18)}
+	content := []gui.View{look.Strong("Plugins", c.Fg, look.TextTitle.Set())}
 	if !a.b.LoadsPlugins() {
-		content = append(content, wrapped("This preview loads no plugins unless it is started with --plugins.", c.Fg, 13),
-			wrapped("They run in the desktop app as before. With --plugins they run here, too: the klados that loads a plugin first keeps what it stores, and the other one reads that. A desktop app of an older version knows nothing of it, so do not start both with that one.", c.Muted, 13))
+		content = append(content, wrapped("This preview loads no plugins unless it is started with --plugins.", c.Fg, look.TextBody.Set()),
+			wrapped("They run in the desktop app as before. With --plugins they run here, too: the klados that loads a plugin first keeps what it stores, and the other one reads that. A desktop app of an older version knows nothing of it, so do not start both with that one.", c.Muted, look.TextBody.Set()))
 		return a.pluginsScroll(c, content)
 	}
-	content = append(content, a.installer(c, width < 700))
+	content = append(content, a.installer(c, width < look.Px(700)))
 	cards := a.plugins.Cards()
 	errored, asking := plugins.Summary(cards)
 	if errored != "" {
@@ -173,18 +173,18 @@ func (a *App) pluginsPage(w *gui.Window, c *look.Colors, width float32) gui.View
 		content = append(content, note("plugins:asking", asking, toneWarn, c))
 	}
 	if a.plugins.Known && len(cards) == 0 {
-		content = append(content, wrapped("No plugins are installed.", c.Muted, 13))
+		content = append(content, wrapped("No plugins are installed.", c.Muted, look.TextBody.Set()))
 	}
 	for _, card := range cards {
-		content = append(content, a.pluginCard(w, card, c, width-2*panelPad))
+		content = append(content, a.pluginCard(w, card, c, width-2*look.SectionPad.Px()))
 	}
 	return a.pluginsScroll(c, content)
 }
 
 func (a *App) pluginsScroll(c *look.Colors, content []gui.View) gui.View {
 	return gui.Column(gui.ContainerCfg{
-		ID: pluginsID, Sizing: gui.FillFill, Scrollable: true, ScrollMode: gui.ScrollVerticalOnly, Focusable: true, Color: c.Bg, Padding: gui.PadAll(panelPad), Spacing: gui.SpacingPx(12),
-		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "Plugins"}, Content: content,
+		ID: pluginsID, Sizing: gui.FillFill, Scrollable: true, ScrollMode: gui.ScrollVerticalOnly, Focusable: true, Color: c.Bg, Padding: look.PadAll(look.SectionPad), Spacing: look.SectionGap.Gap(),
+		SizeBorder: gui.NoBorder, Radius: gui.NoRadius, A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "Plugins"}, Content: content,
 		AmendLayout: func(ctx gui.EventCtx) { look.RevealFocus(ctx.Window, ctx.Layout, &a.manages.seen) },
 	})
 }
@@ -199,7 +199,7 @@ func (a *App) installer(c *look.Colors, narrow bool) gui.View {
 		label, off = "Installing…", "A plugin is being installed"
 	}
 	line := func(content ...gui.View) gui.View {
-		return gui.Row(bareRow(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: gui.SpacingPx(8), VAlign: gui.VAlignMiddle, Content: content}))
+		return gui.Row(bareRow(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: look.SpaceM.Gap(), VAlign: gui.VAlignMiddle, Content: content}))
 	}
 	// beside puts buttons beside what there is to type, or below it.
 	beside := func(typed []gui.View, buttons ...gui.View) []gui.View {
@@ -215,13 +215,11 @@ func (a *App) installer(c *look.Colors, narrow bool) gui.View {
 	if l := m.Login; l != nil {
 		login := func(*gui.Window) { m.LogIn() }
 		field := func(id, label, value string, hidden bool, to func(string)) gui.View {
-			view := gui.InputCfg{ID: id, Text: value, Placeholder: label, IsPassword: hidden, Sizing: gui.FillFit, A11YCfg: gui.A11YCfg{A11YLabel: label},
-				TextStyle: look.PlainStyle(c.Fg, 13), PlaceholderStyle: look.PlainStyle(c.Muted, 13), Padding: gui.NewPadding(4, 8, 4, 8), Colors: gui.ColorSet{Base: c.Bg, Border: c.Border, BorderFocus: c.Accent},
-				OnTextChanged: func(t string, ctx gui.EventCtx) { to(t); ctx.Window.InvalidateLayout() },
-				OnEnter:       func(ctx gui.EventCtx) { ctx.Consume(); login(ctx.Window) }}
-			return gui.Input(view)
+			cfg := look.Field(c, false)
+			cfg.IsPassword = hidden
+			return typeIn(cfg, id, label, value, "", to, login, none)
 		}
-		rows = append(append(rows, wrapped(l.Host+" asks who you are. klados keeps the login where docker does, in ~/.docker/config.json.", c.Fg, 13)), beside([]gui.View{
+		rows = append(append(rows, wrapped(l.Host+" asks who you are. klados keeps the login where docker does, in ~/.docker/config.json.", c.Fg, look.TextBody.Set())), beside([]gui.View{
 			field(pluginsUser, "User name", l.User, false, func(t string) { l.User = t }), field("plugins:password", "Password or token", l.Password, true, func(t string) { l.Password = t })},
 			look.Button{ID: "plugins:insecure", Label: "By HTTP", Says: "Ask this registry by HTTP, without encryption", On: l.Insecure, Do: func(*gui.Window) { l.Insecure = !l.Insecure }}.View(c),
 			look.Button{ID: "plugins:login", Label: "Log in and install", Off: off, On: true, Do: login}.View(c),
@@ -230,7 +228,7 @@ func (a *App) installer(c *look.Colors, narrow bool) gui.View {
 	if m.Problem != "" {
 		rows = append(rows, note("plugins:problem", panelview.Head(panelview.Clean(m.Problem), 1000), toneBad, c))
 	}
-	return gui.Column(bareRow(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: gui.SpacingPx(8), Content: rows}))
+	return gui.Column(bareRow(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: look.SpaceM.Gap(), Content: rows}))
 }
 
 func (a *App) installFile(w *gui.Window) {
@@ -248,7 +246,7 @@ func (a *App) pluginCard(w *gui.Window, card plugins.Card, c *look.Colors, width
 		busy = "Something is being done to it"
 	}
 	// The name of a plugin says whose buttons they are, and where the row ends.
-	title := []gui.View{look.Strong(look.Cut(w, card.Title, 14, true, max(width-300, 120)), c.Fg, 14)}
+	title := []gui.View{look.Strong(look.Cut(w, card.Title, look.CardTitle.Set(), true, max(width-look.Px(300), look.Px(120))), c.Fg, look.CardTitle.Set())}
 	if card.Title != name {
 		title = append(title, look.Small(name, c.Muted))
 	}
@@ -284,34 +282,34 @@ func (a *App) pluginCard(w *gui.Window, card plugins.Card, c *look.Colors, width
 		sign = "▾ "
 	}
 	acts = append(acts, look.Button{ID: id + ":more", Label: sign + "Permissions", Says: "What " + name + " may do", Bare: true, Do: func(*gui.Window) { a.manages.open[name] = !open }}.View(c))
-	content := []gui.View{wrapRow(6, title...)}
+	content := []gui.View{wrapRow(look.SpaceS, title...)}
 	if card.Description != "" {
-		content = append(content, wrapped(card.Description, c.Muted, 12))
+		content = append(content, wrapped(card.Description, c.Muted, look.TextSmall.Set()))
 	}
 	for _, l := range card.Lines {
 		ink := c.Muted
 		if l.Tone != toneNone {
 			ink = c.Tones[l.Tone].Text
 		}
-		content = append(content, wrapped(l.Text, ink, 12))
+		content = append(content, wrapped(l.Text, ink, look.TextSmall.Set()))
 	}
 	for _, op := range card.Operations {
 		content = append(content, a.operation(op, nil, c))
 	}
-	content = append(content, wrapRow(6, acts...))
+	content = append(content, wrapRow(look.SpaceS, acts...))
 	if open {
-		content = append(append(content, wrapped("On every cluster, with your own access, it may:", c.Muted, 12)), grants(card.Grants, false, c)...)
+		content = append(append(content, wrapped("On every cluster, with your own access, it may:", c.Muted, look.TextSmall.Set())), grants(card.Grants, false, c)...)
 		if card.Develops {
 			label, op := "I develop this plugin", backend.DevelopPlugin
 			if card.Development {
 				label, op = "Ask again when its files change", backend.ReleasePlugin
 			}
-			content = append(content, wrapRow(8, button(label, label+":", change(op))), wrapped("A plugin under development runs whatever its files on this computer come to ask for, without a question. Whoever can change its folder can then do all that a plugin can.", c.Muted, 11))
+			content = append(content, wrapRow(look.SpaceM, button(label, label+":", change(op))), wrapped("A plugin under development runs whatever its files on this computer come to ask for, without a question. Whoever can change its folder can then do all that a plugin can.", c.Muted, look.TextSmall.Set()))
 		}
-		content = append(content, look.Text(look.CutMiddle(w, card.Dir, 11, false, width-40), c.Muted, 11))
+		content = append(content, look.Small(look.CutMiddle(w, card.Dir, look.TextSmall.Set(), false, width-2*(look.CardPad.Px()+look.CardBorder.Set())), c.Muted))
 	}
 	return gui.Column(gui.ContainerCfg{
-		ID: id, Sizing: gui.FillFit, Color: c.Surface, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(6), Padding: gui.PadAll(12), Spacing: gui.SpacingPx(8),
+		ID: id, Sizing: gui.FillFit, Color: c.Surface, ColorBorder: c.Border, SizeBorder: look.CardBorder.Border(), Radius: look.CardRadius.Radius(), Padding: look.PadAll(look.CardPad), Spacing: look.SpaceM.Gap(),
 		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "Plugin " + name, A11YDescription: card.Status}, Content: content,
 	})
 }
@@ -336,7 +334,7 @@ func (a *App) operation(op services.Operation, seen func(), c *look.Colors) gui.
 		of += " · " + op.Target.Name
 	}
 	label := panelview.Head(panelview.Plain(op.Label), 100)
-	head := []gui.View{gui.Column(bareRow(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: gui.SpacingPx(1), Content: []gui.View{wrappedStrong(label, c.Fg, 12), wrapped(panelview.Head(panelview.Plain(of), 200), c.Muted, 11)}}))}
+	head := []gui.View{gui.Column(bareRow(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: look.SpaceXXS.Gap(), Content: []gui.View{wrappedStrong(label, c.Fg, look.TextSmall.Set()), wrapped(panelview.Head(panelview.Plain(of), 200), c.Muted, look.TextSmall.Set())}}))}
 	content := []gui.View{}
 	edge := c.Border
 	if running {
@@ -354,20 +352,20 @@ func (a *App) operation(op services.Operation, seen func(), c *look.Colors) gui.
 		if op.Fraction != nil {
 			part := float32(min(max(*op.Fraction, 0), 1))
 			says = fmt.Sprintf("%d%%, %s", int(part*100+0.5), says)
-			content = append(content, gui.ProgressBar(gui.ProgressBarCfg{ID: id + ":bar", Percent: part, Sizing: gui.FillFixed, Height: 4, Color: c.Hover, ColorBar: c.Accent, A11YCfg: gui.A11YCfg{A11YLabel: label + ": progress", A11YDescription: says}}))
+			content = append(content, gui.ProgressBar(gui.ProgressBarCfg{ID: id + ":bar", Percent: part, Sizing: gui.FillFixed, Height: look.GaugeHeight.Px(), Color: c.Hover, ColorBar: c.Accent, A11YCfg: gui.A11YCfg{A11YLabel: label + ": progress", A11YDescription: says}}))
 		}
-		content = append(content, look.Text(says, c.Muted, 11))
+		content = append(content, look.Small(says, c.Muted))
 		if op.Did != "" {
-			content = append(content, wrapped(panelview.Head(panelview.Plain(op.Did), 300)+".", c.Fg, 12))
+			content = append(content, wrapped(panelview.Head(panelview.Plain(op.Did), 300)+".", c.Fg, look.TextSmall.Set()))
 		}
 		if op.Waits != "" {
-			content = append(content, wrapped("Waiting: "+panelview.Head(panelview.Plain(op.Waits), 300), c.Tones[toneWarn].Text, 12))
+			content = append(content, wrapped("Waiting: "+panelview.Head(panelview.Plain(op.Waits), 300), c.Tones[toneWarn].Text, look.TextSmall.Set()))
 		} else if op.Message != "" {
 			says := panelview.Head(panelview.Plain(op.Message), 300)
 			if op.Plugin != ui.App {
 				says = "The plugin says: " + says
 			}
-			content = append(content, wrapped(says, c.Fg, 12))
+			content = append(content, wrapped(says, c.Fg, look.TextSmall.Set()))
 		}
 	} else {
 		if seen != nil {
@@ -378,12 +376,12 @@ func (a *App) operation(op services.Operation, seen func(), c *look.Colors) gui.
 		} else if op.Status == services.ActionFailed {
 			edge = c.Tones[toneBad].Line
 		}
-		content = append(content, wrapped(panelview.Head(panelview.Clean(op.Result), 600), c.Fg, 12))
+		content = append(content, wrapped(panelview.Head(panelview.Clean(op.Result), 600), c.Fg, look.TextSmall.Set()))
 	}
 	return gui.Column(gui.ContainerCfg{
-		ID: id, Sizing: gui.FillFit, MaxWidth: 460, Color: c.Surface, ColorBorder: edge, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(5), Padding: gui.NewPadding(8, 10, 8, 10), Spacing: gui.SpacingPx(4),
+		ID: id, Sizing: gui.FillFit, MaxWidth: look.Px(460), Color: c.Surface, ColorBorder: edge, SizeBorder: look.ToastBorder.Border(), Radius: look.ToastRadius.Radius(), Padding: look.Pad(look.ToastPadY, look.ToastPadX), Spacing: look.SpaceS.Gap(),
 		A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: label + ", " + string(op.Status)},
-		Content: append([]gui.View{gui.Row(bareRow(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: gui.SpacingPx(8), Content: head}))}, content...),
+		Content: append([]gui.View{gui.Row(bareRow(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: look.SpaceM.Gap(), Content: head}))}, content...),
 	})
 }
 
@@ -405,8 +403,8 @@ func (a *App) operations(w *gui.Window, c *look.Colors) []gui.View {
 		content = append(content, a.operation(op, func() { a.manages.dismissed[op.ID] = true }, c))
 	}
 	width, _ := w.WindowSize()
-	return []gui.View{gui.Column(bareRow(gui.ContainerCfg{ID: "operations:all", Float: true, FloatAnchor: gui.FloatBottomLeft, FloatTieOff: gui.FloatBottomLeft, FloatOffsetX: 12, FloatOffsetY: -statusHeight - 12, FloatZIndex: 50,
-		Sizing: gui.FixedFit, Width: min(360, float32(width)-24), Spacing: gui.SpacingPx(8), Content: content}))}
+	return []gui.View{gui.Column(bareRow(gui.ContainerCfg{ID: "operations:all", Float: true, FloatAnchor: gui.FloatBottomLeft, FloatTieOff: gui.FloatBottomLeft, FloatOffsetX: look.SpaceL.Px(), FloatOffsetY: -look.StatusBarHeight.Px() - look.SpaceL.Px(), FloatZIndex: 50,
+		Sizing: gui.FixedFit, Width: min(look.ToastWidth.Px(), float32(width)-2*look.SpaceL.Px()), Spacing: look.ToastGap.Gap(), Content: content}))}
 }
 
 const (

@@ -41,7 +41,7 @@ func (a *App) earlyFilter() []gui.View {
 		return nil
 	}
 	return []gui.View{gui.Column(gui.ContainerCfg{
-		Sizing: gui.FillFit, MaxWidth: 420, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
+		Sizing: gui.FillFit, MaxWidth: look.Px(420), Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
 		Content: []gui.View{a.input(listFilter, "Filter "+a.sh.Label(l.GVR), l.Filter(), l.SetFilter, a.toHome, func(key gui.KeyCode, w *gui.Window) bool {
 			switch {
 			case key != gui.KeyEscape:
@@ -74,7 +74,7 @@ func (a *App) main(w *gui.Window, c *look.Colors) gui.View {
 		return a.eventsView(w, c, l)
 	}
 	width := a.room - a.covered()
-	head := []gui.View{look.Strong(a.sh.Label(l.GVR), c.Fg, 15), look.Small(apiOf(l.GVR), c.Muted)}
+	head := []gui.View{look.Strong(a.sh.Label(l.GVR), c.Fg, look.TitleBarText.Set()), look.Small(apiOf(l.GVR), c.Muted)}
 	head = append(append(head, a.columnsOf(c, l)...), look.Gap())
 	if l.Table.PickedCount() > 0 {
 		head = a.picksBar(c, l, width)
@@ -82,13 +82,16 @@ func (a *App) main(w *gui.Window, c *look.Colors) gui.View {
 		head = append(head, look.Button{ID: "list:details", Label: "Load details", Says: "Load the values that are missing in this list", On: true, Do: a.loadDetails}.View(c))
 	}
 	return gui.Column(gui.ContainerCfg{
-		Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true,
-		Content: append(append([]gui.View{
-			gui.Row(gui.ContainerCfg{
-				Sizing: gui.FillFixed, Height: look.Room(34), Padding: gui.NewPadding(8, 12, 0, 12), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder,
-				VAlign: gui.VAlignMiddle, Clip: true, Content: head,
-			}),
-		}, a.bannersOver(w, c, l.GVR, width)...), a.list.View(w)),
+		Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Clip: true,
+		Content: append(append([]gui.View{titleBar(c, head...), look.Rule(c)}, a.bannersOver(w, c, l.GVR, width)...), a.list.View(w)),
+	})
+}
+
+// titleBar is the bar with the title of a page, over a line (look.Rule).
+func titleBar(c *look.Colors, content ...gui.View) gui.View {
+	return gui.Row(gui.ContainerCfg{
+		Sizing: gui.FillFit, MinHeight: look.TitleBarHeight.Px(), Color: c.Bg, Padding: look.Pad(look.SpaceXS, look.TitleBarPadX), Spacing: look.TitleBarGap.Gap(), SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
+		VAlign: gui.VAlignMiddle, Clip: true, Content: content,
 	})
 }
 
@@ -103,7 +106,7 @@ func (a *App) loadDetails(w *gui.Window) {
 // listTools are the buttons above the rows.
 func (a *App) listTools() []look.Button {
 	tools := []look.Button{{ID: "list:filters", Icon: gui.IconBookmark, Says: "Saved filters", Do: a.openFilters}, a.exportButton()}
-	if a.room < look.Room(narrowList) {
+	if a.room < look.Px(narrowList) {
 		return tools
 	}
 	create := look.Button{ID: "list:create", Icon: gui.IconPlus, Says: "Create an object of this kind", Disabled: !a.kindsKnown() || a.sh.Place().GVR == helm.VirtualGVR, Do: a.createHere}
@@ -143,7 +146,7 @@ func (a *App) connectActive(*gui.Window) { a.sh.Store.Connect(a.sh.Snapshot().Ac
 
 // pageView is a message in the middle, with something to do about it.
 func (a *App) pageView(p shell.Page, c *look.Colors) gui.View {
-	content := []gui.View{look.Strong(p.Title, c.Fg, 16)}
+	content := []gui.View{look.Strong(p.Title, c.Fg, look.TextTitle.Set())}
 	if p.Text != "" {
 		content = append(content, para(p.Text, c.Muted))
 	}
@@ -157,12 +160,7 @@ func (a *App) pageView(p shell.Page, c *look.Colors) gui.View {
 }
 
 func para(s string, color gui.Color) gui.View {
-	style := gui.CurrentTheme().TextStyleBody
-	style.Color, style.Size, style.Align = color, look.Size(13), gui.TextAlignCenter
-	return gui.Column(gui.ContainerCfg{
-		Sizing: gui.FillFit, MaxWidth: 560, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
-		Content: []gui.View{gui.Text(gui.TextCfg{Text: s, TextStyle: style, Mode: gui.TextModeWrap, Sizing: gui.FillFit})},
-	})
+	return look.Wrapped(s, color, look.TextBody.Set(), 560, gui.TextAlignCenter)
 }
 
 func message(id, says string, busy bool, c *look.Colors, content ...gui.View) gui.View {
@@ -171,8 +169,8 @@ func message(id, says string, busy bool, c *look.Colors, content ...gui.View) gu
 		state = gui.AccessStateBusy
 	}
 	return gui.Column(gui.ContainerCfg{
-		ID: id, Sizing: gui.FillFill, Color: c.Bg, Padding: gui.NewPadding(90, 24, 24, 24), Spacing: gui.SpacingPx(12), SizeBorder: gui.NoBorder,
-		Focusable: true, FocusSkip: true, Radius: gui.RadiusPx(0), HAlign: gui.HAlignCenter, Clip: true, A11YRole: gui.AccessRoleGroup, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: content,
+		ID: id, Sizing: gui.FillFill, Color: c.Bg, Padding: gui.NewPadding(look.Px(90), look.SpaceXXL.Px(), look.SpaceXXL.Px(), look.SpaceXXL.Px()), Spacing: look.SpaceL.Gap(), SizeBorder: gui.NoBorder,
+		Focusable: true, FocusSkip: true, Radius: gui.NoRadius, HAlign: gui.HAlignCenter, Clip: true, A11YRole: gui.AccessRoleGroup, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: content,
 	})
 }
 
@@ -180,7 +178,7 @@ func message(id, says string, busy bool, c *look.Colors, content ...gui.View) gu
 func (a *App) link(id, label, says string, c *look.Colors, do func()) gui.View {
 	clear := c.Bg.WithOpacity(0)
 	return gui.Button(gui.ButtonCfg{
-		ID: id, Padding: gui.NewPadding(1, 4, 1, 4), SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(3),
+		ID: id, Padding: look.Pad(look.SpaceXXS, look.SpaceXS), SizeBorder: gui.BorderPx(1), Radius: look.ButtonRadius.Radius(),
 		Colors:   gui.ColorSet{Base: clear, Hover: c.Hover, Click: c.Hover, Focus: clear, Border: clear, BorderFocus: c.Accent},
 		A11YRole: gui.AccessRoleLink, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{look.Small(label, c.Link)},
 		OnClick: func(ctx gui.EventCtx) {

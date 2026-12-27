@@ -44,19 +44,24 @@ is 1 or 2 px more here, for the same height. "4/10" is the space above and below
 | Table on a page | text 14, 6/8, rows of 37 | text 12, 4/8, rows of 34 | text 14, 6/8, rows of 36 |
 | Dialog | 20 to 24 around | 18 around | 20 around |
 | Message in the corner | 8/12, corners 4 | 12/12, corners 8 | 10/12, corners 6 |
+| Header | 48 high, 16 left and right, 16 between | 46 high, 12, 8 | 48, 16, 16 (half of that in a window under 800) |
+| Cluster and namespaces in it | text 14, 32 high, 8 left and right, 254 wide | text 13 and 12, 24 and 28 high, 245 wide | text 14, 32 high, 10 left and right, up to 256 wide |
+| A namespace in the list | text 14, 6/8, 32 high, box 14 | text 13, 30 high, box 14 | text 14, 32 high, 10 left and right, box 16 |
+| Sidebar | 240 wide; groups 28 high, text 12 bold, 6/12; kinds 28 high, text 14, 4/12, 16 further in, corners 4 | 232 wide; both 26 high, text 13, 10 at the left, 14 further in | as the web app |
+| Title of a list, of the clusters, of the settings | 51 high, text 14 bold, 12/16 | 34 to 41 high, text 15, 12 left and right | 51 high with the line below it, text 14 bold, 16 left and right |
+| Palette and the choices like it | 560 wide, corners 12; field 12/16; lines 36 high, 8/12, 12 between; titles of groups 28 high, 6/12; line below 8/16 | 620 wide, corners 8, 8 around, lines and titles 30 high, 10 left, 8 between | 560 wide, corners 12, 12 around; lines 36 high, 12 left and right, 12 between; titles 28 high |
+| Key in the help | text 12, 22 high, 2/6, at least 24 wide | text 11, 20 high, 6 left and right | text 12, 22 high, 6 left and right |
+| Settings | pages 32 high, text 14, 6/12, in 192; 24 around, 32 between two settings, 672 wide | pages 30 high, text 13, in 196; 14 to 24 around, each in a box with 8/12, 10 between | pages 32 high, text 14, in 192; 24 around, 32 between two settings, without boxes, up to 760 wide |
+| Line of a cluster | 36 high, 12 left and right, text 14 (one line) | 48 high, 11, text 14 and 11 (two lines) | 52 high, 16, text 14 and 12 (two lines) |
+| Status bar | has none | 26 high, 12 left and right | 28 high, 16 left and right |
 
-The parts of the window itself (`internal/native/app`) do not have their sizes in the table yet:
+The page of an object, the bottom panel and the dialogs (`internal/native/app`) do not have their sizes in the table yet:
 
 | Part | Web app | Native before |
 |---|---|---|
-| Header | 48 high, 16 left and right, 16 between | 46 high, 12, 8 |
-| Sidebar | 240 wide; groups 28 high, text 12 bold, 6/12; kinds 28 high, text 14, 4/12, 16 further in, corners 4 | 232 wide; both 26 high |
-| Title of a list | 51 high, text 14 bold, 12/16 | text 15 |
 | Drawer | head 10/16, text 14 bold; actions 8/16, 43 high; tabs text 12, 8/16, 34 high; 16 around the page | tabs 4/12 |
 | Page of an object | path 8/16, text 12; actions 8/16; the rest as the drawer | |
 | Bottom panel | tabs text 12, 8/12, 30 high; bars 6/12 | tabs 4/5 |
-| Palette | 560 wide, corners 12; field 12/16; lines 36 high, 8/12, 12 between; titles of groups 28 high, 6/12; line below 8/16 | corners 6, lines 30 high, 0/10 |
-| Settings | pages 32 high, 6/12, in 192; 24 around, 32 between two settings | pages 30 high; 10 between |
 | Dialogs | 20 to 24 around, corners 8 | 18 around |
 
 The cells of a list have 8 px left and right here and 4 in the web app, where the text nearly touches the line between
@@ -86,7 +91,8 @@ there).
 A line in `sizes.go`, and what draws it asks for it. The page needs nothing more but a demo in
 [`internal/native/widgets/gallery`](../internal/native/widgets/gallery/gallery.go): `gallery.Register` with the id of
 the component and its states, drawn by the functions that klados draws it with. The test there fails for a component
-without a demo, and for a size that changes nothing in it.
+without a demo, and for a size that changes nothing in it. Those of the frame of the window are in
+`internal/native/app/demos_window.go`, with a test of their own.
 
 - A size that other components have too says so: `.in("strip", …)` behind it, with their ids.
 - A demo is drawn in a `look.Scope`, in colours, a text size and sizes of its own, which hold while its views are
@@ -456,5 +462,105 @@ Written by `go test ./look -run TestSizes_Doc -update` in `internal/native`.
 | `scroll-bar.width` | Width. With the space around its thumb, which takes the pointer too. | 12 | 4, 32 |
 | `scroll-bar.pad` | Space beside the thumb. | 3 | 0, 12 |
 | `scroll-bar.thumb` | Shortest thumb. | 32 | 12, 120 |
+
+**Header.** The bar at the top of the window.
+
+| Id | What | Size | From, to |
+|---|---|---|---|
+| `header.height` | Height. | 48 | 28, 80 |
+| `header.pad-x` | Space left and right. | 16 | 0, 64 |
+| `header.gap` | Between its parts. In a narrow window it is half of that. | 16 | 0, 64 |
+
+**Cluster and namespaces.** The two fields in the header, and the list of namespaces below the second.
+
+| Id | What | Size | From, to |
+|---|---|---|---|
+| `picker.text` | Text. | 14 | 8, 28 |
+| `picker.height` | Height of the fields. | 32 | 18, 96 |
+| `picker.width` | Most width of the namespaces. | 256 | 100, 640 |
+| `picker.pad-x` | Space left and right. | 10 | 0, 40 |
+| `picker.gap` | Between dot, name and arrow. In the list, between the box to tick and the name. | 8 | 0, 32 |
+| `picker.row` | Height of a namespace in the list. | 32 | 18, 96 |
+| `picker.radius` | Corners. | 4 | 0, 24 |
+| `picker.border` | Line around it. It stays as wide whatever the size of the text. | 1 | 0, 8 |
+
+**Sidebar.** The kinds of a cluster, at the left.
+
+| Id | What | Size | From, to |
+|---|---|---|---|
+| `sidebar.width` | Width. Until you drag its edge. A double click on the edge brings this width back. | 240 | 180, 480 |
+| `sidebar.row` | Height of a line. | 28 | 16, 96 |
+| `sidebar.text` | Text of the kinds. | 14 | 8, 28 |
+| `sidebar.title-text` | Text of the groups. | 12 | 8, 24 |
+| `sidebar.pad-x` | Space left and right. | 12 | 0, 48 |
+| `sidebar.indent` | Kinds: further in than their group. | 16 | 8, 64 |
+| `sidebar.radius` | Corners of the line that is chosen. | 4 | 0, 24 |
+
+**Title of a page.** The bar with the name of what a page shows: a list, the clusters, the settings.
+
+| Id | What | Size | From, to |
+|---|---|---|---|
+| `title-bar.text` | Text. | 14 | 8, 28 |
+| `title-bar.height` | Height. At least so much: it grows with what is in it. | 50 | 24, 120 |
+| `title-bar.pad-x` | Space left and right. | 16 | 0, 64 |
+| `title-bar.gap` | Between its parts. | 10 | 0, 48 |
+
+**Status bar.** The line at the bottom of the window.
+
+| Id | What | Size | From, to |
+|---|---|---|---|
+| `status-bar.height` | Height. | 28 | 18, 56 |
+| `status-bar.pad-x` | Space left and right. | 16 | 0, 64 |
+| `status-bar.gap` | Between its parts. | 6 | 0, 32 |
+
+**Palette and choices.** What opens over the window: the palette (Ctrl+K), the keys, and where you choose a cluster, columns or a filter.
+
+| Id | What | Size | From, to |
+|---|---|---|---|
+| `palette.width` | Width. | 560 | 280, 1200 |
+| `palette.pad` | Space around its content. | 12 | 0, 48 |
+| `palette.gap` | Between the field and the lines. | 8 | 0, 48 |
+| `palette.text` | Text of a line. | 14 | 8, 28 |
+| `palette.row` | Height of a line. | 36 | 18, 96 |
+| `palette.row-pad-x` | Line: space left and right. | 12 | 0, 48 |
+| `palette.row-gap` | Line: between its parts. | 12 | 0, 48 |
+| `palette.row-radius` | Line: corners. | 4 | 0, 24 |
+| `palette.head` | Height of the title of a group. | 28 | 16, 96 |
+| `palette.radius` | Corners. | 12 | 0, 32 |
+| `palette.border` | Line around it. It stays as wide whatever the size of the text. | 1 | 0, 8 |
+
+**Key in the help.** The boxes with the keys, in the help (?).
+
+| Id | What | Size | From, to |
+|---|---|---|---|
+| `key.text` | Text. | 12 | 8, 24 |
+| `key.height` | Height. | 22 | 12, 64 |
+| `key.pad-x` | Space left and right. | 6 | 0, 24 |
+| `key.gap` | Between keys that are pressed together. | 3 | 0, 24 |
+| `key.radius` | Corners. | 4 | 0, 24 |
+| `key.border` | Line around it. It stays as wide whatever the size of the text. | 1 | 0, 8 |
+
+**Settings.** The pages of the settings, but for this one, which stays as it is.
+
+| Id | What | Size | From, to |
+|---|---|---|---|
+| `setting.nav-width` | Width of the list of pages. | 192 | 100, 480 |
+| `setting.nav-row` | Height of a page in the list. | 32 | 18, 96 |
+| `setting.nav-pad-x` | List of pages: space left and right. | 12 | 0, 48 |
+| `setting.title-text` | Text of the name of a setting. | 14 | 8, 28 |
+| `setting.pad` | Space around a page. | 24 | 0, 96 |
+| `setting.gap` | Between two settings. | 32 | 0, 96 |
+| `setting.part-gap` | Setting: between its name, its help and its buttons. | 8 | 0, 48 |
+| `setting.width` | Most width of a setting. | 760 | 240, 1600 |
+
+**Line of a cluster.** In the list of clusters.
+
+| Id | What | Size | From, to |
+|---|---|---|---|
+| `cluster.row` | Height. | 52 | 24, 120 |
+| `cluster.text` | Text. | 14 | 8, 28 |
+| `cluster.pad-x` | Space left and right. | 16 | 0, 64 |
+| `cluster.gap` | Between its columns. | 10 | 0, 48 |
+| `cluster.line-gap` | Between the name and what is below it. | 3 | 0, 24 |
 
 <!-- /ids -->

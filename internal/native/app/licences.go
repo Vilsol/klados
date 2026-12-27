@@ -27,7 +27,7 @@ func (a *App) licences(w *gui.Window, c *look.Colors, head []gui.View) gui.View 
 		border = c.Accent
 	}
 	return gui.Column(gui.ContainerCfg{
-		ID: setBody, Sizing: gui.FillFill, Color: c.Bg, Padding: gui.NewPadding(14, 24, 20, 20), Spacing: gui.SpacingPx(10), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+		ID: setBody, Sizing: gui.FillFill, Color: c.Bg, Padding: look.PadAll(look.SettingPad), Spacing: look.SpaceL.Gap(), SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
 		Content: append(head, gui.Column(gui.ContainerCfg{
 			Sizing: gui.FillFill, Clip: true, Padding: gui.PaddingNone, ColorBorder: border, SizeBorder: gui.BorderPx(1), Content: []gui.View{a.prefs.licences.View(w)},
 		})),

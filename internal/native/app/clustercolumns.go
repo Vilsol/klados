@@ -39,7 +39,7 @@ func (a *App) clusterTable() *list.Table {
 			prefs = &own
 		}
 		a.clusters.table = list.New(list.Options{
-			Layout: list.Columns(shell.ClusterKind, prefs), RowHeight: clusterRow,
+			Layout: list.Columns(shell.ClusterKind, prefs), RowHeight: look.ClusterRow.Default,
 			Save: func(p *config.GVRColumnPrefs) { a.b.SaveColumns("", shell.ClusterList, p) },
 		})
 	}
@@ -54,13 +54,15 @@ func (a *App) setClusterOrder(order string) {
 // clusterTitles are over the rows: a click sorts, a drag of the right edge makes a
 // column wider, and the keys are those of the titles of the other lists.
 func (a *App) clusterTitles(w *gui.Window, c *look.Colors, cols []list.Column, widths []float32) gui.View {
+	grip := look.Px(gripWidth)
+	before := float32(int(grip-1) / 2)
 	t := a.clusterTable()
 	sort := t.Sort()
 	if a.clusters.order != shell.ByColumn {
 		sort.ColumnID = ""
 	}
 	stop := max(slices.IndexFunc(cols, func(col list.Column) bool { return w.IsFocus(clusterTitle + col.ID) }), 0)
-	content := []gui.View{gui.Row(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: clusterDot, Height: 1, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder})}
+	content := []gui.View{gui.Row(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: look.DotSize.Px(), Height: 1, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder})}
 	for i, col := range cols {
 		id, mark, says := clusterTitle+col.ID, "", "not sorted"
 		if sort.ColumnID == col.ID {
@@ -76,12 +78,12 @@ func (a *App) clusterTitles(w *gui.Window, c *look.Colors, cols []list.Column, w
 			border = c.Accent
 		}
 		content = append(content, gui.Row(gui.ContainerCfg{
-			Sizing: gui.FixedFill, Width: widths[i], Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true, Content: []gui.View{
+			Sizing: gui.FixedFill, Width: widths[i], Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Clip: true, Content: []gui.View{
 				gui.Row(gui.ContainerCfg{
-					ID: id, Sizing: gui.FillFill, Color: c.Bg, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(3), Padding: gui.NewPadding(0, 2, 0, 0), VAlign: gui.VAlignMiddle, Clip: true,
+					ID: id, Sizing: gui.FillFill, Color: c.Bg, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: look.ButtonRadius.Radius(), Padding: gui.NewPadding(0, 0, 0, look.SpaceXS.Px()), VAlign: gui.VAlignMiddle, Clip: true,
 					Focusable: true, FocusSkip: i != stop, Hover: gui.HoverStyle{Color: c.Hover, Cursor: gui.CursorPointingHand},
 					A11YRole: gui.AccessRoleButton, A11YCfg: gui.A11YCfg{A11YLabel: col.Title, A11YDescription: fmt.Sprintf("%s, column %d of %d", says, i+1, len(cols))},
-					Content: []gui.View{look.Text(look.Cut(w, col.Title, 12, false, widths[i]-22)+mark, ink, 12)},
+					Content: []gui.View{look.Text(look.Cut(w, col.Title, look.ListHeadText.Set(), false, widths[i]-grip-look.Width(w, "  ▴")-look.SpaceXS.Px()-2)+mark, ink, look.ListHeadText.Set())},
 					OnClick: func(ctx gui.EventCtx) {
 						a.sortClusters(col.ID)
 						ctx.Consume()
@@ -89,7 +91,7 @@ func (a *App) clusterTitles(w *gui.Window, c *look.Colors, cols []list.Column, w
 					OnKeyDown: func(ctx gui.EventCtx) { a.onClusterTitle(ctx, cols, i, widths[i]) },
 				}),
 				gui.Row(gui.ContainerCfg{
-					ID: id + ":grip", Sizing: gui.FixedFill, Width: gripWidth, Color: c.Bg, Padding: gui.NewPadding(6, 2, 6, 2), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+					ID: id + ":grip", Sizing: gui.FixedFill, Width: grip, Color: c.Bg, Padding: gui.NewPadding(look.SpaceM.Px(), grip-1-before, look.SpaceM.Px(), before), SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
 					Hover: gui.HoverStyle{Color: c.Accent, Cursor: gui.CursorResizeEW}, Content: []gui.View{box(gui.FillFill, c.Border)},
 					OnMouseDown: func(ctx gui.EventCtx) {
 						from := ctx.Event.MouseX
@@ -100,7 +102,7 @@ func (a *App) clusterTitles(w *gui.Window, c *look.Colors, cols []list.Column, w
 		}))
 	}
 	return gui.Row(gui.ContainerCfg{
-		Sizing: gui.FillFixed, Height: look.Room(28), Color: c.Bg, Padding: gui.NewPadding(0, 12, 0, 12), Spacing: gui.SpacingPx(clusterGap), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true, Content: content,
+		Sizing: gui.FillFixed, Height: look.ListHead.Px(), Color: c.Bg, Padding: gui.PadVH(0, look.ClusterPadX.Px()+1), Spacing: look.ClusterGap.Gap(), SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Clip: true, Content: content,
 	})
 }
 
@@ -114,7 +116,7 @@ func (a *App) sortClusters(column string) {
 }
 
 func (a *App) sizeClusters(column string, width float32) {
-	a.clusterTable().Resize(column, width/(look.Room(100)/100))
+	a.clusterTable().Resize(column, width/look.Scale())
 }
 
 func (a *App) onClusterTitle(ctx gui.EventCtx, cols []list.Column, i int, width float32) {
@@ -125,7 +127,7 @@ func (a *App) onClusterTitle(ctx gui.EventCtx, cols []list.Column, i int, width 
 	case by != 0 && e.Modifiers == gui.ModCtrl:
 		t.MoveColumn(id, at+by)
 	case by != 0 && e.Modifiers == gui.ModShift:
-		a.sizeClusters(id, width+float32(by*gripStep))
+		a.sizeClusters(id, width+look.Px(float32(by*gripStep)))
 	case e.Modifiers != 0:
 		return
 	case by != 0:

@@ -15,13 +15,18 @@ import (
 )
 
 const (
-	headerHeight = 46
-	statusHeight = 26
-	gripWidth    = 5
+	// headerHeight and statusHeight are as in look (HeaderHeight, StatusBarHeight), for
+	// the bottom panel and the windows of its tabs.
+	headerHeight = 48
+	statusHeight = 28
+	// gripWidth is that of what is dragged between two parts, and all below, too, are as at
+	// the usual text size.
+	gripWidth = 5
 
 	// Below this width the sidebar goes over the content, when asked for.
 	narrowWindow = 800
-	// Below this one there is no room for an object and some of its list.
+	// Below this one, whatever the text is, there is no room for an object and some of its
+	// list.
 	narrowContent = 720
 	minSide       = 180
 	maxSide       = 480
@@ -30,6 +35,12 @@ const (
 
 	doubleClick = 400 * time.Millisecond
 )
+
+// isNarrow says whether the window has no room for the sidebar beside the content.
+func isNarrow(w *gui.Window) bool {
+	width, _ := w.WindowSize()
+	return float32(width) < look.Px(narrowWindow)
+}
 
 func (a *App) view(w *gui.Window) gui.View {
 	c := look.Current()
@@ -41,7 +52,7 @@ func (a *App) view(w *gui.Window) gui.View {
 	a.added.frames++
 	defer a.settleSlots(w)
 	if a.room = float32(width); a.sideShown(w) {
-		a.room -= a.sideWidth + gripWidth
+		a.room -= a.sidePx() + look.Px(gripWidth)
 	}
 	a.term.shells.Hide()
 	a.sh.ShowEvents(a.page == nil || a.inDrawer())
@@ -61,7 +72,7 @@ func (a *App) view(w *gui.Window) gui.View {
 		content = append(content, a.scrim(w, c))
 	}
 	return gui.Column(gui.ContainerCfg{
-		Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+		Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
 		Content: slices.Concat(
 			append(content, a.body(w, c), look.Rule(c), a.net.part(&part{of: "status", name: "the status bar", line: true}, func() gui.View { return a.status(w, c) })),
 			a.net.parts(&part{of: "operations", name: "what plugins do", line: true}, func() []gui.View { return a.operations(w, c) }),
@@ -74,7 +85,7 @@ func (a *App) view(w *gui.Window) gui.View {
 // box is an empty area, or one around its content.
 func box(sizing gui.Sizing, color gui.Color, content ...gui.View) gui.View {
 	return gui.Row(gui.ContainerCfg{
-		Sizing: sizing, Color: color, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true, Content: content,
+		Sizing: sizing, Color: color, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Clip: true, Content: content,
 	})
 }
 
@@ -95,11 +106,9 @@ func dotOf(c *look.Colors, t list.Tone) gui.Color {
 
 func (a *App) banner(b shell.Banner, c *look.Colors) gui.View {
 	t := c.Tones[b.Tone]
-	style := gui.CurrentTheme().TextStyleBody
-	style.Color, style.Size = t.Text, look.Size(12)
 	content := []gui.View{gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
-		Content: []gui.View{gui.Text(gui.TextCfg{Text: b.Text, TextStyle: style, Mode: gui.TextModeWrap, Sizing: gui.FillFit})},
+		Content: []gui.View{wrapped(b.Text, t.Text, look.TextSmall.Set())},
 	})}
 	if b.Retry {
 		content = append(content, look.Button{ID: "banner:retry", Label: "Retry now", Do: a.connectActive}.View(c))
@@ -108,8 +117,8 @@ func (a *App) banner(b shell.Banner, c *look.Colors) gui.View {
 		content = append(content, look.Button{ID: "banner:connect", Label: "Connect", Do: a.connectActive}.View(c))
 	}
 	return gui.Row(gui.ContainerCfg{
-		ID: "banner:problem", Sizing: gui.FillFit, Color: look.Over(t.Fill, c.Bg), Padding: gui.NewPadding(5, 12, 5, 12), Spacing: gui.SpacingPx(12),
-		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive,
+		ID: "banner:problem", Sizing: gui.FillFit, Color: look.Over(t.Fill, c.Bg), Padding: look.Pad(look.StripPadY, look.TitleBarPadX), Spacing: look.SpaceL.Gap(),
+		SizeBorder: gui.NoBorder, Radius: gui.NoRadius, VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive,
 		A11YCfg: gui.A11YCfg{A11YLabel: b.Text}, Content: content,
 	})
 }
@@ -119,7 +128,7 @@ func (a *App) status(w *gui.Window, c *look.Colors) gui.View {
 	var content []gui.View
 	if kc, ok := snap.Context(snap.Active); ok {
 		conn := shell.ConnectionOf(kc)
-		content = append(content, look.Dot(dotOf(c, conn.Tone), 7), a.link("status:connection", conn.Label, "Connection: "+conn.Label+". What can be done", c, func() { a.openConnection(w) }))
+		content = append(content, look.Dot(dotOf(c, conn.Tone), look.DotSmall.Set()), a.link("status:connection", conn.Label, "Connection: "+conn.Label+". What can be done", c, func() { a.openConnection(w) }))
 		if kc.ServerVersion != "" {
 			content = append(content, look.Small("·  Kubernetes "+kc.ServerVersion, c.Muted))
 		}
@@ -135,23 +144,27 @@ func (a *App) status(w *gui.Window, c *look.Colors) gui.View {
 	content = append(content, a.drawingLink(w, c)...)
 	content = append(content, a.openShellsLink(w, c)...)
 	total, _ := w.WindowSize()
-	content = append(content, a.widgets(w, c, &a.added.status, plugins.StatusBar, float32(total)-700)...)
+	content = append(content, a.widgets(w, c, &a.added.status, plugins.StatusBar, float32(total)-look.Px(700))...)
 	if said := a.sh.Said(); said != "" {
 		width, _ := w.WindowSize()
 		content = append(content, gui.Row(gui.ContainerCfg{
-			ID: "status:said", Sizing: gui.FitFit, Padding: gui.NewPadding(0, 0, 0, 10), SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive,
-			A11YCfg: gui.A11YCfg{A11YLabel: said}, Content: []gui.View{look.Strong(look.CutMiddle(w, said, 12, true, max(float32(width)-360, 200)), c.Fg, 12)},
+			ID: "status:said", Sizing: gui.FitFit, Padding: gui.NewPadding(0, 0, 0, look.SpaceM.Px()), SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive,
+			A11YCfg: gui.A11YCfg{A11YLabel: said}, Content: []gui.View{look.Strong(look.CutMiddle(w, said, look.TextSmall.Set(), true, max(float32(width)-look.Px(360), look.Px(200))), c.Fg, look.TextSmall.Set())},
 		}))
-	} else if width, _ := w.WindowSize(); width >= narrowWindow {
+	} else if !isNarrow(w) {
 		hint := a.hint([2]string{"shortcut-help", "the keys"})
 		if !a.sh.AllowsWrites() {
 			hint = strings.TrimSuffix("Read-only: nothing here changes a cluster  ·  "+hint, "  ·  ")
 		}
 		content = append(content, look.Gap(), look.Small(hint, c.Muted))
 	}
+	return statusBar("status:bar", c, content...)
+}
+
+func statusBar(id string, c *look.Colors, content ...gui.View) gui.View {
 	return gui.Row(gui.ContainerCfg{
-		ID: "status:bar", Sizing: gui.FillFixed, Height: look.Room(statusHeight), Color: c.Surface, Padding: gui.NewPadding(0, 12, 0, 12), Spacing: gui.SpacingPx(6),
-		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), VAlign: gui.VAlignMiddle, Clip: true, Content: content,
+		ID: id, Sizing: gui.FillFixed, Height: look.StatusBarHeight.Px(), Color: c.Surface, Padding: gui.PadVH(0, look.StatusBarPadX.Px()), Spacing: look.StatusBarGap.Gap(),
+		SizeBorder: gui.NoBorder, Radius: gui.NoRadius, VAlign: gui.VAlignMiddle, Clip: true, Content: content,
 	})
 }
 
@@ -176,8 +189,9 @@ func (a *App) body(w *gui.Window, c *look.Colors) gui.View {
 	}
 	var parts []gui.View
 	if a.sideShown(w) {
-		side := a.net.part(&part{of: "sidebar", name: "the sidebar", width: a.sideWidth}, func() gui.View { return a.sidebar(w, c, a.sideWidth) })
-		parts = append(parts, side, a.gripView(w, sideGrip, c, "Width of the sidebar", a.sideWidth, 1, a.sizeSide, sideWidth))
+		width := a.sidePx()
+		side := a.net.part(&part{of: "sidebar", name: "the sidebar", width: width}, func() gui.View { return a.sidebar(w, c, width) })
+		parts = append(parts, side, a.gripView(w, sideGrip, c, "Width of the sidebar", width, 1, a.sizeSide, look.SideWidth.Px()))
 	}
 	return row(append(parts, a.overBottom(w, c, a.room, a.content))...)
 }
@@ -213,10 +227,10 @@ func (a *App) content(w *gui.Window, c *look.Colors) gui.View {
 	}
 	size := a.drawerWidth()
 	return row(main, gui.Row(gui.ContainerCfg{
-		Sizing: gui.FitFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
-		Shadow: &gui.BoxShadow{Color: gui.RGBA(0, 0, 0, 110), BlurRadius: 48},
+		Sizing: gui.FitFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
+		Shadow: &gui.BoxShadow{Color: gui.RGBA(0, 0, 0, 110), BlurRadius: look.Px(48)},
 		Content: []gui.View{
-			a.gripView(w, objectGrip, c, "Width of the object", size, -1, func(width float32) { a.objectWidth = width }, a.room/2), object(size),
+			a.gripView(w, objectGrip, c, "Width of the object", size, -1, a.sizeObject, a.room/2), object(size),
 		},
 	}))
 }
@@ -228,15 +242,25 @@ func (a *App) covered() float32 {
 	if a.page == nil || !a.inDrawer() {
 		return 0
 	}
-	return a.drawerWidth() + gripWidth
+	return a.drawerWidth() + look.Px(gripWidth)
+}
+
+// sizeObject keeps the width of an object over its list, as at the usual text size, 0 for
+// half of the room.
+func (a *App) sizeObject(width float32) {
+	if a.objectWidth = width / look.Scale(); width == a.room/2 {
+		a.objectWidth = 0
+	}
 }
 
 // drawerWidth is that of an object over its list.
 func (a *App) drawerWidth() float32 {
-	if a.objectWidth == 0 {
-		a.objectWidth = a.room / 2
+	width := a.room / 2
+	if a.objectWidth != 0 {
+		width = look.Px(a.objectWidth)
 	}
-	return min(max(a.objectWidth, minObject), a.room-minList)
+	// Where there is no room for the least of both, they are as wide as each other.
+	return min(max(width, min(look.Px(minObject), a.room/2)), max(a.room-look.Px(minList), a.room/2))
 }
 
 func row(parts ...gui.View) gui.View { return box(gui.FillFill, look.Current().Bg, parts...) }
@@ -246,14 +270,14 @@ func (a *App) sideShown(w *gui.Window) bool {
 	if a.onSettings() {
 		return false
 	}
-	if width, _ := w.WindowSize(); width < narrowWindow {
+	if isNarrow(w) {
 		return a.overThere
 	}
 	return !a.sh.Sidebar.Hidden
 }
 
 func (a *App) toggleSidebar(w *gui.Window) {
-	if width, _ := w.WindowSize(); width < narrowWindow {
+	if isNarrow(w) {
 		a.overThere = !a.overThere
 	} else {
 		a.sh.Sidebar.Hidden = !a.sh.Sidebar.Hidden
@@ -274,13 +298,14 @@ func (a *App) gripView(w *gui.Window, id string, c *look.Colors, says string, wi
 	if a.grip == id || w.IsFocus(id) {
 		color = c.Accent
 	}
-	line := gui.NewPadding(0, 2, 0, 2)
+	grip := look.Px(gripWidth)
+	before := float32(int(grip-1) / 2) // the line itself is 1 px
 	if side < 0 {
-		line = gui.NewPadding(0, gripWidth-1, 0, 0) // the edge of what lies over the rest
+		before = 0 // the edge of what lies over the rest
 	}
 	return gui.Row(gui.ContainerCfg{
-		ID: id, Focusable: true, Sizing: gui.FixedFill, Width: gripWidth, Color: c.Bg, Padding: line,
-		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Hover: gui.HoverStyle{Color: c.Accent, Cursor: gui.CursorResizeEW}, A11YRole: gui.AccessRoleSplitter,
+		ID: id, Focusable: true, Sizing: gui.FixedFill, Width: grip, Color: c.Bg, Padding: gui.NewPadding(0, grip-1-before, 0, before),
+		SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Hover: gui.HoverStyle{Color: c.Accent, Cursor: gui.CursorResizeEW}, A11YRole: gui.AccessRoleSplitter,
 		A11YCfg: gui.A11YCfg{A11YLabel: says, A11YDescription: strconv.Itoa(int(width)) + " pixels. Left and Right change it, Home makes it as it was at first"},
 		Content: []gui.View{box(gui.FillFill, color)},
 		OnMouseDown: func(ctx gui.EventCtx) {
@@ -291,7 +316,7 @@ func (a *App) gripView(w *gui.Window, id string, c *look.Colors, says string, wi
 				ctx.Consume()
 				return
 			}
-			from := width + gripWidth/2 // the middle of the line
+			from := width + grip/2 // the middle of the line
 			if side < 0 {
 				window, _ := ctx.Window.WindowSize()
 				from = float32(window) - from
@@ -304,9 +329,9 @@ func (a *App) gripView(w *gui.Window, id string, c *look.Colors, says string, wi
 			}
 			switch ctx.Event.KeyCode {
 			case gui.KeyLeft:
-				to(width - side*gripStep)
+				to(width - side*look.Px(gripStep))
 			case gui.KeyRight:
-				to(width + side*gripStep)
+				to(width + side*look.Px(gripStep))
 			case gui.KeyHome:
 				to(first)
 			default:

@@ -89,7 +89,7 @@ func (a *App) schemaNotes(c *look.Colors, name string, f *schemaForm) []gui.View
 	case f.wrong != "":
 		out = append(out, note(setID+"schema-note", f.wrong, toneBad, c))
 	case f.Schema == nil:
-		out = append(out, wrapped("Loading…", c.Muted, 13))
+		out = append(out, wrapped("Loading…", c.Muted, look.TextBody.Set()))
 	case f.Wrong != "":
 		out = append(out, note(setID+"schema-note", "Not saved: "+f.Wrong, toneBad, c))
 	}
@@ -98,7 +98,7 @@ func (a *App) schemaNotes(c *look.Colors, name string, f *schemaForm) []gui.View
 
 // aboutPlugin says whose the settings are.
 func (a *App) aboutPlugin(c *look.Colors, name string) []gui.View {
-	out := []gui.View{gui.Row(bareRow(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: gui.SpacingPx(6), VAlign: gui.VAlignMiddle, Content: []gui.View{markOf(c), look.Small(plugins.Mark(name)+". They are the plugin's for every cluster, also in the desktop app.", c.Muted)}}))}
+	out := []gui.View{gui.Row(bareRow(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: look.SpaceS.Gap(), VAlign: gui.VAlignMiddle, Content: []gui.View{markOf(c), wrapped(plugins.Mark(name)+". They are the plugin's for every cluster, also in the desktop app.", c.Muted, look.TextSmall.Set())}}))}
 	if info, ok := a.plugins.Plugin(name); ok && info.Second {
 		out = append(out, note(setID+"second", "Another klados on this computer has this plugin open, and keeps its settings. Change them there, or close that one first: then they can be changed here.", toneWarn, c))
 	}
@@ -135,10 +135,10 @@ func (a *App) pluginSettings(w *gui.Window, c *look.Colors, name string, width f
 		if p.state.Status == realtime.PanelLive {
 			text = "The plugin has nothing to set."
 		}
-		return append(out, wrapped(text, c.Muted, 13))
+		return append(out, wrapped(text, c.Muted, look.TextBody.Set()))
 	}
 	return append(out, p.drawn(w, c, func() gui.View {
-		p.p.Width = min(width, look.Room(760))
+		p.p.Width = min(width, look.SettingWidth.Px())
 		return p.p.View(w)
 	}))
 }
