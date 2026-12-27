@@ -345,31 +345,28 @@ func (a *App) tabBar(w *gui.Window, p *page, on string, c *look.Colors, width fl
 		if t.Template != "" {
 			content, from = append(content, markOf(c)), plugins.Mark(t.Plugin)
 		}
+		right := float32(12)
+		if goesBelow(t.ID) {
+			right = 3 // its button is as far from the next tab
+		}
+		tab := []gui.View{gui.Button(gui.ButtonCfg{
+			ID: tabID + t.ID, Padding: gui.NewPadding(4, right, 4, 12), SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(3), A11YRole: gui.AccessRoleTabItem, A11YState: state,
+			Colors:  gui.ColorSet{Base: clear, Hover: c.Hover, Click: c.Hover, Focus: clear, Border: clear, BorderFocus: c.Accent},
+			A11YCfg: gui.A11YCfg{A11YLabel: t.Label, A11YDescription: from}, Content: content,
+			OnClick: func(ctx gui.EventCtx) {
+				a.choose(ctx.Window, t.ID)
+				ctx.Consume()
+			},
+		})}
+		if goesBelow(t.ID) {
+			tab = append(tab, a.belowButton(w, c, t.ID))
+		}
 		items[i] = gui.Column(gui.ContainerCfg{
 			Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Content: []gui.View{
-				gui.Button(gui.ButtonCfg{
-					ID: tabID + t.ID, Padding: gui.NewPadding(4, 12, 4, 12), SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(3), A11YRole: gui.AccessRoleTabItem, A11YState: state,
-					Colors:  gui.ColorSet{Base: clear, Hover: c.Hover, Click: c.Hover, Focus: clear, Border: clear, BorderFocus: c.Accent},
-					A11YCfg: gui.A11YCfg{A11YLabel: t.Label, A11YDescription: from}, Content: content,
-					OnClick: func(ctx gui.EventCtx) {
-						a.choose(ctx.Window, t.ID)
-						ctx.Consume()
-					},
-				}),
+				gui.Row(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: tab}),
 				gui.Row(gui.ContainerCfg{Sizing: gui.FillFixed, Height: 2, Color: line, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0)}),
 			},
 		})
-	}
-	if p.logs() != "" || p.has(detail.Terminal) {
-		// It has its room on every tab: a bar that wraps on some of them would
-		// move what is below, and tell a shell another size each time.
-		const id, room, high = "object:to-bottom", 28, 28
-		var to []gui.View
-		if detail.IsLogs(on) || on == detail.Terminal {
-			says := "Open in the bottom panel"
-			to = []gui.View{look.Tip(w, id, says+", where it stays while you go elsewhere (Alt+J)", look.Button{ID: id, Icon: gui.IconArrowDown, Says: says, Bare: true, Do: a.toBottom}.View(c))}
-		}
-		items = append(items, gui.Row(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: room, Height: look.Room(high), Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: to}))
 	}
 	return []gui.View{gui.Wrap(gui.ContainerCfg{
 		ID: "object:tabs", Sizing: gui.FixedFit, Width: width, Padding: gui.NewPadding(0, 8, 0, 4), Spacing: gui.SpacingPx(2), SizeBorder: gui.NoBorder,

@@ -79,7 +79,7 @@ func (a *App) offered(w *gui.Window) []shell.Command {
 			add("Use compact rows", "", func(*gui.Window) { a.sh.SetCompact(true) })
 		}
 	}
-	if a.canGoToBottom() || a.bottom.Open() {
+	if a.logsShown() || a.terminalShown() || a.bottom.Open() {
 		shells := a.term.shells
 		add("Larger text in logs and terminals", "", func(*gui.Window) { shells.SetSize(shells.Size() + 1) })
 		add("Smaller text in logs and terminals", "", func(*gui.Window) { shells.SetSize(shells.Size() - 1) })

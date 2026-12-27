@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strconv"
@@ -29,7 +30,7 @@ const (
 
 	bottomBar = 32
 	// How wide a tab is there.
-	narrowTab, wideTab = 150, 270
+	narrowTab, wideTab = 172, 290
 )
 
 // below is what the window keeps of the bottom panel. The tabs are in
@@ -207,39 +208,89 @@ func (a *App) belowOf(what string, ref realtime.ObjectRef) *bottomTab {
 	return nil
 }
 
-// canGoToBottom says whether the tab on screen can go there.
-func (a *App) canGoToBottom() bool { return !a.bottom.Whole && (a.logsShown() || a.terminalShown()) }
+// goesBelow says whether a tab of an object can be one of the bottom panel.
+func goesBelow(id string) bool {
+	return detail.IsLogs(id) || id == detail.Terminal || id == detail.YAML
+}
 
-// toBottom moves the logs or the shells on screen to the bottom panel, as they
-// are. The page goes back to what it showed before.
+// canGoToBottom says whether the tab on screen can go there.
+func (a *App) canGoToBottom() bool {
+	return !a.bottom.Whole && a.page != nil && goesBelow(a.page.on)
+}
+
 func (a *App) toBottom(w *gui.Window) {
-	if !a.canGoToBottom() {
+	if a.canGoToBottom() {
+		a.putBelow(w, a.page.on)
+	}
+}
+
+// putBelow has a tab of the open object in the bottom panel, whichever the page shows.
+// The logs and the shells that it has go there as they are, and the page back to what it
+// showed before; the YAML can be read in both.
+func (a *App) putBelow(w *gui.Window, id string) {
+	p := a.page
+	if p == nil || !p.has(id) {
 		return
 	}
 	a.release()
-	p := a.page
 	var t *bottomTab
-	if detail.IsLogs(p.on) {
-		v := a.logs.view
-		t = a.logsTabOf(p.o.Ref).shows(v, p.endLogs)
-		v.SetID(t.id)
-		delete(p.open, p.on)
-		p.endLogs, a.logs.view = nil, nil
-	} else {
-		here := a.term.view.Model
-		here.Dock()
-		t = a.shellsBelow(p.o.Ref)
-		if there, ok := t.tab.(*podshell.Tab); ok {
-			there.Model.Choose(here.Container())
+	switch {
+	case id == detail.YAML:
+		t = a.yamlBelow(w, p.o.Ref)
+	case id == detail.Terminal:
+		here := a.term.view
+		if here == nil {
+			ctx, end := context.WithCancel(p.o.Ctx)
+			defer end()
+			here = a.term.shells.Tab(ctx, p.o.Ref)
 		}
+		here.Model.Dock()
+		t = a.shellsBelow(p.o.Ref)
+		if there, ok := t.tab.(*podshell.Tab); ok && here.Model.Container() != "" {
+			there.Model.Choose(here.Model.Container())
+		}
+	case a.logs.view == nil:
+		t = a.logsBelow(w, p.o.Ref)
+	default:
+		t = a.logsTabOf(p.o.Ref).shows(a.logs.view, p.endLogs)
+		a.logs.view.SetID(t.id)
+		delete(p.open, id)
+		p.endLogs, a.logs.view = nil, nil
 	}
-	before := p.was
-	if before == p.on || !p.has(before) {
-		before = p.tabs[0].ID
+	if id == p.on && id != detail.YAML {
+		before := p.was
+		if before == p.on || !p.has(before) {
+			before = p.tabs[0].ID
+		}
+		a.chosen[p.o.ID.GVR] = before
+		a.show(w, before)
 	}
-	a.chosen[p.o.ID.GVR] = before
-	a.show(w, before)
 	a.goBelow(w, t)
+}
+
+// belowButton is the one for that on a tab of the open object.
+func (a *App) belowButton(w *gui.Window, c *look.Colors, id string) gui.View {
+	what := map[string]string{detail.Terminal: "the terminal", detail.YAML: "the YAML"}[id]
+	says := "Open " + cmp.Or(what, "the logs") + " in the bottom panel"
+	return a.tabButton(w, c, "object:below-"+id, gui.IconLinkExternal, says, "to-bottom", func(w *gui.Window) { a.putBelow(w, id) })
+}
+
+// tabButton is a small one on a tab, and key the command that does the same for the tab
+// on screen.
+func (a *App) tabButton(w *gui.Window, c *look.Colors, id, icon, says, key string, do func(*gui.Window)) gui.View {
+	tip, clear := says, c.Bg.WithOpacity(0)
+	if k := a.keyOf(key); k != "" {
+		tip += " (" + k + " on this tab)"
+	}
+	return look.Tip(w, id, tip, gui.Button(gui.ButtonCfg{
+		ID: id, Padding: gui.NewPadding(2, 5, 2, 5), SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(3), A11YCfg: gui.A11YCfg{A11YLabel: says},
+		Colors:  gui.ColorSet{Base: clear, Hover: c.Hover, Click: c.Hover, Focus: clear, Border: clear, BorderFocus: c.Accent},
+		Content: []gui.View{look.Icon(icon, c.Muted, 11)},
+		OnClick: func(ctx gui.EventCtx) {
+			ctx.Consume()
+			do(ctx.Window)
+		},
+	}))
 }
 
 // belowTab is what the bottom panel shows.
@@ -448,7 +499,7 @@ func (a *App) belowView(w *gui.Window, c *look.Colors, width float32) gui.View {
 		return gui.Column(gui.ContainerCfg{
 			Sizing: gui.FillFill, Padding: gui.PadAll(16), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, HAlign: gui.HAlignCenter, VAlign: gui.VAlignMiddle, Content: []gui.View{
 				look.Strong("Nothing is open here", c.Fg, 14),
-				para("Logs, shells and YAML in this panel stay while you go elsewhere. Alt+J brings the logs or the shells of the pod on screen here, and the menu of a row in a list opens them here, too.", c.Muted),
+				para("Logs, shells and YAML in this panel stay while you go elsewhere. The button on the tab of an object, Logs, Terminal or YAML, opens it here, and so does the menu of a row in a list.", c.Muted),
 			},
 		})
 	}
@@ -462,7 +513,7 @@ func (a *App) belowView(w *gui.Window, c *look.Colors, width float32) gui.View {
 
 // bottomTabBar has the tabs, and what can be done with the panel.
 func (a *App) bottomTabBar(w *gui.Window, c *look.Colors, width float32) gui.View {
-	const tools = 110
+	const tools = 76
 	tabs, room := a.bottom.Tabs(), width-tools
 	size := min(max(room/float32(max(len(tabs), 1)), narrowTab), wideTab)
 	items := make([]gui.View, len(tabs))
@@ -488,10 +539,6 @@ func (a *App) bottomTabBar(w *gui.Window, c *look.Colors, width float32) gui.Vie
 		if a.bottom.Whole {
 			says = "Give the list its room back"
 		}
-		if a.popsBelow() {
-			const id, says = bottomID + "out", "Open the tab in a window of its own"
-			whole = append(whole, look.Tip(w, id, says+" (Alt+W)", look.Button{ID: id, Icon: gui.IconLinkExternal, Says: says, Bare: true, Do: a.popOut}.View(c)))
-		}
 		whole = append(whole, look.Button{ID: bottomID + "whole", Icon: gui.IconExpand, Says: says, On: a.bottom.Whole, Bare: true, Do: a.wholeBottom}.View(c))
 	}
 	return gui.Row(gui.ContainerCfg{
@@ -514,34 +561,37 @@ func (a *App) bottomTabView(w *gui.Window, c *look.Colors, t *bottomTab, width f
 	}
 	id, says := t.button(), a.nameOf(t)
 	// A name that is cut is whole in a tooltip.
-	room, tip := width-72, ""
-	object, whole := look.CutMiddle(w, t.ref.Name, 12, false, room), strings.TrimPrefix(says, t.what+" of "+t.ref.Name+", ")
+	button := width - 8 - 2*(look.Size(11)+13)
+	room, tip := button-40, ""
+	kind := t.what + ": "
+	if look.Width(w, kind+t.ref.Name) > room {
+		kind = "" // the icon says it
+	}
+	object, whole := kind+look.CutMiddle(w, t.ref.Name, 12, false, room), strings.TrimPrefix(says, t.what+" of "+t.ref.Name+", ")
 	where := look.Cut(w, whole, 12, false, max(room-look.Width(w, object)-6, 0))
-	if object != t.ref.Name || where != whole {
+	if object != kind+t.ref.Name || where != whole {
 		tip = says
 	}
 	label := []gui.View{look.Icon(t.icon, ink, 12), look.Small(object, ink)}
 	if room-look.Width(w, object) > 40 {
 		label = append(label, look.Small(where, c.Muted))
 	}
-	clear := ground.WithOpacity(0)
-	button := func(id, says string, width float32, sizing gui.Sizing, role gui.AccessRole, state gui.AccessState, do func(*gui.Window), content ...gui.View) gui.View {
-		return gui.Button(gui.ButtonCfg{
-			ID: id, Sizing: sizing, Width: width, Padding: gui.NewPadding(4, 5, 4, 5), SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(3), HAlign: gui.Some(gui.HAlignLeft), A11YRole: role, A11YState: state,
-			Colors:  gui.ColorSet{Base: clear, Hover: c.Hover, Click: c.Hover, Focus: clear, Border: clear, BorderFocus: c.Accent},
-			A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: content,
-			OnClick: func(ctx gui.EventCtx) {
-				do(ctx.Window)
-				ctx.Consume()
-			},
-		})
-	}
+	clear, n := ground.WithOpacity(0), strconv.Itoa(t.n)
 	return gui.Column(gui.ContainerCfg{
 		Sizing: gui.FixedFill, Width: width, Color: ground, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true, Content: []gui.View{
 			gui.Row(gui.ContainerCfg{
 				Sizing: gui.FillFill, Padding: gui.NewPadding(0, 4, 0, 4), Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: []gui.View{
-					look.Tip(w, id, tip, button(id, says, width-32, gui.FixedFit, gui.AccessRoleTabItem, state, func(w *gui.Window) { a.goBelow(w, t) }, label...)),
-					button(bottomID+"close-"+strconv.Itoa(t.n), "Close "+says, 0, gui.FitFit, gui.AccessRoleButton, gui.AccessStateNone, func(w *gui.Window) { a.closeBelow(w, t) }, look.Icon(gui.IconClose, c.Muted, 11)),
+					look.Tip(w, id, tip, gui.Button(gui.ButtonCfg{
+						ID: id, Sizing: gui.FixedFit, Width: button, Padding: gui.NewPadding(4, 5, 4, 5), SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(3), HAlign: gui.Some(gui.HAlignLeft), A11YRole: gui.AccessRoleTabItem, A11YState: state,
+						Colors:  gui.ColorSet{Base: clear, Hover: c.Hover, Click: c.Hover, Focus: clear, Border: clear, BorderFocus: c.Accent},
+						A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: label,
+						OnClick: func(ctx gui.EventCtx) {
+							a.goBelow(ctx.Window, t)
+							ctx.Consume()
+						},
+					})),
+					a.tabButton(w, c, bottomID+"out-"+n, gui.IconBrowser, "Open "+says+", in a window of its own", "pop-out", func(w *gui.Window) { a.popTab(w, t) }),
+					a.tabButton(w, c, bottomID+"close-"+n, gui.IconClose, "Close "+says, "close-bottom-tab", func(w *gui.Window) { a.closeBelow(w, t) }),
 				},
 			}),
 			gui.Row(gui.ContainerCfg{Sizing: gui.FillFixed, Height: 2, Color: line, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0)}),

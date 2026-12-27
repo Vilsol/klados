@@ -2234,10 +2234,12 @@ display can show of N5.8.
 - **A tab belongs to the window.** What it shows goes on behind another object, kind
   or cluster and in the list of clusters, and says so when its cluster goes away.
   Hidden, it draws nothing; a log goes on being read (7.8.1).
-- **Moving there.** Alt+J, or the arrow down beside the tabs of a pod (it has its room on every tab), moves the Logs or
-  the Terminal tab as it is: the same view, with its lines, its place, its search and
-  its shells. The page goes back to what it showed before. The menu of a pod in a list
-  opens them there too. A shell is on the page of its pod, in the Terminal tab or in a
+- **Moving there.** Each tab of an object that can be there, Logs, Terminal and YAML, has
+  a small button for it, as in the web app, whichever tab is shown, and Alt+J is that of
+  the one on screen (`App.putBelow`). Logs and shells that the page has go there as they
+  are: the same view, with its lines, its place, its search and its shells. The page goes
+  back to what it showed before if it showed them. The YAML is there, too. The menu of a
+  pod in a list opens them there too. A shell is on the page of its pod, in the Terminal tab or in a
   template, or in the panel, never in both (`podshell.Session.Docked`); each says where
   the other one is, and Alt+S goes to it wherever that is. The ID of a terminal goes by
   that too, so of several terminal blocks one draws it. Logs can be open in all three.
@@ -2245,7 +2247,7 @@ display can show of N5.8.
   from 120 px to 80 %, with the mouse, the grip and its arrows, or Alt+Up and Alt+Down.
   Alt+Enter gives it all the room, which going somewhere takes back. Its height and
   whether it is open are kept, its tabs are not. An empty one that is open says what
-  it is for.
+  it is for; without a tab it is there only if the user opens it.
 - **Keys.** Ctrl+J opens and closes it, F6 goes there, Ctrl+PgDn and Ctrl+PgUp go
   through the tabs of the part that has the keyboard, the arrows on the tabs too,
   Ctrl+W or Delete closes one, Escape leaves. In a shell all of them are the shell's,
@@ -2336,7 +2338,7 @@ display can show of N5.8.
   deleted. Of a pod that is gone the cluster has nothing: how many containers that were
   is said. The button also has the lines that are shown, as they are shown: what was read,
   without what is filtered out.
-- **Windows** (Alt+W, or the button in the bottom panel). The tab goes there as it is:
+- **Windows** (Alt+W, or the button that each tab of the bottom panel has). The tab goes there as it is:
   the same view, with its lines, place and search, the same shells. Alt+J, "Put back" or
   closing the window puts it back into the panel; Ctrl+W closes it for good, and asks if a
   shell runs. A window has the mark of the preview, the read-only hint, the colours of
@@ -2356,8 +2358,14 @@ display can show of N5.8.
   later are there; order by time (there by arrival); containers can be switched off; one
   switch for formats and levels; JSON opens; a tab that goes into a window keeps its
   lines (there the log starts anew).
-- **Not tried on a real display**, which the tests cannot show: that the window opens
-  where the compositor wants it and takes the keyboard; drawing two windows at the pace of
+- **Seen on Wayland and X11**, headless and without a graphics card (Weston 15 in an
+  Xvfb, drawn by the CPU and by GL in software, and an Xvfb alone, 2026-12-27): a log and
+  a shell go into windows, which come up in front and have the keyboard, and are put back
+  with the button and with Alt+J. That a tab is back when its window is closed was seen on
+  X11 only: the buttons of the title bars that libdecor draws did nothing in that Weston,
+  those of the main window neither (Hyprland draws none). A window that has not the
+  keyboard takes a click only to get it (go-gui).
+- **Not tried on a real display:** drawing two windows at the pace of
   two screens; a main window on another workspace while a log runs in a second one
   (go-gui goes on with it after a second); a different scale for each screen; the taskbar
   (both windows have the class `klados-native`); input methods in the second window.

@@ -17,11 +17,14 @@ button "Force Delete" (this preview was started without --allow-writes) disabled
 role-28 "What to show of the pod"
 tab "Overview"
 tab "Logs"
+button "Open the logs in the bottom panel"
 tab "Terminal"
+button "Open the terminal in the bottom panel"
 tab "Related"
 tab "Events"
 tab "Metrics"
 tab "YAML"
+button "Open the YAML in the bottom panel"
 tab "Drift" selected
 group "No last applied configuration. kubectl apply keeps what it was given in an annotation of the object, and drift is what differs from that. This object has none: it was made in another way, or with kubectl apply --server-side." focused
 text "No last applied configuration"

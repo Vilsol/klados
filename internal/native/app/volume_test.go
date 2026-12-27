@@ -140,7 +140,7 @@ func TestAVolumeInAWindow(t *testing.T) {
 	u.click("button", "Browse Volume")
 	pod := u.helper()
 	u.isAt("button", "Cancel, and delete the helper pod")
-	u.click("button", "Open the tab in a window of its own")
+	u.click("button", "Open "+tab+", in a window of its own")
 	p := u.opened()
 	testza.AssertEqual(t, tab+". "+Title(true), p.w.Config.Title)
 	u.misses("group", "Bottom panel")

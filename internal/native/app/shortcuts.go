@@ -113,7 +113,7 @@ func (a *App) commandList() []command {
 		{id: "stop-log-downloads", group: inObject, title: "Stop the downloads of logs", when: func() bool { return len(a.saves) > 0 }, do: a.stopSaves},
 
 		{id: "bottom-panel", group: inPanel, title: "Open or close the bottom panel", keys: "Ctrl+J", do: func(w *gui.Window) { a.openBottom(w, !a.bottom.Open()) }},
-		{id: "to-bottom", group: inPanel, title: "Move the logs or the terminal to the bottom panel", keys: "Alt+J", when: a.canGoToBottom, do: a.toBottom},
+		{id: "to-bottom", group: inPanel, title: "Open the logs, the terminal or the YAML of the page in the bottom panel", keys: "Alt+J", when: a.canGoToBottom, do: a.toBottom},
 		{id: "yaml-below", group: inPanel, title: "Show the YAML of the object in the bottom panel, too", when: func() bool { return a.page.has(detail.YAML) }, do: func(w *gui.Window) { a.goBelow(w, a.yamlBelow(w, a.page.o.Ref)) }},
 		{id: "bottom-higher", group: inPanel, title: "Make the bottom panel higher", keys: "Alt+Up", when: a.canSizeBottom, do: func(w *gui.Window) { a.sizeBottom(w, bottom.Step) }},
 		{id: "bottom-lower", group: inPanel, title: "Make the bottom panel lower", keys: "Alt+Down", when: a.canSizeBottom, do: func(w *gui.Window) { a.sizeBottom(w, -bottom.Step) }},
