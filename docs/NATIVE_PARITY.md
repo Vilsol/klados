@@ -132,6 +132,7 @@ object that fills it, the conformance suite compares the models.
 | D12 | Management of plugins: install from a file or a registry with a login, upgrade, consent, on and off, reload, uninstall, settings | yes | `plugins.go`, `ui/plugins` | `TestAUserManagesAPlugin`, `TestInstallFromARegistryWithALogin` |
 | D13 | Settings: general | yes; "At the start" is obeyed, which the web stores and does not read | `settings.go`, `ui/prefs` | `TestSettings_WhereItStarts`, `TestSettings_WithTheKeyboardAlone` |
 | D13 | Settings: appearance (theme, accent, text size, colours of containers) | yes | `settings.go`, `look` | `TestAppearance_*`, `TestTextSize_EverythingStaysInItsPlace` |
+| D13 | Settings: components, the size of every part of klados (the web app has none) | yes, with a live demo of each ([NATIVE_SIZES.md](NATIVE_SIZES.md)) | `components.go`, `look/sizes.go`, `widgets/gallery` | `TestComponents_*`, `TestEverySizeOfEveryComponent` |
 | D13 | Settings: columns, filters | yes | `settinglists.go` | `TestSettings_ColumnsAndFilters` |
 | D13 | Settings: keys | yes | `settinglists.go` | `TestSettings_Keys` |
 | D13 | Settings: plugins | yes, as A27 | `pluginsettings.go` | `TestSettings_OfAPlugin` |

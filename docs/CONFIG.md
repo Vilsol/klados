@@ -70,7 +70,7 @@ not used: klados puts it aside and lists it with the kubeconfig problems, on the
 | `startupCluster` | string | none | The `<id>` for `specific` | Settings, General |
 | `keybindings` | object | empty | Keys of your own by the id of a command: `{"command-palette": "Control+Shift+p"}` | Settings, Keybindings |
 | `terminalWebGL` | boolean | `false` | Shells are drawn by the graphics card (web app) | Settings, General |
-| `native.sizes` | object | empty | Sizes of the components of the native client, in pixels, by their ids: `{"button.pad-x": 14}`. An id or a size that it does not know is passed over ([the list](NATIVE_SIZES.md)) | Nowhere yet |
+| `native.sizes` | object | empty | Sizes of the components of the native client, in pixels, by their ids: `{"button.pad-x": 14}`. An id or a size that it does not know is passed over ([more](NATIVE_SIZES.md)) | Settings, Components (native client) |
 
 ## Clusters
 

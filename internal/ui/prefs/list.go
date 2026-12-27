@@ -6,12 +6,13 @@ import (
 	"github.com/Vilsol/klados/internal/config"
 )
 
-// The pages, in the order they are shown. Those from Columns on are no list of
-// Settings.
+// The pages, in the order they are shown. Components and those from Columns on are no
+// list of Settings.
 const (
 	General    = "General"
 	Cluster    = "Cluster"
 	Appearance = "Appearance"
+	Components = "Components"
 	Loading    = "List loading"
 	Volumes    = "Volume browser"
 	Columns    = "Columns"
@@ -25,7 +26,7 @@ func Pages(ofCluster bool) []string {
 	if ofCluster {
 		return []string{Cluster, Appearance, Loading, Volumes, Columns, Filters}
 	}
-	return []string{General, Appearance, Loading, Volumes, Columns, Filters, Keys, Licences}
+	return []string{General, Appearance, Components, Loading, Volumes, Columns, Filters, Keys, Licences}
 }
 
 // TextSizes are the smallest and the largest text, in pixels.

@@ -35,6 +35,17 @@ list/redraw/cpu         2.6     ms           0.46
 list/redraw/allocs      3600    allocations  2690
 list/redraw/KiB         220     KiB          165
 
+# One step of a slider of the settings, page Components, until all is drawn with the new
+# size: on that page, and in a window with that list.
+sizes/drag/ms           4       ms           0.90
+sizes/drag/cpu          6       ms           1.2
+sizes/drag/allocs       4700    allocations  3520
+sizes/drag/KiB          490     KiB          368
+sizes/list/ms           7       ms           1.8
+sizes/list/cpu          10      ms           2.5
+sizes/list/allocs       8100    allocations  6050
+sizes/list/KiB          720     KiB          541
+
 # From the click on a pod in it to the frame with its page, on either tab.
 open/overview/ms        100     ms           9
 open/overview/cpu       150     ms           27

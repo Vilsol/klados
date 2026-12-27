@@ -23,14 +23,7 @@ func (a *App) textSize() int {
 // dress gives the window its text size and its colours, those of the cluster on
 // screen if that has its own.
 func (a *App) dress(w *gui.Window) {
-	size, set := a.textSize(), a.b.Settings("")
-	if a.sh != nil {
-		set = a.b.Settings(a.sh.Place().Context)
-	}
-	own := look.Own{Accent: set.AccentColor}
-	if s := set.ContainerStateColors; s != nil {
-		own.Creating, own.Starting, own.Healthy = s.Creating, s.Starting, s.Healthy
-	}
+	size, own := a.textSize(), a.ownColors()
 	look.SetSizes(a.ownSizes())
 	light, dark := look.Theme(false, size, own), look.Theme(true, size, own)
 	switch a.theme() {
@@ -50,6 +43,18 @@ func (a *App) dress(w *gui.Window) {
 			p.redraw()
 		}
 	}
+}
+
+func (a *App) ownColors() look.Own {
+	set := a.b.Settings("")
+	if a.sh != nil {
+		set = a.b.Settings(a.sh.Place().Context)
+	}
+	own := look.Own{Accent: set.AccentColor}
+	if s := set.ContainerStateColors; s != nil {
+		own.Creating, own.Starting, own.Healthy = s.Creating, s.Starting, s.Healthy
+	}
+	return own
 }
 
 func (a *App) setTheme(w *gui.Window, name string) {
