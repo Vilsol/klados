@@ -366,10 +366,10 @@ func (at Place) natural(v *panelview.Value) float32 {
 	case *model.ValueText:
 		width = measure(panelview.Or(d.Text, ""), panelview.Or(d.Mono, false))
 	case *model.ValueBadge:
-		width = measure(panelview.Or(d.Text, ""), false) + 16
+		width = measure(panelview.Or(d.Text, ""), false) + inset(look.BadgePadX, look.BadgeBorder) + 2
 	case *model.ValueBool:
 		text, _ := at.short(v)
-		width = measure(text, false) + 18
+		width = measure(text, false) + look.IconMedium.Px() + look.SpaceXS.Px()
 	case *model.ValueProgress:
 		width = look.GaugeWidth.Px() + look.SpaceM.Px() + measure(panelview.Or(d.Label, "In progress"), false)
 	case *model.ValueMeter:

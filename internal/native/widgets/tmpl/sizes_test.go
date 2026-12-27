@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MarvinJWendt/testza"
 	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/native/look"
@@ -44,4 +45,20 @@ func TestSizes_GrowWithTheText(t *testing.T) {
 			}
 		})
 	})
+}
+
+// A badge beside a title has all of its text, whatever the sizes of both are.
+func TestSizes_NoBadgeIsCut(t *testing.T) {
+	t.Setenv("NATIVE_SCREENSHOTS", t.TempDir()) // texts are measured with the font
+	t.Cleanup(func() {
+		look.SetSizes(nil)
+		gui.SetTheme(look.ThemeDark)
+	})
+	for _, size := range []int{16, 24} {
+		look.SetSizes(map[string]float64{"badge.pad-x": 16})
+		gui.SetTheme(look.Theme(true, size, look.Own{}))
+		r := newRig(t, 900, 300, `{"model":"model/1.0","slot":"detailTab","template":"t","blocks":[{"t":"list","k":"0","items":[{"k":"a","title":"cart-tls","accessories":[{"t":"badge","text":"Expired"}]}]}]}`)
+		drawn := slices.ContainsFunc(r.w.Renderers(), func(c gui.RenderCmd) bool { return c.Text == "Expired" })
+		testza.AssertTrue(t, drawn, size)
+	}
 }
