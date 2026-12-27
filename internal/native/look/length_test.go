@@ -99,7 +99,9 @@ func TestScope(t *testing.T) {
 	w := gui.NewTestWindow(t, gui.WindowCfg{Width: 300, Height: 200, State: new(int)})
 	w.SetTheme(Theme(true, 16, Own{}))
 	pads, colors := map[string]float32{}, map[string]*Colors{}
+	drawn := map[string]Measure{}
 	seen := func(name string) gui.View {
+		drawn[name] = Measured()
 		pads[name], pads[name+" of a field"] = ButtonPadX.Px(), gui.CurrentTheme().Cfg.PaddingField.Left
 		colors[name] = Current()
 		return Text(name, Current().Fg, 12)
@@ -123,6 +125,8 @@ func TestScope(t *testing.T) {
 		"usual": colors["usual"].Dark, "light, large, as set": colors["light, large, as set"].Dark, "window": colors["window"].Dark,
 	})
 	testza.AssertEqual(t, float32(20), ButtonPadX.Set())
+	// Whoever keeps what it drew tells klados' own sizes from the user's, at one text size.
+	testza.AssertNotEqual(t, drawn["window"], drawn["usual"])
 }
 
 func TestSlider(t *testing.T) {

@@ -140,7 +140,12 @@ type Measure struct {
 }
 
 // Measured is the Measure of now.
-func Measured() Measure { return Measure{Scale(), ownSizes} }
+func Measured() Measure {
+	if usual {
+		return Measure{scale: Scale()}
+	}
+	return Measure{Scale(), ownSizes}
+}
 
 // Pad is the space around the content of something.
 func Pad(y, x *Length) gui.Padding { return gui.PadVH(y.Px(), x.Px()) }
