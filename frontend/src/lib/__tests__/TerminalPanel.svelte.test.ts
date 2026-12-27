@@ -1,5 +1,5 @@
 import {describe, it, expect, vi, beforeEach} from "vitest";
-import {render, screen, waitFor, fireEvent} from "@testing-library/svelte";
+import {render, screen, waitFor, fireEvent, cleanup} from "@testing-library/svelte";
 import {Code, ConnectError} from "@connectrpc/connect";
 
 const {mockOpenExecSession, mockCloseExecSession, mockStop, mockReplace, mockSpawn, mockAttachTab} = vi.hoisted(() => ({
@@ -62,9 +62,9 @@ describe("TerminalPanel", () => {
     render(TerminalPanel, {
       props: {obj: podObj, ctxName: "ctx", namespace: "default", name: "mypod"},
     });
-    expect(screen.getByText("bash")).toBeTruthy();
-    expect(screen.getByText("sh")).toBeTruthy();
-    expect(screen.getByText("zsh")).toBeTruthy();
+    expect(screen.getAllByRole("button").filter((b) => b.ariaPressed).map((b) => [b.textContent?.trim(), b.ariaPressed])).toEqual([
+      ["Automatic", "true"], ["zsh", "false"], ["bash", "false"], ["ash", "false"], ["sh", "false"],
+    ]);
   });
 
   it("renders Connect button", () => {
@@ -114,7 +114,7 @@ describe("TerminalPanel", () => {
     });
     await fireEvent.click(await getConnectBtn());
     await waitFor(() => expect(mockOpenExecSession).toHaveBeenCalledOnce());
-    expect(mockOpenExecSession).toHaveBeenCalledWith("ctx", "default", "mypod", "app", "bash");
+    expect(mockOpenExecSession).toHaveBeenCalledWith("ctx", "default", "mypod", "app", "auto");
   });
 
   it("shows error when OpenExecSession rejects", async () => {
@@ -149,6 +149,15 @@ describe("TerminalPanel", () => {
     await fireEvent.click(await getConnectBtn());
     await waitFor(() => expect(mockOpenExecSession).toHaveBeenCalledOnce());
     expect(mockOpenExecSession).toHaveBeenCalledWith("ctx", "default", "mypod", "app", "zsh");
+    cleanup();
+
+    // It stays chosen for the next terminal.
+    render(TerminalPanel, {props: {obj: podObj, ctxName: "ctx", namespace: "default", name: "other"}});
+    await fireEvent.click(await getConnectBtn());
+    await waitFor(() => expect(mockOpenExecSession).toHaveBeenLastCalledWith("ctx", "default", "other", "app", "zsh"));
+    cleanup();
+    render(TerminalPanel, {props: {obj: podObj, ctxName: "ctx", namespace: "default", name: "other"}});
+    await fireEvent.click(screen.getByText("Automatic"));
   });
 });
 

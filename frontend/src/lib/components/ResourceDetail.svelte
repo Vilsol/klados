@@ -173,11 +173,18 @@
     }
   });
 
-  function switchPanel(panel: string) {
+  // For which object the user asked for a terminal. Where it is only still the
+  // chosen tab, as from row to row of a list, no shell opens by itself.
+  let ask = $state.raw<{object: string; container: string} | undefined>();
+
+  function switchPanel(panel: string, container = "") {
     if (panel !== activePanel && activePanel === "yaml" && !confirmDiscardEdits(panelHost)) {
       return;
     }
     tab = panel;
+    if (panel === "terminal") {
+      ask = {object, container};
+    }
   }
 
   /** Shows a container in the tab of the page for it, if there is one. */
@@ -186,7 +193,7 @@
       return false;
     }
     panelContainer = container;
-    switchPanel(panel);
+    switchPanel(panel, container);
     return true;
   }
   /** Two plugins may name a tab alike. */
@@ -326,7 +333,7 @@
         {#if activePanel === panel || openedKeepAlive.includes(panel)}
           {@const PanelCmp = panelComponents.get(panel) as PanelComponent}
           <div class="h-full {activePanel === panel ? '' : 'hidden'}">
-            <Part name={partNames[panel]} of={object}><PanelCmp {obj} {ctxName} {namespace} {name} initialContainer={panelContainer} /></Part>
+            <Part name={partNames[panel]} of={object}><PanelCmp {obj} {ctxName} {namespace} {name} initialContainer={panelContainer} ask={ask?.object === object ? ask : undefined} /></Part>
           </div>
         {/if}
       {:else if activePanel === panel}

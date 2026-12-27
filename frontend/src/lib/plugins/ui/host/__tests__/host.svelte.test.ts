@@ -179,7 +179,7 @@ describe("terminal", () => {
     expect(cluster.opened).toEqual([]);
     await fireEvent.click(button);
     await waitFor(() => expect(cluster.shells.size).toBe(1));
-    expect(cluster.opened).toMatchObject([{podName: "web-1", container: "proxy", shell: "bash"}]);
+    expect(cluster.opened).toMatchObject([{podName: "web-1", container: "proxy", shell: "auto"}]);
     unmount();
     await waitFor(() => expect(cluster.shells.size).toBe(0));
     expect(cluster.sockets.size).toBe(0);

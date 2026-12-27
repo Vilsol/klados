@@ -1,7 +1,16 @@
+<script module lang="ts">
+  /** In place of a shell: the first of those below that the container has (exec.Auto in Go). */
+  const AUTO = "auto";
+  const shells = [AUTO, "zsh", "bash", "ash", "sh"];
+  const labelOf = (shell: string) => (shell === AUTO ? "Automatic" : shell);
+  /** The shell that the user chose, which stays chosen from terminal to terminal. */
+  let chosen = $state(AUTO);
+</script>
+
 <script lang="ts">
-  import {onDestroy} from "svelte";
+  import {onDestroy, untrack} from "svelte";
   import {OpenExecSession, CloseExecSession} from "$api/github.com/Vilsol/klados/internal/services/execservice.js";
-  import {containersOf} from "$lib/kubernetes/containers";
+  import {containersOf, defaultContainer} from "$lib/kubernetes/containers";
   import {preferencesStore} from "$lib/stores/preferences.svelte";
   import {Rights} from "$lib/stores/rights.svelte";
   import {streamingStore} from "$lib/stores/streaming.svelte";
@@ -21,6 +30,7 @@
     tabKind = "terminal",
     managedId,
     initialContainer = "",
+    ask,
     clusterGone = false,
     command = "",
     refused: refusedNow = "",
@@ -34,6 +44,8 @@
     tabKind?: PanelKind;
     managedId?: string;
     initialContainer?: string;
+    /** Each one is somebody who asks for a shell, in that container or in any: there is one then, without Connect. */
+    ask?: {container: string};
     /** The context left the list: no shell is opened and no input is sent. */
     clusterGone?: boolean;
     /** Runs this instead of a shell the user picks. */
@@ -143,14 +155,14 @@
   interface TermSession {
     id: string;
     container: string;
+    /** "" while it is not known which one runs. */
     shell: string;
+    started?: boolean;
     clearFn?: () => void;
     closedMessage?: string;
   }
 
   const containers = $derived(containersOf(obj));
-
-  const shells = ["bash", "sh", "zsh"];
 
   let selectedContainer = $state("");
 
@@ -159,8 +171,6 @@
       selectedContainer = initialContainer;
     }
   });
-  // svelte-ignore state_referenced_locally
-  let selectedShell = $state(command || "bash");
   let destroyed = false;
   // Shells open on the server. Not state: a teardown reads the state as it was before the change that caused it.
   const live = new Set<string>();
@@ -177,15 +187,15 @@
 
   $effect(() => {
     if (containers.length > 0 && !selectedContainer) {
-      selectedContainer = containers[0].name;
+      selectedContainer = defaultContainer(obj);
     }
   });
 
+  const pod = $derived(JSON.stringify([ctxName, namespace, name]));
+
   // Close all sessions when the target pod changes
   $effect(() => {
-    const _ctx = ctxName;
-    const _ns = namespace;
-    const _name = name;
+    const _pod = pod;
     return () => {
       for (const id of live) {
         closeSession(id);
@@ -194,6 +204,7 @@
       activeIdx = 0;
       error = null;
       selectedContainer = "";
+      wanted = undefined;
     };
   });
 
@@ -204,23 +215,61 @@
     })),
   );
 
+  // What was asked for and is not there yet.
+  let wanted = $state.raw<{container: string} | undefined>();
+  const asked = $derived(ask); // which is another one only if it is another object
+  $effect(() => {
+    if (asked) {
+      want(asked);
+    }
+  });
+  function want(now: {container: string}) {
+    wanted = now;
+    if (now.container) {
+      selectedContainer = now.container;
+    }
+  }
+
+  const waitsForContainer = $derived.by(() => {
+    const {containerStatuses: main, initContainerStatuses: init, ephemeralContainerStatuses: more} = obj.status ?? {};
+    const status = [main, init, more].flatMap((list) => (Array.isArray(list) ? list : [])).find((s) => s?.name === selectedContainer);
+    return !!status && !status.state?.running;
+  });
+
+  $effect(() => {
+    if (!wanted) {
+      return;
+    }
+    const {container} = wanted;
+    const there = container ? sessions.findIndex((s) => s.container === container && !s.closedMessage) : Math.min(activeIdx, sessions.length - 1);
+    if (clusterGone || refused || there >= 0) {
+      wanted = undefined;
+      activeIdx = Math.max(there, 0);
+    } else if (!loading && selectedContainer && streamingStore.config && rights.answered && !waitsForContainer) {
+      wanted = undefined;
+      untrack(() => void connect());
+    }
+  });
+
   async function connect() {
     if (clusterGone || refused) {
       return;
     }
     error = null;
     loading = true;
+    const [container, shell] = [selectedContainer, command || chosen];
+    const of = pod;
     try {
-      const id = await OpenExecSession(ctxName, namespace, name, selectedContainer, selectedShell);
-      if (destroyed) {
+      const id = await OpenExecSession(ctxName, namespace, name, container, shell);
+      if (destroyed || of !== pod) {
         CloseExecSession(id);
         return;
       }
       live.add(id);
-      sessions = [...sessions, {id, container: selectedContainer, shell: selectedShell}];
+      sessions = [...sessions, {id, container, shell: shell === AUTO ? "" : shell}];
       activeIdx = sessions.length - 1;
     } catch (e: unknown) {
-      error = serverMessage(e);
+      error = of === pod ? serverMessage(e) : null;
     } finally {
       loading = false;
     }
@@ -245,16 +294,20 @@
     }
   }
 
+  function markStarted(id: string, shell: string) {
+    sessions = sessions.map((s) => (s.id === id ? {...s, started: true, shell: shell || s.shell} : s));
+  }
+
   function markClosed(id: string, info: {code: number; reason: string; receivedData: boolean}) {
     const idx = sessions.findIndex((s) => s.id === id);
     if (idx < 0) {
       return;
     }
-    let message = info.receivedData
-      ? "Session ended."
-      : "Session ended before any output. The shell may not exist in this container, or exec may not be permitted.";
-    if (info.reason) {
-      message += ` (${info.reason})`;
+    let message = "Session ended before any output. The shell may not exist in this container, or exec may not be permitted.";
+    if (info.receivedData) {
+      message = info.reason ? `Session ended. (${info.reason})` : "Session ended.";
+    } else if (info.reason) {
+      message = `No shell could be opened: ${info.reason}`;
     }
     closeSession(id);
     sessions[idx] = {...sessions[idx], closedMessage: message};
@@ -315,27 +368,27 @@
   <div class="flex flex-col h-full overflow-hidden">
     <!-- Compact header: selectors + tab bar + new button -->
     <div class="flex items-center gap-2 px-2 py-1 border-b border-border bg-surface shrink-0 text-xs flex-wrap">
-      <div class="w-36"><Combobox bind:value={selectedContainer} options={containerOptions} placeholder="Container" size="xs" /></div>
+      <div class="w-36"><Combobox bind:value={selectedContainer} onValueChange={(container: string) => want({container})} options={containerOptions} placeholder="Container" size="xs" /></div>
 
       <!-- Shell selector (compact) -->
       {#if !command}<div class="flex gap-1">
         {#each shells as shell}
           <button
             type="button"
-            onclick={() => selectedShell = shell}
-            aria-pressed={selectedShell === shell}
+            onclick={() => chosen = shell}
+            aria-pressed={chosen === shell}
             class="px-2 py-0.5 text-xs rounded border transition-colors
-              {selectedShell === shell
+              {chosen === shell
                 ? 'border-accent text-accent bg-accent/10'
                 : 'border-border text-muted hover:bg-surface-hover'}"
           >
-            {shell}
+            {labelOf(shell)}
           </button>
         {/each}
       </div>{/if}
 
       <!-- Session tabs -->
-      <div class="flex items-center gap-1 flex-1 overflow-x-auto">
+      <div class="flex items-center gap-1 flex-1 min-w-40 overflow-x-auto">
         {#each sessions as s, i (s.id)}
           <button
             type="button"
@@ -345,7 +398,7 @@
                 ? 'border-accent text-accent bg-accent/10'
                 : 'border-border text-muted hover:bg-surface-hover'}"
           >
-            <span class:line-through={!!s.closedMessage}>{s.shell}:{s.container}</span>
+            <span class:line-through={!!s.closedMessage}>{s.shell || "shell"}:{s.container}</span>
             <span
               role="button"
               tabindex="0"
@@ -417,7 +470,10 @@
               {session.closedMessage}
             </div>
           {/if}
-          <div class="flex-1 min-h-0">
+          <div class="relative flex-1 min-h-0">
+            {#if !session.started && !session.closedMessage}
+              <p role="status" class="absolute inset-x-0 top-0 z-10 px-3 py-1.5 text-xs text-white/70">Opening {session.shell || "a shell"} in {session.container}…</p>
+            {/if}
             <Terminal
               sessionID={session.id}
               streamingConfig={streamingStore.config}
@@ -425,6 +481,7 @@
               useWebGL={preferencesStore.prefs.terminalWebGL}
               inputBlocked={clusterGone}
               onclear={(fn: () => void) => { sessions = sessions.map((s) => (s.id === session.id ? {...s, clearFn: fn} : s)) }}
+              onstart={(shell: string) => markStarted(session.id, shell)}
               ondisconnect={(info: {code: number; reason: string; receivedData: boolean}) => markClosed(session.id, info)}
             />
           </div>
@@ -441,7 +498,7 @@
       <div class="flex flex-col gap-1">
         <!-- svelte-ignore a11y_label_has_associated_control -->
         <label class="text-xs font-medium text-muted uppercase tracking-wide">Container</label>
-        <Combobox bind:value={selectedContainer} options={containerOptions} placeholder="Select container" />
+        <Combobox bind:value={selectedContainer} onValueChange={(container: string) => want({container})} options={containerOptions} placeholder="Select container" />
       </div>
 
       <!-- Shell selector -->
@@ -454,14 +511,14 @@
           {#each shells as shell}
             <button
               type="button"
-              onclick={() => selectedShell = shell}
-            aria-pressed={selectedShell === shell}
+              onclick={() => chosen = shell}
+            aria-pressed={chosen === shell}
               class="px-3 py-1.5 text-sm rounded border transition-colors
-                {selectedShell === shell
+                {chosen === shell
                   ? 'border-accent text-accent bg-accent/10'
                   : 'border-border text-muted hover:bg-surface-hover'}"
             >
-              {shell}
+              {labelOf(shell)}
             </button>
           {/each}
         </div>
@@ -471,13 +528,17 @@
         <p class="text-sm text-destructive">{error}</p>
       {/if}
 
+      {#if wanted && waitsForContainer}
+        <p role="status" class="text-sm text-muted">A shell opens as soon as the container runs.</p>
+      {/if}
+
       <button
         type="button"
         onclick={connect}
         disabled={loading || !selectedContainer}
         class="self-start px-4 py-2 text-sm bg-accent text-accent-fg rounded hover:opacity-90 disabled:opacity-50 transition-opacity"
       >
-        {loading ? 'Connecting…' : 'Connect'}
+        {loading || (wanted && !waitsForContainer) ? 'Connecting…' : 'Connect'}
       </button>
     {/if}
   </div>
