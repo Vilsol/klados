@@ -184,19 +184,13 @@ func (a *App) settleDialog(w *gui.Window) {
 	})
 }
 
-// dialogPad is around the panel, which leaves a little room by itself.
-const dialogPad = 15
-
-func (d *dialog) width(w *gui.Window) float32 {
-	width, _ := w.WindowSize()
-	return min(d.p.DialogWidth(), float32(width)-16)
-}
+func (d *dialog) width(w *gui.Window) float32 { return within(w, d.p.DialogWidth()) }
 
 func (d *dialog) show(w *gui.Window) {
 	d.up = true
 	// Its title may come after it.
 	name := func() string { return cmp.Or(d.p.DialogTitle(), d.name) }
-	popup{name: name, focus: cmp.Or(d.focus, dialogClose), pad: dialogPad, plain: true, width: d.width, view: d.view, part: &part{typed: d.p.Entered}}.show(w)
+	popup{name: name, focus: cmp.Or(d.focus, dialogClose), plain: true, width: d.width, view: d.view, part: &part{typed: d.p.Entered}}.show(w)
 }
 
 // down takes it off the screen. The keyboard goes back to where it was.
@@ -265,7 +259,7 @@ const (
 
 func (d *dialog) view(w *gui.Window) gui.View {
 	c := look.Current()
-	d.p.Width = d.width(w) - 2*dialogPad - 2
+	d.p.Width = insideOf(d.width(w)) + 2*ringRoom
 	var content []gui.View
 	lost := d.lost()
 	if lost != "" {
@@ -282,13 +276,13 @@ func (d *dialog) view(w *gui.Window) gui.View {
 	}
 	// What follows is the plugin's, whatever it says it is.
 	if d.req.Plugin != ui.App {
-		content = append(content, gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.NewPadding(0, 3, 0, 3), SizeBorder: gui.NoBorder, Content: []gui.View{look.Small("Plugin "+panelview.Plain(d.req.Plugin), c.Muted)}}))
+		content = append(content, gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PadVH(0, ringRoom), SizeBorder: gui.NoBorder, Content: []gui.View{look.Small("Plugin "+panelview.Plain(d.req.Plugin), c.Muted)}}))
 	}
 	// What the user may not see any more is kept, and not shown.
 	if withdrawn := d.state.Status == realtime.PanelError && len(d.state.Model) == 0; d.drawn && !withdrawn {
 		content = append(content, d.p.View(w))
 	} else {
-		content = append(content, wrappedStrong(d.name, c.Fg, 16))
+		content = append(content, wrappedStrong(d.name, c.Fg, look.TextTitle.Set()))
 		if lost == "" {
 			content = append(content, look.Small("Loading…", c.Muted))
 		}
@@ -296,16 +290,16 @@ func (d *dialog) view(w *gui.Window) gui.View {
 			look.Gap(), look.Button{ID: dialogClose, Label: "Close", Do: func(*gui.Window) { d.a.leaveDialog(func() {}) }}.View(c),
 		}}))
 	}
-	return gui.Column(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Content: content})
+	return gui.Column(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: look.SpaceM.Gap(), SizeBorder: gui.NoBorder, Content: content})
 }
 
 // behind is the dialog where it was, under a question about it.
 func (d *dialog) behind(w *gui.Window) gui.View {
 	c := look.Current()
-	return gui.Column(gui.ContainerCfg{
-		ID: "dialog:behind", Float: true, FloatZIndex: 90, FloatAnchor: gui.FloatMiddleCenter, FloatTieOff: gui.FloatMiddleCenter, Sizing: gui.FixedFit, Width: d.width(w),
-		Padding: gui.PadAll(dialogPad), Color: c.Bg, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(8), Content: []gui.View{d.view(w)},
-	})
+	cfg := dialogBox(c, true)
+	cfg.ID, cfg.Float, cfg.FloatZIndex, cfg.FloatAnchor, cfg.FloatTieOff = "dialog:behind", true, 90, gui.FloatMiddleCenter, gui.FloatMiddleCenter
+	cfg.Width, cfg.Content = d.width(w), []gui.View{d.view(w)}
+	return gui.Column(cfg)
 }
 
 // sources are what the inputs of a panel offer; d is the dialog it is in, nil

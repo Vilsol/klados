@@ -11,7 +11,7 @@ text "ReplicaSet app-0000000-7d9c8b6f5"
 toolbar "Actions"
 button "Forward Port" (Klados was started read-only: port-forwards need --allow-writes) disabled
 group "Not possible: this preview was started without --allow-writes" live
-text "Not possible: this preview…"
+text "Not possible: this pre…"
 button "Delete" (this preview was started without --allow-writes) disabled
 button "Force Delete" (this preview was started without --allow-writes) disabled
 role-28 "What to show of the pod"

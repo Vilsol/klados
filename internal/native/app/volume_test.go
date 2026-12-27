@@ -215,6 +215,7 @@ func TestAVolumeInAWindowWithoutItsCluster(t *testing.T) {
 	u.press("Escape")
 	u.client.m.WriteKubeconfig(t, "staging")
 	p.sees("group", "The shell ended with the connection to its cluster")
+	p.w.EventFn(&gui.Event{Type: gui.EventResized, WindowWidth: 1200, WindowHeight: 600}) // there is room for all of it
 	p.sees("text", "Volume browser of "+claim.Name+", prod (not in your kubeconfigs any more)")
 	p.press("Ctrl+W")
 	p.shut()

@@ -58,13 +58,17 @@ func (a *App) toolbar(w *gui.Window, c *look.Colors, p *page, width float32) []g
 			o.p.p.Run(w, o.act)
 		}
 	}
-	const gap = 6
-	room := width - 20
-	for _, act := range all {
-		room -= buttonWidth(w, act.Label) + gap
+	gap := look.ObjectBarGap.Px()
+	room := width - 2*look.ObjectPadX.Px() - gap // that before those that delete
+	needs := func(act shell.Action) float32 {
+		b := look.Button{Label: act.Label}
 		if _, ok := theirs[act.Name]; ok {
-			room -= 20 // the mark
+			b.Icon = gui.IconPlug
 		}
+		return b.Width(w) + gap
+	}
+	for _, act := range all {
+		room -= needs(act)
 	}
 	var rest []shell.Action
 	if room < 0 {
@@ -75,7 +79,7 @@ func (a *App) toolbar(w *gui.Window, c *look.Colors, p *page, width float32) []g
 		if n := slices.IndexFunc(all, func(a shell.Action) bool { return a.Deletes }); n > 0 {
 			i = n - 1
 		}
-		room += buttonWidth(w, all[i].Label) + gap
+		room += needs(all[i])
 		if o, ok := theirs[all[i].Name]; ok {
 			all[i].Label += "   (plugin " + o.p.e.Plugin + ")"
 		}
@@ -83,8 +87,8 @@ func (a *App) toolbar(w *gui.Window, c *look.Colors, p *page, width float32) []g
 		all = slices.Delete(all, i, i+1)
 	}
 
-	told := look.Cut(w, says, 12, false, max(room-gap, 0))
-	if room < 60 {
+	told := look.Cut(w, says, look.TextSmall.Set(), false, max(room-gap, 0))
+	if room < look.Px(60) {
 		told = ""
 	}
 	p.bar = nil
@@ -124,14 +128,19 @@ func (a *App) toolbar(w *gui.Window, c *look.Colors, p *page, width float32) []g
 			A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{look.Small(told, c.Muted)},
 		}))
 	}
-	return []gui.View{gui.Row(gui.ContainerCfg{
-		ID: "object:toolbar", Sizing: gui.FixedFixed, Width: width, Height: look.Room(34), Padding: gui.NewPadding(0, 8, 0, 12), Spacing: gui.SpacingPx(gap), SizeBorder: gui.NoBorder,
-		VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleToolbar, A11YCfg: gui.A11YCfg{A11YLabel: "Actions"}, Content: slices.Concat(plain, []gui.View{look.Gap()}, deletes),
-	})}
+	return []gui.View{actionBar(width, slices.Concat(plain, []gui.View{look.Gap()}, deletes))}
+}
+
+// actionBar is the bar with what can be done with an object.
+func actionBar(width float32, content []gui.View) gui.View {
+	return gui.Row(gui.ContainerCfg{
+		ID: "object:toolbar", Sizing: gui.FixedFit, Width: width, Padding: look.Pad(look.ObjectBarPadY, look.ObjectPadX), Spacing: look.ObjectBarGap.Gap(), SizeBorder: gui.NoBorder,
+		VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleToolbar, A11YCfg: gui.A11YCfg{A11YLabel: "Actions"}, Content: content,
+	})
 }
 
 // buttonWidth is that of a look.Button.
-func buttonWidth(w *gui.Window, label string) float32 { return look.Width(w, label) + 22 }
+func buttonWidth(w *gui.Window, label string) float32 { return look.Button{Label: label}.Width(w) }
 
 // menuOf are actions as the lines of a menu, why being the reason of them all.
 func menuOf(acts []shell.Action, why string) (out []gui.MenuItemCfg) {
@@ -252,8 +261,9 @@ func (a *App) revisions(w *gui.Window, c *look.Colors, ch *shell.Change) []gui.V
 	if len(ch.Revisions) == 0 {
 		return nil
 	}
-	out := []gui.View{wrapped("Roll back to", c.Fg, 12)}
-	style := look.PlainStyle(c.Fg, 13)
+	size, room := look.TextBody.Set(), insideDialog(w)-look.CheckSize.Px()-look.SpaceXL.Px()
+	out := []gui.View{wrapped("Roll back to", c.Fg, look.TextSmall.Set())}
+	style := look.PlainStyle(c.Fg, size)
 	for i, r := range ch.Revisions {
 		n := strconv.FormatInt(r.Revision, 10)
 		label := strings.Join(slices.Concat([]string{"Revision " + n, r.Created.Local().Format("2 Jan 2006 15:04")}, r.Images), "  ·  ")
@@ -261,7 +271,7 @@ func (a *App) revisions(w *gui.Window, c *look.Colors, ch *shell.Change) []gui.V
 			label = "Revision " + n + ", which is there now"
 		}
 		out = append(out, gui.Radio(gui.RadioCfg{
-			ID: changeID + "revision-" + n, Label: look.Cut(w, label, 13, false, changeWidth-90), TextStyleLabel: style, Selected: ch.Revision == r.Revision, Disabled: i == 0,
+			ID: changeID + "revision-" + n, Label: look.Cut(w, label, size, false, room), TextStyleLabel: style, Selected: ch.Revision == r.Revision, Disabled: i == 0,
 			A11YCfg: gui.A11YCfg{A11YLabel: label},
 			OnClick: func(ctx gui.EventCtx) {
 				ch.Revision = r.Revision

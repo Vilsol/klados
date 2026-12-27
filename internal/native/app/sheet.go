@@ -16,11 +16,11 @@ type sheet struct {
 	submit func() func(*gui.Window)
 }
 
-const sheetID, sheetWidth = "sheet:", 520
+const sheetID = "sheet:"
 
 func (a *App) openSheet(w *gui.Window, s *sheet, focus string) {
 	a.sheet = s
-	popup{name: func() string { return s.title }, focus: focus, pad: 18, width: func(w *gui.Window) float32 { return within(w, look.Room(sheetWidth)) }, view: a.sheetView}.show(w)
+	popup{name: func() string { return s.title }, focus: focus, width: dialogWidth, view: a.sheetView}.show(w)
 }
 
 const popupID = "popup:frame"
@@ -32,18 +32,30 @@ type popup struct {
 	name  func() string
 	focus string
 	width func(*gui.Window) float32
-	pad   float32
-	// plain has the colour of a page, not of a box.
-	plain bool
-	view  func(*gui.Window) gui.View
+	// plain has the colour of a page, not of a box, and is for the panel of a template,
+	// which leaves ringRoom around itself. What is in a bare one has its own space around it.
+	plain, bare bool
+	view        func(*gui.Window) gui.View
 	// part is what the net has it as, "this dialog" without it.
 	part *part
 }
 
+// ringRoom is for the line around what has the keyboard.
+const ringRoom = 3
+
 // within is width, or as much of it as the window has room for.
 func within(w *gui.Window, width float32) float32 {
 	has, _ := w.WindowSize()
-	return min(width, float32(has)-24)
+	return min(width, float32(has)-look.SpaceXXL.Px())
+}
+
+func dialogWidth(w *gui.Window) float32 { return within(w, look.DialogWidth.Px()) }
+
+// insideDialog is the room that the content of a dialog of that width has.
+func insideDialog(w *gui.Window) float32 { return insideOf(dialogWidth(w)) }
+
+func insideOf(dialog float32) float32 {
+	return dialog - 2*look.DialogPad.Px() - 2*look.DialogBorder.Set()
 }
 
 func (p popup) show(w *gui.Window) {
@@ -53,21 +65,29 @@ func (p popup) show(w *gui.Window) {
 	p.part.of, p.part.name = p.part, "this dialog"
 	w.Dialog(gui.DialogCfg{
 		DialogType: gui.DialogCustom, A11YName: p.name, FocusID: p.focus, EscapeDisabled: true, CustomView: p.framed,
-		MinWidth: gui.SomeF(0), MaxWidth: gui.SomeF(0), Padding: gui.PaddingNone, Color: gui.ColorTransparent, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(8),
+		MinWidth: gui.SomeF(0), MaxWidth: gui.SomeF(0), Padding: gui.PaddingNone, Color: gui.ColorTransparent, SizeBorder: gui.NoBorder, Radius: look.DialogRadius.Radius(),
 	})
 	w.InvalidateLayout()
 }
 
 func (p popup) framed(w *gui.Window) gui.View {
 	c := look.Current()
-	fill := c.Surface
-	if p.plain {
-		fill = c.Bg
+	cfg := dialogBox(c, p.plain)
+	if p.bare {
+		cfg.Padding = gui.PaddingNone
 	}
-	return gui.Column(gui.ContainerCfg{
-		ID: popupID, Sizing: gui.FixedFit, Width: p.width(w), Padding: gui.PadAll(p.pad), Color: fill, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(8),
-		Content: []gui.View{gui.State[safety](w).part(p.part, func() gui.View { return p.view(w) })},
-	})
+	cfg.ID, cfg.Width = popupID, p.width(w)
+	cfg.Content = []gui.View{gui.State[safety](w).part(p.part, func() gui.View { return p.view(w) })}
+	return gui.Column(cfg)
+}
+
+// dialogBox is the frame of a dialog.
+func dialogBox(c *look.Colors, plain bool) gui.ContainerCfg {
+	fill, pad := c.Surface, look.DialogPad.Px()
+	if plain {
+		fill, pad = c.Bg, max(pad-ringRoom, 0)
+	}
+	return gui.ContainerCfg{Sizing: gui.FixedFit, Padding: gui.PadAll(pad), Color: fill, ColorBorder: c.Border, SizeBorder: look.DialogBorder.Border(), Radius: look.DialogRadius.Radius()}
 }
 
 func (a *App) closeSheet(w *gui.Window) {
@@ -84,18 +104,18 @@ func (a *App) sheetView(w *gui.Window) gui.View {
 		return box(gui.FitFit, c.Surface)
 	}
 	_, height := w.WindowSize()
-	most := float32(height) - 80
+	most := float32(height) - 2*look.DialogPad.Px() - look.Px(40)
 	if a.sheet.foot != nil {
-		most -= look.Room(48)
+		most -= look.Px(36) + look.DialogGap.Px()
 	}
 	body := gui.Column(gui.ContainerCfg{
-		ID: sheetID + "body", Sizing: gui.FillFit, MaxHeight: most, Scrollable: true, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(10), SizeBorder: gui.NoBorder,
-		Content: append([]gui.View{wrappedStrong(a.sheet.title, c.Fg, 15)}, a.sheet.view(w, c)...),
+		ID: sheetID + "body", Sizing: gui.FillFit, MaxHeight: most, Scrollable: true, Padding: gui.PaddingNone, Spacing: look.DialogGap.Gap(), SizeBorder: gui.NoBorder,
+		Content: append([]gui.View{wrappedStrong(a.sheet.title, c.Fg, look.TextTitle.Set())}, a.sheet.view(w, c)...),
 	})
 	if a.sheet.foot == nil {
 		return body
 	}
-	return gui.Column(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(10), SizeBorder: gui.NoBorder, Content: []gui.View{body, a.sheet.foot(c)}})
+	return gui.Column(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: look.DialogGap.Gap(), SizeBorder: gui.NoBorder, Content: []gui.View{body, a.sheet.foot(c)}})
 }
 
 // fieldOf is a field of a sheet with its name over it, and what is wrong with it
@@ -110,14 +130,14 @@ func (a *App) fieldOf(w *gui.Window, id, name, hint, value, wrong string, typed 
 	if wrong != "" {
 		content = append(content, live(sheetID+id+":wrong", wrong, c.Bad))
 	}
-	return gui.Column(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(3), SizeBorder: gui.NoBorder, Content: content})
+	return gui.Column(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: look.FormLabelGap.Gap(), SizeBorder: gui.NoBorder, Content: content})
 }
 
 func choices(content ...gui.View) gui.View {
-	return gui.Wrap(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder, Content: content})
+	return gui.Wrap(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: look.SpaceM.Gap(), SizeBorder: gui.NoBorder, Content: content})
 }
 
 // buttons are those at the end of a sheet.
 func buttons(content ...gui.View) gui.View {
-	return gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.NewPadding(6, 0, 0, 0), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Content: append([]gui.View{look.Gap()}, content...)})
+	return gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.NewPadding(look.SpaceS.Px(), 0, 0, 0), Spacing: look.SpaceM.Gap(), SizeBorder: gui.NoBorder, Content: append([]gui.View{look.Gap()}, content...)})
 }

@@ -151,7 +151,7 @@ func (a *App) panelGrabs(w *gui.Window) bool {
 func (t *panelTab) View(w *gui.Window) gui.View {
 	c, o := look.Current(), t.page.o
 	if title, text := t.absent(); title != "" {
-		return t.scrolls(c, message(t.id+"-absent", title+". "+text, false, c, look.Strong(title, c.Fg, 16), para(text, c.Muted)))
+		return t.scrolls(c, message(t.id+"-absent", title+". "+text, false, c, look.Strong(title, c.Fg, look.TextTitle.Set()), para(text, c.Muted)))
 	}
 	t.look(true)
 	if t.tab.ID == detail.Overview && t.tab.Plugin == "" && o.Seen.Record != nil {
@@ -161,9 +161,9 @@ func (t *panelTab) View(w *gui.Window) gui.View {
 		}
 	}
 	_, height := w.WindowSize()
-	t.p.Width = t.width - 2*panelPad
+	t.p.Width = t.width - 2*look.PagePad.Px()
 	if t.tab.ID == detail.Events || t.tab.ID == detail.Related {
-		t.p.High = max(float32(height)-250, 200)
+		t.p.High = max(float32(height)-look.Px(280), look.Px(200)) // what is above and below it
 	}
 	content := []gui.View{t.p.View(w)}
 	if t.tab.ID == detail.Overview {
@@ -182,12 +182,18 @@ func (t *panelTab) View(w *gui.Window) gui.View {
 	return t.scrolls(c, content...)
 }
 
+// panelPad is around the page of the plugins.
 const panelPad = 16
 
 func (t *panelTab) scrolls(c *look.Colors, content ...gui.View) gui.View {
+	return pageBody(c, t.id, gui.A11YCfg{A11YLabel: t.tab.Label + " of " + t.page.o.Kind + " " + t.page.o.ID.Name}, content)
+}
+
+// pageBody is a page that scrolls.
+func pageBody(c *look.Colors, id string, says gui.A11YCfg, content []gui.View) gui.View {
 	return gui.Column(gui.ContainerCfg{
-		ID: t.id, Sizing: gui.FillFill, Scrollable: true, ScrollMode: gui.ScrollVerticalOnly, Focusable: true, Color: c.Bg, Padding: gui.PadAll(panelPad), Spacing: gui.SpacingPx(12),
-		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: t.tab.Label + " of " + t.page.o.Kind + " " + t.page.o.ID.Name}, Content: content,
+		ID: id, Sizing: gui.FillFill, Scrollable: true, ScrollMode: gui.ScrollVerticalOnly, Focusable: true, Color: c.Bg, Padding: look.PadAll(look.PagePad), Spacing: look.PageGap.Gap(),
+		SizeBorder: gui.NoBorder, Radius: gui.NoRadius, A11YRole: gui.AccessRoleGroup, A11YCfg: says, Content: content,
 	})
 }
 

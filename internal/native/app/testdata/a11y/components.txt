@@ -34,7 +34,8 @@ text "Larger"
 text "Largest"
 scrollbar "Horizontal scrollbar"
 scrollbar "Vertical scrollbar"
-heading "Spaces" live
+heading "Spaces" (Shared by all that has no size of its own: around pages, between things in a row, in lists of a few lines.) live
+text "Shared by all that has no size of its own: around pages, between things in a row, in lists of a few lines."
 text "Hairline"
 textbox "Hairline"
 slider "Hairline" (2 Default 2, from 0 to 16)
@@ -58,8 +59,6 @@ text "Default 12, from 0 to 48"
 text "Larger"
 textbox "Larger"
 slider "Larger" (16 Default 16, from 0 to 64)
-text "Default 16, from 0 to 64"
-textbox "Largest"
 scrollbar "Horizontal scrollbar"
 scrollbar "Vertical scrollbar"
 link "Connection: connected. What can be done"

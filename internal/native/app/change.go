@@ -17,10 +17,9 @@ import (
 )
 
 const (
-	picksID     = "picks:"
-	changeID    = "change:"
-	changeOut   = changeID + "cancel"
-	changeWidth = 560
+	picksID   = "picks:"
+	changeID  = "change:"
+	changeOut = changeID + "cancel"
 	// narrowList is too narrow for a button for each thing to do.
 	narrowList = 640
 )
@@ -58,7 +57,7 @@ func (a *App) openChange(w *gui.Window, c *shell.Change) {
 	case c.Op == services.BulkLabel, c.Op == services.BulkAnnotate:
 		focus = changeID + "key-0"
 	}
-	popup{name: c.Title, focus: focus, pad: 18, width: func(w *gui.Window) float32 { return within(w, changeWidth) }, view: a.changeView}.show(w)
+	popup{name: c.Title, focus: focus, width: dialogWidth, view: a.changeView}.show(w)
 }
 
 // leaveChange is Escape and the button for it: it closes the question, or the
@@ -123,13 +122,13 @@ func (a *App) changeView(w *gui.Window) gui.View {
 		buttons = append(buttons, do.View(c))
 	}
 	column := func(cfg gui.ContainerCfg, content ...gui.View) gui.View {
-		cfg.Sizing, cfg.Padding, cfg.Spacing, cfg.SizeBorder, cfg.Content = gui.FillFit, gui.PaddingNone, gui.SpacingPx(10), gui.NoBorder, content
+		cfg.Sizing, cfg.Padding, cfg.Spacing, cfg.SizeBorder, cfg.Content = gui.FillFit, gui.PaddingNone, look.DialogGap.Gap(), gui.NoBorder, content
 		return gui.Column(cfg)
 	}
 	return column(gui.ContainerCfg{},
-		wrappedStrong(ch.Title(), c.Fg, 15),
-		column(gui.ContainerCfg{ID: changeID + "body", MaxHeight: max(float32(height)-170, 90), Scrollable: true}, middle...),
-		gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Content: buttons}),
+		wrappedStrong(ch.Title(), c.Fg, look.TextTitle.Set()),
+		column(gui.ContainerCfg{ID: changeID + "body", MaxHeight: max(float32(height)-look.Px(170), look.Px(90)), Scrollable: true}, middle...),
+		gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: look.SpaceM.Gap(), SizeBorder: gui.NoBorder, Content: buttons}),
 	)
 }
 
@@ -137,23 +136,22 @@ func (a *App) changeView(w *gui.Window) gui.View {
 func live(id, text string, color gui.Color) gui.View {
 	return gui.Row(gui.ContainerCfg{
 		ID: id, Sizing: gui.FillFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive,
-		A11YCfg: gui.A11YCfg{A11YLabel: text}, Content: []gui.View{wrapped(text, color, 13)},
+		A11YCfg: gui.A11YCfg{A11YLabel: text}, Content: []gui.View{wrapped(text, color, look.TextBody.Set())},
 	})
 }
 
 func (a *App) changeQuestion(w *gui.Window, c *look.Colors, ch *shell.Change) []gui.View {
-	out := []gui.View{wrapped(ch.About(), c.Muted, 13)}
+	small, body := look.TextSmall.Set(), look.TextBody.Set()
+	out := []gui.View{wrapped(ch.About(), c.Muted, body)}
 	if sample := ch.Sample(); len(sample) > 0 {
 		for i, s := range sample {
-			sample[i] = look.Cut(w, s, 12, false, changeWidth-40)
+			sample[i] = look.Cut(w, s, small, false, insideDialog(w))
 		}
-		out = append(out, wrapped(strings.Join(sample, "\n"), c.Muted, 12))
+		out = append(out, wrapped(strings.Join(sample, "\n"), c.Muted, small))
 	}
 	tick := func(id, label string, on bool, ink gui.Color, set func(bool)) gui.View {
-		style := gui.CurrentTheme().TextStyleBody
-		style.Size, style.Color = look.Size(13), ink
 		return gui.Checkbox(gui.CheckboxCfg{
-			ID: changeID + id, Label: label, Selected: on, TextStyleLabel: style, Size: gui.SomeF(14), Radius: gui.RadiusPx(3),
+			ID: changeID + id, Label: label, Selected: on, TextStyleLabel: look.PlainStyle(ink, body), Size: gui.SomeF(look.CheckSize.Px()), Radius: look.CheckRadius.Radius(), SizeBorder: look.CheckBorder.Border(),
 			OnClick: func(ctx gui.EventCtx) {
 				set(!on)
 				ctx.Consume()
@@ -187,7 +185,7 @@ func (a *App) changeQuestion(w *gui.Window, c *look.Colors, ch *shell.Change) []
 			out = append(out, tick("force", "Force (grace period 0)", ch.Force, c.Fg, func(on bool) { ch.Force = on }))
 		}
 	case services.BulkScale:
-		out = append(out, wrapped("Replicas", c.Fg, 12), field("replicas", "Replicas", ch.Replicas, func(t string) { ch.Replicas = t }))
+		out = append(out, wrapped("Replicas", c.Fg, small), field("replicas", "Replicas", ch.Replicas, func(t string) { ch.Replicas = t }))
 		if text := ch.Meanwhile(); text != "" {
 			out = append(out, live(changeID+"meanwhile", text, c.Muted))
 		}
@@ -198,17 +196,17 @@ func (a *App) changeQuestion(w *gui.Window, c *look.Colors, ch *shell.Change) []
 			}
 			a.toSize = false
 			if ch.Now != "" {
-				out = append(out, wrapped("Current size: "+ch.Now, c.Muted, 13))
+				out = append(out, wrapped("Current size: "+ch.Now, c.Muted, body))
 			}
-			out = append(out, wrapped("New size", c.Fg, 12), field("size", "New size, e.g. 20Gi", ch.Size, func(t string) { ch.Size = t }))
+			out = append(out, wrapped("New size", c.Fg, small), field("size", "New size, e.g. 20Gi", ch.Size, func(t string) { ch.Size = t }))
 		}
 	case services.BulkRollback:
 		out = append(out, a.revisions(w, c, ch)...)
 	case services.BulkLabel, services.BulkAnnotate:
-		out = append(out, wrapped("Add or update", c.Fg, 12))
+		out = append(out, wrapped("Add or update", c.Fg, small))
 		for i := range ch.Pairs {
 			out = append(out, gui.Row(gui.ContainerCfg{
-				Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Content: []gui.View{
+				Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: look.SpaceM.Gap(), SizeBorder: gui.NoBorder, Content: []gui.View{
 					field(fmt.Sprint("key-", i), numbered("Key", i), ch.Pairs[i][0], func(t string) { ch.Pairs[i][0] = t }),
 					field(fmt.Sprint("value-", i), numbered("Value", i), ch.Pairs[i][1], func(t string) { ch.Pairs[i][1] = t }),
 				},
@@ -219,15 +217,15 @@ func (a *App) changeQuestion(w *gui.Window, c *look.Colors, ch *shell.Change) []
 				ch.Pairs = append(ch.Pairs, [2]string{})
 				w.SetFocus(fmt.Sprint(changeID, "key-", len(ch.Pairs)-1))
 			}}.View(c),
-			wrapped("Remove", c.Fg, 12),
+			wrapped("Remove", c.Fg, small),
 			field("remove", "Keys to remove, separated by commas", ch.Remove, func(t string) { ch.Remove = t }),
 		)
 	}
 	if text := ch.Warning(); text != "" {
-		out = append(out, wrapped(text, c.Bad, 13))
+		out = append(out, wrapped(text, c.Bad, body))
 	}
 	if typed := ch.Expected(); typed != "" {
-		out = append(out, wrapped("Type "+typed+" to confirm", c.Fg, 13), field("typed", "Type "+typed+" to confirm", ch.Typed, func(t string) { ch.Typed = t }))
+		out = append(out, wrapped("Type "+typed+" to confirm", c.Fg, body), field("typed", "Type "+typed+" to confirm", ch.Typed, func(t string) { ch.Typed = t }))
 	}
 	if text := ch.ToTick(); text != "" {
 		out = append(out, tick("understood", text, ch.Understood, c.Bad, func(on bool) { ch.Understood = on }))
@@ -252,7 +250,7 @@ func (a *App) propagation(c *look.Colors, ch *shell.Change) []gui.View {
 		{metav1.DeletePropagationForeground, "Foreground", "What it owns is deleted first; this stays until that is gone."},
 		{metav1.DeletePropagationOrphan, "Orphan", "What it owns stays, without an owner."},
 	}
-	row := []gui.View{look.Text("What it owns", c.Fg, 12)}
+	row := []gui.View{look.Small("What it owns", c.Fg)}
 	text := ""
 	for _, o := range choices {
 		if ch.Propagation == o.is {
@@ -261,8 +259,8 @@ func (a *App) propagation(c *look.Colors, ch *shell.Change) []gui.View {
 		row = append(row, look.Button{ID: changeID + strings.ToLower(o.label), Label: o.label, Says: o.label + ": " + o.text, On: ch.Propagation == o.is, Do: func(*gui.Window) { ch.Propagation = o.is }}.View(c))
 	}
 	return []gui.View{
-		gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: row}),
-		wrapped(text, c.Muted, 12),
+		gui.Wrap(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: look.SpaceM.Gap(), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: row}),
+		wrapped(text, c.Muted, look.TextSmall.Set()),
 	}
 }
 
@@ -272,7 +270,7 @@ func (a *App) changeResults(c *look.Colors, ch *shell.Change) []gui.View {
 	}
 	out := []gui.View{live(changeID+"told", ch.Progress(), c.Fg)}
 	for _, p := range ch.Problems() {
-		out = append(out, wrapped(p.Text, c.Bad, 13), wrapped(p.Objects, c.Muted, 12))
+		out = append(out, wrapped(p.Text, c.Bad, look.TextBody.Set()), wrapped(p.Objects, c.Muted, look.TextSmall.Set()))
 	}
 	return out
 }
@@ -293,7 +291,7 @@ func (a *App) picksBar(c *look.Colors, l *shell.List, width float32) []gui.View 
 	content := []gui.View{
 		gui.Row(gui.ContainerCfg{
 			ID: picksID + "count", Sizing: gui.FitFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive,
-			A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{look.Strong(says, c.Fg, 13)},
+			A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{look.Strong(says, c.Fg, look.TextBody.Set())},
 		}),
 		look.Button{ID: picksID + "clear", Icon: gui.IconClose, Says: "Clear the selection", Bare: true, Do: func(*gui.Window) { l.Table.Unpick() }}.View(c),
 	}
@@ -309,7 +307,7 @@ func (a *App) picksBar(c *look.Colors, l *shell.List, width float32) []gui.View 
 		return look.Tip(a.w, b.ID, b.Off, b.View(c))
 	}
 	content = append(content, button(ops[len(ops)-1]))
-	if width < look.Room(narrowList) {
+	if width < look.Px(narrowList) {
 		return append(content, look.Button{ID: picksID + "more", Label: "More…", Says: "What else can be done", Do: a.list.OpenPicksMenu}.View(c))
 	}
 	for _, op := range ops[:len(ops)-1] {
@@ -353,10 +351,10 @@ func (a *App) rowMenu(row realtime.ObjectKey) []gui.MenuItemCfg {
 		items = append(items,
 			gui.MenuItemText("open", "Open"), gui.MenuItemText("yaml", "View YAML"), gui.MenuItemText("yaml-below", "View YAML in the bottom panel"))
 		if own, ok := a.sh.OwnerOf(row); ok {
-			items = append(items, gui.MenuItemText("owner", "Go to "+own.Kind+" "+look.CutMiddle(a.w, own.Name, 13, false, 260)))
+			items = append(items, gui.MenuItemText("owner", "Go to "+own.Kind+" "+look.CutMiddle(a.w, own.Name, look.TextBody.Set(), false, look.Px(260))))
 		}
 		if row.Namespace != "" && !slices.Equal(a.sh.Snapshot().Selected, []string{row.Namespace}) {
-			items = append(items, gui.MenuItemText("namespace", "Show only namespace "+look.CutMiddle(a.w, row.Namespace, 13, false, 260)))
+			items = append(items, gui.MenuItemText("namespace", "Show only namespace "+look.CutMiddle(a.w, row.Namespace, look.TextBody.Set(), false, look.Px(260))))
 		}
 		items = append(items, gui.MenuSeparator(),
 			gui.MenuItemText("names", "Copy name"), gui.MenuItemText("copy-yaml", "Copy YAML"))

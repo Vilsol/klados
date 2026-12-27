@@ -69,10 +69,6 @@ button "Copy 2/2"
 group "Age"
 text "‹age›" (1 Jan 2026, ‹time›)
 button "Copy ‹date›"
-group "Service Account"
-text "default"
-button "Copy default"
-group "QoS Class"
 scrollbar "Horizontal scrollbar"
 scrollbar "Vertical scrollbar"
 splitter "Height of the bottom panel" (300 pixels. Up and Down change it)

@@ -223,11 +223,7 @@ func (q *question) open(w *gui.Window, view func(*gui.Window) gui.View) {
 			w.InvalidateLayout()
 		})
 	}
-	most := float32(440)
-	if q.wide {
-		most = 560
-	}
-	popup{name: func() string { return q.title }, focus: questionID + "keep", pad: 18, width: func(w *gui.Window) float32 { return within(w, most) }, view: view}.show(w)
+	popup{name: func() string { return q.title }, focus: questionID + "keep", width: q.width, view: view}.show(w)
 }
 
 // settleQuestion asks the one that waits, and answers one that has no object
@@ -264,20 +260,28 @@ func (a *App) questionView(w *gui.Window) gui.View {
 	return a.question.view(w, a.answer)
 }
 
+func (q *question) width(w *gui.Window) float32 {
+	if q.wide {
+		return within(w, look.DialogWidth.Px()+look.Px(80))
+	}
+	return dialogWidth(w)
+}
+
 func (q *question) view(w *gui.Window, answer func(w *gui.Window, lose bool)) gui.View {
 	c := look.Current()
-	text := wrapped(q.text, c.Muted, 13)
+	text := wrapped(q.text, c.Muted, look.TextBody.Set())
 	if q.body != nil {
-		width, height := w.WindowSize()
-		text = gui.Column(gui.ContainerCfg{ID: questionID + "body", Sizing: gui.FillFit, MaxHeight: max(float32(height)-190, 90), Scrollable: true, Focusable: true, Padding: gui.NewPadding(0, 10, 0, 0), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
-			A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "What it may do"}, Content: q.body(min(560, float32(width)-24) - 46)})
+		_, height := w.WindowSize()
+		right := look.SpaceL.Px() // the scroll bar is there
+		text = gui.Column(gui.ContainerCfg{ID: questionID + "body", Sizing: gui.FillFit, MaxHeight: max(float32(height)-look.Px(190), look.Px(90)), Scrollable: true, Focusable: true, Padding: gui.NewPadding(0, right, 0, 0), Spacing: look.SpaceM.Gap(), SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
+			A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "What it may do"}, Content: q.body(insideOf(q.width(w)) - right)})
 	}
 	return gui.Column(gui.ContainerCfg{
-		Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(12), SizeBorder: gui.NoBorder,
+		Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: look.DialogGap.Gap(), SizeBorder: gui.NoBorder,
 		Content: []gui.View{
-			wrappedStrong(q.title, c.Fg, 15),
+			wrappedStrong(q.title, c.Fg, look.TextTitle.Set()),
 			text,
-			gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Content: []gui.View{
+			gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: look.SpaceM.Gap(), SizeBorder: gui.NoBorder, Content: []gui.View{
 				look.Gap(),
 				look.Button{ID: questionID + "keep", Label: q.keep, Do: func(w *gui.Window) { answer(w, false) }}.View(c),
 				look.Button{ID: questionID + "lose", Label: q.lose, Danger: !q.harmless, On: q.harmless && !q.careful, Careful: q.careful, Disabled: q.careful && !q.read, Do: func(w *gui.Window) { answer(w, true) }}.View(c),

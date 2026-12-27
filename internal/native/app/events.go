@@ -107,15 +107,15 @@ func (a *App) eventsView(w *gui.Window, c *look.Colors, l *shell.List) gui.View 
 		})
 	}
 	st := t.Status()
-	head := []gui.View{look.Strong(a.sh.Label(l.GVR), c.Fg, 15)}
+	head := []gui.View{look.Strong(a.sh.Label(l.GVR), c.Fg, look.TextBody.Set())}
 	if t.Body() == list.BodyRows || t.Body() == list.BodyEmpty {
 		head = append(head, a.eventsSay("count", eventsCount(out, f), list.NoTone, c)) // it is known
 	}
 	head = append(head, look.Tip(w, eventsID+"status", st.Message, a.eventsSay("status", st.Label, st.Tone, c)))
 	if st.Message != "" && t.Body() != list.BodyStatus {
-		used := 1.4*look.Width(w, a.sh.Label(l.GVR)) + look.Width(w, eventsCount(out, f)) + look.Width(w, st.Label) + 70
-		if left := a.room - a.covered() - used; left > 60 {
-			head = append(head, look.Small(look.Cut(w, st.Message, 12, false, left), c.Muted))
+		used := look.TextWidth(w, a.sh.Label(l.GVR), look.TextBody.Set(), true) + look.Width(w, eventsCount(out, f)) + badgeWidth(w, st.Label) + 4*look.SpaceM.Px() + 2*look.ListBarPadX.Px()
+		if left := a.room - a.covered() - used; left > look.Px(60) {
+			head = append(head, look.Small(look.Cut(w, st.Message, look.TextSmall.Set(), false, left), c.Muted))
 		}
 	}
 	if head = append(head, look.Gap()); a.eventsPaused() {
@@ -123,20 +123,30 @@ func (a *App) eventsView(w *gui.Window, c *look.Colors, l *shell.List) gui.View 
 		head = append(head, a.eventsSay("paused", "Paused, "+above+" above", list.Info, c),
 			look.Button{ID: eventsID + "follow", Label: "Jump to latest", Says: "Jump to the latest events", Do: a.followEvents}.View(c))
 	}
-	content := []gui.View{gui.Row(gui.ContainerCfg{
-		Sizing: gui.FillFixed, Height: look.Room(34), Padding: gui.NewPadding(8, 12, 0, 12), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder,
-		VAlign: gui.VAlignMiddle, Clip: true, Content: head,
-	})}
+	content := []gui.View{titleBar(look.ListBarPadX, head...)}
 	if t.Body() != list.BodyStatus {
 		a.events.time.Set(out.Timeline, f.Range, out.Since(a.now()))
 		content = append(content, a.events.time.View(w))
 	}
 	return gui.Column(gui.ContainerCfg{
-		Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true,
+		Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Clip: true,
 		Content: append(content, a.eventsBar(c, f), gui.Stack(gui.ContainerCfg{
 			Sizing: gui.FillFill, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Clip: true, Content: []gui.View{a.list.Rows(w), a.noEvents(c, t, f)},
 		})),
 	})
+}
+
+// titleBar is the title of a page of rows, with what is beside it.
+func titleBar(pad *look.Length, content ...gui.View) gui.View {
+	return gui.Row(gui.ContainerCfg{
+		Sizing: gui.FillFixed, Height: look.Px(50), Padding: gui.PadVH(0, pad.Px()), Spacing: look.SpaceM.Gap(), SizeBorder: gui.NoBorder,
+		VAlign: gui.VAlignMiddle, Clip: true, Content: content,
+	})
+}
+
+// badgeWidth is that of a look.Badge.
+func badgeWidth(w *gui.Window, s string) float32 {
+	return look.TextWidth(w, s, look.BadgeText.Set(), false) + 2*look.BadgePadX.Px() + 2*look.BadgeBorder.Set()
 }
 
 // eventsCount is how many events there are, and how many of them are shown.
@@ -163,20 +173,8 @@ func (a *App) eventsSay(id, text string, tone list.Tone, c *look.Colors) gui.Vie
 // eventsBar is what to filter by.
 func (a *App) eventsBar(c *look.Colors, f events.Filter) gui.View {
 	typ := func(word string, tone list.Tone, hide func(*events.Filter) *bool) gui.View {
-		on, t := !*hide(&f), c.Tones[tone]
-		colors, ink, state := gui.ColorSet{Base: c.Bg, Hover: c.Hover, Click: c.Hover, Focus: c.Bg, Border: c.Border, BorderFocus: c.Accent}, c.Muted, gui.AccessStateNone
-		if on {
-			fill := look.Over(t.Fill, c.Bg)
-			colors.Base, colors.Focus, colors.Border, ink, state = fill, fill, t.Line, t.Text, gui.AccessStateChecked
-		}
-		return gui.Button(gui.ButtonCfg{
-			ID: eventsID + word, Colors: colors, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(12), Padding: gui.NewPadding(4, 11, 4, 11),
-			A11YRole: gui.AccessRoleSwitchToggle, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: word}, Content: []gui.View{look.Small(word, ink)},
-			OnClick: func(ctx gui.EventCtx) {
-				ctx.Consume()
-				a.filterEvents(func(f *events.Filter) { *hide(f) = on })
-			},
-		})
+		on := !*hide(&f)
+		return roundSwitch(c, eventsID+word, word, c.Tones[tone], on, func() { a.filterEvents(func(f *events.Filter) { *hide(f) = on }) })
 	}
 	some := func(id, all, many string, chosen []string, do func(*gui.Window)) gui.View {
 		label := all
@@ -187,7 +185,7 @@ func (a *App) eventsBar(c *look.Colors, f events.Filter) gui.View {
 		}
 		return look.Button{ID: eventsID + id, Label: label + "  ▾", Says: "Show " + label, Do: do}.View(c)
 	}
-	text := gui.Row(gui.ContainerCfg{Sizing: gui.FixedFit, Width: 240, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: []gui.View{
+	text := gui.Row(gui.ContainerCfg{Sizing: gui.FixedFit, Width: look.Px(240), Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: []gui.View{
 		a.input(eventsText, "Search message, reason, object", f.Text, func(t string) {
 			a.filterEvents(func(f *events.Filter) { f.Text = t })
 		}, func(w *gui.Window) { a.list.Focus(w) }, func(k gui.KeyCode, w *gui.Window) bool {
@@ -221,8 +219,25 @@ func (a *App) eventsBar(c *look.Colors, f events.Filter) gui.View {
 	}
 	content = append(content, look.Button{ID: eventsID + "columns", Label: "Columns", Says: "Choose columns", Do: a.openColumns}.View(c))
 	return gui.Wrap(gui.ContainerCfg{
-		ID: eventsID + "bar", Sizing: gui.FillFit, Padding: gui.NewPadding(6, 12, 8, 12), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle,
+		ID: eventsID + "bar", Sizing: gui.FillFit, Padding: look.Pad(look.ListBarPadY, look.ListBarPadX), Spacing: look.ListBarGap.Gap(), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle,
 		A11YRole: gui.AccessRoleToolbar, A11YCfg: gui.A11YCfg{A11YLabel: "Filter the events"}, Content: content,
+	})
+}
+
+// roundSwitch is a word that is on, in the colours of its tone, or off.
+func roundSwitch(c *look.Colors, id, word string, t look.Tone, on bool, do func()) gui.View {
+	colors, ink, state := gui.ColorSet{Base: c.Bg, Hover: c.Hover, Click: c.Hover, Focus: c.Bg, Border: c.Border, BorderFocus: c.Accent}, c.Muted, gui.AccessStateNone
+	if on {
+		fill := look.Over(t.Fill, c.Bg)
+		colors.Base, colors.Focus, colors.Border, ink, state = fill, fill, t.Line, t.Text, gui.AccessStateChecked
+	}
+	return gui.Button(gui.ButtonCfg{
+		ID: id, Colors: colors, SizeBorder: look.PillBorder.Border(), Radius: look.PillRadius.Radius(), Padding: look.Pad(look.PillPadY, look.PillPadX),
+		A11YRole: gui.AccessRoleSwitchToggle, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: word}, Content: []gui.View{look.Text(word, ink, look.PillText.Set())},
+		OnClick: func(ctx gui.EventCtx) {
+			ctx.Consume()
+			do()
+		},
 	})
 }
 
@@ -240,9 +255,10 @@ func (a *App) noEvents(c *look.Colors, t *list.Table, f events.Filter) gui.View 
 		title, text = "No events match what you filter by", ""
 		more = look.Button{ID: eventsID + "all", Label: "Show all events", Do: a.allEvents}.View(c)
 	}
+	side := look.SpaceXXL.Px()
 	return gui.Column(gui.ContainerCfg{
-		ID: eventsID + "none", Sizing: gui.FillFill, Padding: gui.NewPadding(80, 20, 20, 20), Spacing: gui.SpacingPx(10), SizeBorder: gui.NoBorder, HAlign: gui.HAlignCenter,
-		A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: title + ". " + text}, Content: []gui.View{look.Strong(title, c.Fg, 14), more},
+		ID: eventsID + "none", Sizing: gui.FillFill, Padding: gui.NewPadding(look.Px(80), side, side, side), Spacing: look.SpaceL.Gap(), SizeBorder: gui.NoBorder, HAlign: gui.HAlignCenter,
+		A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: title + ". " + text}, Content: []gui.View{look.Strong(title, c.Fg, look.TextBody.Set()), more},
 	})
 }
 
@@ -285,14 +301,14 @@ func (a *App) offerEvents() (out []shell.Command) {
 func (a *App) values(w *gui.Window, c *look.Colors) gui.View {
 	p, s := a.overlay.values, a.stream()
 	if s == nil {
-		return overBox("over:values", p.title, 460, c, look.Small("There are no events", c.Muted))
+		return overBox("over:values", p.title, look.Px(460), c, look.Small("There are no events", c.Muted))
 	}
 	f := s.Filter()
 	chosen := *p.of(&f)
 	found := p.Rows(p.known(s.Answer()), chosen)
 	p.Move(0, len(found))
 	width, height := overSize(w, len(found))
-	width = min(width, 460)
+	width = min(width, look.Px(460))
 	set := func(values []string) { a.filterEvents(func(f *events.Filter) { *p.of(f) = values }) }
 	toggle := func(i int) {
 		if i < len(found) {
@@ -316,24 +332,24 @@ func (a *App) values(w *gui.Window, c *look.Colors) gui.View {
 		return keys(k, w)
 	})}
 	if len(found) == 0 {
-		content = append(content, gui.Row(gui.ContainerCfg{Padding: gui.PadAll(10), SizeBorder: gui.NoBorder, Content: []gui.View{look.Small("Nothing matches", c.Muted)}}))
+		content = append(content, gui.Row(gui.ContainerCfg{Padding: look.PadAll(look.SpaceL), SizeBorder: gui.NoBorder, Content: []gui.View{look.Small("Nothing matches", c.Muted)}}))
 	} else {
 		content = append(content, overRowsView(len(found), height, c, func(i int) string { return "v:" + found[i].Value }, func(i int) gui.View {
 			v := found[i]
-			label, count := v.Value, counted(v.Count, "event")
+			label, count, size := v.Value, counted(v.Count, "event"), look.TextBody.Set()
 			if v.Value == "" {
 				label, count = p.all, counted(s.Answer().All, "event")
 			}
 			var mark []gui.View
 			if v.Chosen {
-				mark = append(mark, look.Icon(gui.IconCheck, c.Link, 13))
+				mark = append(mark, look.Icon(gui.IconCheck, c.Link, look.IconSmall.Set()))
 			}
 			return overLine("over:row-"+strconv.Itoa(i), label+", "+count, i == p.At, v.Chosen, c, func(*gui.Window) { toggle(i) },
-				gui.Row(gui.ContainerCfg{Sizing: gui.FixedFit, Width: 16, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: mark}),
-				look.Text(look.Cut(w, label, 13, false, width-170), c.Fg, 13), look.Gap(), look.Text(count, c.Muted, 11))
+				gui.Row(gui.ContainerCfg{Sizing: gui.FixedFit, Width: look.Px(16), Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: mark}),
+				look.Text(look.Cut(w, label, size, false, width-look.Px(170)), c.Fg, size), look.Gap(), look.Small(count, c.Muted))
 		}))
 	}
 	return overBox("over:values", p.title, width, c, slices.Concat(content, []gui.View{gui.Row(gui.ContainerCfg{
-		Sizing: gui.FillFit, Padding: gui.NewPadding(2, 10, 2, 10), SizeBorder: gui.NoBorder, Content: []gui.View{wrapped("Enter: only this one  ·  Space or a click: one more, or one less", c.Muted, 11)},
+		Sizing: gui.FillFit, Padding: look.Pad(look.SpaceXS, look.SpaceL), SizeBorder: gui.NoBorder, Content: []gui.View{wrapped("Enter: only this one  ·  Space or a click: one more, or one less", c.Muted, look.TextSmall.Set())},
 	})})...)
 }

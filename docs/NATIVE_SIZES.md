@@ -42,22 +42,28 @@ is 1 or 2 px more here, for the same height. "4/10" is the space above and below
 | Fields: one row to the next | 50 | 43 | 50 |
 | Tabs within a page | text 14, 6/12, 34 high | 5/11, 29 high | 8/12, 35 high |
 | Table on a page | text 14, 6/8, rows of 37 | text 12, 4/8, rows of 34 | text 14, 6/8, rows of 36 |
-| Dialog | 20 to 24 around | 18 around | 20 around |
+| Dialog | 20 to 24 around, 448 to 560 wide, titles 14 to 16 | 18 around, 440 to 560 wide, titles 15 | 20 around, 520 wide, titles 16 |
+| Head of an object | path 8/16, name 14 bold | 0/12, 58 high | 8/16, 63 high |
+| Actions of an object | 8/16, 43 high | 0/12, 34 high, 6 between | 8/16, 43 high, 8 between |
+| Tab of an object | text 12, 8/16, 34 high | 4/12, 27 high | 8/16, 35 high |
+| Small button on a tab | icon 12, 4 around | icon 11, 2/5 | icon 12, 5 around |
+| Tab of the bottom panel | text 12, 8/12, 30 high | 32 high, 172 to 290 wide | 34 high, 184 to 300 wide |
+| Message across a page | text 12, 8/16 | 4/12 | 8/16 |
+| Page of an object, of a plugin | 16 around, 16 between | 16 around, 12 between | 16 around, 16 between |
+| Round switch of the events | text 12, 2/8, 22 high | 4/11, 24.5 high | 5/12, 26.5 high, as the buttons beside it |
+| Object of a manifest | text 12, 6/10, 28 high | text 13, 0/10, 24 high | text 12, 0/10, 28 high |
 | Message in the corner | 8/12, corners 4 | 12/12, corners 8 | 10/12, corners 6 |
 
-The parts of the window itself (`internal/native/app`) do not have their sizes in the table yet:
+The frame of the window and its pages without an object (`internal/native/app`) do not have their sizes in the table
+yet:
 
 | Part | Web app | Native before |
 |---|---|---|
 | Header | 48 high, 16 left and right, 16 between | 46 high, 12, 8 |
 | Sidebar | 240 wide; groups 28 high, text 12 bold, 6/12; kinds 28 high, text 14, 4/12, 16 further in, corners 4 | 232 wide; both 26 high |
 | Title of a list | 51 high, text 14 bold, 12/16 | text 15 |
-| Drawer | head 10/16, text 14 bold; actions 8/16, 43 high; tabs text 12, 8/16, 34 high; 16 around the page | tabs 4/12 |
-| Page of an object | path 8/16, text 12; actions 8/16; the rest as the drawer | |
-| Bottom panel | tabs text 12, 8/12, 30 high; bars 6/12 | tabs 4/5 |
 | Palette | 560 wide, corners 12; field 12/16; lines 36 high, 8/12, 12 between; titles of groups 28 high, 6/12; line below 8/16 | corners 6, lines 30 high, 0/10 |
 | Settings | pages 32 high, 6/12, in 192; 24 around, 32 between two settings | pages 30 high; 10 between |
-| Dialogs | 20 to 24 around, corners 8 | 18 around |
 
 The cells of a list have 8 px left and right here and 4 in the web app, where the text nearly touches the line between
 two columns.
@@ -86,7 +92,8 @@ there).
 A line in `sizes.go`, and what draws it asks for it. The page needs nothing more but a demo in
 [`internal/native/widgets/gallery`](../internal/native/widgets/gallery/gallery.go): `gallery.Register` with the id of
 the component and its states, drawn by the functions that klados draws it with. The test there fails for a component
-without a demo, and for a size that changes nothing in it.
+without a demo, and for a size that changes nothing in it. What the window draws itself has its demos beside that
+(`internal/native/app/demos_object.go`), with a test of the same kind.
 
 - A size that other components have too says so: `.in("strip", …)` behind it, with their ids.
 - A demo is drawn in a `look.Scope`, in colours, a text size and sizes of its own, which hold while its views are
@@ -456,5 +463,82 @@ Written by `go test ./look -run TestSizes_Doc -update` in `internal/native`.
 | `scroll-bar.width` | Width. With the space around its thumb, which takes the pointer too. | 12 | 4, 32 |
 | `scroll-bar.pad` | Space beside the thumb. | 3 | 0, 12 |
 | `scroll-bar.thumb` | Shortest thumb. | 32 | 12, 120 |
+
+**Head of an object.** Its name, where it belongs, and what can be done with it.
+
+| Id | What | Size | From, to |
+|---|---|---|---|
+| `object.text` | Text of the name. | 14 | 8, 28 |
+| `object.pad-x` | Space left and right. | 16 | 0, 64 |
+| `object.pad-y` | Space above the name. And below what it belongs to. | 8 | 0, 48 |
+| `object.line-gap` | Name to what it belongs to, below it. | 2 | 0, 32 |
+| `object.bar-pad-y` | Actions: space above and below. | 8 | 0, 32 |
+| `object.bar-gap` | Actions: between two. | 8 | 0, 48 |
+
+**Tab of an object.** Overview, Logs, YAML and so on.
+
+| Id | What | Size | From, to |
+|---|---|---|---|
+| `tab.text` | Text. | 12 | 8, 24 |
+| `tab.pad-x` | Space left and right. | 16 | 0, 48 |
+| `tab.pad-y` | Space above and below. | 8 | 0, 32 |
+| `tab.radius` | Corners. | 4 | 0, 24 |
+| `tab.line` | Line under the open one. It stays as wide whatever the size of the text. | 2 | 0, 8 |
+
+**Small button on a tab.** On the tabs of an object and of the bottom panel: into the panel, into a window, close.
+
+| Id | What | Size | From, to |
+|---|---|---|---|
+| `tab-button.icon` | Icon. | 12 | 8, 32 |
+| `tab-button.pad` | Space around the icon. | 5 | 0, 24 |
+| `tab-button.radius` | Corners. | 4 | 0, 24 |
+| `tab-button.border` | Line around it. It stays as wide whatever the size of the text. | 1 | 0, 8 |
+
+**Tab of the bottom panel.**
+
+| Id | What | Size | From, to |
+|---|---|---|---|
+| `tab-bottom.text` | Text. | 12 | 8, 24 |
+| `tab-bottom.icon` | Icon. | 12 | 8, 32 |
+| `tab-bottom.height` | Height. That of the whole bar. | 34 | 20, 80 |
+| `tab-bottom.pad-x` | Space left and right. | 8 | 0, 40 |
+| `tab-bottom.gap` | Between its parts. | 6 | 0, 32 |
+| `tab-bottom.least-width` | Least width. | 184 | 100, 600 |
+| `tab-bottom.most-width` | Largest width. With few tabs. They get narrower as there are more of them. | 300 | 100, 800 |
+
+**Message across a page.** What is wrong with an object, a panel or a dialog, in the colour of what it says.
+
+| Id | What | Size | From, to |
+|---|---|---|---|
+| `notice.text` | Text. | 12 | 8, 24 |
+| `notice.pad-x` | Space left and right. | 16 | 0, 64 |
+| `notice.pad-y` | Space above and below. | 8 | 0, 32 |
+
+**Page.** What the tabs of an object show, the overview of a cluster and the pages of plugins.
+
+| Id | What | Size | From, to |
+|---|---|---|---|
+| `page.title-text` | Text of the title. Of the overview of a cluster and the pages of plugins. | 18 | 10, 40 |
+| `page.pad` | Space around it. | 16 | 0, 64 |
+| `page.gap` | Between its parts. | 16 | 0, 64 |
+
+**Round switch.** Warning and Normal, above the events.
+
+| Id | What | Size | From, to |
+|---|---|---|---|
+| `pill.text` | Text. | 12 | 8, 24 |
+| `pill.pad-x` | Space left and right. | 12 | 0, 40 |
+| `pill.pad-y` | Space above and below. | 5 | 0, 24 |
+| `pill.radius` | Corners. | 13 | 0, 32 |
+| `pill.border` | Line around it. It stays as wide whatever the size of the text. | 1 | 0, 8 |
+
+**Object of a manifest.** A line of the list in the dialog that applies YAML.
+
+| Id | What | Size | From, to |
+|---|---|---|---|
+| `manifest.text` | Text. | 12 | 8, 24 |
+| `manifest.row` | Height. | 28 | 16, 64 |
+| `manifest.pad-x` | Space left and right. | 10 | 0, 40 |
+| `manifest.gap` | Between its parts. | 8 | 0, 40 |
 
 <!-- /ids -->

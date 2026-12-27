@@ -19,7 +19,6 @@ import (
 const (
 	fwdID   = "forwards:"
 	fwdRows = fwdID + "rows"
-	fwdRow  = 52
 )
 
 func (a *App) onForwards() bool { return a.sh.Place().Page == shell.Forwards }
@@ -92,7 +91,7 @@ func (a *App) forwardView(w *gui.Window, c *look.Colors, d *shell.ForwardDraft, 
 	if !d.Free {
 		where += "  ·  namespace " + d.Of.Namespace
 	}
-	out := []gui.View{wrapped(where, c.Muted, 12)}
+	out := []gui.View{wrapped(where, c.Muted, look.TextSmall.Set())}
 	if d.Free {
 		var kinds []gui.View
 		for _, k := range shell.ForwardKinds {
@@ -103,7 +102,7 @@ func (a *App) forwardView(w *gui.Window, c *look.Colors, d *shell.ForwardDraft, 
 			a.fieldOf(w, "namespace", "Namespace", "Its namespace", d.Of.Namespace, "", func(t string) { d.Of.Namespace = strings.TrimSpace(t) }))
 	}
 	if d.Of.GVR == "core.v1.pods" {
-		out = append(out, wrapped("Ends with the pod, unless that is of a StatefulSet. That of a Service or a workload goes on with another pod.", c.Muted, 12))
+		out = append(out, wrapped("Ends with the pod, unless that is of a StatefulSet. That of a Service or a workload goes on with another pod.", c.Muted, look.TextSmall.Set()))
 	}
 	var ports []gui.View
 	for i, p := range d.Ports {
@@ -117,9 +116,9 @@ func (a *App) forwardView(w *gui.Window, c *look.Colors, d *shell.ForwardDraft, 
 	case d.Trouble != "":
 		out = append(out, live(sheetID+"trouble", d.Trouble, c.Warn))
 	case !d.Free && !d.Known:
-		out = append(out, wrapped("Reading its ports…", c.Muted, 12))
+		out = append(out, wrapped("Reading its ports…", c.Muted, look.TextSmall.Set()))
 	case !d.Free && len(ports) == 0:
-		out = append(out, wrapped("It names no TCP port. It may listen on one all the same.", c.Muted, 12))
+		out = append(out, wrapped("It names no TCP port. It may listen on one all the same.", c.Muted, look.TextSmall.Set()))
 	case len(ports) > 0:
 		out = append(out, choices(ports...))
 	}
@@ -184,23 +183,21 @@ func (a *App) forwardsPage(w *gui.Window, c *look.Colors) gui.View {
 	all := a.sh.Forwards()
 	a.forwardAt.Move(0, len(all))
 	why := a.sh.NoForwards()
-	head := []gui.View{look.Strong("Port Forwards", c.Fg, 15), look.Gap(), look.Button{ID: fwdID + "new", Icon: gui.IconPlus, Label: "New…", Says: "Forward a port", On: true, Off: why, Do: func(w *gui.Window) {
+	head := []gui.View{look.Strong("Port Forwards", c.Fg, look.TextBody.Set()), look.Gap(), look.Button{ID: fwdID + "new", Icon: gui.IconPlus, Label: "New…", Says: "Forward a port", On: true, Off: why, Do: func(w *gui.Window) {
 		a.forward(w, realtime.ObjectRef{Context: string(a.sh.Place().Context), GVR: "core.v1.services", Namespace: a.namespaceNow()}, 0)
 	}}.View(c)}
-	content := []gui.View{gui.Row(gui.ContainerCfg{
-		Sizing: gui.FillFixed, Height: look.Room(38), Padding: gui.NewPadding(6, 12, 4, 12), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Clip: true, Content: head,
-	}), look.Rule(c)}
+	content := []gui.View{titleBar(look.PagePad, head...), look.Rule(c)}
 	if why != "" {
 		content = append(content, a.note(fwdID+"why", why, c.Tones[4], c))
 	}
 	if len(all) == 0 {
 		text := "Those that you start here run until you stop them, disconnect the cluster or quit. The toolbar of a pod, a Service or a workload has “Forward Port” too."
-		content = append(content, message(fwdRows, "No port-forwards. "+text, false, c, look.Strong("No port-forwards", c.Fg, 16), para(text, c.Muted)))
+		content = append(content, message(fwdRows, "No port-forwards. "+text, false, c, look.Strong("No port-forwards", c.Fg, look.TextTitle.Set()), para(text, c.Muted)))
 	} else {
 		content = append(content, a.forwardRows(w, c, all))
 	}
 	return gui.Column(gui.ContainerCfg{
-		Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true, Content: content,
+		Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Clip: true, Content: content,
 	})
 }
 
@@ -220,7 +217,7 @@ func (a *App) forwardRows(w *gui.Window, c *look.Colors, all []backend.Forward) 
 		on = fwdID + "row-" + all[at.At].ID
 	}
 	return gui.Column(gui.ContainerCfg{
-		ID: fwdRows, Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true,
+		ID: fwdRows, Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Clip: true,
 		Focusable: true, A11YRole: gui.AccessRoleList, A11YCfg: gui.A11YCfg{A11YLabel: "Port Forwards"}, A11YActive: on,
 		OnKeyDown: func(ctx gui.EventCtx) {
 			if ctx.Event.Modifiers != 0 {
@@ -247,7 +244,7 @@ func (a *App) forwardRows(w *gui.Window, c *look.Colors, all []backend.Forward) 
 			ctx.Consume()
 			reveal(ctx.Window, fwdID+"list", at.At)
 		},
-		Content: []gui.View{rows(fwdID+"list", len(all), look.Room(fwdRow), gui.VirtualListCfg{
+		Content: []gui.View{rows(fwdID+"list", len(all), forwardHeight(), gui.VirtualListCfg{
 			Color: c.Bg, A11YCfg: gui.A11YCfg{A11YLabel: "Port Forwards"},
 			ItemKey: func(i int) string { return all[i].ID },
 			ItemView: func(i int, width float32) gui.View {
@@ -256,6 +253,9 @@ func (a *App) forwardRows(w *gui.Window, c *look.Colors, all []backend.Forward) 
 		})},
 	})
 }
+
+// forwardHeight is that of a row: two lines, the first with a badge in it.
+func forwardHeight() float32 { return look.Px(44) + 2*look.EntryPadY.Px() }
 
 func (a *App) forwardRow(w *gui.Window, c *look.Colors, f backend.Forward, i int, width float32, cursor bool) gui.View {
 	state, tone := shell.ForwardState(f)
@@ -276,19 +276,20 @@ func (a *App) forwardRow(w *gui.Window, c *look.Colors, f backend.Forward, i int
 		border, access = c.Accent, gui.AccessStateSelected
 	}
 	var act []gui.View
-	room := width - 60
+	gap, body, small := look.EntryGap.Px(), look.TextBody.Set(), look.TextSmall.Set()
+	room := width - 2*look.PagePad.Px() - 2 - 2*gap
 	for _, cmd := range a.forwardActs(f) {
 		if width < narrowContent && !slices.Contains([]string{"Stop", "Start", "Make one here…"}, cmd.Title) {
 			continue
 		}
 		act = append(act, look.Button{ID: fwdID + cmd.Title + "-" + f.ID, Label: cmd.Title, Says: cmd.Title + ": " + name, Do: func(*gui.Window) { cmd.Do() }}.View(c))
-		room -= buttonWidth(w, cmd.Title) + 8
+		room -= buttonWidth(w, cmd.Title) + gap
 	}
-	room = max(room, 80)
+	room = max(room, look.Px(80))
 	badge := look.Badge(state, c.Tones[tone])
 	return gui.Row(gui.ContainerCfg{
-		ID: fwdID + "row-" + f.ID, Sizing: gui.FillFixed, Height: look.Room(fwdRow), Color: c.Bg, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(0),
-		Padding: gui.NewPadding(0, 11, 0, 11), Spacing: gui.SpacingPx(8), VAlign: gui.VAlignMiddle, Clip: true, Hover: gui.HoverStyle{Color: c.Hover},
+		ID: fwdID + "row-" + f.ID, Sizing: gui.FillFixed, Height: forwardHeight(), Color: c.Bg, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: gui.NoRadius,
+		Padding: gui.PadVH(0, look.PagePad.Px()), Spacing: look.EntryGap.Gap(), VAlign: gui.VAlignMiddle, Clip: true, Hover: gui.HoverStyle{Color: c.Hover},
 		A11YRole: gui.AccessRoleListItem, A11YState: access, A11YCfg: gui.A11YCfg{A11YLabel: name, A11YDescription: state + "  ·  " + detail},
 		OnClick: func(ctx gui.EventCtx) {
 			a.forwardAt.At = i
@@ -296,11 +297,11 @@ func (a *App) forwardRow(w *gui.Window, c *look.Colors, f backend.Forward, i int
 			ctx.Consume()
 		},
 		Content: append([]gui.View{gui.Column(gui.ContainerCfg{
-			Sizing: gui.FixedFit, Width: room, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(2), SizeBorder: gui.NoBorder, Clip: true, Content: []gui.View{
-				gui.Row(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: []gui.View{
-					look.Strong(look.CutMiddle(w, name, 13, true, max(room-look.Width(w, state)-30, 60)), c.Fg, 13), badge,
+			Sizing: gui.FixedFit, Width: room, Padding: gui.PaddingNone, Spacing: look.SpaceXS.Gap(), SizeBorder: gui.NoBorder, Clip: true, Content: []gui.View{
+				gui.Row(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: look.SpaceM.Gap(), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: []gui.View{
+					look.Strong(look.CutMiddle(w, name, body, true, max(room-badgeWidth(w, state)-look.SpaceM.Px(), look.Px(60))), c.Fg, body), badge,
 				}}),
-				look.Text(look.Cut(w, detail, 11, false, room), c.Muted, 11),
+				look.Small(look.Cut(w, detail, small, false, room), c.Muted),
 			},
 		}), look.Gap()}, act...),
 	})

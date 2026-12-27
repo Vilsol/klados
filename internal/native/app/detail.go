@@ -338,46 +338,74 @@ func (a *App) tabBar(w *gui.Window, p *page, on string, c *look.Colors, width fl
 	}
 	items := make([]gui.View, len(p.tabs))
 	for i, t := range p.tabs {
-		line, ink, state := c.Bg, c.Muted, gui.AccessStateNone
-		if t.ID == on {
-			line, ink, state = c.Accent, c.Fg, gui.AccessStateSelected
-		}
-		clear := c.Bg.WithOpacity(0)
-		content, from := []gui.View{look.Small(t.Label, ink)}, ""
+		v := objectTab{id: tabID + t.ID, label: t.Label, on: t.ID == on, do: func(w *gui.Window) {
+			if t.ID == detail.Terminal {
+				a.showTerminal(w)
+			} else {
+				a.choose(w, t.ID)
+			}
+		}}
 		if t.Template != "" {
-			content, from = append(content, markOf(c)), plugins.Mark(t.Plugin)
+			v.from = plugins.Mark(t.Plugin)
 		}
-		right := float32(12)
 		if goesBelow(t.ID) {
-			right = 3 // its button is as far from the next tab
+			v.button = a.belowButton(w, c, t.ID)
 		}
-		tab := []gui.View{gui.Button(gui.ButtonCfg{
-			ID: tabID + t.ID, Padding: gui.NewPadding(4, right, 4, 12), SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(3), A11YRole: gui.AccessRoleTabItem, A11YState: state,
-			Colors:  gui.ColorSet{Base: clear, Hover: c.Hover, Click: c.Hover, Focus: clear, Border: clear, BorderFocus: c.Accent},
-			A11YCfg: gui.A11YCfg{A11YLabel: t.Label, A11YDescription: from}, Content: content,
-			OnClick: func(ctx gui.EventCtx) {
-				if t.ID == detail.Terminal {
-					a.showTerminal(ctx.Window)
-				} else {
-					a.choose(ctx.Window, t.ID)
-				}
-				ctx.Consume()
-			},
-		})}
-		if goesBelow(t.ID) {
-			tab = append(tab, a.belowButton(w, c, t.ID))
-		}
-		items[i] = gui.Column(gui.ContainerCfg{
-			Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Content: []gui.View{
-				gui.Row(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: tab}),
-				gui.Row(gui.ContainerCfg{Sizing: gui.FillFixed, Height: 2, Color: line, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0)}),
-			},
-		})
+		items[i] = v.view(c)
 	}
+	// The word of the first one stands under the name of the object.
+	left := max(look.ObjectPadX.Px()-look.TabPadX.Px()-1, 0)
 	return []gui.View{gui.Wrap(gui.ContainerCfg{
-		ID: "object:tabs", Sizing: gui.FixedFit, Width: width, Padding: gui.NewPadding(0, 8, 0, 4), Spacing: gui.SpacingPx(2), SizeBorder: gui.NoBorder,
+		ID: "object:tabs", Sizing: gui.FixedFit, Width: width, Padding: gui.NewPadding(0, look.SpaceM.Px(), 0, left), Spacing: look.SpaceXXS.Gap(), SizeBorder: gui.NoBorder,
 		A11YRole: gui.AccessRoleTab, A11YCfg: gui.A11YCfg{A11YLabel: "What to show of the " + strings.ToLower(p.o.Kind)}, Content: items,
 	})}
+}
+
+// objectTab is how a tab looks.
+type objectTab struct {
+	id, label string
+	on        bool
+	// from is the plugin that it is of, "" for klados' own, and button what there is to
+	// press on it, nil for nothing.
+	from   string
+	button gui.View
+	do     func(*gui.Window)
+}
+
+func (t objectTab) view(c *look.Colors) gui.View {
+	line, ink, state := c.Bg, c.Muted, gui.AccessStateNone
+	if t.on {
+		line, ink, state = c.Accent, c.Fg, gui.AccessStateSelected
+	}
+	clear := c.Bg.WithOpacity(0)
+	word := []gui.View{look.Text(t.label, ink, look.TabText.Set())}
+	if t.from != "" {
+		word = append(word, markOf(c))
+	}
+	left, right, end := look.TabPadX.Px(), look.TabPadX.Px(), float32(0)
+	if t.button != nil {
+		right, end = look.SpaceXXS.Px(), look.SpaceXS.Px()
+	}
+	y := look.TabPadY.Px()
+	parts := []gui.View{gui.Button(gui.ButtonCfg{
+		ID: t.id, Padding: gui.NewPadding(y, right, y, left), SizeBorder: gui.BorderPx(1), Radius: look.TabRadius.Radius(), A11YRole: gui.AccessRoleTabItem, A11YState: state,
+		Colors:  gui.ColorSet{Base: clear, Hover: c.Hover, Click: c.Hover, Focus: clear, Border: clear, BorderFocus: c.Accent},
+		A11YCfg: gui.A11YCfg{A11YLabel: t.label, A11YDescription: t.from},
+		Content: []gui.View{gui.Row(bareRow(gui.ContainerCfg{Sizing: gui.FitFit, Spacing: look.SpaceS.Gap(), VAlign: gui.VAlignMiddle, Content: word}))},
+		OnClick: func(ctx gui.EventCtx) {
+			t.do(ctx.Window)
+			ctx.Consume()
+		},
+	})}
+	if t.button != nil {
+		parts = append(parts, t.button)
+	}
+	return gui.Column(gui.ContainerCfg{
+		Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Content: []gui.View{
+			gui.Row(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.NewPadding(0, end, 0, 0), Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: parts}),
+			gui.Row(gui.ContainerCfg{Sizing: gui.FillFixed, Height: look.TabLine.Set(), Color: line, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.NoRadius}),
+		},
+	})
 }
 
 // object is the open one: its name, where it belongs, and one of its tabs. For
@@ -462,17 +490,26 @@ func (a *App) pane(w *gui.Window, c *look.Colors, p *page, on string, content gu
 	if a.sh.Place().Full {
 		full, says = "Over the list", "Put the object over the list"
 	}
-	room := width - look.Room(250)
-	copies := []gui.View{look.Button{ID: "object:copy", Label: "Copy name", Bare: true, Do: func(w *gui.Window) { w.SetClipboard(o.ID.Name) }}.View(c)}
-	if room < 80 { // large text; the menu of the row copies it too
-		room, copies = room+look.Room(90), nil
-	}
-	head := []gui.View{look.Strong(look.Cut(w, o.ID.Name, 14, true, max(room, 80)), c.Fg, 14)}
-	head = append(append(head, copies...), look.Gap())
+	copies := look.Button{ID: "object:copy", Label: "Copy name", Bare: true, Do: func(w *gui.Window) { w.SetClipboard(o.ID.Name) }}
+	ends := []look.Button{{ID: "object:close", Icon: gui.IconClose, Says: "Close the object", Bare: true, Do: func(*gui.Window) { a.sh.CloseObject() }}}
 	if a.room >= narrowContent {
-		head = append(head, look.Button{ID: "object:full", Label: full, Says: says, Do: func(*gui.Window) { a.sh.SetFull(!a.sh.Place().Full) }}.View(c))
+		ends = slices.Insert(ends, 0, look.Button{ID: "object:full", Label: full, Says: says, Do: func(*gui.Window) { a.sh.SetFull(!a.sh.Place().Full) }})
 	}
-	head = append(head, look.Button{ID: "object:close", Icon: gui.IconClose, Says: "Close the object", Bare: true, Do: func(*gui.Window) { a.sh.CloseObject() }}.View(c))
+	inside, gap := width-2*look.ObjectPadX.Px(), look.SpaceM.Px()
+	room := inside - gap // that before what is at the end
+	for _, b := range ends {
+		room -= b.Width(w) + gap
+	}
+	size := look.ObjectText.Set()
+	head := []gui.View{nil}
+	if with := room - copies.Width(w) - gap; with >= look.Px(160) { // the menu of the row copies it too
+		room, head = with, append(head, copies.View(c))
+	}
+	head[0] = look.Strong(look.Cut(w, o.ID.Name, size, true, max(room, look.Px(80))), c.Fg, size)
+	head = append(head, look.Gap())
+	for _, b := range ends {
+		head = append(head, b.View(c))
+	}
 
 	where := []gui.View{look.Small(o.Kind, c.Muted)}
 	link := func(id, label, says string, to shell.ObjectID) {
@@ -484,19 +521,13 @@ func (a *App) pane(w *gui.Window, c *look.Colors, p *page, on string, content gu
 	}
 	if ns := o.ID.Namespace; ns != "" {
 		where = append(where, look.Small("in", c.Muted))
-		link("namespace", look.Cut(w, ns, 12, false, width/3), "Namespace "+ns, shell.ObjectID{GVR: "core.v1.namespaces", Name: ns})
+		link("namespace", look.Cut(w, ns, look.TextSmall.Set(), false, inside/3), "Namespace "+ns, shell.ObjectID{GVR: "core.v1.namespaces", Name: ns})
 	}
 	for _, own := range a.sh.OwnersOf(o) {
 		where = append(where, look.Small("of", c.Muted))
-		link("owner-"+own.Kind+"-"+own.Name, look.Cut(w, own.Kind+" "+own.Name, 12, false, width/2), "Owner "+own.Kind+" "+own.Name, own.ID)
+		link("owner-"+own.Kind+"-"+own.Name, look.Cut(w, own.Kind+" "+own.Name, look.TextSmall.Set(), false, inside/2), "Owner "+own.Kind+" "+own.Name, own.ID)
 	}
-	line := func(height float32, content []gui.View) gui.View {
-		return gui.Row(gui.ContainerCfg{
-			Sizing: gui.FillFixed, Height: look.Room(height), Padding: gui.NewPadding(0, 8, 0, 12), Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder,
-			VAlign: gui.VAlignMiddle, Clip: true, Content: content,
-		})
-	}
-	parts := append([]gui.View{line(34, head), line(24, where)}, a.toolbar(w, c, p, width)...)
+	parts := append([]gui.View{headOf(width, head, where)}, a.toolbar(w, c, p, width)...)
 	if text, tone := a.pageNote(o); text != "" {
 		parts = append(parts, note("object:note", text, tone, c))
 	}
@@ -507,6 +538,19 @@ func (a *App) pane(w *gui.Window, c *look.Colors, p *page, on string, content gu
 		ID: objectPane, Focusable: true, FocusSkip: true, Sizing: gui.FixedFill, Width: width, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder,
 		Radius: gui.RadiusPx(0), Clip: true, A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: o.Kind + " " + o.ID.Name},
 		Content: append(append(parts, a.tabBar(w, p, on, c, width)...), look.Rule(c), content),
+	})
+}
+
+// headOf is the head of an object: its name with the buttons beside it, and below that
+// where it belongs.
+func headOf(width float32, name, where []gui.View) gui.View {
+	inside := width - 2*look.ObjectPadX.Px()
+	return gui.Column(gui.ContainerCfg{
+		Sizing: gui.FixedFit, Width: width, Padding: look.Pad(look.ObjectPadY, look.ObjectPadX), Spacing: look.ObjectLineGap.Gap(), SizeBorder: gui.NoBorder, Content: []gui.View{
+			gui.Row(bareRow(gui.ContainerCfg{Sizing: gui.FixedFit, Width: inside, Spacing: look.SpaceM.Gap(), VAlign: gui.VAlignMiddle, Clip: true, Content: name})),
+			// As high without a link: the owner is found out later.
+			gui.Wrap(bareRow(gui.ContainerCfg{Sizing: gui.FixedFit, Width: inside, MinHeight: look.Px(20), Spacing: look.SpaceS.Gap(), VAlign: gui.VAlignMiddle, Content: where})),
+		},
 	})
 }
 
@@ -521,9 +565,9 @@ func (t *panelTab) above(w *gui.Window, c *look.Colors, width float32) []gui.Vie
 		return nil
 	}
 	_, height := w.WindowSize()
-	t.p.Width = width - 24
+	t.p.Width = width - 2*look.ObjectPadX.Px()
 	return []gui.View{gui.Column(gui.ContainerCfg{
-		ID: t.id, Sizing: gui.FillFit, MaxHeight: float32(height) * 0.4, Scrollable: true, ScrollMode: gui.ScrollVerticalOnly, Padding: gui.NewPadding(6, 12, 6, 12), Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+		ID: t.id, Sizing: gui.FillFit, MaxHeight: float32(height) * 0.4, Scrollable: true, ScrollMode: gui.ScrollVerticalOnly, Padding: look.Pad(look.SpaceM, look.ObjectPadX), Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
 		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "What is wrong with " + t.page.o.Kind + " " + t.page.o.ID.Name}, Content: []gui.View{t.p.View(w)},
 	})}
 }
@@ -550,8 +594,8 @@ func (a *App) pageNote(o *shell.Object) (string, list.Tone) {
 func note(id, text string, tone list.Tone, c *look.Colors, content ...gui.View) gui.View {
 	t := c.Tones[tone]
 	return gui.Row(gui.ContainerCfg{
-		ID: id, Sizing: gui.FillFit, Color: look.Over(t.Fill, c.Bg), Padding: gui.NewPadding(4, 12, 4, 12), Spacing: gui.SpacingPx(12), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
-		VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: text}, Content: append([]gui.View{wrapped(text, t.Text, 12)}, content...),
+		ID: id, Sizing: gui.FillFit, Color: look.Over(t.Fill, c.Bg), Padding: look.Pad(look.NoticePadY, look.NoticePadX), Spacing: look.SpaceL.Gap(), SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
+		VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: text}, Content: append([]gui.View{wrapped(text, t.Text, look.NoticeText.Set())}, content...),
 	})
 }
 

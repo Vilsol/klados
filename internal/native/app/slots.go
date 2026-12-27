@@ -223,7 +223,7 @@ func (p *slotPanel) drawn(w *gui.Window, c *look.Colors, view func() gui.View) (
 		p.guarded(func() { out = view() })
 	}
 	if why := p.trouble(); why != "" {
-		return look.Tip(w, p.id+":why", why, wrapped("! "+why, c.Tones[toneBad].Text, 12))
+		return look.Tip(w, p.id+":why", why, wrapped("! "+why, c.Tones[toneBad].Text, look.TextSmall.Set()))
 	}
 	return out
 }
@@ -284,7 +284,7 @@ func (a *App) slotsChanged() {
 // toolkit has no name for this kind of text.
 func markOf(c *look.Colors) gui.View {
 	style := gui.CurrentTheme().TextStyleIconSmall
-	style.Color, style.Size = c.Muted, look.Size(14)
+	style.Color, style.Size = c.Muted, look.Size(look.IconMedium.Set())
 	return gui.RTF(gui.RTFCfg{Mode: gui.TextModeSingleLine, RichText: gui.RichText{Runs: []gui.RichTextRun{gui.RichRun(gui.IconPlug, style)}}})
 }
 
@@ -296,10 +296,11 @@ func (a *App) widgets(w *gui.Window, c *look.Colors, s *slots, slot string, room
 		a.drop(s)
 		return nil
 	}
-	const most, least = 224, 70
+	most, least, between := look.Px(224), look.Px(70), look.SpaceM.Px()
+	pad, gap := look.SpaceS, look.SpaceS
 	var out []gui.View
 	for i, p := range a.slotsIn(s, slot, entries, a.here()) {
-		width := min(room/float32(len(entries)-i)-8, most)
+		width := min(room/float32(len(entries)-i)-between, most)
 		if width < least {
 			break
 		}
@@ -308,17 +309,17 @@ func (a *App) widgets(w *gui.Window, c *look.Colors, s *slots, slot string, room
 			continue
 		}
 		value := p.drawn(w, c, func() gui.View {
-			p.p.Width = width - 30
+			p.p.Width = width - 2*pad.Px() - iconRoom(look.IconMedium) - gap.Px()
 			return p.p.Inline(w)
 		})
 		if why := p.trouble(); why != "" {
-			value = look.Tip(w, p.id+":why", why, look.Strong("!", c.Tones[toneBad].Text, 12))
+			value = look.Tip(w, p.id+":why", why, look.Strong("!", c.Tones[toneBad].Text, look.TextSmall.Set()))
 		}
 		out = append(out, gui.Row(bareRow(gui.ContainerCfg{
-			ID: p.id + "-widget", Sizing: gui.FitFixed, MaxWidth: width, Height: look.Room(24), Padding: gui.NewPadding(0, 6, 0, 6), Spacing: gui.SpacingPx(5), VAlign: gui.VAlignMiddle, Clip: true,
+			ID: p.id + "-widget", Sizing: gui.FitFixed, MaxWidth: width, Height: look.Px(24), Padding: gui.PadVH(0, pad.Px()), Spacing: gap.Gap(), VAlign: gui.VAlignMiddle, Clip: true,
 			A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: p.label(), A11YDescription: strings.TrimSuffix(plugins.Mark(p.e.Plugin)+". "+p.trouble(), ". ")}, Content: []gui.View{markOf(c), value},
 		})))
-		room -= width + 8
+		room -= width + between
 	}
 	return out
 }
@@ -348,18 +349,19 @@ func (a *App) bannersOver(w *gui.Window, c *look.Colors, gvr string, width float
 			out = append(out, gui.Row(bareRow(gui.ContainerCfg{ID: p.id + "-room", Sizing: gui.FillFixed, Height: p.height, Color: c.Surface})))
 			continue
 		}
+		key := string(a.sh.Place().Context) + " " + p.e.Key()
+		away := look.Button{ID: p.id + "-away", Label: "×", Says: "Put away " + p.label(), Bare: true, Do: func(*gui.Window) { a.added.away[key] = true; a.home = true }}
 		body := p.drawn(w, c, func() gui.View {
-			p.p.Width, p.p.High = width-90, 100
+			p.p.Width, p.p.High = width-2*look.StripPadX.Px()-iconRoom(look.IconMedium)-away.Width(w)-2*look.SpaceM.Px(), look.Px(100)
 			return p.p.View(w)
 		})
-		key := string(a.sh.Place().Context) + " " + p.e.Key()
 		out = append(out, gui.Row(gui.ContainerCfg{
-			ID: p.id + "-strip", Sizing: gui.FillFit, Color: c.Surface, Padding: gui.NewPadding(6, 8, 6, 12), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+			ID: p.id + "-strip", Sizing: gui.FillFit, Color: c.Surface, Padding: look.Pad(look.StripPadY, look.StripPadX), Spacing: look.SpaceM.Gap(), SizeBorder: gui.NoBorder, Radius: gui.NoRadius, VAlign: gui.VAlignMiddle,
 			A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: p.label(), A11YDescription: plugins.Mark(p.e.Plugin)},
 			AmendLayout: func(ctx gui.EventCtx) { p.height = ctx.Layout.Shape.Height }, Content: []gui.View{
 				markOf(c),
-				gui.Column(bareRow(gui.ContainerCfg{ID: p.id + "-body", Sizing: gui.FillFit, MaxHeight: look.Room(112), Scrollable: true, Content: []gui.View{body}})),
-				look.Button{ID: p.id + "-away", Label: "×", Says: "Put away " + p.label(), Bare: true, Do: func(*gui.Window) { a.added.away[key] = true; a.home = true }}.View(c),
+				gui.Column(bareRow(gui.ContainerCfg{ID: p.id + "-body", Sizing: gui.FillFit, MaxHeight: look.Px(112), Scrollable: true, Content: []gui.View{body}})),
+				away.View(c),
 			},
 		}))
 	}
@@ -373,7 +375,7 @@ func (a *App) columnsOf(c *look.Colors, l *shell.List) []gui.View {
 		return nil
 	}
 	return []gui.View{gui.Row(bareRow(gui.ContainerCfg{
-		ID: "list:columns-of", Sizing: gui.FitFit, Spacing: gui.SpacingPx(5), VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "The plugin " + of + " chose the columns"},
+		ID: "list:columns-of", Sizing: gui.FitFit, Spacing: look.SpaceS.Gap(), VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "The plugin " + of + " chose the columns"},
 		Content: []gui.View{markOf(c), look.Small("Columns by "+of, c.Muted), look.Button{ID: "list:own-columns", Label: "Show klados' own", Bare: true, Do: func(w *gui.Window) {
 			a.b.UseKladosColumns(l.GVR, true)
 			a.list.Focus(w)
@@ -452,17 +454,17 @@ func (a *App) fieldsOf(w *gui.Window, c *look.Colors, o *shell.Object, width flo
 		if p.state.Status == realtime.PanelLive && len(p.state.Model) == 0 {
 			continue // its when is false
 		}
-		const names = 150
+		names, gap := look.Px(150), look.SpaceM
 		value := p.drawn(w, c, func() gui.View {
 			if p.model() == nil {
 				return look.Small("…", c.Muted)
 			}
-			p.p.Width = width - names - 8
+			p.p.Width = width - names - gap.Px()
 			return p.p.View(w)
 		})
 		rows = append(rows, gui.Row(bareRow(gui.ContainerCfg{
-			ID: p.id + "-field", Sizing: gui.FillFit, Spacing: gui.SpacingPx(8), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: p.label(), A11YDescription: plugins.Mark(p.e.Plugin)}, Content: []gui.View{
-				gui.Row(bareRow(gui.ContainerCfg{Sizing: gui.FixedFit, Width: names, Spacing: gui.SpacingPx(4), VAlign: gui.VAlignMiddle, Clip: true, Content: []gui.View{markOf(c), look.Small(look.Cut(w, p.label(), 12, false, names-20), c.Muted)}})),
+			ID: p.id + "-field", Sizing: gui.FillFit, Spacing: gap.Gap(), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: p.label(), A11YDescription: plugins.Mark(p.e.Plugin)}, Content: []gui.View{
+				gui.Row(bareRow(gui.ContainerCfg{Sizing: gui.FixedFit, Width: names, Spacing: look.SpaceXS.Gap(), VAlign: gui.VAlignMiddle, Clip: true, Content: []gui.View{markOf(c), look.Small(look.Cut(w, p.label(), look.TextSmall.Set(), false, names-iconRoom(look.IconMedium)-look.SpaceXS.Px()), c.Muted)}})),
 				value,
 			},
 		})))
@@ -470,7 +472,7 @@ func (a *App) fieldsOf(w *gui.Window, c *look.Colors, o *shell.Object, width flo
 	if len(rows) == 0 {
 		return nil
 	}
-	return append([]gui.View{look.Strong("From plugins", c.Fg, 13)}, rows...)
+	return append([]gui.View{look.Strong("From plugins", c.Fg, look.TextBody.Set())}, rows...)
 }
 
 // pluginActs are the actions of plugins on the open object.
@@ -596,20 +598,21 @@ func (a *App) pluginPlace(w *gui.Window, c *look.Colors, width float32) gui.View
 				text = "The plugin " + at.Plugin + " does not run now."
 			}
 		}
-		return message(pageID, title+". "+text, false, c, look.Strong(title, c.Fg, 16), para(text+" It appears here as soon as that changes.", c.Muted), look.Button{ID: "page:plugins", Label: "Manage plugins", Do: a.openPlugins}.View(c))
+		return message(pageID, title+". "+text, false, c, look.Strong(title, c.Fg, look.TextTitle.Set()), para(text+" It appears here as soon as that changes.", c.Muted), look.Button{ID: "page:plugins", Label: "Manage plugins", Do: a.openPlugins}.View(c))
 	}
 	of := a.here()
 	of.params = at.Params
 	p := a.slotsIn(&a.added.page, "plugin", []plugins.Entry{e}, of)[0]
 	p.looks()
 	title, says, whose := p.label(), "Page "+p.label(), plugins.Mark(e.Plugin)
-	head := []gui.View{look.Strong(look.Cut(w, title, 18, true, max(width-300, 100)), c.Fg, 18)}
+	inside, source := width-2*look.PagePad.Px(), "Plugin "+e.Plugin
+	room := inside
 	if own {
-		says, whose = "Overview of cluster "+title, ""
+		says, whose, source = "Overview of cluster "+title, "", ""
 	} else {
-		head = append(head, look.Gap(), markOf(c), look.Small("Plugin "+e.Plugin, c.Muted))
+		room -= look.Width(w, source) + iconRoom(look.IconMedium) + 3*look.SpaceS.Px()
 	}
-	content := []gui.View{gui.Row(bareRow(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: gui.SpacingPx(6), VAlign: gui.VAlignMiddle, Content: head}))}
+	content := []gui.View{pageTitle(w, c, title, source, max(room, look.Px(100)))}
 	if why := p.trouble(); why != "" {
 		content = append(content, note(p.id+"-note", why, toneBad, c, look.Button{ID: p.id + "-again", Label: "Try again", Do: func(*gui.Window) { p.again() }}.View(c)))
 	}
@@ -617,35 +620,42 @@ func (a *App) pluginPlace(w *gui.Window, c *look.Colors, width float32) gui.View
 	switch {
 	case p.model() != nil:
 		content = append(content, p.drawn(w, c, func() gui.View {
-			p.p.Width, p.p.High = width-2*panelPad, max(float32(height)-250, 200)
+			p.p.Width, p.p.High = inside, max(float32(height)-look.Px(250), look.Px(200))
 			return p.p.View(w)
 		}))
 	case !a.up():
-		content = append(content, wrapped("The cluster is not connected.", c.Muted, 13))
+		content = append(content, wrapped("The cluster is not connected.", c.Muted, look.TextBody.Set()))
 	case p.state.Status == realtime.PanelLive:
-		content = append(content, wrapped("The plugin has nothing to show here.", c.Muted, 13))
+		content = append(content, wrapped("The plugin has nothing to show here.", c.Muted, look.TextBody.Set()))
 	case p.trouble() == "":
-		content = append(content, wrapped("Loading…", c.Muted, 13))
+		content = append(content, wrapped("Loading…", c.Muted, look.TextBody.Set()))
 	}
 	if own {
-		content = append(content, a.cards(w, c, width-2*panelPad)...)
+		content = append(content, a.cards(w, c, inside)...)
 	}
-	return gui.Column(gui.ContainerCfg{
-		ID: a.pluginFocus(), Sizing: gui.FillFill, Scrollable: true, ScrollMode: gui.ScrollVerticalOnly, Focusable: true, Color: c.Bg, Padding: gui.PadAll(panelPad), Spacing: gui.SpacingPx(12),
-		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: says, A11YDescription: whose}, Content: content,
-	})
+	return pageBody(c, a.pluginFocus(), gui.A11YCfg{A11YLabel: says, A11YDescription: whose}, content)
+}
+
+// pageTitle is the line with the title of a page, and whose it is, "" for klados'.
+func pageTitle(w *gui.Window, c *look.Colors, title, of string, room float32) gui.View {
+	size := look.PageText.Set()
+	head := []gui.View{look.Strong(look.Cut(w, title, size, true, room), c.Fg, size)}
+	if of != "" {
+		head = append(head, look.Gap(), markOf(c), look.Small(of, c.Muted))
+	}
+	return gui.Row(bareRow(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: look.SpaceS.Gap(), VAlign: gui.VAlignMiddle, Content: head}))
 }
 
 // cards are those of plugins below the overview of the cluster, side by side as
 // far as there is room.
 func (a *App) cards(w *gui.Window, c *look.Colors, width float32) []gui.View {
-	const least, gap = 352, 12
+	least, gap := look.Px(352), look.CardGap.Px()
 	n := max(int((width+gap)/(least+gap)), 1)
 	each := (width - float32(n-1)*gap) / float32(n)
 	var rows, row []gui.View
 	flush := func() {
 		if len(row) > 0 {
-			rows = append(rows, gui.Row(bareRow(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: gui.SpacingPx(gap), Content: row})))
+			rows = append(rows, gui.Row(bareRow(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: look.CardGap.Gap(), Content: row})))
 		}
 		row = nil
 	}
@@ -654,17 +664,20 @@ func (a *App) cards(w *gui.Window, c *look.Colors, width float32) []gui.View {
 		if m := p.model(); (m == nil || len(m.Blocks) == 0) && p.trouble() == "" {
 			continue
 		}
+		inside := each - 2*look.CardPad.Px() - 2*look.CardBorder.Set()
 		body := p.drawn(w, c, func() gui.View {
-			p.p.Width, p.p.High = each-26, 300
+			p.p.Width, p.p.High = inside, look.Px(300)
 			return p.p.View(w)
 		})
+		size, whose := look.CardTitle.Set(), look.Cut(w, "Plugin "+p.e.Plugin, look.TextSmall.Set(), false, look.Px(140))
+		room := max(inside-look.Width(w, whose)-iconRoom(look.IconMedium)-3*look.SpaceS.Px(), look.Px(60))
 		row = append(row, gui.Column(gui.ContainerCfg{
-			ID: p.id + "-card", Sizing: gui.FixedFit, Width: each, Color: c.Surface, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(8), Padding: gui.PadAll(12), Spacing: gui.SpacingPx(10),
+			ID: p.id + "-card", Sizing: gui.FixedFit, Width: each, Color: c.Surface, ColorBorder: c.Border, SizeBorder: look.CardBorder.Border(), Radius: look.CardRadius.Radius(), Padding: look.PadAll(look.CardPad), Spacing: look.CardGap.Gap(),
 			A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: p.label(), A11YDescription: plugins.Mark(p.e.Plugin)}, Content: []gui.View{
-				gui.Row(bareRow(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: gui.SpacingPx(6), VAlign: gui.VAlignMiddle, Content: []gui.View{
-					look.Strong(look.Cut(w, p.label(), 14, true, max(each-190, 60)), c.Fg, 14), look.Gap(), markOf(c), look.Small(look.Cut(w, "Plugin "+p.e.Plugin, 12, false, 140), c.Muted),
+				gui.Row(bareRow(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: look.SpaceS.Gap(), VAlign: gui.VAlignMiddle, Content: []gui.View{
+					look.Strong(look.Cut(w, p.label(), size, true, room), c.Fg, size), look.Gap(), markOf(c), look.Small(whose, c.Muted),
 				}})),
-				gui.Column(bareRow(gui.ContainerCfg{ID: p.id + "-body", Sizing: gui.FillFit, MaxHeight: 384, Scrollable: true, Content: []gui.View{body}})),
+				gui.Column(bareRow(gui.ContainerCfg{ID: p.id + "-body", Sizing: gui.FillFit, MaxHeight: look.Px(384), Scrollable: true, Content: []gui.View{body}})),
 			},
 		}))
 		if len(row) == n {

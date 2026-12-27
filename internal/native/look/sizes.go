@@ -263,4 +263,60 @@ var (
 	BarSize  = bar.size("width", "Width", 12, 4, 32, 1).about("With the space around its thumb, which takes the pointer too.")
 	BarPad   = bar.size("pad", "Space beside the thumb", 3, 0, 12, 1)
 	BarThumb = bar.size("thumb", "Shortest thumb", 32, 12, 120, 1)
+
+	// The window (internal/native/app).
+
+	// The page of an object, the bottom panel, the dialogs.
+	object        = component("object", "Head of an object").about("Its name, where it belongs, and what can be done with it.")
+	ObjectText    = object.size("text", "Text of the name", 14, 8, 28, 0.5)
+	ObjectPadX    = object.size("pad-x", "Space left and right", 16, 0, 64, 1)
+	ObjectPadY    = object.size("pad-y", "Space above the name", 8, 0, 48, 1).about("And below what it belongs to.")
+	ObjectLineGap = object.size("line-gap", "Name to what it belongs to, below it", 2, 0, 32, 1)
+	ObjectBarPadY = object.size("bar-pad-y", "Actions: space above and below", 8, 0, 32, 1)
+	ObjectBarGap  = object.size("bar-gap", "Actions: between two", 8, 0, 48, 1)
+
+	tab       = component("tab", "Tab of an object").about("Overview, Logs, YAML and so on.")
+	TabText   = tab.size("text", "Text", 12, 8, 24, 0.5)
+	TabPadX   = tab.size("pad-x", "Space left and right", 16, 0, 48, 1)
+	TabPadY   = tab.size("pad-y", "Space above and below", 8, 0, 32, 1)
+	TabRadius = tab.size("radius", "Corners", 4, 0, 24, 1)
+	TabLine   = tab.size("line", "Line under the open one", 2, 0, 8, 1).about("It stays as wide whatever the size of the text.")
+
+	tabButton       = component("tab-button", "Small button on a tab").about("On the tabs of an object and of the bottom panel: into the panel, into a window, close.")
+	TabButtonIcon   = tabButton.size("icon", "Icon", 12, 8, 32, 1)
+	TabButtonPad    = tabButton.size("pad", "Space around the icon", 5, 0, 24, 1)
+	TabButtonRadius = tabButton.size("radius", "Corners", 4, 0, 24, 1)
+	TabButtonBorder = tabButton.line()
+
+	belowTab       = component("tab-bottom", "Tab of the bottom panel")
+	BelowTabText   = belowTab.size("text", "Text", 12, 8, 24, 0.5)
+	BelowTabIcon   = belowTab.size("icon", "Icon", 12, 8, 32, 1)
+	BelowTabHeight = belowTab.size("height", "Height", 34, 20, 80, 1).about("That of the whole bar.")
+	BelowTabPadX   = belowTab.size("pad-x", "Space left and right", 8, 0, 40, 1)
+	BelowTabGap    = belowTab.size("gap", "Between its parts", 6, 0, 32, 1)
+	BelowTabLeast  = belowTab.size("least-width", "Least width", 184, 100, 600, 4)
+	BelowTabMost   = belowTab.size("most-width", "Largest width", 300, 100, 800, 4).about("With few tabs. They get narrower as there are more of them.")
+
+	notice     = component("notice", "Message across a page").about("What is wrong with an object, a panel or a dialog, in the colour of what it says.")
+	NoticeText = notice.size("text", "Text", 12, 8, 24, 0.5)
+	NoticePadX = notice.size("pad-x", "Space left and right", 16, 0, 64, 1)
+	NoticePadY = notice.size("pad-y", "Space above and below", 8, 0, 32, 1)
+
+	page     = component("page", "Page").about("What the tabs of an object show, the overview of a cluster and the pages of plugins.")
+	PageText = page.size("title-text", "Text of the title", 18, 10, 40, 0.5).about("Of the overview of a cluster and the pages of plugins.")
+	PagePad  = page.size("pad", "Space around it", 16, 0, 64, 1)
+	PageGap  = page.size("gap", "Between its parts", 16, 0, 64, 1)
+
+	pill       = component("pill", "Round switch").about("Warning and Normal, above the events.")
+	PillText   = pill.size("text", "Text", 12, 8, 24, 0.5)
+	PillPadX   = pill.size("pad-x", "Space left and right", 12, 0, 40, 1)
+	PillPadY   = pill.size("pad-y", "Space above and below", 5, 0, 24, 1)
+	PillRadius = pill.size("radius", "Corners", 13, 0, 32, 1)
+	PillBorder = pill.line()
+
+	manifest     = component("manifest", "Object of a manifest").about("A line of the list in the dialog that applies YAML.")
+	ManifestText = manifest.size("text", "Text", 12, 8, 24, 0.5)
+	ManifestRow  = manifest.size("row", "Height", 28, 16, 64, 1)
+	ManifestPadX = manifest.size("pad-x", "Space left and right", 10, 0, 40, 1)
+	ManifestGap  = manifest.size("gap", "Between its parts", 8, 0, 40, 1)
 )
