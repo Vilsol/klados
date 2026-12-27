@@ -2,6 +2,7 @@ package gallery
 
 import (
 	"bytes"
+	"slices"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
@@ -41,6 +42,12 @@ func shown(t *testing.T, component string, in look.Scope) []byte {
 	return img.Pix
 }
 
+// ofTheWindow says whether the window (../../app) draws c, whose test has the demo: those
+// are after the last one of the widgets.
+func ofTheWindow(c *look.Component) bool {
+	return slices.Index(look.Components(), c) > slices.Index(look.Components(), look.BarSize.Of)
+}
+
 // A component is shown, and whoever changes one of its sizes sees that there.
 func TestEverySizeOfEveryComponent(t *testing.T) {
 	t.Cleanup(func() {
@@ -49,6 +56,9 @@ func TestEverySizeOfEveryComponent(t *testing.T) {
 	})
 	in := look.Scope{Dark: true, Text: look.UsualSize}
 	for _, c := range look.Components() {
+		if all[c.ID] == nil && ofTheWindow(c) {
+			continue
+		}
 		look.SetSizes(nil)
 		usual := shown(t, c.ID, in)
 		for _, l := range c.Sizes {
