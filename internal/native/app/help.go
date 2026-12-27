@@ -135,8 +135,8 @@ func helpGroups() []helpGroup {
 		}},
 		{"Bottom panel and windows", nil, []helpLine{
 			{ids: "bottom-panel", what: "Open or close the bottom panel"},
-			{ids: "to-bottom", what: "Move the logs or the terminal there"},
-			{ids: "pop-out", what: "Move them to a window of their own"},
+			{ids: "to-bottom", what: "Open the logs, the terminal or the YAML there"},
+			{ids: "pop-out", what: "Open them in a window of their own"},
 			{ids: "bottom-higher bottom-lower", what: "Higher, lower"},
 			{ids: "close-bottom-tab", what: "Close the tab"},
 		}},
