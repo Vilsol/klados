@@ -49,7 +49,7 @@ func (s Slider) View(w *gui.Window, c *Colors) gui.View {
 		A11YRole: gui.AccessRoleSlider, A11YCfg: gui.A11YCfg{A11YLabel: s.Says, A11YDescription: s.Hint}, A11YValue: gui.AccessValue{Now: s.Value, Min: s.Least, Max: s.Most},
 		Content: []gui.View{
 			line(gui.FixedFixed, at, c.Accent),
-			gui.Row(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: thumb, Height: thumb, Color: color, ColorBorder: border, SizeBorder: gui.BorderPx(2), Radius: gui.RadiusPx(thumb / 2), Padding: gui.PaddingNone}),
+			gui.Row(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: thumb, Height: thumb, Color: color, ColorBorder: border, SizeBorder: gui.BorderPx(Px(2)), Radius: gui.RadiusPx(thumb / 2), Padding: gui.PaddingNone}),
 			line(gui.FillFixed, 0, c.Thumb),
 		},
 		OnClick: func(ctx gui.EventCtx) {
