@@ -185,6 +185,9 @@ func shells(nodes []any) []any {
 		case m["pressed"] == false:
 			names = append(names, button("Shell: "+m["name"].(string), nil))
 		case m["name"] == "Connect":
+			if runs == "Automatic" {
+				runs = "a shell"
+			}
 			none := map[string]any{"role": "group", "name": nothingRuns, "children": []any{nothingRuns, button("Open "+runs+" in "+container, on)}}
 			return slices.Concat(caption, names, []any{"in", button("Container: "+container, nil), none})
 		}
