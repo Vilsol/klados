@@ -63,22 +63,41 @@ func (p *Panel) ask() {
 		} else if q.Danger {
 			focus = p.questionID("no")
 		}
-		c := look.Current()
-		width, _ := w.WindowSize()
 		escaped := func(*gui.Window) {
 			p.asking = nil // the dialog is gone already
 			p.answer(q, false)
 		}
-		w.Dialog(gui.DialogCfg{
-			DialogType: gui.DialogCustom, A11YCfg: gui.A11YCfg{A11YLabel: q.Title()}, FocusID: focus, CustomView: p.question, OnCancelNo: escaped,
-			Width: min(look.DialogWidth.Px(), float32(width)-look.SpaceXXL.Px()), Padding: look.PadAll(look.DialogPad), Color: c.Surface, ColorBorder: c.Border, SizeBorder: look.DialogBorder.Border(), Radius: look.DialogRadius.Radius(),
-		})
+		cfg := questionFrame(w)
+		cfg.DialogType, cfg.A11YCfg, cfg.FocusID, cfg.CustomView, cfg.OnCancelNo = gui.DialogCustom, gui.A11YCfg{A11YLabel: q.Title()}, focus, p.question, escaped
+		w.Dialog(cfg)
+	})
+}
+
+func questionFrame(w *gui.Window) gui.DialogCfg {
+	c := look.Current()
+	width, _ := w.WindowSize()
+	return gui.DialogCfg{
+		Width: min(look.DialogWidth.Px(), float32(width)-look.SpaceXXL.Px()), Padding: look.PadAll(look.DialogPad), Color: c.Surface, ColorBorder: c.Border, SizeBorder: look.DialogBorder.Border(), Radius: look.DialogRadius.Radius(),
+	}
+}
+
+// Asked is the dialog of a question as part of a page, to be looked at: nobody asks it, so
+// its buttons do nothing. The panel is for that alone.
+func (p *Panel) Asked(w *gui.Window, q *panelview.Question) gui.View {
+	p.w, p.asking, p.now = w, q, p.opt.Now()
+	clear(p.used)
+	cfg := questionFrame(w)
+	return gui.Column(gui.ContainerCfg{
+		Sizing: gui.FixedFit, Width: cfg.Width, Padding: cfg.Padding, Color: cfg.Color, ColorBorder: cfg.ColorBorder, SizeBorder: cfg.SizeBorder, Radius: cfg.Radius, Content: []gui.View{gui.ViewFunc(p.question)},
 	})
 }
 
 func (p *Panel) questionID(part string) string { return p.opt.ID + ":question:" + part }
 
 func (p *Panel) answer(q *panelview.Question, yes bool) {
+	if q != p.actions.Asking() {
+		return
+	}
 	p.actions.Answer(q, yes)
 	p.ask()
 }

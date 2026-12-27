@@ -348,44 +348,18 @@ func (t *Tab) sessions(w *gui.Window, c *look.Colors, before ...gui.View) gui.Vi
 	shown := t.Model.Shown()
 	var chips []gui.View
 	for i, x := range t.Model.Sessions() {
-		state, line, ink, says := gui.AccessStateNone, c.Border, c.Muted, x.Title()
-		if x == shown {
-			state, line, ink = gui.AccessStateSelected, c.Accent, c.Fg
-		}
+		says := x.Title()
 		if x.Ended() {
 			says += ", ended"
 		}
-		clear := c.Surface.WithOpacity(0)
-		id := t.id("session-" + strconv.Itoa(i))
-		chips = append(chips, gui.Row(gui.ContainerCfg{
-			Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, ColorBorder: line, SizeBorder: look.ChipBorder.Border(), Radius: look.ChipRadius.Radius(), VAlign: gui.VAlignMiddle,
-			Content: []gui.View{
-				gui.Button(gui.ButtonCfg{
-					ID: id, Padding: gui.NewPadding(look.ChipPadY.Px()-1, look.SpaceXXS.Px(), look.ChipPadY.Px()-1, look.ChipPadX.Px()), SizeBorder: gui.BorderPx(1), Radius: look.ChipRadius.Radius(), A11YRole: gui.AccessRoleTabItem, A11YState: state,
-					Colors:  gui.ColorSet{Base: clear, Hover: c.Hover, Click: c.Hover, Focus: clear, Border: clear, BorderFocus: c.Accent},
-					A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{gui.Row(gui.ContainerCfg{
-						Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: look.DotGap.Gap(), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle,
-						Content: []gui.View{look.Dot(dot(c, x), look.DotSmall.Set()), look.Text(look.Cut(w, x.Title(), look.ChipText.Set(), false, look.Px(180)), ink, look.ChipText.Set())},
-					})},
-					OnClick: func(ctx gui.EventCtx) {
-						t.Model.Show(x)
-						t.Focus(ctx.Window)
-						ctx.Consume()
-					},
-				}),
-				gui.Button(gui.ButtonCfg{
-					ID: id + "-close", Padding: gui.PadVH(look.ChipPadY.Px()-1, look.SpaceS.Px()), SizeBorder: gui.BorderPx(1), Radius: look.ChipRadius.Radius(),
-					Colors:  gui.ColorSet{Base: clear, Hover: c.Hover, Click: c.Hover, Focus: clear, Border: clear, BorderFocus: c.Accent},
-					A11YCfg: gui.A11YCfg{A11YLabel: "Close " + x.Title()}, Content: []gui.View{look.Icon(gui.IconClose, c.Muted, look.ChipText.Set()-1)},
-					OnClick: func(ctx gui.EventCtx) {
-						t.s.close(x)
-						if t.HasText() {
-							t.Focus(ctx.Window)
-						}
-						ctx.Consume()
-					},
-				}),
-			},
+		chips = append(chips, Chip(w, t.id("session-"+strconv.Itoa(i)), x.Title(), says, dot(c, x), x == shown, func(w *gui.Window) {
+			t.Model.Show(x)
+			t.Focus(w)
+		}, func(w *gui.Window) {
+			t.s.close(x)
+			if t.HasText() {
+				t.Focus(w)
+			}
 		}))
 	}
 	tools := []gui.View{
@@ -403,6 +377,37 @@ func (t *Tab) sessions(w *gui.Window, c *look.Colors, before ...gui.View) gui.Vi
 		Content: slices.Concat(before, []gui.View{gui.Row(gui.ContainerCfg{
 			Sizing: gui.FillFit, Wrap: true, Padding: gui.PaddingNone, Spacing: look.SpaceXS.Gap(), SizeBorder: gui.NoBorder, Content: chips,
 		})}, tools),
+	})
+}
+
+// Chip is a tab with a dot and a cross, as the shells of a pod have.
+func Chip(w *gui.Window, id, title, says string, dot gui.Color, on bool, show, end func(*gui.Window)) gui.View {
+	c := look.Current()
+	state, line, ink := gui.AccessStateNone, c.Border, c.Muted
+	if on {
+		state, line, ink = gui.AccessStateSelected, c.Accent, c.Fg
+	}
+	clear := c.Surface.WithOpacity(0)
+	button := func(id, says string, pad gui.Padding, role gui.AccessRole, state gui.AccessState, content gui.View, do func(*gui.Window)) gui.View {
+		return gui.Button(gui.ButtonCfg{
+			ID: id, Padding: pad, SizeBorder: gui.BorderPx(1), Radius: look.ChipRadius.Radius(), A11YRole: role, A11YState: state,
+			Colors:  gui.ColorSet{Base: clear, Hover: c.Hover, Click: c.Hover, Focus: clear, Border: clear, BorderFocus: c.Accent},
+			A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{content},
+			OnClick: func(ctx gui.EventCtx) {
+				do(ctx.Window)
+				ctx.Consume()
+			},
+		})
+	}
+	return gui.Row(gui.ContainerCfg{
+		Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, ColorBorder: line, SizeBorder: look.ChipBorder.Border(), Radius: look.ChipRadius.Radius(), VAlign: gui.VAlignMiddle,
+		Content: []gui.View{
+			button(id, says, gui.NewPadding(look.ChipPadY.Px()-1, look.SpaceXXS.Px(), look.ChipPadY.Px()-1, look.ChipPadX.Px()), gui.AccessRoleTabItem, state, gui.Row(gui.ContainerCfg{
+				Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: look.DotGap.Gap(), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle,
+				Content: []gui.View{look.Dot(dot, look.DotSmall.Set()), look.Text(look.Cut(w, title, look.ChipText.Set(), false, look.Px(180)), ink, look.ChipText.Set())},
+			}), show),
+			button(id+"-close", "Close "+title, gui.PadVH(look.ChipPadY.Px()-1, look.SpaceS.Px()), gui.AccessRoleNone, gui.AccessStateNone, look.Icon(gui.IconClose, c.Muted, look.ChipText.Set()-1), end),
+		},
 	})
 }
 

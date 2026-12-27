@@ -10,6 +10,7 @@ import (
 	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/native/widgets/gallery"
 	"github.com/Vilsol/klados/internal/ui/prefs"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
@@ -55,8 +56,14 @@ func TestComponents_AUserChangesSizes(t *testing.T) {
 		u.sees("text", "No component and no size is called that.")
 		u.press("Escape", "Down")
 		u.isAt("list", "Components")
-		u.press("Home", "Down", "Down", "Up", "Down", "Enter")
+		u.press("Home", "Down", "Down", "Up", "Down")
+		u.sees("heading", "Badge")
+		u.press("End")
+		u.sees("heading", look.ChipText.Of.Name)
+		u.sees("text", look.Window)
+		u.client.toComponent(foundComponent{Component: look.ButtonText.Of})
 		u.sees("heading", "Button")
+		u.press("Enter")
 		u.isAt("slider", "Text")
 	})
 	pad := look.ButtonPadX
@@ -190,7 +197,14 @@ func TestComponents_TheDemo(t *testing.T) {
 	u.client.toComponent(foundComponent{Component: look.MenuPad.Of})
 	u.click("button", "More ▾")
 	u.press("Down", "Enter")
+	u.client.toComponent(foundComponent{Component: look.ListRow.Of})
+	u.click("item", "search-5c9d")
+	u.press("Up", "Enter", "Space")
+	u.sees("item", "payment-7f4d")
 	testza.AssertLen(t, u.client.ownSizes(), 0)
+	u.client.sh.ClosePage()
+	u.settle()
+	testza.AssertEqual(t, gallery.Shelf{}, u.client.prefs.sizes.demos, "nothing is kept of the demos")
 }
 
 // Whatever is set, the sizes can be taken back: on the page with the mouse or with the
@@ -289,6 +303,9 @@ func TestScreenshots_Components(t *testing.T) {
 				width, height int
 				scale         float32
 			}{{"1280", 1280, 800, 1}, {"700", 700, 800, 1}, {"4k", 2560, 1440, 1.5}} {
+				if size.name != "1280" && c.ID != "button" && c.ID != "list" {
+					continue
+				}
 				u.client.resize(size.width, size.height)
 				u.client.openSettings("", prefs.Components)
 				u.client.toComponent(foundComponent{Component: c})

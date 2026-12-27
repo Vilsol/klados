@@ -218,7 +218,7 @@ func (e *Editor) onGutter(ctx gui.EventCtx) {
 	x, y := ctx.Event.MouseX, ctx.Event.MouseY
 	d := e.S.Doc
 	r := e.S.Rows.At(e.S.View.LineAt(y, e.S.Rows.Count()))
-	if e.folds() && x >= e.gutterWidth()-foldWidth() {
+	if e.folds() && x >= e.gutterWidth()-e.foldWidth {
 		if e.S.Fold(r.Line, r.Hides == 0) {
 			e.S.View.Clamp(e.S.Rows.Count())
 			e.again(ctx.Window)
@@ -236,7 +236,7 @@ func (e *Editor) onGutter(ctx gui.EventCtx) {
 func (e *Editor) folds() bool { return !e.opt.Plain && e.lines == nil }
 
 func (e *Editor) onGutterMove(ctx gui.EventCtx) {
-	if e.folds() && ctx.Event.MouseX >= e.gutterWidth()-foldWidth() {
+	if e.folds() && ctx.Event.MouseX >= e.gutterWidth()-e.foldWidth {
 		ctx.Window.SetMouseCursorPointingHand()
 	} else {
 		ctx.Window.SetMouseCursorArrow()

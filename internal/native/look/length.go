@@ -14,8 +14,22 @@ import (
 type Component struct {
 	// ID is that before the "." in the IDs of its sizes.
 	ID, Name, Help string
-	Sizes          []*Length
+	// Group is one of Groups.
+	Group string
+	Sizes []*Length
 }
+
+// The groups of components.
+const (
+	Shared   = "Shared"
+	Controls = "Buttons and fields"
+	Lists    = "Lists and tables"
+	Pages    = "Pages"
+	Window   = "Window"
+)
+
+// Groups are all of them, in the order in which they are shown.
+var Groups = []string{Shared, Controls, Lists, Pages, Window}
 
 // Length is one of klados' sizes. What is set of it changes on the UI goroutine only,
 // and whoever draws asks for it each time.
@@ -49,8 +63,13 @@ func Components() []*Component { return components }
 func Sized(id string) *Length { return lengths[id] }
 
 func component(id, name string) *Component {
-	c := &Component{ID: id, Name: name}
+	c := &Component{ID: id, Name: name, Group: Window}
 	components = append(components, c)
+	return c
+}
+
+func (c *Component) under(group string) *Component {
+	c.Group = group
 	return c
 }
 

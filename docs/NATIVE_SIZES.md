@@ -66,8 +66,8 @@ two columns.
 
 Settings, **Components**, or "Change the sizes" in the palette (Ctrl+K).
 
-- On the left all components; the number says how many sizes of one you changed. The search finds a size by its
-  name, too.
+- On the left all components, in groups; the number says how many sizes of one you changed. The search finds a size by
+  its name, too.
 - In the middle the component as klados draws it. It can be pointed at, pressed and typed into, and does nothing.
   The buttons above show it in the other colours and with other text, and change nothing else.
 - On the right its sizes. Drag, type a number, or use the arrow keys (Shift: ten steps, Home and End: the least and
@@ -88,10 +88,14 @@ A line in `sizes.go`, and what draws it asks for it. The page needs nothing more
 the component and its states, drawn by the functions that klados draws it with. The test there fails for a component
 without a demo, and for a size that changes nothing in it.
 
-- A size that other components have too says so: `.in("strip", …)` behind it, with their ids.
+- A component is in the group that `.under(look.Pages)` names, or without one in the group "Window".
+- A size that is seen in another component too, where nobody would look for it, says so: `.in("list")` behind it, with
+  the ids.
+- Most demos are a few blocks of a template (`states` in `pages.go`), which klados' own renderer draws. What is there
+  for more than a frame, such as a list or an editor, is made with `keep`, and ends with the page.
 - A demo is drawn in a `look.Scope`, in colours, a text size and sizes of its own, which hold while its views are
   made. A widget asks for sizes and colours in its `View`, and not later, when its canvas is drawn or an event comes:
-  then those of the window hold.
+  then those of the window hold. The test draws each demo in windows of two themes, and fails if that shows.
 
 ## The ids
 
@@ -229,7 +233,7 @@ Written by `go test ./look -run TestSizes_Doc -update` in `internal/native`.
 
 | Id | What | Size | From, to |
 |---|---|---|---|
-| `gauge.height` | Height. In lists, too. | 6 | 2, 24 |
+| `gauge.height` | Height. | 6 | 2, 24 |
 | `gauge.width` | Width on a page. | 128 | 32, 400 |
 
 **List of objects.**
@@ -358,7 +362,7 @@ Written by `go test ./look -run TestSizes_Doc -update` in `internal/native`.
 | Id | What | Size | From, to |
 |---|---|---|---|
 | `entry.pad-y` | Space above and below. | 8 | 0, 32 |
-| `entry.gap` | Between its parts. | 12 | 0, 48 |
+| `entry.gap` | Text to what stands beside it. | 12 | 0, 48 |
 
 **Line of a tree.**
 

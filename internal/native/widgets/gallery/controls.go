@@ -1,6 +1,7 @@
 package gallery
 
 import (
+	"fmt"
 	"hash/fnv"
 	"math"
 
@@ -10,25 +11,8 @@ import (
 	"github.com/Vilsol/klados/internal/ui/list"
 )
 
-const id = "gallery:"
-
-func nothing(*gui.Window) {}
-
-// typed is what is in the fields by now.
-var typed = map[string]string{}
-
-func button(b look.Button) gui.View {
-	b.ID, b.Do = id+"button-"+b.ID, nothing
-	return b.View(look.Current())
-}
-
-// wide is a component across the width that it is given.
-func wide(width float32, view gui.View) gui.View {
-	return gui.Column(gui.ContainerCfg{Sizing: gui.FixedFit, Width: width, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Content: []gui.View{view}})
-}
-
 func init() {
-	Register("space", func(*gui.Window, float32) (out []Demo) {
+	Register("space", func(Stand) (out []Demo) {
 		c := look.Current()
 		part := func() gui.View {
 			return gui.Row(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: look.Px(28), Height: look.Px(18), Color: c.Tones[list.Info].Fill, ColorBorder: c.Tones[list.Info].Line, SizeBorder: gui.BorderPx(1), Radius: gui.NoRadius, Padding: gui.PaddingNone})
@@ -38,14 +22,15 @@ func init() {
 		}
 		return out
 	})
-	Register("text", func(*gui.Window, float32) []Demo {
+	Register("text", func(Stand) []Demo {
 		c := look.Current()
 		return []Demo{
 			{"Label or note", look.Small("12 pods, 2 of them not ready", c.Muted)},
 			{"To read", look.Text("The image could not be pulled.", c.Fg, look.TextBody.Set())},
+			{"Title of a dialog", look.Strong("Delete the pod?", c.Fg, look.TextTitle.Set())},
 		}
 	})
-	Register("button", func(*gui.Window, float32) []Demo {
+	Register("button", func(Stand) []Demo {
 		return []Demo{
 			{"As it is", button(look.Button{ID: "plain", Label: "Refresh"})},
 			{"On, or what to do next", button(look.Button{ID: "on", Label: "Apply", On: true})},
@@ -57,7 +42,7 @@ func init() {
 			{"The same, less loud", button(look.Button{ID: "outlined", Label: "Force delete", Danger: true, Outlined: true})},
 		}
 	})
-	Register("badge", func(*gui.Window, float32) (out []Demo) {
+	Register("badge", func(Stand) (out []Demo) {
 		c := look.Current()
 		for _, b := range []struct {
 			state, word string
@@ -70,16 +55,16 @@ func init() {
 		}
 		return out
 	})
-	Register("strip", func(_ *gui.Window, width float32) []Demo {
+	Register("strip", func(at Stand) []Demo {
 		c := look.Current()
-		return []Demo{{"", wide(width, look.Strip(id+"strip", c,
+		return []Demo{{"", wide(at.Width, look.Strip(id+"strip", c,
 			look.Button{ID: id + "strip-one", Label: "Refresh", Do: nothing}.View(c), look.Button{ID: id + "strip-two", Label: "Follow", On: true, Do: nothing}.View(c),
 			look.Small("30 items", c.Muted), look.Badge("Live", c.Tones[list.OK]),
 		))}}
 	})
 	field := func(name string, small bool) {
-		Register(name, func(w *gui.Window, width float32) (out []Demo) {
-			c := look.Current()
+		Register(name, func(at Stand) (out []Demo) {
+			c, typed := look.Current(), keep(at, "typed", func() (map[string]string, func()) { return map[string]string{}, nil })
 			for _, f := range []struct{ state, text string }{{"Empty", ""}, {"With text", "nginx"}, {"Wrong", "Nginx!"}} {
 				cfg := look.Field(c, small)
 				cfg.ID, cfg.Placeholder, cfg.Sizing, cfg.A11YLabel = id+name+"-"+f.state, "Name", gui.FillFit, f.state
@@ -93,36 +78,36 @@ func init() {
 					typed[cfg.ID] = t
 					ctx.Window.InvalidateLayout()
 				}
-				out = append(out, Demo{f.state, wide(min(width, look.Px(220)), gui.Input(cfg))})
+				out = append(out, Demo{f.state, wide(min(at.Width, look.Px(220)), gui.Input(cfg))})
 			}
 			return out
 		})
 	}
 	field("field", false)
 	field("field-small", true)
-	Register("menu", menus)
-	Register("tip", func(*gui.Window, float32) []Demo {
+	Register("menu", func(at Stand) []Demo {
+		menu := keep(at, "menu", func() (*look.Menu, func()) { return new(look.Menu), nil })
+		items := func() []gui.MenuItemCfg {
+			return []gui.MenuItemCfg{gui.MenuItemText("open", "Open"), gui.MenuItemText("copy", "Copy the name"), gui.MenuItemText("delete", "Delete…")}
+		}
+		return []Demo{
+			{"Press it", menu.View(at.Window, look.Current(), look.Button{ID: id + "menu", Label: "More ▾"}, items(), func(*gui.Window, string) {})},
+			// The toolkit has a menu open only while that has the keyboard, so here are its
+			// items as those of a bar.
+			{"Its items, side by side; point at one", gui.Menubar(at.Window, gui.MenubarCfg{ID: id + "items", Sizing: gui.FitFit, Items: items(), Padding: look.Pad(look.MenuPad, look.MenuPad), RadiusBorder: look.MenuRadius.Radius()})},
+		}
+	})
+	Register("tip", func(Stand) []Demo {
 		const text = "What a button does that says it with an icon alone"
 		b := button(look.Button{ID: "tipped", Icon: gui.IconGear, Says: "A button with a hint"})
 		return []Demo{{"While the pointer or the keyboard is on it", look.TippedInPage(id+"tipped", text, b)}}
 	})
-	Register("scroll-bar", func(w *gui.Window, _ float32) []Demo {
-		return []Demo{{"Down", down.view()}, {"Sideways", across.view()}}
+	Register("scroll-bar", func(at Stand) []Demo {
+		bar := func(sideways bool) gui.View {
+			return keep(at, fmt.Sprint("sideways ", sideways), func() (*scrolled, func()) { return newScrolled(sideways), nil }).view()
+		}
+		return []Demo{{"Down", bar(false)}, {"Sideways", bar(true)}}
 	})
-}
-
-var menu look.Menu
-
-func menus(w *gui.Window, _ float32) []Demo {
-	items := func() []gui.MenuItemCfg {
-		return []gui.MenuItemCfg{gui.MenuItemText("open", "Open"), gui.MenuItemText("copy", "Copy the name"), gui.MenuItemText("delete", "Delete…")}
-	}
-	return []Demo{
-		{"Press it", menu.View(w, look.Current(), look.Button{ID: id + "menu", Label: "More ▾"}, items(), func(*gui.Window, string) {})},
-		// The toolkit has a menu open only while that has the keyboard, so here are its
-		// items as those of a bar.
-		{"Its items, side by side; point at one", gui.Menubar(w, gui.MenubarCfg{ID: id + "items", Sizing: gui.FitFit, Items: items(), Padding: look.Pad(look.MenuPad, look.MenuPad), RadiusBorder: look.MenuRadius.Radius()})},
-	}
 }
 
 // scrolled is a scroll bar beside nothing, of so much that its thumb is the shortest.
@@ -130,8 +115,6 @@ type scrolled struct {
 	bar look.Bar
 	pos float64
 }
-
-var down, across = newScrolled(false), newScrolled(true)
 
 func newScrolled(sideways bool) *scrolled {
 	s := &scrolled{}
