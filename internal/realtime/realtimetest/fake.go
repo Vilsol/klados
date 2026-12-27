@@ -120,6 +120,8 @@ type View struct {
 	subs        map[int]func()
 	nextSub     int
 	asked       map[string]bool
+	reading     *realtime.Reading
+	trouble     string
 }
 
 // Asked lists the cells somebody counted or added up.
@@ -168,6 +170,18 @@ func (v *View) SetProvisional(p bool) {
 	}
 }
 
+// SetReading sets WindowResult.Reading and Trouble and notifies subscribers.
+func (v *View) SetReading(r *realtime.Reading, trouble string) {
+	v.mu.Lock()
+	v.reading, v.trouble = r, trouble
+	v.version++
+	subs := v.callbacks()
+	v.mu.Unlock()
+	for _, fn := range subs {
+		fn()
+	}
+}
+
 func (v *View) callbacks() []func() {
 	out := make([]func(), 0, len(v.subs))
 	for _, fn := range v.subs {
@@ -207,7 +221,7 @@ func (v *View) Window(req realtime.WindowRequest) realtime.WindowResult {
 	v.windows.Add(1)
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	res := realtime.WindowResult{Version: v.version, Total: len(v.records), Offset: req.Offset, Provisional: v.provisional}
+	res := realtime.WindowResult{Version: v.version, Total: len(v.records), Offset: req.Offset, Provisional: v.provisional, Reading: v.reading, Trouble: v.trouble}
 	for _, a := range req.Anchors {
 		i := slices.IndexFunc(v.records, func(r *realtime.Record) bool { return r.UID == a.UID })
 		if i >= 0 {

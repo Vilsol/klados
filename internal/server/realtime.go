@@ -100,6 +100,7 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 		Budget:        settings.CacheBudgetBytes,
 		Grace:         time.Duration(settings.GraceSeconds) * time.Second,
 		ViewGrace:     viewGrace,
+		Outside:       deps.Metrics.Usage(),
 	})
 
 	// Every discovery result (connect, recovery, and the CRD watch's

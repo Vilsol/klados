@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/metrics"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
@@ -24,10 +25,6 @@ const (
 	remembered = 2000
 )
 
-// The columns of the lists of pods and nodes, which are hidden until the user
-// wants them.
-var rowColumns = []struct{ id, metric string }{{"usage:cpu", "CPU"}, {"usage:memory", "Memory"}}
-
 // RowReads is what Rows ask the backend.
 type RowReads interface {
 	WatchMetrics(ctx context.Context, id cluster.ContextID, fn func(metrics.MetricsCapability))
@@ -44,8 +41,11 @@ type Rows struct {
 	gvr     string
 	changed func()
 
-	watching, known bool
-	sources         metrics.MetricsCapability
+	known   bool
+	sources metrics.MetricsCapability
+	// reading is what the list is sorted by, if it is by one of these columns.
+	// Then that is what the cells say, or the order would look wrong.
+	reading *realtime.Reading
 
 	seen   []realtime.ObjectKey // on screen
 	seenAt time.Time            // since when it is these
@@ -61,66 +61,102 @@ type Rows struct {
 
 type rowLine struct {
 	row    realtime.ObjectKey
-	metric string
+	column string
 }
 
 type line struct {
-	unit   string
 	points []metrics.TimeSeriesPoint
 	cell   list.Cell
+	past   string // of the tip
 }
 
 // NewRows is that of a list, until ctx ends, nil for a kind without. changed runs
-// when the cells are others.
-func NewRows(ctx context.Context, reads RowReads, id cluster.ContextID, gvr string, changed func()) *Rows {
-	if gvr != "core.v1.pods" && gvr != "core.v1.nodes" {
+// when the cells are others, and sourced when the columns are: what the cluster
+// has metrics from became known or changed.
+func NewRows(ctx context.Context, reads RowReads, id cluster.ContextID, gvr string, changed, sourced func()) *Rows {
+	if !metrics.HasUsage(gvr) {
 		return nil
 	}
-	return &Rows{ctx: ctx, reads: reads, id: id, gvr: gvr, changed: changed, crowded: map[string]bool{}, told: map[realtime.ObjectKey]bool{}, lines: map[rowLine]*line{}}
+	r := &Rows{ctx: ctx, reads: reads, id: id, gvr: gvr, changed: changed, crowded: map[string]bool{}, told: map[realtime.ObjectKey]bool{}, lines: map[rowLine]*line{}}
+	reads.WatchMetrics(ctx, id, func(s metrics.MetricsCapability) {
+		r.sources, r.known, r.at = s, true, time.Time{}
+		clear(r.crowded)
+		sourced()
+	})
+	return r
 }
 
-// Columns are those of the kind d with these behind them.
-func (r *Rows) Columns(d *resource.Descriptor) *resource.Descriptor {
+// Columns are those of the kind d with these behind them. They show if there is
+// something to show, but for a user who chose the columns before there were these.
+func (r *Rows) Columns(d *resource.Descriptor, prefs *config.GVRColumnPrefs) *resource.Descriptor {
 	more := *d
 	more.Columns = slices.Clone(d.Columns)
-	for _, c := range rowColumns {
-		more.Columns = append(more.Columns, resource.Column{ID: c.id, Name: c.metric, RenderType: resource.RenderUsage, Align: resource.AlignRight, Width: 180, Hidden: true})
+	for _, c := range metrics.UsageColumns {
+		more.Columns = append(more.Columns, resource.Column{ID: c.ID, Name: c.Name, RenderType: resource.RenderUsage, Align: resource.AlignRight, Width: 150, Hidden: !r.sourced() || chosen(d, prefs)})
 	}
 	return &more
 }
 
+// chosen says whether the settings have other columns than the kind d, or in
+// another order. They are also written when only a width or the sort changed.
+func chosen(d *resource.Descriptor, prefs *config.GVRColumnPrefs) bool {
+	if prefs == nil || len(prefs.Order) == 0 {
+		return false
+	}
+	var its []string
+	for _, c := range d.Columns {
+		if id := c.ColumnID(); !c.Hidden && (len(prefs.KnownColumns) == 0 || slices.Contains(prefs.KnownColumns, id)) {
+			its = append(its, id)
+		}
+	}
+	of := slices.DeleteFunc(slices.Clone(prefs.Order), func(id string) bool {
+		return !slices.ContainsFunc(d.Columns, func(c resource.Column) bool { return c.ColumnID() == id })
+	})
+	return !slices.Equal(of, its)
+}
+
+// Keep completes settings that are to be written: where these columns could not
+// show, the user has not seen them.
+func (r *Rows) Keep(p *config.GVRColumnPrefs) {
+	if p != nil && !r.sourced() {
+		p.KnownColumns = slices.DeleteFunc(p.KnownColumns, func(id string) bool {
+			return slices.ContainsFunc(metrics.UsageColumns, func(c metrics.UsageColumn) bool { return c.ID == id }) && !slices.Contains(p.Order, id)
+		})
+	}
+}
+
 // Dress has a column read its cells here, if it is one of them.
 func (r *Rows) Dress(c *list.Column) {
-	for _, own := range rowColumns {
-		if c.ID == own.id {
-			c.From, c.Unsorted = rowReader{r, own.metric}, true
+	for _, own := range metrics.UsageColumns {
+		if c.ID != own.ID {
+			continue
+		}
+		c.From, c.Restless = rowReader{r, own}, true
+		switch {
+		case r.sourced():
+		case r.known:
+			c.Unsorted, c.Why = true, NoSourceTitle+". "+NoSourceText
+		default:
+			c.Unsorted, c.Why = true, "Looking for the metrics of the cluster"
 		}
 	}
 }
 
-// Shown says whether one of them is.
-func Shown(l *list.Layout) bool {
-	return slices.ContainsFunc(l.Shown, func(c list.Column) bool { return c.Type == resource.RenderUsage })
-}
+// Sorted is told what the list is sorted by (list.Options.Reading).
+func (r *Rows) Sorted(by *realtime.Reading) { r.reading = by }
 
 // See is told what is on screen (list.Options.Seen).
 func (r *Rows) See(now time.Time, rows []realtime.ObjectKey) (again time.Time) {
-	if !r.watching {
-		r.watching = true
-		r.reads.WatchMetrics(r.ctx, r.id, func(s metrics.MetricsCapability) {
-			r.sources, r.known, r.at = s, true, time.Time{}
-			clear(r.crowded)
-			r.changed()
-		})
-	}
 	if !slices.Equal(rows, r.seen) {
 		r.seen, r.seenAt = rows, now
 	}
 	if !r.sourced() || r.busy || len(rows) == 0 || r.crowded[scope(rows)] {
 		return time.Time{}
 	}
-	due := r.at.Add(often)
-	if early := r.seenAt.Add(settled); early.Before(due) && slices.ContainsFunc(rows, func(k realtime.ObjectKey) bool { return !slices.Contains(r.asked, k) }) {
+	due, early := r.at.Add(often), r.seenAt.Add(settled)
+	if r.at.IsZero() {
+		due = early // the list may be filling
+	} else if early.Before(due) && slices.ContainsFunc(rows, func(k realtime.ObjectKey) bool { return !slices.Contains(r.asked, k) }) {
 		due = early
 	}
 	if now.Before(due) {
@@ -159,65 +195,83 @@ func (r *Rows) take(rows []realtime.ObjectKey, at time.Time, found map[realtime.
 		if err != nil {
 			continue // what was known of it gets older
 		}
-		for _, c := range rowColumns {
-			key := rowLine{row, c.metric}
-			i := slices.IndexFunc(found[row], func(m metrics.MetricResult) bool { return m.Name == c.metric })
+		for _, c := range metrics.UsageColumns {
+			key := rowLine{row, c.ID}
+			i := slices.IndexFunc(found[row], func(m metrics.MetricResult) bool { return m.Name == c.Name })
 			if i < 0 || len(found[row][i].Series) == 0 || len(found[row][i].Series[0].Points) == 0 {
 				delete(r.lines, key)
 				continue
 			}
-			now := &line{unit: found[row][i].Unit, points: found[row][i].Series[0].Points}
+			now := &line{points: found[row][i].Series[0].Points}
 			if was := r.lines[key]; was != nil && len(now.points) == 1 {
-				// metrics-server only knows the present.
+				// metrics-server only knows the present, and may have been asked before.
 				now.points = slices.DeleteFunc(append(was.points, now.points...), func(p metrics.TimeSeriesPoint) bool { return p.Timestamp < at.Add(-past).Unix() })
+				now.points = slices.CompactFunc(now.points, func(a, b metrics.TimeSeriesPoint) bool { return a.Timestamp == b.Timestamp })
 			}
-			now.cell = now.draw(at)
+			now.draw(c, at)
 			r.lines[key] = now
 		}
 	}
 }
 
-func (l *line) draw(at time.Time) list.Cell {
-	unit := chart.Unit(l.unit)
+func shows(c metrics.UsageColumn, v float64) string {
+	return chart.Unit(c.Unit).Format(metrics.Rounded(c.ID, v))
+}
+
+func (l *line) draw(c metrics.UsageColumn, at time.Time) {
 	first, least, most := l.points[0], l.points[0].Value, l.points[0].Value
 	for _, p := range l.points {
 		least, most = min(least, p.Value), max(most, p.Value)
 	}
-	last := l.points[len(l.points)-1]
-	c := list.Cell{Kind: list.Spark, Text: unit.Format(last.Value), Tip: unit.Format(last.Value) + " now"}
-	if len(l.points) == 1 {
-		return c
-	}
-	c.Tip += ", " + unit.Format(least) + " to " + unit.Format(most) + " since " + time.Unix(first.Timestamp, 0).Format("15:04:05")
-	c.Line = make([]float32, 0, 2*len(l.points))
-	start := at.Add(-past).Unix()
-	for _, p := range l.points {
-		x, y := float64(p.Timestamp-start)/past.Seconds(), 0.0
-		if most > 0 {
-			y = p.Value / most
+	l.cell = list.Cell{Kind: list.Spark}
+	if len(l.points) > 1 {
+		l.past = ", " + shows(c, least) + " to " + shows(c, most) + " since " + time.Unix(first.Timestamp, 0).Format("15:04:05")
+		l.cell.Line = make([]float32, 0, 2*len(l.points))
+		start := at.Add(-past).Unix()
+		for _, p := range l.points {
+			x, y := float64(p.Timestamp-start)/past.Seconds(), 0.0
+			if most > 0 {
+				y = p.Value / most
+			}
+			l.cell.Line = append(l.cell.Line, float32(min(max(x, 0), 1)), float32(max(y, 0)))
 		}
-		c.Line = append(c.Line, float32(min(max(x, 0), 1)), float32(max(y, 0)))
 	}
+	l.cell = l.says(shows(c, l.points[len(l.points)-1].Value))
+}
+
+// says is the cell with this as the present value.
+func (l *line) says(now string) list.Cell {
+	if l == nil {
+		return list.Cell{Kind: list.Spark, Text: now, Tip: now + " now"}
+	}
+	c := l.cell
+	c.Text, c.Tip = now, now+" now"+l.past
 	return c
 }
 
 // rowReader makes the cells of a column.
 type rowReader struct {
-	r      *Rows
-	metric string
+	r  *Rows
+	of metrics.UsageColumn
 }
 
 func (c rowReader) Cell(rec *realtime.Record) list.Cell {
 	r, row := c.r, realtime.ObjectKey{UID: rec.UID, Namespace: rec.Namespace, Name: rec.Name}
 	none := func(tip string) list.Cell { return list.Cell{Kind: list.Unavailable, Text: "—", Tip: tip} }
-	if l := r.lines[rowLine{row, c.metric}]; l != nil {
+	l := r.lines[rowLine{row, c.of.ID}]
+	if v, ok := r.reading.Value(c.of.ID, row.Namespace, row.Name); ok {
+		return l.says(shows(c.of, v))
+	} else if r.reading != nil && r.reading.Columns[c.of.ID] != nil {
+		return none("Nothing is known of it")
+	}
+	if l != nil {
 		return l.cell
 	}
 	switch {
 	case r.known && !r.sourced():
 		return none(NoSourceTitle + ". " + NoSourceText)
 	case r.crowded[row.Namespace] || r.crowded[""]:
-		return list.Cell{Kind: list.Unavailable, Text: "Too many", Tip: "There are more than 200, and metrics-server cannot be asked about some of them"}
+		return list.Cell{Kind: list.Unavailable, Text: "Too many", Tip: "There are too many to ask about"}
 	case r.told[row]:
 		return none("Nothing is known of it")
 	}

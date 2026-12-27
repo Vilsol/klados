@@ -20,11 +20,14 @@ type entry struct {
 
 // sorter is realtime.CompareRecords over entries, or, with seq, arrival
 // order (realtime.View's provisional order): seq numbers each UID by
-// arrival and entry.key carries the number as an int cell.
+// arrival and entry.key carries the number as an int cell. With outside the
+// keys are the values of a column that Records do not have.
 type sorter struct {
-	id   string
-	desc bool
-	seq  map[string]uint64
+	id      string
+	desc    bool
+	seq     map[string]uint64
+	outside bool
+	values  map[realtime.ObjectName]float64
 }
 
 func arrivalSorter(seq map[string]uint64) sorter { return sorter{seq: seq} }
@@ -43,6 +46,12 @@ func (s sorter) entry(r *realtime.Record) entry {
 	if s.id == "" {
 		return entry{rec: r}
 	}
+	if s.outside {
+		if v, ok := s.values[realtime.ObjectName{Namespace: r.Namespace, Name: r.Name}]; ok {
+			return entry{key: realtime.DoubleCell(v), rec: r}
+		}
+		return entry{rec: r}
+	}
 	c, _ := r.OwnCell(s.id)
 	return entry{key: c, rec: r}
 }
@@ -55,13 +64,7 @@ func (s sorter) cmp(a, b *entry) int {
 		return strings.Compare(a.rec.UID, b.rec.UID)
 	}
 	if s.id == "" {
-		if c := compareNatural(a.rec.Namespace, b.rec.Namespace); c != 0 {
-			return c
-		}
-		if c := compareNatural(a.rec.Name, b.rec.Name); c != 0 {
-			return c
-		}
-		return strings.Compare(a.rec.UID, b.rec.UID)
+		return byName(a, b)
 	}
 	aEmpty := a.key.IsNull() || a.key.IsState()
 	bEmpty := b.key.IsNull() || b.key.IsState()
@@ -78,6 +81,19 @@ func (s sorter) cmp(a, b *entry) int {
 		if c != 0 {
 			return c
 		}
+	}
+	if s.outside {
+		return byName(a, b)
+	}
+	return strings.Compare(a.rec.UID, b.rec.UID)
+}
+
+func byName(a, b *entry) int {
+	if c := compareNatural(a.rec.Namespace, b.rec.Namespace); c != 0 {
+		return c
+	}
+	if c := compareNatural(a.rec.Name, b.rec.Name); c != 0 {
+		return c
 	}
 	return strings.Compare(a.rec.UID, b.rec.UID)
 }

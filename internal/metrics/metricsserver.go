@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/discovery"
 	metricsv1beta1 "k8s.io/metrics/pkg/client/clientset/versioned/typed/metrics/v1beta1"
 )
@@ -230,6 +232,47 @@ func (p *MetricsServerProvider) ListNodeMetrics(ctx context.Context) (map[string
 	}
 
 	return result, nil
+}
+
+// Usage is what each pod of a namespace, or of all with "", or each node uses
+// now, by column (UsageColumns), and over what time that was measured.
+func (p *MetricsServerProvider) Usage(ctx context.Context, gvr, namespace string) (map[string]map[types.NamespacedName]float64, time.Duration, error) {
+	cpu, memory := map[types.NamespacedName]float64{}, map[types.NamespacedName]float64{}
+	found := map[string]map[types.NamespacedName]float64{CPUColumn: cpu, MemoryColumn: memory}
+	if gvr == "core.v1.nodes" {
+		list, err := p.client.NodeMetricses().List(ctx, metav1.ListOptions{})
+		if err != nil {
+			return nil, 0, err
+		}
+		var window time.Duration
+		for i := range list.Items {
+			nm := &list.Items[i]
+			name := types.NamespacedName{Name: nm.Name}
+			cpu[name], memory[name] = Rounded(CPUColumn, quantityToCores(nm.Usage, corev1.ResourceCPU)), Rounded(MemoryColumn, quantityToBytes(nm.Usage, corev1.ResourceMemory))
+			window = nm.Window.Duration
+		}
+		return found, window, nil
+	}
+	list, err := p.client.PodMetricses(namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(list.Items) > MostUsed {
+		return nil, 0, ErrTooManyResources
+	}
+	var window time.Duration
+	for i := range list.Items {
+		pm := &list.Items[i]
+		var cores, bytes float64
+		for _, c := range pm.Containers {
+			cores += quantityToCores(c.Usage, corev1.ResourceCPU)
+			bytes += quantityToBytes(c.Usage, corev1.ResourceMemory)
+		}
+		name := types.NamespacedName{Namespace: strings.Clone(pm.Namespace), Name: strings.Clone(pm.Name)}
+		cpu[name], memory[name] = Rounded(CPUColumn, cores), Rounded(MemoryColumn, bytes)
+		window = pm.Window.Duration
+	}
+	return found, window, nil
 }
 
 func quantityToCores(usage corev1.ResourceList, name corev1.ResourceName) float64 {

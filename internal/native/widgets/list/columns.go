@@ -88,6 +88,9 @@ func (l *List) say(i int, c core.Column) string {
 	}
 	if c.Unsorted {
 		order = "cannot be sorted"
+		if c.Why != "" {
+			order += ". " + c.Why
+		}
 	}
 	if c.Pinned {
 		order += ", pinned"

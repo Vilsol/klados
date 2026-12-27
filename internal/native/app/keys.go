@@ -102,6 +102,9 @@ func (a *App) onEvent(e *gui.Event, w *gui.Window) {
 	if e.IsHandled || a.sh == nil {
 		return
 	}
+	if e.Type == gui.EventVisibilityChanged && a.list != nil {
+		a.list.Changed(w)
+	}
 	if a.modal() {
 		if e.Type == gui.EventKeyDown && e.KeyCode == gui.KeyEscape {
 			if a.question != nil {

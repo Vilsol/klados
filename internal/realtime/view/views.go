@@ -61,6 +61,8 @@ type Options struct {
 	// How many unreferenced Views wait out their grace at once; past it the
 	// one released longest ago closes early. Zero takes DefaultMaxIdle.
 	MaxIdle int
+	// Outside has columns to sort by that Records do not have; may be nil.
+	Outside realtime.Outside
 }
 
 // DefaultMaxIdle bounds the Views kept in their grace. Each holds its family
@@ -365,6 +367,8 @@ type family struct {
 	// The bound Stores that take backfill focus (realtime.BackfillFocus),
 	// for any goroutine.
 	focusTo atomic.Pointer[[]realtime.BackfillFocus]
+	// For a sort by a column of Options.Outside, else nil.
+	out *outside
 	// The last step panicked, and the one before it too (contained).
 	renews, failed bool
 	// lacks is what a live Store says of objects that it could not read.
@@ -387,6 +391,9 @@ type family struct {
 	// The order in use: arrival until settled, then sorter.
 	cur         sorter
 	provisional bool
+	// WindowResult's, of a sort by a column of Options.Outside.
+	reading *realtime.Reading
+	trouble string
 }
 
 func (v *Views) newFamily(ctx context.Context, scope realtime.Scope, sort realtime.Sort, key string) (*family, error) {
@@ -401,6 +408,10 @@ func (v *Views) newFamily(ctx context.Context, scope realtime.Scope, sort realti
 		rebind: true, scoped: map[string]*realtime.Record{}, cur: arrivalSorter(map[string]uint64{}),
 	}
 	f.list.Store(&[]*member{})
+	if o := v.opts.Outside; o != nil && o.Has(scope.GVR, sort.ColumnID) {
+		f.out = &outside{src: o, column: sort.ColumnID, answer: make(chan answer, 1)}
+		f.sorter.outside, f.sortID = true, ""
+	}
 	if v.dbg {
 		f.d = &famDiag{id: v.nextFam.Add(1), lastLine: time.Now()}
 		slox.Debug(ctx, "rt.view.family", "fam", f.d.id, "context", scope.Context, "gvr", scope.GVR, "namespaces", scope.Namespaces,
@@ -469,6 +480,9 @@ func (f *family) run() {
 			}
 			for _, c := range f.cancels {
 				c()
+			}
+			if f.out != nil {
+				f.out.rest()
 			}
 			f.cancelCov()
 			f.cancelCols()
@@ -807,6 +821,9 @@ func (f *family) step() {
 	if f.d != nil {
 		t = time.Now()
 	}
+	if f.out != nil {
+		f.takeReading(members)
+	}
 	// Before the settle check, which counts what new members match.
 	f.buildNew(members)
 	f.pendMu.Lock()
@@ -816,7 +833,7 @@ func (f *family) step() {
 		s.buildNew = time.Since(t)
 	}
 	if !f.settled && realtime.LoadComplete(f.covState, f.stStatus) {
-		if realtime.Settles(f.covState, f.stStatus, f.detailsWait(members)) {
+		if !f.out.awaited(len(f.scoped)) && realtime.Settles(f.covState, f.stStatus, f.detailsWait(members)) {
 			// The first load completed: Sort applies, once.
 			f.settled = true
 			f.rebuild(f.scoped, f.sorter, members, "settle")
@@ -825,6 +842,9 @@ func (f *family) step() {
 		}
 	}
 	f.demand(members)
+	if f.out != nil {
+		f.ask()
+	}
 	if f.d != nil {
 		t = time.Now()
 	}
@@ -931,7 +951,7 @@ func (f *family) bind(rebind bool, members []*member) {
 	}
 	f.bound = true
 	if !f.settled && realtime.LoadComplete(f.covState, f.stStatus) {
-		f.settled = realtime.Settles(f.covState, f.stStatus, f.detailsWaitIn(scoped, members))
+		f.settled = !f.out.awaited(len(scoped)) && realtime.Settles(f.covState, f.stStatus, f.detailsWaitIn(scoped, members))
 		f.waited = f.waited || !f.settled
 	}
 	s := f.sorter
@@ -1041,7 +1061,7 @@ func (f *family) rebuild(scoped map[string]*realtime.Record, s sorter, members [
 	}
 	// A sort cell pending for details is not a value yet: arrival order
 	// waiting for it is provisional whatever the order (WindowResult).
-	provisional := s.seq != nil && (f.outOfOrder || wait > 0)
+	provisional := s.seq != nil && (f.outOfOrder || wait > 0 || f.out.awaited(len(scoped)))
 	lap(&rs.filter)
 
 	f.mu.RLock()
@@ -1323,7 +1343,7 @@ func (f *family) buildNew(members []*member) {
 // syncProvisional updates provisional after counts or the arrival order
 // changed outside a rebuild. f.mu held.
 func (f *family) syncProvisional(members []*member) {
-	if provisional := f.cur.seq != nil && (f.outOfOrder || f.detailsWait(members) > 0); provisional != f.provisional {
+	if provisional := f.cur.seq != nil && (f.outOfOrder || f.detailsWait(members) > 0 || f.out.awaited(len(f.scoped))); provisional != f.provisional {
 		f.provisional = provisional
 		for _, m := range members {
 			m.changed = m.changed || m.built

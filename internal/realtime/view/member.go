@@ -267,10 +267,14 @@ func (m *member) lookup(o *order, uid string) (int, *realtime.Record, bool) {
 }
 
 func (m *member) Window(req realtime.WindowRequest) realtime.WindowResult {
+	if m.fam.out != nil {
+		m.fam.lookedAt()
+	}
 	m.fam.mu.RLock()
 	defer m.fam.mu.RUnlock()
 	o := m.order()
-	res := realtime.WindowResult{Version: m.version, Total: o.Len(), Offset: max(0, req.Offset), Provisional: o != nil && m.fam.provisional}
+	res := realtime.WindowResult{Version: m.version, Total: o.Len(), Offset: max(0, req.Offset), Provisional: o != nil && m.fam.provisional,
+		Reading: m.fam.reading, Trouble: m.fam.trouble}
 	for _, a := range req.Anchors {
 		if i, _, ok := m.lookup(o, a.UID); ok {
 			res.Offset = max(0, i-a.Pos)

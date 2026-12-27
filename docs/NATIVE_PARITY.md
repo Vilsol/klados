@@ -103,7 +103,7 @@ object that fills it, the conformance suite compares the models.
 | # | Feature | Native | Where | Shown by |
 |---|---|---|---|---|
 | C01 | Metrics tab: lines, limits, zoom, range, metrics of plugins | yes | `ui/chart`, `ui/usage`, `widgets/chart` | `TestMetricsByKeyboard`, `TestMetrics_*` |
-| C02 | Sparklines of CPU and memory in the lists of pods and nodes | yes; with the present value, kept between runs, and of Prometheus without the limit of 200 rows: only those on screen are asked about | `ui/usage/rows.go`, `widgets/list/draw.go` | `TestUsageInTheLists`, `TestRows*` |
+| C02 | Sparklines of CPU and memory in the lists of pods and nodes | yes, and more: they show by themselves where there is a source of metrics, have the present value, sort the whole list (up to 20,000 objects), and have no limit of 200 rows. The web app shows them when chosen, up to 200 rows, and does not sort by them | `ui/usage/rows.go`, `widgets/list/draw.go`, `realtime/view/outside.go`, `services/metrics_usage.go` | `TestUsageInTheLists`, `TestSortByUse`, `TestRows*`, `TestOutside_*`, `TestUsage_*` |
 | C03 | Timeline of the events with a range | yes | `widgets/timeline` | `TestEvents_ATimeWithTheMouse`, `TestEvents_ATimeWithTheKeyboard` |
 
 ### 1.4 The window and its screens (D)

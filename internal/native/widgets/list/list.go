@@ -204,8 +204,8 @@ func (l *List) Changed(w *gui.Window) {
 }
 
 func (l *List) poll(w *gui.Window) {
-	if l.closed {
-		return
+	if l.closed || l.T.Restless() && w.IsOccluded() {
+		return // what such a list is sorted by is asked for as long as somebody looks
 	}
 	if l.T.Poll() {
 		w.InvalidateLayout()
@@ -383,10 +383,7 @@ func (l *List) toolbar() gui.View {
 		total = "" // not known
 	}
 	st := t.Status()
-	order := ""
-	if t.Provisional() {
-		order = "in load order"
-	}
+	order, why := t.Order()
 	// The status and the buttons have their room first, then the filter box, and the
 	// rest is said if there is some left.
 	var buttons []look.Button
@@ -437,7 +434,11 @@ func (l *List) toolbar() gui.View {
 		content = append(content, l.text(look.Cut(l.window, line(st.Message), smallSize, false, left), l.small, l.c.Muted))
 	}
 	if order != "" {
-		content = append(content, l.text(order, l.small, l.c.Muted))
+		content = append(content, look.Tip(l.window, l.id("order"), why, gui.Row(gui.ContainerCfg{
+			ID: l.id("order"), Sizing: gui.FitFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
+			A11YCfg: gui.A11YCfg{A11YLabel: order, A11YDescription: why},
+			Content: []gui.View{l.text(order, l.small, l.c.Muted)},
+		})))
 	}
 	if len(buttons) > 0 {
 		content = append(content, look.Gap())

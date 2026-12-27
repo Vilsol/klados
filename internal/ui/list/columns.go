@@ -27,8 +27,13 @@ type Column struct {
 	Fixed bool
 	// Pinned columns come first and do not scroll sideways.
 	Pinned bool
-	// Unsorted: there is no order by it.
+	// Unsorted: there is no order by it. Why says why, where it is not plain.
 	Unsorted bool
+	Why      string
+	// Restless: the order by it changes while the objects do not. The list stays
+	// as it is for a moment after the user moved over it, and at its top it
+	// stays at the top.
+	Restless bool
 	// From makes the cells of a column that a template describes; Type is not
 	// used then.
 	From Reader
@@ -163,6 +168,10 @@ const (
 // ones scroll. Where not even the status would be in view, it comes right behind the
 // name, and the namespace behind all others. Neither moves a column that is pinned, nor
 // any of a user who ordered them.
+//
+// What pods and nodes use gives way first: if there is no room for such a column it is
+// behind the others, which stand as if it was not there; the one that the list is
+// sorted by comes behind the name.
 func (l *Layout) fit(room float32, oneNamespace bool) []Column {
 	name := l.index(NameID)
 	if l.kind == nil || name < 0 || room <= 0 {
@@ -191,7 +200,24 @@ func (l *Layout) fit(room float32, oneNamespace bool) []Column {
 		cols = slices.Delete(cols, i, i+1)
 		return c, true
 	}
-	if least+others(cols) > room && l.asTheKind() {
+	kinds := l.asTheKind()
+	var last []Column
+	for least+others(cols) > room && kinds {
+		i := lastIndex(cols, func(c Column) bool {
+			return c.Type == resource.RenderUsage && !c.Pinned && c.ID != l.Sort.ColumnID
+		})
+		if i < 0 {
+			break
+		}
+		last = slices.Insert(last, 0, cols[i])
+		cols = slices.Delete(cols, i, i+1)
+	}
+	if least+others(cols) > room && kinds {
+		if i := at(l.Sort.ColumnID); i >= 0 && cols[i].Type == resource.RenderUsage {
+			if c, ok := take(l.Sort.ColumnID); ok {
+				cols = slices.Insert(cols, max(l.Pinned(), at(NameID)+1), c)
+			}
+		}
 		if oneNamespace {
 			take("Namespace")
 		}
@@ -210,7 +236,16 @@ func (l *Layout) fit(room float32, oneNamespace bool) []Column {
 	}
 	name = at(NameID)
 	cols[name].Width = min(max(room-others(cols), least), cols[name].base())
-	return cols
+	return append(cols, last...)
+}
+
+func lastIndex(cols []Column, is func(Column) bool) int {
+	for i := len(cols) - 1; i >= 0; i-- {
+		if is(cols[i]) {
+			return i
+		}
+	}
+	return -1
 }
 
 // asTheKind says whether the columns that are not pinned stand in the order of the kind.
@@ -482,6 +517,17 @@ func (t *Table) Cover(width float32) {
 		t.version++
 		t.refit()
 	}
+}
+
+// Sees says whether a column of this type is in the viewport, also partly.
+func (t *Table) Sees(is resource.RenderType) bool {
+	spans, room, left := t.Spans(), t.viewW-t.PinnedWidth(), t.Left()
+	for i, c := range t.cols() {
+		if s := spans[i]; c.Type == is && (s.Held || s.X < left+room && s.X+s.W > left) {
+			return true
+		}
+	}
+	return false
 }
 
 // PinnedWidth is how much of the viewport the pinned columns take: at most two

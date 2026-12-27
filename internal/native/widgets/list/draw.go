@@ -92,7 +92,7 @@ func (l *List) drawHead(dc *gui.DrawContext, pinned bool) {
 				ax = tx - 14
 			}
 			color := l.c.Accent
-			if l.T.Provisional() {
+			if says, _ := l.T.Order(); says != "" {
 				color = l.c.Muted // not in this order yet
 			}
 			d := float32(2.5)

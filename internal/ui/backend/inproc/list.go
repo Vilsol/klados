@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/metrics"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/ui/backend"
@@ -119,7 +120,12 @@ func (l *list) hold(ctx context.Context, cancel context.CancelFunc, q backend.Qu
 	defer release()
 	p := newPoker()
 	defer view.Subscribe(p.poke)()
-	for replaces && view.Version() == 0 {
+	// The rows change their places once, when the order is there, and not to that
+	// in which they arrived before.
+	unsorted := func() bool {
+		return view.Version() == 0 || metrics.HasUsage(l.gvr) && metrics.IsUsage(q.Sort.ColumnID) && view.Window(realtime.WindowRequest{}).Provisional
+	}
+	for replaces && unsorted() {
 		select {
 		case <-ctx.Done():
 			return

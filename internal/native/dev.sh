@@ -8,7 +8,7 @@ state=$PWD/bin/native-dev
 mkdir -p "$state"
 if [ $# = 0 ]; then
 	set -- --allow-writes --fake-cluster-state "$state" \
-		--fake-cluster "pods=300,deployments=40,configmaps=30,events=200,nodes=5,namespaces=6,secrets=20,churn=1"
+		--fake-cluster "pods=300,deployments=40,configmaps=30,events=200,nodes=5,namespaces=6,secrets=20,churn=1,metrics=true"
 fi
 export KLADOS_LOG_LEVEL="${KLADOS_LOG_LEVEL:-error}"
 pid=
