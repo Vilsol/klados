@@ -48,6 +48,7 @@ func (a *App) view(w *gui.Window) gui.View {
 	a.keepFocus(w)
 	a.settleQuestion(w)
 	a.settleDialog(w)
+	a.settleDemos()
 	content := []gui.View{a.net.part(&part{of: "header", name: "the header", line: true}, func() gui.View { return a.header(w, c) }), look.Rule(c)}
 	// A page in place of the list says it, and has the button.
 	_, instead := a.instead()

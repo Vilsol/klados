@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
@@ -48,12 +49,20 @@ type sizesPage struct {
 	// shown is the row of the list that is to come into view, and seen had the keyboard
 	// when the sizes were last scrolled to it.
 	shown, seen string
+	demos       gallery.Shelf
 }
 
 // resized is a change of sizes: what it was of, and what the user had before it.
 type resized struct {
 	what   string
 	before map[string]float64
+}
+
+// settleDemos ends the demos of the components once they are not on the screen.
+func (a *App) settleDemos() {
+	if a.prefs.Model == nil || !a.onSettings() || !a.onComponents() {
+		a.prefs.sizes.demos.Close()
+	}
 }
 
 func (a *App) onComponents() bool { return a.prefs.page == prefs.Components && a.prefs.Query == "" }
@@ -64,7 +73,7 @@ func (a *App) usualSizes() look.Scope {
 }
 
 // foundComponent is a component that a search finds: by its own words, or by the names of
-// some of its sizes.
+// some of its sizes. They are in the order of their groups.
 type foundComponent struct {
 	*look.Component
 	sizes []*look.Length
@@ -86,6 +95,9 @@ func findComponents(query string) (out []foundComponent) {
 			out = append(out, f)
 		}
 	}
+	slices.SortStableFunc(out, func(a, b foundComponent) int {
+		return cmp.Compare(slices.Index(look.Groups, a.Group), slices.Index(look.Groups, b.Group))
+	})
 	return out
 }
 
@@ -284,7 +296,7 @@ func (a *App) componentList(w *gui.Window, c *look.Colors, width float32) gui.Vi
 			content = append(content, wrapped(sizeNames(f.sizes), c.Muted, 11))
 			says += ": " + sizeNames(f.sizes)
 		}
-		rows = append(rows, gui.Column(gui.ContainerCfg{
+		cfg := gui.ContainerCfg{
 			ID: id, Sizing: gui.FillFit, Color: bg, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: gui.NoRadius, Padding: gui.NewPadding(3, 10, 3, 12), Spacing: gui.SpacingPx(1),
 			Hover: gui.HoverStyle{Color: c.Hover, Cursor: gui.CursorPointingHand}, AmendLayout: comesIntoView(&p.shown), A11YRole: gui.AccessRoleListItem, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: content,
 			OnClick: func(ctx gui.EventCtx) {
@@ -294,7 +306,16 @@ func (a *App) componentList(w *gui.Window, c *look.Colors, width float32) gui.Vi
 					a.intoComponent(ctx.Window, f)
 				}
 			},
-		}))
+		}
+		if i > 0 && found[i-1].Group == f.Group {
+			rows = append(rows, gui.Column(cfg))
+			continue
+		}
+		// The first of a group comes into view with the title.
+		whole := gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, AmendLayout: cfg.AmendLayout}
+		cfg.AmendLayout = nil
+		whole.Content = []gui.View{gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.NewPadding(10, 10, 4, 12), SizeBorder: gui.NoBorder, Content: []gui.View{look.Strong(f.Group, c.Muted, 12)}}), gui.Column(cfg)}
+		rows = append(rows, gui.Column(whole))
 	}
 	if found == nil {
 		rows = append(rows, gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.NewPadding(6, 10, 6, 12), SizeBorder: gui.NoBorder, Content: []gui.View{wrapped("No component and no size is called that.", c.Muted, 12)}}))
@@ -374,7 +395,7 @@ func (a *App) componentDemo(w *gui.Window, c *look.Colors, width, height float32
 			in.View(func(w *gui.Window) gui.View {
 				c := look.Current()
 				var states []gui.View
-				for _, d := range gallery.Of(component, w, width-2*pad-look.Px(12)) {
+				for _, d := range p.demos.Of(component, w, width-2*pad-look.Px(12)) {
 					state := []gui.View{d.View}
 					if d.State != "" {
 						state = []gui.View{look.Text(d.State, c.Muted, 11), d.View}
