@@ -82,6 +82,10 @@ export interface MetricsConfig {
   prometheusUrl?: string;
 }
 
+export interface NativeConfig {
+  sizes?: Record<string, number>;
+}
+
 export interface ParkedOutcome {
   into?: string;
   discard?: boolean;
@@ -171,6 +175,7 @@ export interface Snapshot {
   volumeBrowser?: VolumeBrowserConfig;
   containerStateColors?: ContainerStateColors;
   realtime?: RealtimeConfig;
+  native?: NativeConfig;
   knownContexts?: KnownContext[];
   heldContextNames?: string[];
   heldContexts?: Record<string, HeldContext | null>;

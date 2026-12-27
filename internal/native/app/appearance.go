@@ -31,6 +31,7 @@ func (a *App) dress(w *gui.Window) {
 	if s := set.ContainerStateColors; s != nil {
 		own.Creating, own.Starting, own.Healthy = s.Creating, s.Starting, s.Healthy
 	}
+	look.SetSizes(a.ownSizes())
 	light, dark := look.Theme(false, size, own), look.Theme(true, size, own)
 	switch a.theme() {
 	case "light":

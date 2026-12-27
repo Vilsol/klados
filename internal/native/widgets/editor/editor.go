@@ -177,7 +177,7 @@ func (e *Editor) contentHeight() float64 {
 }
 
 // Height is what all of the text takes, with its scroll bar.
-func (e *Editor) Height() float32 { return float32(e.contentHeight()) + look.BarWidth }
+func (e *Editor) Height() float32 { return float32(e.contentHeight()) + look.BarSize.Px() }
 
 // Focus gives the text the keyboard.
 func (e *Editor) Focus(w *gui.Window) { w.SetFocus(e.opt.ID) }

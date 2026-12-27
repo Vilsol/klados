@@ -336,7 +336,7 @@ func (l *List) View(w *gui.Window) gui.View {
 func (l *List) Height(rows int) float32 {
 	h := look.Room(headerHeight) + float32(rows)*l.T.RowHeight()
 	if size, across := l.across(); across > size && size > 0 {
-		h += look.BarWidth
+		h += look.BarSize.Px()
 	}
 	return h
 }
@@ -496,7 +496,7 @@ func (l *List) grid(w *gui.Window) gui.View {
 		Content: []gui.View{
 			l.menu(w),
 			l.titles(),
-			halves("head", canvas(gui.DrawCanvasCfg{ID: "corner", Sizing: gui.FixedFill, Width: l.sideWidth() + look.BarWidth, OnDraw: l.drawCorner}),
+			halves("head", canvas(gui.DrawCanvasCfg{ID: "corner", Sizing: gui.FixedFill, Width: l.sideWidth() + look.BarSize.Px(), OnDraw: l.drawCorner}),
 				gui.DrawCanvasCfg{OnClick: l.onHeadPress, OnMouseMove: l.onHeadMove, OnMouseLeave: l.onHeadLeave, OnMouseScroll: l.onWheel}, l.drawHead),
 		},
 	})
@@ -636,7 +636,7 @@ func (l *List) placeRows(ctx gui.EventCtx) {
 	}
 	s := stack.Shape
 	l.bodyY = s.Y
-	if w, h := s.Width-look.BarWidth-l.sideWidth(), s.Height; w != l.width || h != l.height {
+	if w, h := s.Width-look.BarSize.Px()-l.sideWidth(), s.Height; w != l.width || h != l.height {
 		l.width, l.height = w, h
 		l.T.Frame(w, h)
 		ctx.Window.InvalidateLayout() // the columns are placed by the width

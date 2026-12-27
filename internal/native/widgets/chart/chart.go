@@ -347,7 +347,7 @@ const (
 // values is the table: a row for each time, the newest first.
 func (v *View) values(w *gui.Window, c *look.Colors) gui.View {
 	var cols []int
-	most := max(int((v.width-timeW-look.BarWidth)/cellW), 1)
+	most := max(int((v.width-timeW-look.BarSize.Px())/cellW), 1)
 	left := 0
 	for i := range v.c.Series {
 		switch {
