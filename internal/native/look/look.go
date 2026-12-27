@@ -169,7 +169,7 @@ func theme(name string, base gui.Theme, c *Colors, size int) gui.Theme {
 		*p = gui.NewPadding(p.Top*larger, p.Right*larger, p.Bottom*larger, p.Left*larger)
 	}
 	for _, length := range []*float32{
-		&cfg.SizeFieldMinWidth, &cfg.Radius, &cfg.RadiusMedium, &cfg.RadiusLarge, &cfg.SpacingTight, &cfg.SpacingSmall, &cfg.SpacingMedium, &cfg.SpacingLarge,
+		&cfg.Radius, &cfg.RadiusMedium, &cfg.RadiusLarge, &cfg.SpacingTight, &cfg.SpacingSmall, &cfg.SpacingMedium, &cfg.SpacingLarge,
 		&cfg.SizeSwitchWidth, &cfg.SizeSwitchHeight, &cfg.SizeRadio, &cfg.SizeScrollbar, &cfg.SizeScrollbarMin, &cfg.SizeProgressBar, &cfg.SizeSlider, &cfg.SizeSliderThumb,
 	} {
 		*length *= larger
