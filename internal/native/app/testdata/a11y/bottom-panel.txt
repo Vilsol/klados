@@ -69,9 +69,6 @@ button "Copy 2/2"
 group "Age"
 text "‹age›" (1 Jan 2026, ‹time›)
 button "Copy ‹date›"
-group "Service Account"
-group "QoS Class"
-button "Copy Burstable"
 scrollbar "Horizontal scrollbar"
 scrollbar "Vertical scrollbar"
 splitter "Height of the bottom panel" (300 pixels. Up and Down change it)

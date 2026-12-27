@@ -57,7 +57,7 @@ blocks:
 
 // A form with every type of input, filled in with the keyboard and submitted.
 func TestAUserAtAForm(t *testing.T) {
-	u, prod := templated(t, true, formTab)
+	u, prod := templatedAt(t, true, formTab, 1280, 840)
 	u.sees("text", "tag: none")
 	u.isAt("group", "Mark of Pod "+pod(0))
 	u.check("what is missing shows at the submit, and the keyboard goes there", func(u *user) {

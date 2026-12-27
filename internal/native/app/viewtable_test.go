@@ -123,7 +123,7 @@ func (u *user) seesItems(names ...string) {
 }
 
 func TestAUserAtATableOverAView(t *testing.T) {
-	u, prod := near(t, false, 1000, 840)
+	u, prod := near(t, false, 1000, 890)
 	u.sees("text", "40 pods are near")
 	u.seesItems(neighbours(0, 12)...)
 	u.reads("grid", "Near", "40 items, Live")
@@ -312,7 +312,7 @@ func TestScreensOfViewTables(t *testing.T) {
 	}
 	for theme, th := range map[string]gui.Theme{"dark": look.ThemeDark, "light": look.ThemeLight} {
 		for _, width := range []int{620, 1600} {
-			u, prod := near(t, true, width, 860)
+			u, prod := near(t, true, width, 890)
 			r, name := u.client, fmt.Sprintf("viewtable-%s-%d-", theme, width)
 			r.w.SetTheme(th)
 			for i, phase := range []corev1.PodPhase{corev1.PodPending, corev1.PodFailed, corev1.PodSucceeded} {

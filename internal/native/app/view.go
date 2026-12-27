@@ -15,10 +15,6 @@ import (
 )
 
 const (
-	// headerHeight and statusHeight are as in look (HeaderHeight, StatusBarHeight), for
-	// the bottom panel and the windows of its tabs.
-	headerHeight = 48
-	statusHeight = 28
 	// gripWidth is that of what is dragged between two parts, and all below, too, are as at
 	// the usual text size.
 	gripWidth = 5

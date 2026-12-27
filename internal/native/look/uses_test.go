@@ -14,15 +14,8 @@ import (
 	"github.com/MarvinJWendt/testza"
 )
 
-// drawing are the folders whose components have all their sizes in sizes.go, and the files
-// of ../app with the frame of the window. Those with the object follow.
-var drawing = append([]string{".", "../widgets"}, frame...)
-
-var frame = []string{
-	"../app/header.go", "../app/side.go", "../app/view.go", "../app/namespaces.go", "../app/overlay.go", "../app/help.go", "../app/shortcuts.go", "../app/clusters.go", "../app/clustercolumns.go",
-	"../app/kubeconfigs.go", "../app/content.go", "../app/toolbar.go", "../app/settings.go", "../app/settinglists.go", "../app/filters.go", "../app/plugins.go", "../app/pluginsettings.go",
-	"../app/licences.go", "../app/cpudraw.go", "../app/components.go", "../app/demos_window.go",
-}
+// drawing are the folders whose components have all their sizes in sizes.go.
+var drawing = []string{".", "../widgets", "../app"}
 
 func sources(t *testing.T, dirs []string, visit func(file *token.FileSet, name string, tree *ast.File)) {
 	t.Helper()

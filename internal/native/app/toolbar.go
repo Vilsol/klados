@@ -58,13 +58,17 @@ func (a *App) toolbar(w *gui.Window, c *look.Colors, p *page, width float32) []g
 			o.p.p.Run(w, o.act)
 		}
 	}
-	gap := look.StripGap.Px()
-	room := width - 2*look.TitleBarPadX.Px()
-	for _, act := range all {
-		room -= buttonWidth(w, act.Label) + gap
+	gap := look.ObjectBarGap.Px()
+	room := width - 2*look.ObjectPadX.Px() - gap // that before those that delete
+	needs := func(act shell.Action) float32 {
+		b := look.Button{Label: act.Label}
 		if _, ok := theirs[act.Name]; ok {
-			room -= buttonMark()
+			b.Icon = gui.IconPlug
 		}
+		return b.Width(w) + gap
+	}
+	for _, act := range all {
+		room -= needs(act)
 	}
 	var rest []shell.Action
 	if room < 0 {
@@ -75,16 +79,15 @@ func (a *App) toolbar(w *gui.Window, c *look.Colors, p *page, width float32) []g
 		if n := slices.IndexFunc(all, func(a shell.Action) bool { return a.Deletes }); n > 0 {
 			i = n - 1
 		}
-		room += buttonWidth(w, all[i].Label) + gap
+		room += needs(all[i])
 		if o, ok := theirs[all[i].Name]; ok {
-			room += buttonMark()
 			all[i].Label += "   (plugin " + o.p.e.Plugin + ")"
 		}
 		rest = slices.Insert(rest, 0, all[i])
 		all = slices.Delete(all, i, i+1)
 	}
 
-	told := look.Cut(w, says, look.TextSmall.Set(), false, max(room-2*gap, 0))
+	told := look.Cut(w, says, look.TextSmall.Set(), false, max(room-gap, 0))
 	if room < look.Px(60) {
 		told = ""
 	}
@@ -125,26 +128,19 @@ func (a *App) toolbar(w *gui.Window, c *look.Colors, p *page, width float32) []g
 			A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{look.Small(told, c.Muted)},
 		}))
 	}
-	return []gui.View{gui.Row(gui.ContainerCfg{
-		ID: "object:toolbar", Sizing: gui.FixedFixed, Width: width, Height: buttonHeight(w) + 2*look.SpaceM.Px(), Padding: gui.PadVH(0, look.TitleBarPadX.Px()), Spacing: look.StripGap.Gap(), SizeBorder: gui.NoBorder,
-		VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleToolbar, A11YCfg: gui.A11YCfg{A11YLabel: "Actions"}, Content: slices.Concat(plain, []gui.View{look.Gap()}, deletes),
-	})}
+	return []gui.View{actionBar(width, slices.Concat(plain, []gui.View{look.Gap()}, deletes))}
+}
+
+// actionBar is the bar with what can be done with an object.
+func actionBar(width float32, content []gui.View) gui.View {
+	return gui.Row(gui.ContainerCfg{
+		ID: "object:toolbar", Sizing: gui.FixedFit, Width: width, Padding: look.Pad(look.ObjectBarPadY, look.ObjectPadX), Spacing: look.ObjectBarGap.Gap(), SizeBorder: gui.NoBorder,
+		VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleToolbar, A11YCfg: gui.A11YCfg{A11YLabel: "Actions"}, Content: content,
+	})
 }
 
 // buttonWidth is that of a look.Button.
 func buttonWidth(w *gui.Window, label string) float32 { return look.Button{Label: label}.Width(w) }
-
-// buttonMark is what the mark of a plugin adds to it.
-func buttonMark() float32 { return look.Size(look.ButtonIcon.Set()+2) + look.ButtonGap.Px() }
-
-// buttonHeight is how high a look.Button is.
-func buttonHeight(w *gui.Window) float32 {
-	line := look.Size(look.ButtonText.Set()) * 1.25
-	if tm := w.TextMeasurer(); tm != nil {
-		line = tm.FontHeight(look.PlainStyle(gui.Color{}, look.ButtonText.Set()))
-	}
-	return line + 2*(look.ButtonPadY.Px()+look.ButtonBorder.Set())
-}
 
 // menuOf are actions as the lines of a menu, why being the reason of them all.
 func menuOf(acts []shell.Action, why string) (out []gui.MenuItemCfg) {
@@ -265,8 +261,9 @@ func (a *App) revisions(w *gui.Window, c *look.Colors, ch *shell.Change) []gui.V
 	if len(ch.Revisions) == 0 {
 		return nil
 	}
+	size, room := look.TextBody.Set(), insideDialog(w)-look.CheckSize.Px()-look.SpaceXL.Px()
 	out := []gui.View{wrapped("Roll back to", c.Fg, look.TextSmall.Set())}
-	style := look.PlainStyle(c.Fg, look.TextBody.Set())
+	style := look.PlainStyle(c.Fg, size)
 	for i, r := range ch.Revisions {
 		n := strconv.FormatInt(r.Revision, 10)
 		label := strings.Join(slices.Concat([]string{"Revision " + n, r.Created.Local().Format("2 Jan 2006 15:04")}, r.Images), "  ·  ")
@@ -274,7 +271,7 @@ func (a *App) revisions(w *gui.Window, c *look.Colors, ch *shell.Change) []gui.V
 			label = "Revision " + n + ", which is there now"
 		}
 		out = append(out, gui.Radio(gui.RadioCfg{
-			ID: changeID + "revision-" + n, Label: look.Cut(w, label, look.TextBody.Set(), false, look.Px(470)), TextStyleLabel: style, Selected: ch.Revision == r.Revision, Disabled: i == 0,
+			ID: changeID + "revision-" + n, Label: look.Cut(w, label, size, false, room), TextStyleLabel: style, Selected: ch.Revision == r.Revision, Disabled: i == 0,
 			A11YCfg: gui.A11YCfg{A11YLabel: label},
 			OnClick: func(ctx gui.EventCtx) {
 				ch.Revision = r.Revision

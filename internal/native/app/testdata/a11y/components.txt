@@ -13,8 +13,12 @@ button "Reset all sizes" (All sizes are klados’ own) disabled
 button "Copy my values" (All sizes are klados’ own) disabled
 button "Paste values"
 textbox "Find a component or a size"
+text "Shared"
 item "Spaces" selected
 item "Text"
+text "Buttons and fields"
+item "Button"
+item "Text field"
 scrollbar "Horizontal scrollbar"
 scrollbar "Vertical scrollbar"
 button "Show it in dark colours" selected

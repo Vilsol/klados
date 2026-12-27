@@ -106,6 +106,7 @@ func TestTheWaysToTheBottomPanelAreInView(t *testing.T) {
 	}
 	u.point("button", below("logs"))
 	u.until("the tip with the key", func() bool { return strings.Contains(strings.Join(u.client.texts(), "\n"), "(Alt+J on this tab)") })
+	u.point("tab", "Overview") // the tip may lie over the second row of the tabs
 
 	u.click("button", below("YAML"))
 	u.sees("tab", yaml)

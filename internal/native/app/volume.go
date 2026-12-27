@@ -85,7 +85,7 @@ func (a *App) browseWith(w *gui.Window, claim realtime.ObjectRef) {
 		if id := w.FocusID(); id != had {
 			had, a.prefs.show = id, id
 		}
-		out := []gui.View{wrapped("A helper pod is made in the namespace "+claim.Namespace+", with the volume mounted. It is deleted when its tab is closed. What you change here is for this pod alone.", c.Muted, 12)}
+		out := []gui.View{wrapped("A helper pod is made in the namespace "+claim.Namespace+", with the volume mounted. It is deleted when its tab is closed. What you change here is for this pod alone.", c.Muted, look.TextSmall.Set())}
 		for _, l := range m.Lines(prefs.Volumes) {
 			out = append(out, a.optionView(c, a.settingLine(w, c, m.Model, l)))
 		}
@@ -102,14 +102,14 @@ func (a *App) optionView(c *look.Colors, l setLine) gui.View {
 	if l.help != "" {
 		name += ". " + l.help
 	}
-	content := []gui.View{wrapped(name, c.Muted, 12), choices(l.content...)}
+	content := []gui.View{wrapped(name, c.Muted, look.TextSmall.Set()), choices(l.content...)}
 	if l.wrong != "" {
 		content = append(content, live(setID+"wrong-"+l.id, l.wrong, c.Bad))
 	}
 	if l.locked != "" {
 		content = append(content, live(setID+"locked-"+l.id, l.locked, c.Warn))
 	}
-	return gui.Column(gui.ContainerCfg{ID: sheetID + "line-" + l.id, AmendLayout: comesIntoView(&a.prefs.show), Sizing: gui.FillFit, Padding: gui.NewPadding(0, 12, 0, 0), Spacing: gui.SpacingPx(3), SizeBorder: gui.NoBorder, Content: content})
+	return gui.Column(gui.ContainerCfg{ID: sheetID + "line-" + l.id, AmendLayout: comesIntoView(&a.prefs.show), Sizing: gui.FillFit, Padding: gui.NewPadding(0, look.SpaceL.Px(), 0, 0), Spacing: look.FormLabelGap.Gap(), SizeBorder: gui.NoBorder, Content: content})
 }
 
 func (a *App) openVolume(w *gui.Window, claim realtime.ObjectRef, with config.VolumeBrowserConfig) {
@@ -207,9 +207,9 @@ func (v *volumeTab) View(w *gui.Window) gui.View {
 			content = append(content, para("The volume of "+v.v.Claim.Name+" will be at "+v.mount+".", c.Muted))
 		}
 		return gui.Column(gui.ContainerCfg{
-			ID: v.id + ":says", Sizing: gui.FillFill, Padding: gui.PadAll(12), Spacing: gui.SpacingPx(10), SizeBorder: gui.NoBorder, HAlign: gui.HAlignCenter, VAlign: gui.VAlignMiddle, Clip: true,
+			ID: v.id + ":says", Sizing: gui.FillFill, Padding: look.PadAll(look.PagePad), Spacing: look.SpaceL.Gap(), SizeBorder: gui.NoBorder, HAlign: gui.HAlignCenter, VAlign: gui.VAlignMiddle, Clip: true,
 			A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: says},
-			Content: append(content, gui.Row(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Content: buttons})),
+			Content: append(content, gui.Row(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: look.SpaceM.Gap(), SizeBorder: gui.NoBorder, Content: buttons})),
 		})
 	}
 	var line gui.View
@@ -218,13 +218,13 @@ func (v *volumeTab) View(w *gui.Window) gui.View {
 	} else {
 		says = "The volume is at " + v.mount
 		line = gui.Row(gui.ContainerCfg{
-			ID: v.id + ":says", Sizing: gui.FillFit, Color: c.Surface, Padding: gui.NewPadding(3, 10, 3, 10), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true,
+			ID: v.id + ":says", Sizing: gui.FillFit, Color: c.Surface, Padding: look.Pad(look.StripPadY, look.StripPadX), SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Clip: true,
 			A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{look.Small(says+", in the helper pod "+v.pod.Name, c.Muted)},
 		})
 	}
 	v.shells.Width = v.width
 	return gui.Column(gui.ContainerCfg{
-		Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true,
+		Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Clip: true,
 		Content: []gui.View{line, look.Rule(c), v.shells.View(w)},
 	})
 }
