@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 )
@@ -11,6 +12,39 @@ import (
 var ErrNotSupported = errors.New("not supported by this provider")
 
 var ErrTooManyResources = errors.New("too many resources for sparkline query (>200)")
+
+// The columns of what a pod or a node uses, which lists of them can have and be
+// sorted by.
+const (
+	CPUColumn    = "use:cpu"
+	MemoryColumn = "use:memory"
+)
+
+// UsageColumn is one of them: Name and Unit are those of its MetricResult.
+type UsageColumn struct{ ID, Name, Unit string }
+
+var UsageColumns = []UsageColumn{{CPUColumn, "CPU", "cores"}, {MemoryColumn, "Memory", "bytes"}}
+
+// IsUsage says whether a column is one of them.
+func IsUsage(column string) bool { return column == CPUColumn || column == MemoryColumn }
+
+// HasUsage says whether objects of a kind use something.
+func HasUsage(gvr string) bool { return gvr == "core.v1.pods" || gvr == "core.v1.nodes" }
+
+// MostUsed is how many pods are asked about at once. An answer about so many is 6
+// MB from metrics-server, and 160 ms of Prometheus' time for 110 MB of its
+// memory (docs/REALTIME_REDESIGN.md, 23.4).
+const MostUsed = 20_000
+
+// Rounded is a value of a column without what is noise in it: to the thousandth
+// of a CPU, or to the MiB, so that pods that do nothing are equal.
+func Rounded(column string, v float64) float64 {
+	const mebi = 1 << 20
+	if column == CPUColumn {
+		return math.Round(v*1000) / 1000
+	}
+	return math.Round(v/mebi) * mebi
+}
 
 // TimeSeriesPoint is a single (timestamp, value) sample.
 type TimeSeriesPoint struct {

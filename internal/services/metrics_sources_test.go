@@ -160,6 +160,7 @@ func newMetricsFixture(t *testing.T, cap internalmetrics.MetricsCapability, metr
 	f.conn = cluster.NewTestConnection(nil, clientset.Discovery())
 	f.conn.Clientset, f.conn.MetricsCapability, f.conn.Config = clientset, cap, metricsAPI
 	app.clusterMgr.SetConnectionForTest("ctx", f.conn)
+	app.clusterMgr.SetMetricsCapability("ctx", cap)
 
 	f.cfg = NewConfigService(context.Background(), cfg)
 	f.cfg.SetAppService(app)
@@ -277,9 +278,10 @@ func TestGetRowMetrics(t *testing.T) {
 	testza.AssertTrue(t, prom.seen(`namespace=~"shop|blog", pod=~"web-0|web\\.1"`))
 	testza.AssertFalse(t, prom.seen("count("))
 
-	// metrics-server has them all: those of the one namespace, or of the cluster.
+	// metrics-server is asked for all: those of the one namespace, or of the cluster.
+	rows[1].Name = "web-0"
 	api := newMetricsFixture(t, internalmetrics.MetricsCapability{HasMetricsServer: true}, fakeMetricsAPI(t, "shop/web-0", "shop/web-1", "blog/web-0"))
-	for want, rows := range map[string][]types.NamespacedName{"shop/web-0 shop/web-1": rows[:1], "blog/web-0 shop/web-0 shop/web-1": rows} {
+	for want, rows := range map[string][]types.NamespacedName{"shop/web-0": rows[:1], "blog/web-0 shop/web-0": rows} {
 		of, err := api.GetRowMetrics(t.Context(), "ctx", "core.v1.pods", rows)
 		testza.AssertNoError(t, err)
 		testza.AssertEqual(t, want, strings.Join(slices.Sorted(maps.Keys(of)), " "))

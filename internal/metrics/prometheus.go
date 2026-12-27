@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -188,6 +190,22 @@ func (p *PrometheusProvider) queryInstantRaw(ctx context.Context, query string) 
 // RawQueryInstant executes a raw PromQL instant query and returns the vector result.
 func (p *PrometheusProvider) RawQueryInstant(ctx context.Context, query string) ([]TimeSeries, error) {
 	return p.queryInstantRaw(ctx, query)
+}
+
+// UsageNow is what each pod of the namespaces, none for all, or each node uses now
+// of what a column of UsageColumns is about.
+func (p *PrometheusProvider) UsageNow(ctx context.Context, gvr, column string, namespaces []string) ([]TimeSeries, error) {
+	for i, c := range UsageColumns {
+		if c.ID == column {
+			quoted := make([]string, len(namespaces))
+			for j, ns := range namespaces {
+				quoted[j] = regexp.QuoteMeta(ns)
+			}
+			vars := map[string]string{"namespaces": cmp.Or(strings.Join(quoted, "|"), ".+")}
+			return p.queryInstantRaw(ctx, SubstituteVars(BuiltinQueries["sparkline:"+gvr][i].Query, vars))
+		}
+	}
+	return nil, ErrNotSupported
 }
 
 // withoutURL drops the URL a failed request's error repeats: it may hold

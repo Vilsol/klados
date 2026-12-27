@@ -11,7 +11,9 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/rest"
 	metricsClientset "k8s.io/metrics/pkg/client/clientset/versioned"
 
 	"github.com/Vilsol/klados/internal/caught"
@@ -34,6 +36,10 @@ type MetricsService struct {
 	providers map[string]*heldProvider
 	// detections holds the running detection of each context id.
 	detections map[string]*detection
+	// used is what was asked last about the use of all pods or nodes, and hosts
+	// the nodes by address of each context id.
+	used  map[usageKey]*usageRead
+	hosts map[string]*heldHosts
 }
 
 type heldProvider struct {
@@ -309,7 +315,8 @@ func (s *MetricsService) GetListMetrics(clusterCtx, gvr, namespace string) (map[
 // GetRowMetrics is GetListMetrics for some of the rows of a list of pods or
 // nodes, by "namespace/name" or the name of a node. Prometheus is asked about
 // these pods alone; from metrics-server come all of their namespace, or of the
-// cluster if they are of several, so there may be too many of them.
+// cluster if they are of several, so there may be too many of them
+// (metrics.MostUsed).
 func (s *MetricsService) GetRowMetrics(ctx context.Context, clusterCtx, gvr string, rows []types.NamespacedName) (map[string][]metrics.MetricResult, error) {
 	pods := gvr == "core.v1.pods"
 	if len(rows) == 0 || (!pods && gvr != "core.v1.nodes") {
@@ -331,23 +338,27 @@ func (s *MetricsService) GetRowMetrics(ctx context.Context, clusterCtx, gvr stri
 			return result, err
 		}
 	}
-	provider, err := s.getMetricsServerProvider(clusterCtx)
+	namespaces := []string{rows[0].Namespace}
+	if !pods || slices.ContainsFunc(rows, func(r types.NamespacedName) bool { return r.Namespace != namespaces[0] }) {
+		namespaces = nil
+	}
+	r, _, err := s.serverUsage(ctx, clusterCtx, gvr, namespaces)
 	if err != nil {
 		return nil, err
 	}
-	if !pods {
-		return provider.ListNodeMetrics(ctx)
+	result := make(map[string][]metrics.MetricResult, len(rows))
+	for _, row := range rows {
+		key := row.Name
+		if pods {
+			key = metrics.PodKey("", row.Namespace, row.Name)
+		}
+		for _, c := range metrics.UsageColumns {
+			if v, ok := r.Value(c.ID, row.Namespace, row.Name); ok {
+				result[key] = append(result[key], metrics.MetricResult{Name: c.Name, Unit: c.Unit, Series: []metrics.TimeSeries{{Points: []metrics.TimeSeriesPoint{{Timestamp: r.At.Unix(), Value: v}}}}})
+			}
+		}
 	}
-	namespace := rows[0].Namespace
-	if slices.ContainsFunc(rows, func(r types.NamespacedName) bool { return r.Namespace != namespace }) {
-		return provider.ListPodMetrics(ctx, "")
-	}
-	found, err := provider.ListPodMetrics(ctx, namespace)
-	result := make(map[string][]metrics.MetricResult, len(found))
-	for name, m := range found {
-		result[metrics.PodKey("", namespace, name)] = m
-	}
-	return result, err
+	return result, nil
 }
 
 func (s *MetricsService) listFromPrometheus(clusterCtx, gvr, namespace string) (map[string][]metrics.MetricResult, error) {
@@ -399,7 +410,7 @@ func (s *MetricsService) lastMinutes(ctx context.Context, clusterCtx, gvr, names
 		return metrics.PodKey(namespace, labels["namespace"], labels["pod"])
 	}
 	if gvr == "core.v1.nodes" {
-		hosts, err := nodesByHost(ctx, conn, found)
+		hosts, err := s.nodesByHost(ctx, clusterCtx, conn, found, maxListed)
 		if err != nil {
 			return nil, err
 		}
@@ -428,38 +439,66 @@ func notTooMany(result map[string][]metrics.MetricResult, err error) (map[string
 	return result, err
 }
 
+type heldHosts struct {
+	conn  *cluster.Connection
+	at    time.Time
+	nodes map[string]string
+}
+
 // nodesByHost maps the names and addresses of the cluster's nodes to their
-// names, when a series needs it to tell its node.
-func nodesByHost(ctx context.Context, conn *cluster.Connection, found []metrics.MetricResult) (map[string]string, error) {
-	named, unnamed := map[string]bool{}, map[string]bool{}
+// names, when a series needs it to tell its node. They are read again for a host
+// that is new, but not more than once a minute, and else after five: another node
+// may have the address by then.
+func (s *MetricsService) nodesByHost(ctx context.Context, clusterCtx string, conn *cluster.Connection, found []metrics.MetricResult, most int) (map[string]string, error) {
+	s.mu.Lock()
+	held := s.hosts[clusterCtx]
+	s.mu.Unlock()
+	if held == nil || held.conn != conn {
+		held = &heldHosts{}
+	}
+	named, unnamed, fresh := map[string]bool{}, map[string]bool{}, false
 	for _, m := range found {
 		for _, ts := range m.Series {
 			if node := ts.Labels["node"]; node != "" {
 				named[node] = true
 			} else {
 				unnamed[ts.Labels["instance"]] = true
+				fresh = fresh || metrics.NodeOf(ts.Labels, held.nodes) == ""
 			}
 		}
 	}
-	if len(named)+len(unnamed) > maxListed {
+	if len(named)+len(unnamed) > most {
 		return nil, metrics.ErrTooManyResources
 	}
-	hosts := map[string]string{}
-	if len(unnamed) == 0 {
-		return hosts, nil
+	if age := time.Since(held.at); len(unnamed) == 0 || age < time.Minute || !fresh && age < 5*time.Minute {
+		return held.nodes, nil
 	}
-	list, err := conn.Clientset.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+	list, err := conn.Clientset.CoreV1().Nodes().List(ctx, metav1.ListOptions{ResourceVersion: "0"})
 	if err != nil {
 		return nil, fmt.Errorf("listing nodes: %w", err)
 	}
+	held = &heldHosts{conn: conn, at: time.Now(), nodes: map[string]string{}}
 	for i := range list.Items {
 		node := &list.Items[i]
-		hosts[node.Name] = node.Name
+		held.nodes[node.Name] = node.Name
 		for _, h := range nodeHosts(node) {
-			hosts[h] = node.Name
+			held.nodes[h] = node.Name
 		}
 	}
-	return hosts, nil
+	s.mu.Lock()
+	if s.hosts == nil {
+		s.hosts = map[string]*heldHosts{}
+	}
+	s.hosts[clusterCtx] = held
+	s.mu.Unlock()
+	context.AfterFunc(conn.Context(), func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.hosts[clusterCtx] == held {
+			delete(s.hosts, clusterCtx)
+		}
+	})
+	return held.nodes, nil
 }
 
 func (s *MetricsService) GetPluginMetrics(ctx context.Context, clusterCtx, gvr, namespace, name string, rangeMinutes int) (map[string][]metrics.MetricResult, error) {
@@ -813,7 +852,10 @@ func (s *MetricsService) getMetricsServerProvider(clusterCtx string) (*metrics.M
 	if !s.GetCapabilities(clusterCtx).HasMetricsServer {
 		return nil, fmt.Errorf("metrics-server not available on %q", s.appService.ClusterManager().DisplayName(clusterCtx))
 	}
-	mc, err := metricsClientset.NewForConfig(conn.Config)
+	cfg := rest.CopyConfig(conn.Config)
+	cfg.ContentType = runtime.ContentTypeProtobuf // a quarter of the time of JSON
+	cfg.AcceptContentTypes = runtime.ContentTypeProtobuf + "," + runtime.ContentTypeJSON
+	mc, err := metricsClientset.NewForConfig(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("creating metrics client: %w", err)
 	}
