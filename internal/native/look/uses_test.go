@@ -14,9 +14,15 @@ import (
 	"github.com/MarvinJWendt/testza"
 )
 
-// drawing are the folders whose components have all their sizes in sizes.go. Those of
-// the window itself (../app) follow.
-var drawing = []string{".", "../widgets"}
+// drawing are the folders whose components have all their sizes in sizes.go, and the files
+// of ../app with the frame of the window. Those with the object follow.
+var drawing = append([]string{".", "../widgets"}, frame...)
+
+var frame = []string{
+	"../app/header.go", "../app/side.go", "../app/view.go", "../app/namespaces.go", "../app/overlay.go", "../app/help.go", "../app/shortcuts.go", "../app/clusters.go", "../app/clustercolumns.go",
+	"../app/kubeconfigs.go", "../app/content.go", "../app/toolbar.go", "../app/settings.go", "../app/settinglists.go", "../app/filters.go", "../app/plugins.go", "../app/pluginsettings.go",
+	"../app/licences.go", "../app/cpudraw.go", "../app/components.go", "../app/demos_window.go",
+}
 
 func sources(t *testing.T, dirs []string, visit func(file *token.FileSet, name string, tree *ast.File)) {
 	t.Helper()
@@ -53,6 +59,8 @@ func TestSizes_NobodyWritesTheirOwn(t *testing.T) {
 		return n
 	}
 	calls := []string{"NewPadding", "PadAll", "PadVH", "SpacingPx", "RadiusPx", "BorderPx"}
+	// texts take the size of a text, or of an icon or a dot, as at the usual text size.
+	texts := []string{"Text", "Strong", "PlainStyle", "StrongStyle", "Icon", "Dot", "Cut", "CutMiddle", "TextWidth", "Size", "wrapped", "wrappedStrong"}
 	fields := []string{"Width", "Height", "MinWidth", "MinHeight", "MaxWidth", "MaxHeight", "FloatOffsetX", "FloatOffsetY", "Radius", "Gap"}
 	sources(t, drawing, func(files *token.FileSet, name string, tree *ast.File) {
 		wrong := func(at ast.Node, what string) { t.Errorf("%s: %s", files.Position(at.Pos()), what) }
@@ -60,6 +68,13 @@ func TestSizes_NobodyWritesTheirOwn(t *testing.T) {
 			switch n := n.(type) {
 			case *ast.CallExpr:
 				f, ok := n.Fun.(*ast.SelectorExpr)
+				if own, plain := n.Fun.(*ast.Ident); plain && slices.Contains(texts, own.Name) || ok && slices.Contains(texts, f.Sel.Name) {
+					for _, arg := range n.Args {
+						if number(arg) > 1 {
+							wrong(arg, "the size of a text")
+						}
+					}
+				}
 				if !ok {
 					return true
 				}
