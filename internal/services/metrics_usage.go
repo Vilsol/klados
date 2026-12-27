@@ -36,7 +36,7 @@ func (usageOf) Has(gvr, column string) bool {
 func (u usageOf) Read(ctx context.Context, q realtime.OutsideQuery) (*realtime.Reading, time.Duration, error) {
 	s := u.s
 	if q.Objects > metrics.MostUsed {
-		return nil, usageRarest, fmt.Errorf("there are more than %d, which is too many to ask about at once. Select fewer namespaces", metrics.MostUsed)
+		return nil, usageRarest, fmt.Errorf("there are more than %d,000, which is too many to ask about at once. Select fewer namespaces", metrics.MostUsed/1000)
 	}
 	// A list may be open before it is known what the cluster has metrics from.
 	for began := time.Now(); !s.appService.ClusterManager().MetricsKnown(q.Context) && time.Since(began) < usageEvery; {
