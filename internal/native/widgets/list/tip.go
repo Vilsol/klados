@@ -15,9 +15,11 @@ const (
 	tipLines = 12
 )
 
-// tip is what the cell under the pointer says (core.Table.Tip).
+// tip is what the cell under the pointer says (core.Table.Tip), or with head
+// why there is no sorting by the column.
 type tip struct {
 	uid   string
+	head  bool
 	col   int
 	x, y  float32 // of the pointer over the rows
 	timer *time.Timer
@@ -42,15 +44,28 @@ func (l *List) pointAt(ctx gui.EventCtx) {
 	if uid == "" || col < 0 || l.T.Tip(l.T.RowAt(y), col) == "" {
 		return
 	}
-	l.tip = tip{uid: uid, col: col, x: x, y: y}
+	l.tipSoon(tip{uid: uid, col: col, x: x, y: y}, ctx.Window)
+}
+
+func (l *List) tipSoon(t tip, w *gui.Window) {
+	l.tip = t
 	l.tip.timer = time.AfterFunc(tipAfter, func() {
-		ctx.Window.QueueCommand(func(w *gui.Window) {
-			if l.tip.uid == uid && l.tip.col == col {
+		w.QueueCommand(func(w *gui.Window) {
+			if l.tip.uid == t.uid && l.tip.head == t.head && l.tip.col == t.col {
 				l.tip.shown = true
 				w.InvalidateLayout()
 			}
 		})
 	})
+}
+
+// pointAtTitle does so for a title, -1 for none.
+func (l *List) pointAtTitle(col int, w *gui.Window) {
+	l.noTip(w)
+	if col >= 0 && l.T.Columns()[col].Why != "" {
+		from, _ := l.titleSpan(col)
+		l.tipSoon(tip{head: true, col: col, x: from + padX, y: -14}, w)
+	}
 }
 
 func (l *List) rowUID(y float32) string {
@@ -75,10 +90,14 @@ func (l *List) noTip(w *gui.Window) {
 
 // tipView is the tip, as long as the row is where the pointer is.
 func (l *List) tipView() []gui.View {
-	if !l.tip.shown || l.rowUID(l.tip.y) != l.tip.uid {
-		return nil
+	text := ""
+	switch {
+	case !l.tip.shown:
+	case !l.tip.head && l.rowUID(l.tip.y) == l.tip.uid:
+		text = l.T.Tip(l.T.RowAt(l.tip.y), l.tip.col)
+	case l.tip.head && l.tip.col < len(l.T.Columns()):
+		text = strings.ReplaceAll(l.T.Columns()[l.tip.col].Why, ". ", ".\n")
 	}
-	text := l.T.Tip(l.T.RowAt(l.tip.y), l.tip.col)
 	if text == "" {
 		return nil
 	}

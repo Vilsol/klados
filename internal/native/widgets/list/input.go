@@ -248,6 +248,7 @@ func (l *List) onHeadMove(ctx gui.EventCtx) {
 		ctx.Window.SetMouseCursorPointingHand()
 	}
 	if col != l.headOver || atEdge != l.edgeOver {
+		l.pointAtTitle(col, ctx.Window)
 		l.headOver, l.edgeOver = col, atEdge
 		l.version++
 		ctx.Window.InvalidateLayout()
@@ -255,6 +256,7 @@ func (l *List) onHeadMove(ctx gui.EventCtx) {
 }
 
 func (l *List) onHeadLeave(ctx gui.EventCtx) {
+	l.pointAtTitle(-1, ctx.Window)
 	l.headOver, l.edgeOver = -1, false
 	l.version++
 	ctx.Window.InvalidateLayout()

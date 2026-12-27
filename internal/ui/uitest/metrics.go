@@ -80,6 +80,19 @@ func (p *Prometheus) Rows() [][]string {
 func (p *Prometheus) serve(w http.ResponseWriter, r *http.Request) {
 	form := func(k string) float64 { v, _ := strconv.ParseFloat(r.FormValue(k), 64); return v }
 	query, start, end, step := r.FormValue("query"), form("start"), form("end"), form("step")
+	if r.URL.Path != "/api/v1/query_range" && strings.Contains(query, `namespace=~`) {
+		// A list is sorted by it: the pods of the fake cluster, each in the namespace it has.
+		var out []any
+		for i := range 300 {
+			v := 0.004 * float64(i*7919%300) * float64(i%7)
+			if strings.Contains(query, "container_memory_working_set_bytes") {
+				v = float64((20 + i*104729%600) << 20)
+			}
+			out = append(out, map[string]any{"metric": map[string]string{"namespace": fmt.Sprintf("ns-%03d", i%3), "pod": fmt.Sprintf("pod-%07d", i)}, "value": []any{time.Now().Unix(), strconv.FormatFloat(v, 'g', -1, 64)}})
+		}
+		answer(w, "vector", out...)
+		return
+	}
 	if r.URL.Path != "/api/v1/query_range" {
 		answer(w, "vector", map[string]any{"metric": map[string]string{}, "value": []any{time.Now().Unix(), "1"}})
 		return

@@ -2495,18 +2495,29 @@ series that has no points says why below the chart. The conformance suite has th
 (kinds, gaps, states) and `node-usage` of the node-annotator (from the template on).
 
 **The use of pods and nodes in their lists** (C02; `usage.Rows`, `list.Options.Seen`) are
-two columns, CPU and Memory, hidden until somebody chooses them and then kept like the
-others: the last five minutes as a line, and the present value beside it.
+two columns, CPU and Memory: the last five minutes as a line, and the present value beside it.
 
-- The list says which rows it drew, and from that alone comes a question: one for all rows
-  on screen, every 15 seconds, and once new ones are there for a quarter of a second. A
-  list that is scrolled, hidden or in a window that is not drawn asks nothing, nor does one
-  without a source of metrics; the cells say why they are empty then.
+- **They show by themselves** where the cluster has a source of metrics, behind the other
+  columns, once that is known (for the first list of a connection a moment after its rows). Not
+  for a user who had chosen the columns of that list, or their order, before; whoever only
+  changed the sort or a width has not. In a cluster without a source they are hidden; shown
+  all the same, they say why they are empty and why they do not sort.
+- **They give way first** (`Layout.fit`): if there is no room for one it is behind the others,
+  off the right edge, and those stand as if it was not there. At 1280 pixels with the
+  sidebar neither fits beside the columns of the pods. The one that the list is sorted by comes
+  behind the name then, or the status where that had to come forward, too.
+- **What it costs**: one question every 15 seconds for all rows on screen, and one once new
+  ones are there for a quarter of a second, and none while the columns are out of view. A list that is
+  scrolled, hidden or in a window that is not drawn asks nothing. To Prometheus a question is
+  two range queries about the pods on screen by name; to metrics-server it is the list of the
+  namespace, or of all if the rows are of several.
+- **Sorting** by them is of the whole list, by a question of its own that metrics-server
+  answers for the cells, too: docs/REALTIME_REDESIGN.md, section 23. The numbers in the
+  cells are those that the rows are sorted by.
 - Prometheus is asked about these pods by name (`MetricsService.GetRowMetrics`), so there is
   no limit to the list, where the web app stops at 200 rows. metrics-server has no such
-  question: it is asked for the namespace, or for all if the rows are of several, once. If
-  that was more than 200 the cells say “Too many”, and it is not asked again for them. It
-  knows only the present, so the line grows with what is heard.
+  question: with more than 20,000 the cells say “Too many”, and it is not asked again for
+  them. It knows only the present, so the line grows with what is heard.
 - **Measured** (`BenchmarkList/quiet/jump` and `jump-usage`: 200 rows further with each
   frame, 75 rows at 4K, all with a line in both columns; view, layout and render list): p50
   1.86 ms for 1.39, p95 2.47 ms for 2.06, of a budget of 4. The areas are one shape and the
