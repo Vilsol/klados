@@ -245,10 +245,33 @@ func Tip(w *gui.Window, id, text string, view gui.View) gui.View {
 	if text == "" || (!w.IsFocus(id) && !w.IsHovered(id)) {
 		return view
 	}
-	return gui.Column(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Spacing: gui.NoSpacing, Content: []gui.View{view, gui.Tooltip(gui.TooltipCfg{
+	return Tipped(id, text, view)
+}
+
+// Tipped shows text below view.
+func Tipped(id, text string, view gui.View) gui.View {
+	return gui.Column(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Spacing: gui.NoSpacing, Content: []gui.View{view, tipView(id, text)}})
+}
+
+// TippedInPage is Tipped where the text takes room of its own, and lies over nothing.
+func TippedInPage(id, text string, view gui.View) gui.View {
+	return gui.Column(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Spacing: TipGap.Gap(), Content: []gui.View{view, inPage{tipView(id, text)}}})
+}
+
+// inPage is a view that would lie over the page, in it.
+type inPage struct{ gui.View }
+
+func (v inPage) GenerateLayout(w *gui.Window) gui.Layout {
+	l := gui.GenerateViewLayout(v.View, w)
+	l.Shape.Float = false
+	return l
+}
+
+func tipView(id, text string) gui.View {
+	return gui.Tooltip(gui.TooltipCfg{
 		ID: id + ":tip", Anchor: gui.Some(gui.FloatBottomLeft), TieOff: gui.Some(gui.FloatTopLeft), OffsetY: gui.SomeF(TipGap.Px()), FloatZIndex: 10, Padding: Pad(TipPadY, TipPadX), Radius: TipRadius.Radius(), SizeBorder: TipBorder.Border(),
 		Content: []gui.View{gui.Text(gui.TextCfg{Text: text, TextStyle: style(Current().Fg, TipText.Set(), false), Mode: gui.TextModeWrap})},
-	})}})
+	})
 }
 
 // Strip is a bar across the width of what it belongs to.

@@ -15,6 +15,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/ui/editor/diff"
+	"github.com/Vilsol/klados/internal/ui/prefs"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
 
@@ -191,6 +192,11 @@ func TestAccessibility_Reading(t *testing.T) {
 	u.click("treeitem", "Event Stream")
 	u.reads("grid", "Event Stream", "Live")
 	u.says("events", "", "")
+
+	u.client.openSettings("", prefs.Components)
+	u.sees("group", "Components")
+	u.says("components", "", "")
+	u.press("Escape")
 
 	m.Clusters["prod"].Net.Refuse()
 	u.click("button", "Connection: unreachable. What can be done")

@@ -58,6 +58,8 @@ func (a *App) commandList() []command {
 		{id: "settings", group: general, title: "Settings", keys: "Ctrl+,", do: func(*gui.Window) { a.openSettings("", a.prefs.page) }},
 		{id: "cluster-settings", group: general, title: "Settings of this cluster", when: func() bool { return a.sh.Place().Context != "" }, do: func(*gui.Window) { a.openSettings(a.sh.Place().Context, prefs.Cluster) }},
 		{id: "change-keys", group: general, title: "Change the keys", do: func(*gui.Window) { a.openSettings("", prefs.Keys) }},
+		{id: "change-sizes", group: general, title: "Change the sizes of buttons, lists and all else", do: func(*gui.Window) { a.openSettings("", prefs.Components) }},
+		{id: "reset-sizes", group: general, title: "Reset all sizes", when: func() bool { return len(a.ownSizes()) > 0 }, do: a.askResetSizes},
 		{id: "quit", group: general, title: "Quit", keys: "Ctrl+Q", anywhere: true, do: a.quit},
 		{id: "text-larger", group: general, title: "Make the text larger", keys: "Ctrl++ or Ctrl+=", anywhere: true, when: func() bool { return a.textSize() < maxText }, do: func(w *gui.Window) { a.setTextSize(w, a.textSize()+1) }},
 		{id: "text-smaller", group: general, title: "Make the text smaller", keys: "Ctrl+-", anywhere: true, when: func() bool { return a.textSize() > minText }, do: func(w *gui.Window) { a.setTextSize(w, a.textSize()-1) }},

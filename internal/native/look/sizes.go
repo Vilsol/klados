@@ -25,7 +25,7 @@ var (
 
 	// Text that belongs to no component with a size of its own.
 	text      = component("text", "Text").about("Shared by all text that belongs to no component with a size of its own.")
-	TextSmall = text.size("small", "Labels, bars and notes", 12, 8, 24, 0.5)
+	TextSmall = text.size("small", "Labels, bars and notes", 12, 8, 24, 0.5).in("strip")
 	TextBody  = text.size("body", "Text to read", 14, 8, 28, 0.5)
 	TextTitle = text.size("title", "Titles of dialogs and of empty pages", 16, 10, 40, 0.5)
 

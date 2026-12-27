@@ -47,6 +47,7 @@ type settingsPage struct {
 	schemas map[string]*schemaForm
 	// licences is the text of that page, nil before it is first shown.
 	licences *textview.Editor
+	sizes    sizesPage
 }
 
 // setLine is one thing on a page: a setting, a key, the columns of a kind.
@@ -68,6 +69,9 @@ type setLine struct {
 
 func (a *App) openSettings(of cluster.ContextID, page string) {
 	a.newSettings()
+	if !a.onSettings() {
+		a.prefs.sizes = sizesPage{on: a.prefs.sizes.on}
+	}
 	if of != a.prefs.Of {
 		a.prefs.For(of)
 	}
@@ -132,6 +136,15 @@ func (a *App) chooseSettings(w *gui.Window) {
 
 func (a *App) settingsView(w *gui.Window, c *look.Colors) gui.View {
 	a.newSettings()
+	if a.prefs.page != prefs.Components {
+		return a.drawSettings(w, c)
+	}
+	// On the page where sizes are changed they hold for all but the page itself, which
+	// so can be used whatever they are, and stays where it is under the pointer.
+	return a.usualSizes().View(func(w *gui.Window) gui.View { return a.drawSettings(w, look.Current()) })
+}
+
+func (a *App) drawSettings(w *gui.Window, c *look.Colors) gui.View {
 	m := &a.prefs
 	width, _ := w.WindowSize()
 	wide := float32(width) >= narrowSettings
@@ -217,6 +230,12 @@ func (a *App) settingsView(w *gui.Window, c *look.Colors) gui.View {
 	})}
 	if a.onLicences() {
 		body = []gui.View{a.licences(w, c, content)}
+	} else if a.onComponents() {
+		room := float32(width)
+		if wide {
+			room -= look.Room(setNavWidth)
+		}
+		body = []gui.View{a.components(w, c, room)}
 	}
 	if wide && m.Query == "" {
 		body = append([]gui.View{a.settingsNav(w, c, pages)}, body...)
@@ -245,6 +264,7 @@ func (a *App) followSettings(w *gui.Window) {
 	if m.key != "" && id != "" && id != setID+"key-"+m.key && id != setID+"take-"+m.key {
 		m.key, m.pressed, m.why = "", "", ""
 	}
+	m.sizes.left(m.at)
 	if m.at = id; strings.HasPrefix(id, setID) && id != setSearch && id != setNav {
 		m.show = id
 	}
@@ -280,6 +300,10 @@ func comesIntoView(id *string) func(gui.EventCtx) {
 func (a *App) intoSettings(w *gui.Window) {
 	if a.onLicences() {
 		w.SetFocus(setLicences)
+		return
+	}
+	if a.onComponents() {
+		w.SetFocus(setComponents)
 		return
 	}
 	if a.settingsPanel() != nil {
@@ -394,8 +418,8 @@ func (a *App) settingLines(w *gui.Window, c *look.Colors) []setLine {
 	for _, p := range []struct {
 		page  string
 		lines func(*gui.Window, *look.Colors) []setLine
-	}{{prefs.Columns, a.columnLines}, {prefs.Filters, a.filterLines}, {prefs.Keys, a.keyLines}, {ofPlugin, a.pluginLines}} {
-		if m.Query == "" && m.page != p.page || p.page == prefs.Keys && m.Of != "" {
+	}{{prefs.Components, a.componentLines}, {prefs.Columns, a.columnLines}, {prefs.Filters, a.filterLines}, {prefs.Keys, a.keyLines}, {ofPlugin, a.pluginLines}} {
+		if m.Query == "" && m.page != p.page || m.Of != "" && (p.page == prefs.Keys || p.page == prefs.Components) {
 			continue
 		}
 		for _, l := range p.lines(w, c) {

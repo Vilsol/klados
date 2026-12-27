@@ -57,6 +57,22 @@ func (a *App) resetAllSizes(w *gui.Window) {
 	a.dress(w)
 }
 
+// putSizes has own be all the sizes that the user changed.
+func (a *App) putSizes(w *gui.Window, own map[string]float64) {
+	now := a.ownSizes()
+	for id := range now {
+		if _, stays := own[id]; !stays {
+			a.unsize(sizesPath + "/" + id)
+		}
+	}
+	for id, px := range own {
+		if was, has := now[id]; !has || was != px {
+			_ = a.b.SaveSetting("", sizesPath+"/"+id, px)
+		}
+	}
+	a.dress(w)
+}
+
 func (a *App) unsize(path string) {
 	if a.b.Setting("", path).File == nil {
 		a.b.ResetSetting("", path)

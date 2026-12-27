@@ -34,6 +34,7 @@ func Thumb(track, size, content, pos float64) (at, length float64, ok bool) {
 // View is the bar. version is that of what is scrolled: it changes when Range
 // does. It is asked for when the frame is drawn, after the layout.
 func (b *Bar) View(c *Colors, version func() uint64) gui.View {
+	pad := BarPad.Px()
 	cfg := gui.DrawCanvasCfg{
 		ID: b.ID, Sizing: gui.FixedFill, Width: BarSize.Px(), Clip: true, Color: c.Bg,
 		VersionFn: func() uint64 { return version()<<8 ^ b.version },
@@ -43,7 +44,6 @@ func (b *Bar) View(c *Colors, version func() uint64) gui.View {
 				color = c.ThumbHot
 			}
 			size, content, pos := b.Range()
-			pad := BarPad.Px()
 			thick := dc.Height
 			if !b.Across {
 				thick = dc.Width

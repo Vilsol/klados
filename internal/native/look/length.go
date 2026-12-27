@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"math"
+	"slices"
 
 	"github.com/go-gui-org/go-gui/gui"
 )
@@ -28,7 +29,8 @@ type Length struct {
 	// user can have in place of it, and Step the difference to notice.
 	Default, Least, Most, Step float32
 
-	set float32
+	set  float32
+	also []string
 }
 
 var (
@@ -36,6 +38,8 @@ var (
 	lengths    = map[string]*Length{}
 	// ownSizes tells the sizes of the user in the name of a Theme from others, "" for none.
 	ownSizes string
+	// usual: klados' own sizes hold, whatever the user has (Scope).
+	usual bool
 )
 
 // Components are all of them, in the order of sizes.go.
@@ -75,6 +79,22 @@ func (l *Length) about(help string) *Length {
 	return l
 }
 
+// in names the other components that have the size, by their IDs.
+func (l *Length) in(components ...string) *Length {
+	l.also = components
+	return l
+}
+
+// Also are the other components that have the size.
+func (l *Length) Also() (out []*Component) {
+	for _, c := range components {
+		if slices.Contains(l.also, c.ID) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // Px is the size with the user's text size, and nothing for no size.
 func (l *Length) Px() float32 {
 	if l == nil {
@@ -88,7 +108,15 @@ func (l *Length) Border() gui.Border { return gui.BorderPx(l.Set()) }
 
 // Set is what is set of it, at the usual text size: for text, whose functions here take
 // it so.
-func (l *Length) Set() float32 { return l.set }
+func (l *Length) Set() float32 {
+	if usual {
+		return l.Default
+	}
+	return l.set
+}
+
+// Users is what the user has it at, also where klados' own sizes hold.
+func (l *Length) Users() float32 { return l.set }
 
 // Gap is the size between the parts of a container.
 func (l *Length) Gap() gui.Spacing { return gui.SpacingPx(l.Px()) }

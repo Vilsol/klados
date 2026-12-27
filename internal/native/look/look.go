@@ -211,7 +211,7 @@ func Theme(dark bool, size int, own Own) gui.Theme {
 	if again, ok := made.LoadOrStore(name, c); ok {
 		c = again.(*Colors) // something may be kept under it
 	}
-	if ownSizes != "" {
+	if ownSizes != "" && !usual {
 		name += sizesOf + ownSizes // not in made: there are as many as steps of a slider
 	}
 	return theme(name, base, c, size)
