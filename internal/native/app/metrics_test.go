@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/go-gui-org/go-gui/gui"
@@ -57,9 +58,9 @@ func TestMetricsByKeyboard(t *testing.T) {
 		testza.AssertRegexp(u, `^\d\d:\d\d:\d\d, app [\d.]+m, sidecar [\d.]+m$`, last)
 		u.press("Left")
 		before := said(u, "CPU Usage")
-		testza.AssertTrue(u, before < last, before, last)
+		testza.AssertTrue(u, isEarlier(before, last), before, last)
 		u.press("Home")
-		testza.AssertTrue(u, said(u, "CPU Usage") < before)
+		testza.AssertTrue(u, isEarlier(said(u, "CPU Usage"), before))
 	})
 	u.check("a zoom of all charts", func(u *user) {
 		all := said(u, "Memory Usage")
@@ -89,6 +90,14 @@ func TestMetricsByKeyboard(t *testing.T) {
 		u.reads("image", "CPU Usage", "app: ")
 		testza.AssertEqual(u, "21600", prom.Ranges()[len(prom.Ranges())-1])
 	})
+}
+
+// isEarlier compares the times that two texts begin with, also around midnight.
+func isEarlier(a, b string) bool {
+	from, errA := time.Parse(time.TimeOnly, a[:len(time.TimeOnly)])
+	to, errB := time.Parse(time.TimeOnly, b[:len(time.TimeOnly)])
+	ago := (to.Sub(from) + 24*time.Hour) % (24 * time.Hour)
+	return errA == nil && errB == nil && ago > 0 && ago < 12*time.Hour
 }
 
 // A Prometheus that takes its time holds nothing up, and nobody asks it for what
