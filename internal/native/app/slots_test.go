@@ -190,7 +190,7 @@ func TestScreensOfSlots(t *testing.T) {
 			u.settle()
 			r.shot("slots-list-"+name, 1)
 			u.click("item", "pod-0000029")
-			u.sees("button", "Restart")
+			u.sees("toolbar", "Actions") // in the narrow one Restart is in the menu at its end
 			r.shot("slots-object-"+name, 1)
 			r.w.ScrollVerticalTo(r.tab().FocusID(), -5000)
 			r.shot("slots-fields-"+name, 1)

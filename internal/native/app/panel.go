@@ -163,7 +163,7 @@ func (t *panelTab) View(w *gui.Window) gui.View {
 	_, height := w.WindowSize()
 	t.p.Width = t.width - 2*look.PagePad.Px()
 	if t.tab.ID == detail.Events || t.tab.ID == detail.Related {
-		t.p.High = max(float32(height)-look.Px(280), look.Px(200)) // what is above and below it
+		t.p.High = max(float32(height)-look.Px(274), look.Px(200)) // what is above and below it
 	}
 	content := []gui.View{t.p.View(w)}
 	if t.tab.ID == detail.Overview {
