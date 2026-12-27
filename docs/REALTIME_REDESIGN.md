@@ -1973,3 +1973,101 @@ What changed in this design because of it: the `Fidelity` type, its ordering and
 | Store ingest, 100k pods (one run) | no regression | heap 5,809 B per object, identical to baseline; 97k objects/s against 84k (one sample, load-dependent) | none |
 
 **Correction (after the final review's N5).** The +449 B per object after retirement above is the whole load-test heap (Views, the Session and the fake API server included, garbage possibly too), not the Store's, and "one more map entry per object" did not explain it. Measured on the Store alone (`store.BenchmarkIngest100kMetadataFirst` against `BenchmarkIngest100k/pod`, 100k pods, `GOMAXPROCS=6`, heap after two GCs): 5,869 B per object after retirement against 5,810 B for one sweep, +59 B; the heap profile puts it in the full step's `entries` map (`putEntry`, 4.6 MB) and the visible index's growth during the overlap. A Store whose plan is left with one step and no tombstone after retirement now returns to single mode (`store.TestAOneStepPlanReturnsToSingleModeAfterRetirement`): 5,834 B per object, +24 B (the visible index sized for the overlap). Plans that keep several steps (Secrets) keep the per-step index, about 50 B per object, which the budget does not count.
+
+## 23. Sorting by what is not in the objects: CPU and memory
+
+The owner, after an hour with the native client: "You should be able to sort by CPU and RAM
+in list." The order has to be right for the whole list, so the pod that uses most is on top
+wherever it was.
+
+### 23.1 What was there, and why it does not do
+
+- **Derived cells and enrichers** compute from the object, at ingest.
+- **Plugin outputs** come later than the object, and go into its Record: the Store commits
+  the object again (`Reproject`). For the use of pods every round would be a commit of every
+  pod, told to every View, window and object watch of the cluster, whoever sorts by what.
+
+So the values stay outside of the Records, and only the View that is sorted by them has them.
+
+### 23.2 The parts
+
+- `realtime.Outside` says which columns it has (`Has`), and reads one for all objects of a
+  scope at once (`Read`). The answer, a `Reading`, is numbers by column, namespace and name;
+  it never changes. `services.MetricsService.Usage` is the one there is: `use:cpu` and
+  `use:memory` of pods and nodes.
+- **A family of Views** (`view/outside.go`) whose sort is such a column takes its sort keys
+  from the last Reading. Asking for it is a goroutine of its own; an answer is a rebuild of
+  the family's orders, off the lock as after any burst. Between two answers the order is kept
+  as always, in O(log n) for an object that comes, goes or changes. Views with another sort
+  are other families and notice nothing.
+- **Order**: by the value; equal ones, and those without a value, by namespace and name
+  (not by UID, as elsewhere: most pods of a cluster are equal, and a list by UID looks
+  random). Those without a value are last in both directions. Values are rounded to 1m of a
+  CPU and 1 MiB, so pods that do nothing do not change places.
+- **The first answer** is waited for as a detail sort waits for details (22.7): arrival order,
+  `Provisional`, then the order once. The native client keeps the rows of the sort before
+  until then, so they move once. An error ends the wait, too: the rows are by name then, and
+  `WindowResult.Trouble` says why. A later error keeps the last Reading, and says so as well.
+- **What the cells say** has to be what the rows are sorted by, or 90m stands above 120m:
+  `WindowResult.Reading` goes with the window, and the native client takes the number from
+  it. The line beside it is still that of the last minutes.
+- The CEL filter, facets and sums do not know these columns. An export of the native client has the order, as
+  it uses the same View.
+
+### 23.3 Who is asked, and how often
+
+One question for a scope, for all who are sorted by it: any window, upwards or downwards, and
+from metrics-server CPU and memory in one, also for the cells of an unsorted list. It is asked
+
+- only while somebody holds the View, and a question under way ends with the last who does;
+- only once the last answer was looked at (`Window`): a list behind another page, or in a
+  browser that takes no more, asks nothing, however long it is open;
+- not before the list has loaded, so that its size is known (23.4), and it is known what the
+  cluster has metrics from;
+- every 15 s, or at the pace of metrics-server (the window of its answer, up to a minute), or
+  20 times as long as the answer took, whichever is longest: a source that is slow is asked
+  less often, never more than a twentieth of the time.
+
+metrics-server is asked for the namespaces that are selected, one request each, or for all.
+Prometheus gets one instant query for the column, `sum by (namespace, pod)` as in the charts;
+if it knows nothing of it, metrics-server is asked. Nodes that node-exporter names by address
+are found with a list of the nodes, which was read with every question before. Now it is kept
+for five minutes, or one if an address is new.
+
+### 23.4 What a round costs, and the limit
+
+Measured on 27 December 2026 with `GOMAXPROCS=2` (Ryzen 5 7600X, load average 6):
+
+| Pods | metrics-server's list, two containers and three labels each | decoding | Prometheus' own engine, CPU, three series a pod | the new order, with one filter |
+|---|---|---|---|---|
+| 10,000 | 4.2 MB JSON, 2.8 MB protobuf (0.2 MB gzip) | 79 ms, 21 ms | 70 ms, 55 MB allocated, 1 MB of answer | 6 ms |
+| 20,000 | 8.4 MB, 5.6 MB (0.4) | 154 ms, 44 ms | (between them) | 24 ms |
+| 100,000 | 42 MB, 28 MB (2.2) | 799 ms, 203 ms, 440 MB allocated | 0.8 s, 550 MB allocated, 10 MB of answer | 135 ms, 20 MB allocated |
+
+klados asks for protobuf. The whole round of 20,000 pods with the fake metrics-server is 90 ms, of which
+3.6 MB are kept. The order alone would do for 100,000; what is asked of the cluster would not:
+half a gigabyte of garbage in Prometheus four times a minute is what ends a small one. So the
+limit is **20,000 objects** (`metrics.MostUsed`): above it nothing is asked, the list is by name, and
+says that fewer namespaces have to be selected. The same limit holds for the cells of the
+rows on screen where metrics-server is the only source (it was 200).
+
+Not tried: a real metrics-server and a real Prometheus.
+
+### 23.5 In the list
+
+- The order changes only with an answer, and not under the hands of the user: for two
+  seconds after the pointer moved over the rows, or a key was used, the list stays as it is.
+- At its top the list stays at the top, whatever is selected: who sorts by use looks at the
+  first ones. Further down the row under the pointer, the selected one or the first one holds
+  its place, as in every list.
+- The first click on such a column sorts downwards.
+
+### 23.6 The web app
+
+Its Views have the sort already: `sort.column_id` is `use:cpu` or `use:memory`, with
+`provisional_order` until the first answer. Its list lacks the rest, which was left: the two columns are no
+columns of the list but an addition of the page (`sparklineColumns`), with values of
+`GetListMetrics` for 200 rows at most. It takes: the cells of the Reading in `toCells`, and rows sent again
+when only the Reading changed (`session/views.go`, about 30 lines); `Trouble` in
+`ViewStatus` or `WindowState` (proto); the columns in the column settings of the list instead of the
+menu's switches, with title, arrow, number and line; and the stillness of 23.5.
