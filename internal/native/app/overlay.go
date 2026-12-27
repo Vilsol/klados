@@ -29,6 +29,7 @@ type overlay struct {
 	columns *shell.ColumnPicker
 	filters *shell.FilterPicker
 	values  *picksValues
+	help    *helpPage
 	// before had the keyboard when it was opened, "" for what the screen gives
 	// it to by itself.
 	before string
@@ -56,6 +57,8 @@ func (o overlay) chosen() string {
 		at = o.filters.At
 	case overValues:
 		at = o.values.At
+	case overHelp:
+		return "" // its lines are only read
 	}
 	return "over:row-" + strconv.Itoa(at)
 }

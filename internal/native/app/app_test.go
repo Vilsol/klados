@@ -124,8 +124,8 @@ func TestWithTheKeyboardAlone(t *testing.T) {
 	testza.AssertEqual(t, r.id("staging"), r.sh.Place().Context)
 
 	r.typed("?")
-	r.focused(helpID)
-	testza.AssertTrue(t, r.shows("Go forward"))
+	r.focused(inputID)
+	testza.AssertTrue(t, r.shows("Back, forward"))
 	r.key(gui.KeyEscape, 0)
 	r.until("the nodes", func() bool { return r.listShown() })
 	r.focused(listRows)

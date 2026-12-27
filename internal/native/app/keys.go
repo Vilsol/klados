@@ -276,8 +276,6 @@ func (a *App) arrived(w *gui.Window, from, to shell.Place) {
 func (a *App) homeID() string {
 	p := a.sh.Place()
 	switch {
-	case a.overlay.kind == overHelp:
-		return helpID
 	case a.overlay.kind != noOverlay:
 		return inputID
 	case a.bottom.Whole:
