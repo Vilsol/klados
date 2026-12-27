@@ -26,13 +26,6 @@ func init() {
 }
 
 const (
-	headHeight  = 32
-	rowHeight   = 34
-	tableHeight = 576 // past it a table scrolls inside itself
-	markWidth   = 36
-	cellPad     = 8
-	maxCell     = 384
-	lineOfText  = 240 // the least width of texts that wrap: some words in every line
 	// maxColumns is more than the host lets a table have.
 	maxColumns = 32
 	// nothingHere is the name of a cell that has nothing in it.
@@ -110,7 +103,7 @@ func (at Place) table(k string, d *model.BlockTable, name string) gui.View {
 	if d.Footer != nil {
 		out = append(out, at.Text(title(d.Footer), muted))
 	}
-	return at.column(8, out...)
+	return at.column(look.SpaceM, out...)
 }
 
 // total is how many rows there are to search in.
@@ -152,11 +145,11 @@ func (g *grid) pager() []gui.View {
 			if off {
 				color = at.Colors.Thumb
 			}
-			line = append(line, Press{ID: g.id + ":" + name, Role: gui.AccessRoleButton, Says: says, Off: off, Hot: at.Colors.Hover, Radius: 4, Sizing: gui.FixedFixed, Width: 24, Height: 24, Do: func(w *gui.Window) {
+			line = append(line, Press{ID: g.id + ":" + name, Role: gui.AccessRoleButton, Says: says, Off: off, Hot: at.Colors.Hover, Radius: look.RowButtonRadius.Px(), Sizing: gui.FixedFixed, Width: look.Px(24), Height: look.Px(24), Do: func(w *gui.Window) {
 				g.s.TurnTo(g.r, to)
 				w.ScrollIndexIntoView(g.list(), 0)
 				w.InvalidateLayout()
-			}}.View(at, at.svg(icon, "", 14, color)))
+			}}.View(at, at.svg(icon, "", look.IconMedium, color)))
 		}
 		start, end := w.Offset <= 0, w.Offset+w.Count >= w.Found
 		step("first", "First rows", firstIcon, 0, start)
@@ -165,7 +158,7 @@ func (g *grid) pager() []gui.View {
 		step("last", "Last rows", lastIcon, (w.Found-1)/size*size, end)
 	}
 	return []gui.View{gui.Wrap(bare(gui.ContainerCfg{
-		ID: g.id + ":pages", Sizing: gui.FixedFit, Width: at.Width, Spacing: gui.SpacingPx(4), VAlign: gui.VAlignMiddle, Content: line,
+		ID: g.id + ":pages", Sizing: gui.FixedFit, Width: at.Width, Spacing: look.SpaceXS.Gap(), VAlign: gui.VAlignMiddle, Content: line,
 		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "Pages of " + g.label},
 	}))}
 }
@@ -178,6 +171,17 @@ func (g *grid) multi() bool {
 	return panelview.Or(g.r.Table.Select, "") == model.BlockTableSelectMulti
 }
 
+func rowHeight() float32 { return look.TableRow.Px() }
+func cellPad() float32   { return look.TablePadX.Px() }
+func markWidth() float32 { return look.CheckSize.Px() + look.Px(20) }
+func maxCell() float32   { return look.Px(384) }
+
+// tableHeight is that past which a table scrolls inside itself.
+func tableHeight() float32 { return look.Px(576) }
+
+// lineOfText is the least width of texts that wrap: some words in every line.
+func lineOfText() float32 { return look.Px(240) }
+
 // layout is which columns there are, where, and how wide they are.
 func (g *grid) layout() {
 	at, d := g.at, g.r.Table
@@ -186,7 +190,7 @@ func (g *grid) layout() {
 		g.columns, g.index, g.width = append(g.columns, name), append(g.index, index), append(g.width, width)
 	}
 	if g.multi() {
-		add(toSelect, -1, markWidth)
+		add(toSelect, -1, markWidth())
 	}
 	if memo(at, d, fmt.Sprint("opens ", g.r.Asks), func() bool {
 		for i := range d.Rows {
@@ -196,10 +200,10 @@ func (g *grid) layout() {
 		}
 		return false
 	}) {
-		add(toOpen, -1, markWidth)
+		add(toOpen, -1, markWidth())
 	}
 	leads := len(g.columns)
-	room := g.room - float32(leads)*markWidth
+	room := g.room - float32(leads)*markWidth()
 	most := memo(at, d, "widths", func() []panelview.Width { return at.widths(g.r) })
 	var names []string
 	var index []int
@@ -213,12 +217,12 @@ func (g *grid) layout() {
 	if actions := memo(at, d, fmt.Sprint("actions ", at.Panel.actions.Busy()), func() (widest float32) {
 		for i := range d.Rows {
 			if len(d.Rows[i].Actions) > 0 {
-				widest = max(widest, min(g.bar(i).room(at), maxCell))
+				widest = max(widest, min(g.bar(i).room(at), maxCell()))
 			}
 		}
 		return widest
 	}); actions > 0 {
-		names, index, widths = append(names, toDo), append(index, -1), append(widths, panelview.Width{Least: actions + 2*cellPad, Natural: actions + 2*cellPad})
+		names, index, widths = append(names, toDo), append(index, -1), append(widths, panelview.Width{Least: actions + 2*cellPad(), Natural: actions + 2*cellPad()})
 	}
 
 	beside, below := panelview.Beside(widths, room)
@@ -270,8 +274,8 @@ func (g *grid) auto(column int) bool {
 // widths are what the columns of a table ask for, by the longest texts in them.
 func (at Place) widths(r *panelview.Rows) []panelview.Width {
 	const measured = 4
-	at.Ink, at.Short = Ink{Size: small}, true
-	in := at.In(maxCell)
+	at.Ink, at.Short = Ink{Size: look.TableText.Set()}, true
+	in := at.In(maxCell())
 	out := make([]panelview.Width, len(r.Table.Columns))
 	for c := range out[:min(len(out), maxColumns)] {
 		column := &r.Table.Columns[c]
@@ -285,19 +289,19 @@ func (at Place) widths(r *panelview.Rows) []panelview.Width {
 				longest = longest[:min(len(longest), measured)]
 			}
 		}
-		head := at.width(title(&column.Label), at.style(Ink{Bold: true})) + 20
+		head := at.width(title(&column.Label), at.style(Ink{Size: look.TableHeadText.Set(), Bold: true})) + look.Px(20)
 		w := panelview.Width{Least: head, Natural: head}
 		for _, l := range longest {
 			v := r.Cell(l.row, c)
 			natural := in.natural(v)
 			w.Least, w.Natural = max(w.Least, in.least(v, natural)), max(w.Natural, natural)
 		}
-		w.Natural += 2*cellPad + 1
+		w.Natural += 2*cellPad() + 1
 		if own := panelview.ColumnWidths[panelview.Or(column.Width, "")]; own > 0 {
-			w.Natural = own
+			w.Natural = look.Px(own)
 		}
-		w.Natural = min(w.Natural, maxCell)
-		w.Least = min(w.Least+2*cellPad+1, w.Natural)
+		w.Natural = min(w.Natural, maxCell())
+		w.Least = min(w.Least+2*cellPad()+1, w.Natural)
 		out[c] = w
 	}
 	return out
@@ -312,7 +316,7 @@ func (at Place) least(v *panelview.Value, natural float32) float32 {
 	}
 	flowing := func(n int, text func(int) string) (widest float32) {
 		for i := range min(n, 20) {
-			widest = max(widest, at.width(panelview.Head(text(i), maxTitle), at.style(Ink{Size: small, Mono: true}))+18)
+			widest = max(widest, at.width(panelview.Head(text(i), maxTitle), at.style(Ink{Size: small(), Mono: true}))+look.Px(18))
 		}
 		return min(widest, natural)
 	}
@@ -326,12 +330,12 @@ func (at Place) least(v *panelview.Value, natural float32) float32 {
 		for _, w := range strings.Fields(panelview.Head(panelview.Or(d.Text, ""), maxTitle)) {
 			word = max(word, at.width(w, style))
 		}
-		return min(max(word, min(lineOfText, natural/3)), natural)
+		return min(max(word, min(lineOfText(), natural/3)), natural)
 	case *model.ValueProgress, *model.ValueMeter:
-		return natural - gaugeWidth + leastGauge
+		return natural - look.GaugeWidth.Px() + leastGauge()
 	case *model.ValueChips:
 		if panelview.Or(d.Variant, "") == model.ValueChipsVariantSquare {
-			return min(natural, 5*14)
+			return min(natural, 5*(look.SquareSize.Px()+look.SpaceXS.Px()))
 		}
 		return flowing(len(d.Items), func(i int) string { return d.Items[i].Text })
 	case *model.ValueLabels:
@@ -350,13 +354,13 @@ func (at Place) natural(v *panelview.Value) float32 {
 	}
 	switch v.State {
 	case panelview.Pending, panelview.Failed, panelview.Unavailable:
-		return 48
+		return look.Px(48)
 	case panelview.Empty:
 		return measure(v.Empty, false)
 	}
 	width, more := float32(0), float32(0)
 	if v.Copy != nil {
-		more = copyWidth + 4
+		more = copyWidth() + look.SpaceXS.Px()
 	}
 	switch d := v.V.(type) {
 	case *model.ValueText:
@@ -367,29 +371,29 @@ func (at Place) natural(v *panelview.Value) float32 {
 		text, _ := at.short(v)
 		width = measure(text, false) + 18
 	case *model.ValueProgress:
-		width = gaugeWidth + 8 + measure(panelview.Or(d.Label, "In progress"), false)
+		width = look.GaugeWidth.Px() + look.SpaceM.Px() + measure(panelview.Or(d.Label, "In progress"), false)
 	case *model.ValueMeter:
-		width = gaugeWidth + 8 + measure(meterLabel(d), false)
+		width = look.GaugeWidth.Px() + look.SpaceM.Px() + measure(meterLabel(d), false)
 	case *model.ValueSparkline:
-		width = 160
+		width = look.Px(160)
 	case *model.ValueChips:
 		for _, item := range d.Items[:min(len(d.Items), 20)] {
 			if item.Ref != nil && item.Ref.Health != nil {
-				width += healthDot + healthGap
+				width += look.DotSize.Px() + look.DotGap.Px()
 			}
-			if width += measure(item.Text, false) + 18; panelview.Or(d.Variant, "") == model.ValueChipsVariantSquare {
-				width = float32(len(d.Items)) * 14
+			if width += measure(item.Text, false) + inset(look.BadgePadX, look.BadgeBorder) + look.SpaceXS.Px(); panelview.Or(d.Variant, "") == model.ValueChipsVariantSquare {
+				width = float32(len(d.Items)) * (look.SquareSize.Px() + look.SpaceXS.Px())
 			}
 		}
 	case *model.ValueLabels:
 		for _, item := range d.Items[:min(len(d.Items), 20)] {
-			width += measure(item.Key+"="+item.Value, false) + 18
+			width += measure(item.Key+"="+item.Value, false) + inset(look.LabelPadX, look.LabelBorder) + look.LabelGap.Px()
 		}
 	case *model.ValueSecret:
-		width = 160
+		width = look.Px(160)
 	case *model.ValueRef:
-		if width = measure(at.words(v), false) + 4; d.Ref != nil && d.Ref.Health != nil {
-			width += healthDot + healthGap
+		if width = measure(at.words(v), false) + look.SpaceXS.Px(); d.Ref != nil && d.Ref.Health != nil {
+			width += look.DotSize.Px() + look.DotGap.Px()
 		}
 	case *model.ValueTime:
 		text := at.words(v)
@@ -398,7 +402,7 @@ func (at Place) natural(v *panelview.Value) float32 {
 		}
 		width = measure(text, false) + 4
 	default:
-		width = measure(at.words(v), false) + 4
+		width = measure(at.words(v), false) + look.SpaceXS.Px()
 	}
 	return width + more
 }
@@ -538,21 +542,21 @@ func (at Place) tableHead(id, name, label, found string, search *string, enter f
 	room := float32(0)
 	if search != nil {
 		if found != "" {
-			room += at.width(found, at.style(Ink{})) + 8
+			room += at.width(found, at.style(Ink{})) + look.SpaceM.Px()
 			controls = append(controls, gui.Row(bare(gui.ContainerCfg{ID: id + ":found", Sizing: gui.FitFit, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, Content: []gui.View{at.Line(found, Ink{Color: at.Colors.Muted}, "")}})))
 		}
-		room += wide
-		controls = append(controls, at.sized(min(wide, at.Width-34), at.search(id+":search", "Search "+label, search, enter)))
+		room += look.Px(wide)
+		controls = append(controls, at.sized(min(look.Px(wide), at.Width-smallSide()-look.SpaceM.Px()), at.search(id+":search", "Search "+label, search, enter)))
 	}
 	if chooser != nil {
-		room += 34
+		room += smallSide() + look.SpaceM.Px()
 		controls = append(controls, chooser)
 	}
-	in := at.In(at.Width - room - 8)
-	if name != "" && in.Width < 128 {
-		return []gui.View{at.Text(name, Ink{Size: medium}), at.fit(8, controls...)}
+	in := at.In(at.Width - room - look.SpaceM.Px())
+	if name != "" && in.Width < look.Px(128) {
+		return []gui.View{at.Text(name, Ink{Size: medium()}), at.fit(look.SpaceM, controls...)}
 	}
-	return []gui.View{at.row(8, append([]gui.View{in.sized(in.Width, in.Text(name, Ink{Size: medium}))}, controls...)...)}
+	return []gui.View{at.row(look.SpaceM, append([]gui.View{in.sized(in.Width, in.Text(name, Ink{Size: medium()}))}, controls...)...)}
 }
 
 // chooser is the menu of the n columns of a table.
@@ -573,8 +577,8 @@ func (at Place) chooser(id string, n int, label, name func(int) string, shown fu
 		}
 	}
 	return at.menu(Press{
-		ID: id + ":columns", Role: gui.AccessRoleButton, Says: "Columns", Border: c.Border, Hot: c.Hover, Radius: 4, Sizing: gui.FixedFixed, Width: 26, Height: 26,
-	}, items, at.svg(columnsIcon, "", 14, c.Fg))
+		ID: id + ":columns", Role: gui.AccessRoleButton, Says: "Columns", Border: c.Border, Hot: c.Hover, Radius: look.SmallFieldRadius.Px(), Sizing: gui.FixedFixed, Width: smallSide(), Height: smallSide(),
+	}, items, at.svg(columnsIcon, "", look.IconMedium, c.Fg))
 }
 
 // Of Lucide, but not in the vocabulary: columns-3, arrow-up-down, those of a
@@ -591,12 +595,8 @@ const (
 
 // search is a line that filters what is below it, where enter leads, if set.
 func (at Place) search(id, says string, text *string, enter func(gui.EventCtx)) gui.View {
-	c := at.Colors
-	style, faint := at.style(Ink{}), at.style(Ink{Color: c.Muted})
-	return gui.Input(gui.InputCfg{
-		ID: id, Text: *text, Placeholder: "Search", Sizing: gui.FillFit, A11YCfg: gui.A11YCfg{A11YLabel: says}, TextStyle: style, PlaceholderStyle: faint,
-		Padding: gui.NewPadding(5, 8, 5, 8), Radius: gui.RadiusPx(4), SizeBorder: gui.BorderPx(1), MaxLength: maxTitle,
-		Colors: gui.ColorSet{Base: c.Bg, Hover: c.Bg, Focus: c.Bg, Click: c.Bg, Border: c.Border, BorderFocus: c.Accent},
+	return gui.Input(look.Typed(at.Colors, true, gui.InputCfg{
+		ID: id, Text: *text, Placeholder: "Search", Sizing: gui.FillFit, A11YCfg: gui.A11YCfg{A11YLabel: says}, MaxLength: maxTitle,
 		OnTextChanged: func(typed string, ctx gui.EventCtx) {
 			*text = typed
 			ctx.Window.InvalidateLayout()
@@ -609,7 +609,7 @@ func (at Place) search(id, says string, text *string, enter func(gui.EventCtx)) 
 				ctx.Window.InvalidateLayout()
 			}
 		},
-	})
+	}))
 }
 
 func (g *grid) bulk() gui.View {
@@ -636,16 +636,16 @@ func (at Place) bulk(id string, actions []model.Action, n int, rows func() []ser
 	if n > maxBulk {
 		blocked = fmt.Sprintf("At most %d rows at a time", maxBulk)
 	}
-	in := at.In(at.Width - 18 - at.width(count, at.style(Ink{})) - 70)
+	in := at.In(at.Width - inset(look.SpaceM, look.TableBorder) - at.width(count, at.style(Ink{})) - look.Px(80))
 	return gui.Wrap(bare(gui.ContainerCfg{
-		ID: id + ":picked", Color: c.Hover, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), Padding: gui.NewPadding(4, 8, 4, 8), Spacing: gui.SpacingPx(8), VAlign: gui.VAlignMiddle,
+		ID: id + ":picked", Color: c.Hover, ColorBorder: c.Border, SizeBorder: look.TableBorder.Border(), Radius: look.TableRadius.Radius(), Padding: look.Pad(look.SpaceS, look.SpaceM), Spacing: look.SpaceM.Gap(), VAlign: gui.VAlignMiddle,
 		Content: []gui.View{
 			gui.Row(bare(gui.ContainerCfg{Sizing: gui.FitFit, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, Content: []gui.View{at.Line(count, Ink{}, "")}})),
-			Press{ID: id + ":clear", Role: gui.AccessRoleButton, Says: "Clear", Border: c.Border, Hot: c.Bg, Radius: 4, Padding: gui.NewPadding(4, 8, 4, 8), Do: func(w *gui.Window) {
+			Press{ID: id + ":clear", Role: gui.AccessRoleButton, Says: "Clear", Border: c.Border, Hot: c.Bg, Do: func(w *gui.Window) {
 				clear()
 				w.InvalidateLayout()
-			}}.View(at, at.Icon("x", "", 12, c.Fg), at.Silent("Clear", Ink{}, false)),
-			in.actions(actionBar{id: id + ":bulk", actions: actions, inline: 3, small: in.Width > 300, more: "More actions", blocked: blocked, rows: rows}),
+			}}.InRow().View(at, at.Icon("x", "", look.IconSmall, c.Fg), at.Silent("Clear", Ink{}, false)),
+			in.actions(actionBar{id: id + ":bulk", actions: actions, inline: 3, small: in.Width > look.Px(300), more: "More actions", blocked: blocked, rows: rows}),
 		},
 	}))
 }
@@ -676,13 +676,13 @@ func (g *grid) body(sort panelview.TableSort) gui.View {
 			below = append(below, g.title(i, sort))
 		}
 	}
-	head := []gui.View{gui.Row(bare(gui.ContainerCfg{Sizing: gui.FillFixed, Height: look.Room(headHeight), Content: titles}))}
+	head := []gui.View{gui.Row(bare(gui.ContainerCfg{Sizing: gui.FillFixed, Height: look.TableHead.Px(), Content: titles}))}
 	if len(below) > 0 {
-		head = append(head, gui.Wrap(bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: g.room, Padding: gui.NewPadding(0, 0, 4, 0), Content: below})))
+		head = append(head, gui.Wrap(bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: g.room, Padding: gui.NewPadding(0, 0, look.SpaceXS.Px(), 0), Content: below})))
 	}
 	parts := []gui.View{gui.Column(bare(gui.ContainerCfg{A11YRole: gui.AccessRoleGroup, Content: head})), at.line()}
 	if len(g.order) > 0 {
-		parts = append(parts, at.scrolls(g.list(), ground, tableHeight-look.Room(headHeight), len(g.order), stop,
+		parts = append(parts, at.scrolls(g.list(), ground, tableHeight()-look.TableHead.Px(), len(g.order), stop,
 			func(i int) string { return g.r.Names[g.order[i]] },
 			func(i int) gui.View { return g.row(i, i == stop, inside) },
 			bare(gui.ContainerCfg{
@@ -693,10 +693,10 @@ func (g *grid) body(sort panelview.TableSort) gui.View {
 	grid := gui.Column(bare(gui.ContainerCfg{ID: g.id + ":grid", A11YRole: gui.AccessRoleGrid, A11YCfg: gui.A11YCfg{A11YLabel: g.label}, Content: parts}))
 	box := []gui.View{grid}
 	if len(g.order) == 0 {
-		box = append(box, at.group(gui.ContainerCfg{Padding: gui.PadAll(12)}, at.In(at.Width-26).Text("No row matches the search", Ink{Color: c.Muted})))
+		box = append(box, at.group(gui.ContainerCfg{Padding: look.PadAll(look.SpaceL)}, at.In(at.Width-inset(look.SpaceL, look.TableBorder)).Text("No row matches the search", Ink{Color: c.Muted})))
 	}
 	return gui.Column(bare(gui.ContainerCfg{
-		Color: ground, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), Clip: true, Content: box,
+		Color: ground, ColorBorder: c.Border, SizeBorder: look.TableBorder.Border(), Radius: look.TableRadius.Radius(), Clip: true, Content: box,
 	}))
 }
 
@@ -706,7 +706,7 @@ func (g *grid) body(sort panelview.TableSort) gui.View {
 func (at Place) scrolls(id string, ground gui.Color, high float32, n, stop int, key func(int) string, row func(int) gui.View, away gui.ContainerCfg) []gui.View {
 	built := false
 	return []gui.View{noList{gui.VirtualList(gui.VirtualListCfg{
-		ID: id, Sizing: gui.FillFit, MaxHeight: high, Color: ground, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Padding: gui.PaddingNone, FocusDisabled: true, OverscanPx: rowHeight,
+		ID: id, Sizing: gui.FillFit, MaxHeight: high, Color: ground, SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Padding: gui.PaddingNone, FocusDisabled: true, OverscanPx: rowHeight(),
 		ItemCount: n, ItemKey: key,
 		ItemView: func(i int, _ float32) gui.View {
 			built = built || i == stop
@@ -714,7 +714,7 @@ func (at Place) scrolls(id string, ground gui.Color, high float32, n, stop int, 
 		},
 	})}, gui.ViewFunc(func(*gui.Window) gui.View {
 		if built {
-			return at.fit(0)
+			return at.fit(none)
 		}
 		// Going there takes a few frames where the heights of the rows on the way
 		// are not known.
@@ -766,12 +766,12 @@ func (g *grid) align(i int) gui.HorizontalAlign {
 // title is the head of a column.
 func (g *grid) title(i int, sort panelview.TableSort) gui.View {
 	c := g.at.Colors
-	in := g.at.In(g.width[i] - 2*cellPad)
+	in := g.at.In(g.width[i] - 2*cellPad())
 	cfg := bare(gui.ContainerCfg{
-		Sizing: gui.FixedFill, Width: g.width[i], Padding: gui.NewPadding(0, cellPad, 0, cellPad), HAlign: g.align(i), VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleGridCell,
+		Sizing: gui.FixedFill, Width: g.width[i], Padding: gui.NewPadding(0, cellPad(), 0, cellPad()), HAlign: g.align(i), VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleGridCell,
 	})
 	if i >= g.beside {
-		cfg.Sizing, cfg.Width, cfg.Height = gui.FitFixed, 0, look.Room(24)
+		cfg.Sizing, cfg.Width, cfg.Height = gui.FitFixed, 0, look.Px(24)
 	}
 	ink := Ink{Color: c.Muted, Bold: true}
 	switch g.columns[i] {
@@ -792,15 +792,15 @@ func (g *grid) title(i int, sort panelview.TableSort) gui.View {
 			cfg.Content = []gui.View{in.Line(name, ink, "")}
 			break
 		}
-		sign, tells := in.svg(arrowsIcon, "", 10, c.Thumb), ""
+		sign, tells := in.svg(arrowsIcon, "", look.IconSmall, c.Thumb), ""
 		if sort.Column == column.Id {
-			sign, tells = in.Icon("arrow-up", "", 10, c.Muted), "sorted ascending"
+			sign, tells = in.Icon("arrow-up", "", look.IconSmall, c.Muted), "sorted ascending"
 			if sort.Desc {
-				sign, tells = in.Icon("arrow-down", "", 10, c.Muted), "sorted descending"
+				sign, tells = in.Icon("arrow-down", "", look.IconSmall, c.Muted), "sorted descending"
 			}
 		}
-		text := in.In(in.Width - 14)
-		cfg.Content = []gui.View{Press{ID: g.id + ":h-" + g.r.Columns[g.index[i]], Role: gui.AccessRoleButton, Says: panelview.Clean(name), Tells: tells, Height: look.Room(24), Sizing: gui.FitFixed, Do: func(w *gui.Window) {
+		text := in.In(in.Width - look.IconMedium.Px())
+		cfg.Content = []gui.View{Press{ID: g.id + ":h-" + g.r.Columns[g.index[i]], Role: gui.AccessRoleButton, Says: panelview.Clean(name), Tells: tells, Height: look.Px(24), Sizing: gui.FitFixed, Do: func(w *gui.Window) {
 			g.r.SetSort(g.at.Memory(), g.k, column.Id)
 			w.InvalidateLayout()
 		}}.View(in, text.Silent(name, ink, false), sign)}
@@ -811,7 +811,7 @@ func (g *grid) title(i int, sort panelview.TableSort) gui.View {
 // box16 is a check box.
 func (at Place) box16(id, says string, on, some, skip bool, do func(*gui.Window)) gui.View {
 	c := at.Colors
-	cfg := bare(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: 16, Height: 16, Radius: gui.RadiusPx(4), SizeBorder: gui.BorderPx(1), ColorBorder: c.Muted, HAlign: gui.HAlignCenter, VAlign: gui.VAlignMiddle})
+	cfg := bare(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: look.CheckSize.Px(), Height: look.CheckSize.Px(), Radius: look.CheckRadius.Radius(), SizeBorder: look.CheckBorder.Border(), ColorBorder: c.Muted, HAlign: gui.HAlignCenter, VAlign: gui.VAlignMiddle})
 	state, icon := gui.AccessStateNone, ""
 	switch {
 	case on:
@@ -825,9 +825,9 @@ func (at Place) box16(id, says string, on, some, skip bool, do func(*gui.Window)
 	}
 	if icon != "" {
 		cfg.Color, cfg.ColorBorder = c.Fill, c.Fill
-		cfg.Content = []gui.View{at.Icon(icon, "", 12, gui.Hex(0xffffff))}
+		cfg.Content = []gui.View{at.Icon(icon, "", look.IconSmall, gui.Hex(0xffffff))}
 	}
-	return Press{ID: id, Role: gui.AccessRoleCheckbox, Says: says, Tells: tells, State: state, Skip: skip, Sizing: gui.FixedFixed, Width: 20, Height: 20, Do: do}.View(at, gui.Row(cfg))
+	return Press{ID: id, Role: gui.AccessRoleCheckbox, Says: says, Tells: tells, State: state, Skip: skip, Sizing: gui.FixedFixed, Width: look.CheckSize.Px() + 4, Height: look.CheckSize.Px() + 4, Do: do}.View(at, gui.Row(cfg))
 }
 
 // click is what a click on a row does, nil for nothing.
@@ -855,7 +855,7 @@ func (g *grid) named() (widest float32) {
 			widest = max(widest, g.at.width(title(&g.r.Table.Columns[i].Label), g.at.style(Ink{}))+1)
 		}
 	}
-	return min(widest, 112, g.room*2/5)
+	return min(widest, look.Px(112), g.room*2/5)
 }
 
 // whole is a value of a line below the row, where a text has room for all its lines.
@@ -885,8 +885,8 @@ func (g *grid) row(i int, stop bool, inside Place) gui.View {
 			continue
 		}
 		below := n >= g.beside
-		at.Ink, at.Short = Ink{Size: small}, true
-		in := at.In(g.width[n] - 2*cellPad)
+		at.Ink, at.Short = Ink{Size: look.TableText.Set()}, true
+		in := at.In(g.width[n] - 2*cellPad())
 		cell := id + ":" + column
 		says, tells := "", ""
 		var content []gui.View
@@ -904,10 +904,10 @@ func (g *grid) row(i int, stop bool, inside Place) gui.View {
 				if open {
 					state, icon = gui.AccessStateExpanded, "chevron-down"
 				}
-				content = append(content, Press{ID: cell + ":fold", Role: gui.AccessRoleButton, Says: says, State: state, Sizing: gui.FixedFixed, Width: 20, Height: 20, Do: func(w *gui.Window) {
+				content = append(content, Press{ID: cell + ":fold", Role: gui.AccessRoleButton, Says: says, State: state, Sizing: gui.FixedFixed, Width: look.Px(20), Height: look.Px(20), Do: func(w *gui.Window) {
 					g.toggle(row)
 					w.InvalidateLayout()
-				}}.View(in, in.Icon(icon, "", 14, c.Muted)))
+				}}.View(in, in.Icon(icon, "", look.IconMedium, c.Muted)))
 			}
 		case toDo:
 			if bar := g.bar(row); bar.room(in) > 0 {
@@ -920,7 +920,7 @@ func (g *grid) row(i int, stop bool, inside Place) gui.View {
 			if below {
 				label := in.In(g.named())
 				content = append(content, label.sized(label.Width, label.Silent(name, Ink{Color: c.Muted}, true)))
-				in = in.In(in.Width - label.Width - cellPad - 4) // clear of the scroll bar
+				in = in.In(in.Width - label.Width - cellPad() - look.SpaceXS.Px()) // clear of the scroll bar
 			}
 			if v := r.Cell(row, g.index[n]); v != nil {
 				if below {
@@ -931,12 +931,12 @@ func (g *grid) row(i int, stop bool, inside Place) gui.View {
 			}
 		}
 		cfg := bare(gui.ContainerCfg{
-			ID: cell, Sizing: gui.FixedFit, Width: g.width[n], MinHeight: rowHeight, Padding: gui.NewPadding(4, cellPad, 4, cellPad), HAlign: g.align(n), VAlign: gui.VAlignMiddle,
+			ID: cell, Sizing: gui.FixedFit, Width: g.width[n], MinHeight: rowHeight(), Padding: look.Pad(look.TablePadY, look.TablePadX), HAlign: g.align(n), VAlign: gui.VAlignMiddle,
 			Focusable: true, FocusSkip: !stop || column != stopAt, OnKeyDown: g.keys(i, column), AmendLayout: at.inline(cell),
 			A11YRole: gui.AccessRoleGridCell, A11YCfg: gui.A11YCfg{A11YLabel: or(says, nothingHere), A11YDescription: tells}, Content: content,
 		})
 		if below && column != toDo {
-			cfg.MinHeight, cfg.Padding, cfg.Spacing, cfg.HAlign, cfg.VAlign = 0, gui.NewPadding(2, cellPad, 2, cellPad), gui.SpacingPx(cellPad), gui.HAlignLeft, gui.VAlignTop
+			cfg.MinHeight, cfg.Padding, cfg.Spacing, cfg.HAlign, cfg.VAlign = 0, gui.PadVH(look.SpaceXXS.Px(), cellPad()), look.TablePadX.Gap(), gui.HAlignLeft, gui.VAlignTop
 		}
 		cells = append(cells, gui.Row(cfg))
 	}
@@ -962,11 +962,11 @@ func (g *grid) row(i int, stop bool, inside Place) gui.View {
 	}
 	parts := []gui.View{gui.Row(cfg)}
 	if len(g.columns) > g.beside {
-		cfg.Padding = gui.NewPadding(0, 0, 4, 0)
+		cfg.Padding = gui.NewPadding(0, 0, look.SpaceXS.Px(), 0)
 		parts[0] = gui.Column(cfg)
 	}
 	if open {
-		in := inside.In(g.room - 24)
+		in := inside.In(g.room - 2*look.SpaceL.Px())
 		color := c.Surface
 		if at.Raised {
 			color = c.Bg
@@ -976,7 +976,7 @@ func (g *grid) row(i int, stop bool, inside Place) gui.View {
 			blocks = in.Blocks(d)
 		}
 		parts = append(parts, gui.Row(bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: g.room, Color: color, A11YRole: gui.AccessRoleGroup, Content: []gui.View{
-			gui.Column(bare(gui.ContainerCfg{ID: id + ":more", Sizing: gui.FixedFit, Width: in.Width + 24, Padding: gui.PadAll(12), Spacing: gui.SpacingPx(16), A11YRole: gui.AccessRoleGridCell, Content: blocks})),
+			gui.Column(bare(gui.ContainerCfg{ID: id + ":more", Sizing: gui.FixedFit, Width: in.Width + 2*look.SpaceL.Px(), Padding: look.PadAll(look.SpaceL), Spacing: look.SectionGap.Gap(), A11YRole: gui.AccessRoleGridCell, Content: blocks})),
 		}})))
 	}
 	if i < len(g.order)-1 {

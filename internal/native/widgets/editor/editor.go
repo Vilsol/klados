@@ -48,13 +48,9 @@ import (
 	"github.com/Vilsol/klados/internal/ui/yamledit"
 )
 
-const (
-	fontSize = 13
-	// numberPad is on either side of the line numbers, foldWidth is for the
-	// arrows after them.
-	numberPad = 10
-	foldWidth = 16
-)
+// numberPad is on either side of the line numbers, foldWidth is for the arrows after them.
+func numberPad() float32 { return look.CodePadX.Px() }
+func foldWidth() float32 { return look.IconLarge.Px() }
 
 // Options of an Editor.
 type Options struct {
@@ -238,7 +234,7 @@ func (e *Editor) setStyles(w *gui.Window) {
 	if e.c.Dark {
 		e.syntax = &dark
 	}
-	e.style = gui.TextStyle{Family: theme.TextStyleCodeSmall.Family, Size: look.Size(fontSize), Color: e.c.Fg}
+	e.style = gui.TextStyle{Family: theme.TextStyleCodeSmall.Family, Size: look.Size(look.CodeText.Set()), Color: e.c.Fg}
 	v := &e.S.View
 	if tm == nil {
 		e.fontH, v.CharWidth, v.Measure = e.style.Size*1.2, e.style.Size*0.6, nil
@@ -319,7 +315,7 @@ func (e *Editor) View(w *gui.Window) gui.View {
 	}
 	return e.withMenu(w, gui.Column(gui.ContainerCfg{
 		ID: e.opt.ID, Focusable: true, AcceptsTextInput: e.editable, Sizing: gui.FillFill,
-		Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+		Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
 		Clip: true, Color: e.c.Bg,
 		A11YRole:  gui.AccessRoleTextArea,
 		A11YState: state,
@@ -382,8 +378,8 @@ func (e *Editor) left() float32 { return e.S.View.CharWidth / 2 }
 
 func (e *Editor) gutterWidth() float32 {
 	if e.lines != nil {
-		return 2*float32(e.numbers())*e.S.View.CharWidth + 3*numberPad + foldWidth
+		return 2*float32(e.numbers())*e.S.View.CharWidth + 3*numberPad() + foldWidth()
 	}
 	digits := max(3, len(strconv.Itoa(e.S.Doc.Text().Lines())))
-	return float32(digits)*e.S.View.CharWidth + 2*numberPad + foldWidth
+	return float32(digits)*e.S.View.CharWidth + 2*numberPad() + foldWidth()
 }

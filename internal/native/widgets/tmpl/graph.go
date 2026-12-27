@@ -44,7 +44,7 @@ const maxEdgeLabel = 20
 func (at Place) graph(k string, d *model.BlockGraph) gui.View {
 	g := d.Graph
 	if g == nil || len(g.Nodes) == 0 {
-		return at.column(8, at.empty(d.Empty)...)
+		return at.column(look.SpaceM, at.empty(d.Empty)...)
 	}
 	p, id := at.Panel, at.ID(k)
 	s := p.graphs[k]
@@ -57,9 +57,9 @@ func (at Place) graph(k string, d *model.BlockGraph) gui.View {
 		w.InvalidateLayout()
 	}}.View(at.Colors)
 	if s.List {
-		return at.column(6, at.wrap(6, toggle), at.nodes(id, g))
+		return at.column(look.SpaceS, at.wrap(look.SpaceS, toggle), at.nodes(id, g))
 	}
-	return at.column(6, at.wrap(6, toggle), at.drawing(id, d, s))
+	return at.column(look.SpaceS, at.wrap(look.SpaceS, toggle), at.drawing(id, d, s))
 }
 
 func (at Place) drawing(id string, d *model.BlockGraph, s *graphed) gui.View {
@@ -104,7 +104,7 @@ func (at Place) drawing(id string, d *model.BlockGraph, s *graphed) gui.View {
 	if s.version == 0 || s.drawn != lines {
 		s.drawn, s.version = lines, s.version+1
 	}
-	width, height := float32(g.Width), float32(g.Height)
+	width, height := float32(g.Width)*look.Scale(), float32(g.Height)*look.Scale()
 	content := make([]gui.View, 0, len(names)+1)
 	canvas := func(what string, draw func(*gui.DrawContext)) {
 		content = append(content, gui.DrawCanvas(gui.DrawCanvasCfg{ID: id + ":" + what, Version: s.is.Version(s.version), Sizing: gui.FixedFixed, Width: width, Height: height, OnDraw: draw}))
@@ -124,7 +124,7 @@ func (at Place) drawing(id string, d *model.BlockGraph, s *graphed) gui.View {
 		content = append(content, at.node(box(i), g, i, i == stop, keys(i)))
 	}
 	return gui.Column(gui.ContainerCfg{
-		ID: id + ":graph", Sizing: gui.FillFit, MaxHeight: at.tall(), Scrollable: true, ScrollMode: gui.ScrollBoth, Clip: true, Color: gui.ColorTransparent, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), Padding: gui.PaddingNone,
+		ID: id + ":graph", Sizing: gui.FillFit, MaxHeight: at.tall(), Scrollable: true, ScrollMode: gui.ScrollBoth, Clip: true, Color: gui.ColorTransparent, ColorBorder: c.Border, SizeBorder: look.TableBorder.Border(), Radius: look.TableRadius.Radius(), Padding: gui.PaddingNone,
 		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "Graph"},
 		Content: []gui.View{gui.Canvas(bare(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: width, Height: height, Content: content}))},
 	})
@@ -151,23 +151,27 @@ func (at Place) stops(prefix string, names []string, s *panelview.Stop) (focused
 
 // edges draws lines, those of the node with the keyboard in the accent colour.
 func (at Place) edges(dc *gui.DrawContext, edges []model.GraphEdge, focused int) {
-	c := at.Colors
+	c, k := at.Colors, look.Scale() // the layout is made for the usual text size
+	on := func(v int) float32 { return float32(v) * k }
 	for _, e := range edges {
 		color, path := c.Muted, e.Path
 		if focused >= 0 && (e.From == focused || e.To == focused) {
 			color = c.Accent
 		}
 		for i := 2; i+5 < len(path); i += 6 {
-			dc.CubicBezier(float32(path[i-2]), float32(path[i-1]), float32(path[i]), float32(path[i+1]), float32(path[i+2]), float32(path[i+3]), float32(path[i+4]), float32(path[i+5]), color, 1.25)
+			dc.CubicBezier(on(path[i-2]), on(path[i-1]), on(path[i]), on(path[i+1]), on(path[i+2]), on(path[i+3]), on(path[i+4]), on(path[i+5]), color, 1.25)
 		}
 		head := panelview.Arrow(path)
+		for i := range head {
+			head[i] *= k
+		}
 		dc.FilledPolygon(head[:], color)
 	}
 }
 
 func (at Place) edgeWords(dc *gui.DrawContext, edges []model.GraphEdge) {
 	c := at.Colors
-	ground, style := c.Bg, at.style(Ink{Size: small - 1})
+	ground, style := c.Bg, at.style(Ink{Size: small() - 1})
 	if at.Raised {
 		ground = c.Surface
 	}
@@ -180,7 +184,7 @@ func (at Place) edgeWords(dc *gui.DrawContext, edges []model.GraphEdge) {
 			text = string(r[:maxEdgeLabel-1]) + "…"
 		}
 		w, h := dc.TextWidth(text, style), dc.FontHeight(style)
-		x, y := float32(e.At[0])-w/2, float32(e.At[1])-h/2
+		x, y := float32(e.At[0])*look.Scale()-w/2, float32(e.At[1])*look.Scale()-h/2
 		dc.FilledRect(x-2, y, w+4, h, ground)
 		dc.Text(x, y, text, style)
 	}
@@ -189,11 +193,12 @@ func (at Place) edgeWords(dc *gui.DrawContext, edges []model.GraphEdge) {
 // node is the box of node i.
 func (at Place) node(id string, g *model.Graph, i int, stop bool, keys func(gui.EventCtx)) gui.View {
 	c, n := at.Colors, &g.Nodes[i]
-	width, height, tone := float32(g.BoxWidth), float32(g.BoxHeight), string(panelview.Or(n.Tone, ""))
+	k := look.Scale()
+	width, height, tone := float32(g.BoxWidth)*k, float32(g.BoxHeight)*k, string(panelview.Or(n.Tone, ""))
 	badge, group, detail := valueOf(n.Badge), panelview.Or(n.Group, ""), panelview.Clean(panelview.Or(n.Detail, ""))
 	cfg := bare(gui.ContainerCfg{
-		ID: id, Sizing: gui.FixedFixed, X: float32(n.X), Y: float32(n.Y), Width: width, Height: height, Clip: true, Color: c.Bg, ColorBorder: c.Muted.WithOpacity(0.5), SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(6),
-		Focusable: true, FocusSkip: !stop, ClickOnEnter: true, OnKeyDown: keys, AmendLayout: at.reached(id), VAlign: gui.VAlignMiddle, Spacing: gui.SpacingPx(8),
+		ID: id, Sizing: gui.FixedFixed, X: float32(n.X) * k, Y: float32(n.Y) * k, Width: width, Height: height, Clip: true, Color: c.Bg, ColorBorder: c.Muted.WithOpacity(0.5), SizeBorder: gui.BorderPx(1), Radius: look.BadgeRadius.Radius(),
+		Focusable: true, FocusSkip: !stop, ClickOnEnter: true, OnKeyDown: keys, AmendLayout: at.reached(id), VAlign: gui.VAlignMiddle, Spacing: look.SpaceM.Gap(),
 		A11YRole: gui.AccessRoleImage, A11YCfg: gui.A11YCfg{A11YLabel: panelview.Clean(strings.Join(strings.Fields(group+" "+n.Label+" "+panelview.ValueText(badge)), " ")), A11YDescription: detail},
 	})
 	if at.refLeads(n.Ref) {
@@ -207,26 +212,26 @@ func (at Place) node(id string, g *model.Graph, i int, stop bool, keys func(gui.
 	if tone != "" {
 		strip = at.solid(tone)
 	}
-	room := width - 4 - 8 - 10
+	room := width - look.Px(4) - 2*look.SpaceM.Px() - 2
 	var above []gui.View
 	if group != "" || badge != nil {
 		beside := float32(0)
 		if badge != nil {
 			in := at.In(room * 0.6)
-			in.Ink, in.Short = Ink{Size: small}, true
+			in.Ink, in.Short = Ink{Size: small()}, true
 			beside = min(in.natural(badge)+1, in.Width)
 			above = append(above, look.Gap(), mute{in.In(beside).Value(id+":b", badge, n.Label)})
 		}
-		above = append([]gui.View{at.In(max(room-beside-6, 1)).Silent(group, Ink{Size: small - 1, Color: c.Muted}, false)}, above...)
+		above = append([]gui.View{at.In(max(room-beside-look.SpaceS.Px(), 1)).Silent(group, Ink{Size: small() - 1, Color: c.Muted}, false)}, above...)
 	}
 	cfg.Content = []gui.View{
-		gui.Row(bare(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: 4, Height: height - 2, Color: strip, Radius: gui.RadiusPx(2)})),
+		gui.Row(bare(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: look.Px(4), Height: height - 2, Color: strip, Radius: gui.RadiusPx(look.Px(2))})),
 		gui.Column(bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: room, Content: []gui.View{
 			gui.Row(bare(gui.ContainerCfg{VAlign: gui.VAlignMiddle, Content: above})),
-			at.In(room).Silent(look.CutMiddle(at.Window, panelview.Clean(panelview.Head(n.Label, maxTitle)), small, true, room), Ink{Bold: true}, false),
+			at.In(room).Silent(look.CutMiddle(at.Window, panelview.Clean(panelview.Head(n.Label, maxTitle)), small(), true, room), Ink{Bold: true}, false),
 		}})),
 	}
-	return at.Tip(id, or(detail, at.whole(n.Label, Ink{Size: small, Bold: true}, room)), gui.Row(cfg))
+	return at.Tip(id, or(detail, at.whole(n.Label, Ink{Size: small(), Bold: true}, room)), gui.Row(cfg))
 }
 
 // reached marks the box that has the keyboard, and brings it into sight.
@@ -249,24 +254,24 @@ func (at Place) whole(text string, k Ink, room float32) string {
 
 // nodes is a graph as a list: each node with the lines that leave it.
 func (at Place) nodes(id string, g *model.Graph) gui.View {
-	muted := Ink{Size: small, Color: at.Colors.Muted}
+	muted := Ink{Size: small(), Color: at.Colors.Muted}
 	leaving := make([][]gui.View, len(g.Nodes))
-	in := at.In(at.Width - 16)
+	in := at.In(at.Width - look.SpaceXL.Px())
 	for _, e := range g.Edges {
 		to := &g.Nodes[e.To]
 		leaving[e.From] = append(leaving[e.From], in.group(gui.ContainerCfg{A11YRole: gui.AccessRoleListItem},
 			in.Text("→ "+strings.TrimSpace(panelview.Or(to.Group, "")+" "+to.Label)+suffix(": ", panelview.Or(e.Label, "")), muted)))
 	}
-	rows := at.parts(id, len(g.Nodes), -1, 6, func(i int) []gui.View {
+	rows := at.parts(id, len(g.Nodes), -1, look.SpaceS, func(i int) []gui.View {
 		n, key := &g.Nodes[i], id+":l:"+string(g.Nodes[i].K)
 		var title []gui.View
 		room := at.Width
 		if group := panelview.Or(n.Group, ""); group != "" {
-			title, room = append(title, at.Line(group, muted, "")), room-at.width(group, at.style(muted))-8
+			title, room = append(title, at.Line(group, muted, "")), room-at.width(group, at.style(muted))-look.SpaceM.Px()
 		}
 		badge := valueOf(n.Badge)
 		beside := at.natural(badge)
-		name := at.In(max(room-beside-8, room/2))
+		name := at.In(max(room-beside-look.SpaceM.Px(), room/2))
 		if n.Ref == nil {
 			title = append(title, name.sized(min(name.Width, at.width(n.Label, at.style(Ink{Bold: true}))+1), name.Text(n.Label, Ink{Bold: true})))
 		} else {
@@ -275,14 +280,14 @@ func (at Place) nodes(id string, g *model.Graph) gui.View {
 		if badge != nil {
 			title = append(title, at.In(max(beside+1, 1)).Value(key+":v", badge, n.Label))
 		}
-		parts := []gui.View{at.wrap(8, title...)}
+		parts := []gui.View{at.wrap(look.SpaceM, title...)}
 		if detail := panelview.Or(n.Detail, ""); detail != "" {
 			parts = append(parts, at.Text(detail, muted))
 		}
 		if len(leaving[i]) > 0 {
-			parts = append(parts, gui.Row(bare(gui.ContainerCfg{Padding: gui.NewPadding(0, 0, 0, 16), Content: []gui.View{in.listOf(leaving[i]...)}})))
+			parts = append(parts, gui.Row(bare(gui.ContainerCfg{Padding: gui.NewPadding(0, 0, 0, look.SpaceXL.Px()), Content: []gui.View{in.listOf(leaving[i]...)}})))
 		}
-		return []gui.View{at.group(gui.ContainerCfg{A11YRole: gui.AccessRoleListItem, Padding: gui.NewPadding(0, 0, 6, 0)}, parts...)}
+		return []gui.View{at.group(gui.ContainerCfg{A11YRole: gui.AccessRoleListItem, Padding: gui.NewPadding(0, 0, look.SpaceS.Px(), 0)}, parts...)}
 	})
 	return at.listOf(rows...)
 }

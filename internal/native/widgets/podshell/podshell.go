@@ -244,7 +244,7 @@ func (t *Tab) View(w *gui.Window) gui.View {
 	x := t.Model.Shown()
 	what, more := t.choice(w, c)
 	sizing, content := gui.FillFill, []gui.View{}
-	if x != nil && t.docked && t.Width >= oneLine {
+	if x != nil && t.docked && t.Width >= look.Px(oneLine) {
 		content = append(content, t.sessions(w, c, append(what, more...)...), look.Rule(c))
 	} else {
 		content = append(content, look.Strip(t.id("bar"), c, append(append(what, look.Gap()), more...)...), look.Rule(c))
@@ -260,7 +260,7 @@ func (t *Tab) View(w *gui.Window) gui.View {
 			content = append(content, t.over(x, c), look.Rule(c))
 		}
 		content = append(content, gui.Row(gui.ContainerCfg{
-			Sizing: gui.FillFill, Color: c.Bg, Padding: gui.NewPadding(4, 0, 0, 8), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Content: []gui.View{on.View(w)},
+			Sizing: gui.FillFill, Color: c.Bg, Padding: gui.NewPadding(look.SpaceXS.Px(), 0, 0, look.SpaceM.Px()), SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Content: []gui.View{on.View(w)},
 		}), look.Rule(c), t.foot(w, c, x, on))
 	} else {
 		if t.Fits {
@@ -270,7 +270,7 @@ func (t *Tab) View(w *gui.Window) gui.View {
 	}
 	return gui.Column(gui.ContainerCfg{
 		ID: t.all(), Sizing: sizing, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing,
-		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true, Content: content,
+		SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Clip: true, Content: content,
 	})
 }
 
@@ -295,7 +295,7 @@ func (t *Tab) choice(w *gui.Window, c *look.Colors) (content, more []gui.View) {
 	}
 	// Last, because it gets its width only once the pod is known.
 	content = append(content, look.Small("in", c.Muted), t.menu.View(w, c, look.Button{
-		ID: t.id("container"), Label: look.Cut(w, label, 12, false, 160) + "  ▾", Says: "Container: " + label, Disabled: len(all) < 2,
+		ID: t.id("container"), Label: look.Cut(w, label, look.ButtonText.Set(), false, look.Px(160)) + "  ▾", Says: "Container: " + label, Disabled: len(all) < 2,
 	}, items, func(_ *gui.Window, name string) { t.Model.Choose(name) }))
 	if t.Model.Shown() != nil {
 		says := "Open another shell: " + t.next()
@@ -324,12 +324,15 @@ func (t *Tab) sessions(w *gui.Window, c *look.Colors, before ...gui.View) gui.Vi
 		clear := c.Surface.WithOpacity(0)
 		id := t.id("session-" + strconv.Itoa(i))
 		chips = append(chips, gui.Row(gui.ContainerCfg{
-			Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, ColorBorder: line, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), VAlign: gui.VAlignMiddle,
+			Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, ColorBorder: line, SizeBorder: look.ChipBorder.Border(), Radius: look.ChipRadius.Radius(), VAlign: gui.VAlignMiddle,
 			Content: []gui.View{
 				gui.Button(gui.ButtonCfg{
-					ID: id, Padding: gui.NewPadding(3, 2, 3, 8), SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(3), A11YRole: gui.AccessRoleTabItem, A11YState: state,
+					ID: id, Padding: gui.NewPadding(look.ChipPadY.Px()-1, look.SpaceXXS.Px(), look.ChipPadY.Px()-1, look.ChipPadX.Px()), SizeBorder: gui.BorderPx(1), Radius: look.ChipRadius.Radius(), A11YRole: gui.AccessRoleTabItem, A11YState: state,
 					Colors:  gui.ColorSet{Base: clear, Hover: c.Hover, Click: c.Hover, Focus: clear, Border: clear, BorderFocus: c.Accent},
-					A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{look.Dot(dot(c, x), 7), look.Small(look.Cut(w, x.Title(), 12, false, 180), ink)},
+					A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{gui.Row(gui.ContainerCfg{
+						Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: look.DotGap.Gap(), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle,
+						Content: []gui.View{look.Dot(dot(c, x), look.DotSmall.Set()), look.Text(look.Cut(w, x.Title(), look.ChipText.Set(), false, look.Px(180)), ink, look.ChipText.Set())},
+					})},
 					OnClick: func(ctx gui.EventCtx) {
 						t.Model.Show(x)
 						t.Focus(ctx.Window)
@@ -337,9 +340,9 @@ func (t *Tab) sessions(w *gui.Window, c *look.Colors, before ...gui.View) gui.Vi
 					},
 				}),
 				gui.Button(gui.ButtonCfg{
-					ID: id + "-close", Padding: gui.NewPadding(3, 5, 3, 5), SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(3),
+					ID: id + "-close", Padding: gui.PadVH(look.ChipPadY.Px()-1, look.SpaceS.Px()), SizeBorder: gui.BorderPx(1), Radius: look.ChipRadius.Radius(),
 					Colors:  gui.ColorSet{Base: clear, Hover: c.Hover, Click: c.Hover, Focus: clear, Border: clear, BorderFocus: c.Accent},
-					A11YCfg: gui.A11YCfg{A11YLabel: "Close " + x.Title()}, Content: []gui.View{look.Icon(gui.IconClose, c.Muted, 11)},
+					A11YCfg: gui.A11YCfg{A11YLabel: "Close " + x.Title()}, Content: []gui.View{look.Icon(gui.IconClose, c.Muted, look.ChipText.Set()-1)},
 					OnClick: func(ctx gui.EventCtx) {
 						t.s.close(x)
 						if t.HasText() {
@@ -361,10 +364,10 @@ func (t *Tab) sessions(w *gui.Window, c *look.Colors, before ...gui.View) gui.Vi
 		look.Button{ID: t.id("larger"), Icon: gui.IconPlus, Says: "Larger text", Bare: true, Disabled: t.s.size >= largest, Do: func(*gui.Window) { t.s.SetSize(t.s.size + 1) }}.View(c),
 	}
 	return gui.Row(gui.ContainerCfg{
-		ID: t.id("sessions"), Sizing: gui.FillFit, Color: c.Surface, Padding: gui.NewPadding(4, 6, 4, 10), Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder,
-		Radius: gui.RadiusPx(0), VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleTab, A11YCfg: gui.A11YCfg{A11YLabel: "Shells of the pod"},
+		ID: t.id("sessions"), Sizing: gui.FillFit, Color: c.Surface, Padding: look.Pad(look.StripPadY, look.StripPadX), Spacing: look.StripGap.Gap(), SizeBorder: gui.NoBorder,
+		Radius: gui.NoRadius, VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleTab, A11YCfg: gui.A11YCfg{A11YLabel: "Shells of the pod"},
 		Content: slices.Concat(before, []gui.View{gui.Row(gui.ContainerCfg{
-			Sizing: gui.FillFit, Wrap: true, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(4), SizeBorder: gui.NoBorder, Content: chips,
+			Sizing: gui.FillFit, Wrap: true, Padding: gui.PaddingNone, Spacing: look.SpaceXS.Gap(), SizeBorder: gui.NoBorder, Content: chips,
 		})}, tools),
 	})
 }
@@ -398,10 +401,10 @@ func (t *Tab) over(x *model.Session, c *look.Colors) gui.View {
 		again = "Open " + name + " instead"
 	}
 	return gui.Row(gui.ContainerCfg{
-		ID: t.id("over"), Sizing: gui.FillFit, Color: c.Surface, Padding: gui.NewPadding(5, 10, 5, 10), Spacing: gui.SpacingPx(8), VAlign: gui.VAlignMiddle,
-		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: says},
+		ID: t.id("over"), Sizing: gui.FillFit, Color: c.Surface, Padding: look.Pad(look.StripPadY, look.StripPadX), Spacing: look.StripGap.Gap(), VAlign: gui.VAlignMiddle,
+		SizeBorder: gui.NoBorder, Radius: gui.NoRadius, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: says},
 		Content: []gui.View{
-			wrapped(says, inkOf(c, tone), 12, 0, gui.TextAlignLeft),
+			look.Wrapped(says, inkOf(c, tone), look.TextSmall.Set(), 0, gui.TextAlignLeft),
 			look.Button{ID: t.id("again"), Label: again, Disabled: !t.canBegin(), Do: func(w *gui.Window) {
 				if t.Model.Command == "" {
 					t.Model.Name = name
@@ -438,8 +441,8 @@ func (t *Tab) foot(w *gui.Window, c *look.Colors, x *model.Session, on *term.Ter
 		says = "The shell gets all keys. Ctrl+Shift+M, then Tab: leave it"
 	}
 	return gui.Row(gui.ContainerCfg{
-		ID: t.id("foot"), Sizing: gui.FillFit, Color: c.Surface, Padding: gui.NewPadding(3, 10, 3, 10), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true,
-		A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{look.Text(look.Cut(w, says, 11, false, t.Width-20), ink, 11)},
+		ID: t.id("foot"), Sizing: gui.FillFit, Color: c.Surface, Padding: look.Pad(look.SpaceXS, look.StripPadX), SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Clip: true,
+		A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{look.Small(look.Cut(w, says, look.TextSmall.Set(), false, t.Width-2*look.StripPadX.Px()), ink)},
 	})
 }
 
@@ -451,9 +454,9 @@ func (t *Tab) none(c *look.Colors, sizing gui.Sizing) gui.View {
 	} else if note = t.Model.Waits(); note != "" {
 		tone = list.Warn
 	}
-	content := []gui.View{wrapped(says, c.Muted, 14, 460, gui.TextAlignCenter)}
+	content := []gui.View{look.Wrapped(says, c.Muted, look.TextBody.Set(), 460, gui.TextAlignCenter)}
 	if note != "" {
-		content = append(content, wrapped(note, inkOf(c, tone), 12, 460, gui.TextAlignCenter))
+		content = append(content, look.Wrapped(note, inkOf(c, tone), look.TextSmall.Set(), 460, gui.TextAlignCenter))
 	}
 	if t.refused() == "" {
 		content = append(content, look.Button{ID: t.id("begin"), Label: "Open " + t.next(), On: true, Disabled: !t.canBegin(), Do: t.begin}.View(c))
@@ -466,16 +469,7 @@ func (t *Tab) none(c *look.Colors, sizing gui.Sizing) gui.View {
 		content = append(content, look.Button{ID: t.id("elsewhere"), Label: label, Do: func(w *gui.Window) { t.s.opt.OnGo(w, there[len(there)-1]) }}.View(c))
 	}
 	return gui.Column(gui.ContainerCfg{
-		ID: t.id("none"), Sizing: sizing, Color: c.Bg, Padding: gui.PadAll(24), Spacing: gui.SpacingPx(12), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+		ID: t.id("none"), Sizing: sizing, Color: c.Bg, Padding: look.PadAll(look.SpaceXXL), Spacing: look.SpaceL.Gap(), SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
 		HAlign: gui.HAlignCenter, VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: says, A11YDescription: note}, Content: content,
-	})
-}
-
-func wrapped(text string, color gui.Color, size, width float32, align gui.TextAlignment) gui.View {
-	style := gui.CurrentTheme().TextStyleBody
-	style.Color, style.Size, style.Align = color, look.Size(size), align
-	return gui.Column(gui.ContainerCfg{
-		Sizing: gui.FillFit, MaxWidth: width, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
-		Content: []gui.View{gui.Text(gui.TextCfg{Text: text, TextStyle: style, Mode: gui.TextModeWrap, Sizing: gui.FillFit})},
 	})
 }

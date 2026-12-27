@@ -3,15 +3,12 @@ package list
 import (
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime"
 	core "github.com/Vilsol/klados/internal/ui/list"
 )
 
 const (
-	// Gutter is the room before the first column (core.Options) for the box
-	// that picks a row, or all in the header.
-	Gutter = 28
-	tick   = 14
 	// menuWidth is the most that the menu of a row takes, for the reason why
 	// something is not possible.
 	menuWidth = 420
@@ -30,18 +27,20 @@ func (l *List) ticks() bool { return l.T.Picking() == core.PickMany }
 
 // drawTick draws a box to tick in the gutter of a line that is h high.
 func (l *List) drawTick(dc *gui.DrawContext, y, h float32, m mark) {
-	x := float32(Gutter-tick) / 2
+	tick, radius, border := l.px.tick, l.px.tickRadius, l.px.tickLine
+	x := (l.px.gutter - tick) / 2
 	y += (h - tick) / 2
 	if m == unmarked {
-		dc.RoundedRect(x+0.5, y+0.5, tick-1, tick-1, 3, l.c.Thumb, 1)
+		dc.RoundedRect(x+border/2, y+border/2, tick-border, tick-border, radius, l.c.Thumb, border)
 		return
 	}
-	dc.FilledRoundedRect(x, y, tick, tick, 3, l.c.Accent)
+	dc.FilledRoundedRect(x, y, tick, tick, radius, l.c.Accent)
 	if m == partly {
 		dc.FilledRect(x+3, y+tick/2-1, tick-6, 2, l.c.Bg)
 		return
 	}
-	dc.Polyline([]float32{x + 3, y + 7.5, x + 6, y + 10.5, x + 11, y + 4}, l.c.Bg, 2)
+	at := tick / 14 // the mark is made for a box of 14
+	dc.Polyline([]float32{x + 3*at, y + 7.5*at, x + 6*at, y + 10.5*at, x + 11*at, y + 4*at}, l.c.Bg, 2*at)
 }
 
 func (l *List) pickedMark() mark {
@@ -82,8 +81,8 @@ func (l *List) rowMenu(w *gui.Window) gui.View {
 	if l.opt.Menu != nil && w.IsFocus(gui.ScopeID(id, "popup")) {
 		items = l.opt.Menu(l.menuRow)
 	}
-	return gui.ContextMenu(w, gui.ContextMenuCfg{
-		ID: id, Sizing: gui.FillFill, Padding: gui.PaddingNone, FloatZIndex: 50, WidthSubmenuMax: gui.SomeF(menuWidth), Items: items,
+	return look.ContextMenu(w, gui.ContextMenuCfg{
+		ID: id, Sizing: gui.FillFill, Padding: gui.PaddingNone, FloatZIndex: 50, WidthSubmenuMax: gui.SomeF(look.Px(menuWidth)), Items: items,
 		OnAnyClick: func(ctx gui.EventCtx) {
 			key, ok := l.T.Select(l.T.RowAt(ctx.Event.MouseY))
 			if !ok || l.opt.Menu == nil {
@@ -117,7 +116,7 @@ func (l *List) OpenMenu(w *gui.Window) {
 		}
 	})
 	if y >= 0 {
-		l.pressRight(w, l.headX+Gutter+padX, l.bodyY+y+l.T.RowHeight()/2)
+		l.pressRight(w, l.headX+l.px.gutter+l.px.pad, l.bodyY+y+l.T.RowHeight()/2)
 	}
 }
 

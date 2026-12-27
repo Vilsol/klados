@@ -11,6 +11,7 @@ import (
 	"github.com/go-gui-org/go-gui/gui"
 	"github.com/go-gui-org/go-gui/gui/backend/soft"
 
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/resource"
@@ -88,18 +89,18 @@ func BenchmarkList(b *testing.B) {
 				r := openList(b, e, synthetic.GVRPods, 3840, 2160)
 				_, err := soft.NewRenderer(r.w, 1)
 				testza.AssertNoError(b, err)
-				r.l.T.SetRowHeight(CompactRowHeight)
+				r.l.T.SetRowHeight(look.ListRowCompact.Px())
 				r.until("the rows", func() bool { return r.l.T.Total() > 90000 && !r.l.T.Provisional() })
 				r.w.TestRender(nil)
 				for range 20 {
-					r.l.T.ScrollBy(3*CompactRowHeight, false)
+					r.l.T.ScrollBy(3*float64(look.ListRowCompact.Px()), false)
 					r.w.TestRender(nil)
 				}
 				return &frames{rig: r}
 			}
 			// 200 rows a frame down the list and back, as the spike's test.
 			jump := func(b *testing.B, f *frames) {
-				step := 200.0 * CompactRowHeight
+				step := 200 * float64(look.ListRowCompact.Px())
 				b.ResetTimer()
 				f.start()
 				for range b.N {

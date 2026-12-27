@@ -65,13 +65,26 @@ func (c *Component) size(id, name string, px, least, most, step float32) *Length
 	return l
 }
 
+// line is the border of a component.
+func (c *Component) line() *Length {
+	return c.size("border", "Line around it", 1, 0, 8, 1).about("It stays as wide whatever the size of the text.")
+}
+
 func (l *Length) about(help string) *Length {
 	l.Help = help
 	return l
 }
 
-// Px is the size with the user's text size.
-func (l *Length) Px() float32 { return Px(l.set) }
+// Px is the size with the user's text size, and nothing for no size.
+func (l *Length) Px() float32 {
+	if l == nil {
+		return 0
+	}
+	return Px(l.Set())
+}
+
+// Border is the size as a line, which does not grow with the text.
+func (l *Length) Border() gui.Border { return gui.BorderPx(l.Set()) }
 
 // Set is what is set of it, at the usual text size: for text, whose functions here take
 // it so.
@@ -91,12 +104,25 @@ func (l *Length) Fits(px float64) error {
 	return nil
 }
 
+// Measure is what the sizes are drawn with: another one once the text or a size of the
+// user is another one, for whoever keeps what it drew.
+type Measure struct {
+	scale float32
+	own   string
+}
+
+// Measured is the Measure of now.
+func Measured() Measure { return Measure{Scale(), ownSizes} }
+
 // Pad is the space around the content of something.
 func Pad(y, x *Length) gui.Padding { return gui.PadVH(y.Px(), x.Px()) }
 
-// scale is how large text is, of its usual size. The toolkit's own copy of the theme is
+// PadAll is Pad with the same on every side.
+func PadAll(l *Length) gui.Padding { return gui.PadAll(l.Px()) }
+
+// Scale is how large text is, of its usual size. The toolkit's own copy of the theme is
 // large, and this is asked for with every shape.
-func scale() float32 { return gui.DefaultTextStyle.Size / usualBody }
+func Scale() float32 { return gui.DefaultTextStyle.Size / usualBody }
 
 // usualBody is the size of the toolkit's body text at the usual text size.
 const usualBody = 14
@@ -104,7 +130,7 @@ const usualBody = 14
 // Px is a length that is no text, with the user's text size: whole, so that borders stay
 // sharp, and never nothing. Text has Size.
 func Px(px float32) float32 {
-	return max(float32(math.Round(float64(px*scale()))), min(px, 1))
+	return max(float32(math.Round(float64(px*Scale()))), min(px, 1))
 }
 
 // SetSizes has the sizes of the user hold, by ID, and klados' own for all others. What is

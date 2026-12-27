@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
 	"github.com/Vilsol/klados/internal/ui/panelview"
 )
@@ -41,7 +42,7 @@ func (k control) entries(at Place) gui.View {
 		w.SetFocus(first(row.N))
 		w.InvalidateLayout()
 	}
-	const button = 28
+	button := smallSide()
 	var out []gui.View
 	for i, r := range rows[:min(len(rows), maxEntries)] {
 		change := func(edit func(*panelview.Entry, string)) func(string) {
@@ -87,7 +88,7 @@ func (k control) entries(at Place) gui.View {
 		}
 		room := at.Width
 		if !off {
-			room -= button + 4
+			room -= button + look.SpaceXS.Px()
 		}
 		label := or(r.Key, r.Value)
 		if k.mask || panelview.Or(f.Input.Sensitive, false) && !pairs {
@@ -95,17 +96,17 @@ func (k control) entries(at Place) gui.View {
 		}
 		var line []gui.View
 		if pairs {
-			half := (room - 4) / 2
+			half := (room - look.SpaceXS.Px()) / 2
 			line = append(line, part(at.In(half), "Key", "key", r.Key, false, change(func(e *panelview.Entry, s string) { e.Key = s }), func(w *gui.Window) {
 				w.SetFocus(v.rowID(f, r.N, "value"))
 				w.InvalidateLayout()
-			}), part(at.In(room-4-half), "Value", "value", r.Value, k.mask, change(func(e *panelview.Entry, s string) { e.Value = s }), next))
+			}), part(at.In(room-look.SpaceXS.Px()-half), "Value", "value", r.Value, k.mask, change(func(e *panelview.Entry, s string) { e.Value = s }), next))
 		} else {
 			line = append(line, part(at.In(room), "Item", "value", r.Value, k.mask, change(func(e *panelview.Entry, s string) { e.Value = s }), next))
 		}
 		if !off {
 			line = append(line, Press{
-				ID: v.rowID(f, r.N, "remove"), Role: gui.AccessRoleButton, Says: "Remove " + or(panelview.Plain(panelview.Head(label, 80)), fmt.Sprintf("%s %d", what, i+1)), Sizing: gui.FixedFixed, Width: button, Height: button, Radius: 4, Hot: c.Hover,
+				ID: v.rowID(f, r.N, "remove"), Role: gui.AccessRoleButton, Says: "Remove " + or(panelview.Plain(panelview.Head(label, 80)), fmt.Sprintf("%s %d", what, i+1)), Sizing: gui.FixedFixed, Width: button, Height: button, Radius: look.ButtonRadius.Px(), Hot: c.Hover,
 				Do: func(w *gui.Window) {
 					set(slices.Delete(slices.Clone(rows), i, i+1), false)
 					to := k.id
@@ -115,9 +116,9 @@ func (k control) entries(at Place) gui.View {
 					w.SetFocus(to)
 					w.InvalidateLayout()
 				},
-			}.View(at, at.Icon("x", "", 14, c.Muted)))
+			}.View(at, at.Icon("x", "", look.IconMedium, c.Muted)))
 		}
-		out = append(out, at.row(4, line...))
+		out = append(out, at.row(look.SpaceXS, line...))
 	}
 	if len(rows) > maxEntries {
 		out = append(out, at.Text(fmt.Sprintf("%d more are not shown", len(rows)-maxEntries), Ink{Color: c.Muted}))
@@ -125,13 +126,13 @@ func (k control) entries(at Place) gui.View {
 	if len(rows) > 0 {
 		v.first[f.ID] = first(rows[0].N)
 	}
-	press := Press{ID: k.id, Role: gui.AccessRoleButton, Says: "Add " + what + " to " + k.name, Tells: k.more, Off: off, Border: c.Border, Hot: c.Hover, Radius: 4, Padding: gui.NewPadding(4, 10, 4, 10), Do: func(w *gui.Window) { add(w, len(rows)) }}
+	press := Press{ID: k.id, Role: gui.AccessRoleButton, Says: "Add " + what + " to " + k.name, Tells: k.more, Off: off, Border: c.Border, Hot: c.Hover, Radius: look.ButtonRadius.Px(), Edge: look.ButtonBorder, Padding: look.Pad(look.ButtonPadY, look.ButtonPadX), Do: func(w *gui.Window) { add(w, len(rows)) }}
 	ink := Ink{Color: c.Fg}
 	if off {
 		ink.Color, press.Hot = c.Muted, gui.Color{}
 	}
-	out = append(out, at.fit(0, press.View(at, at.Icon("plus", "", 12, ink.Color), at.Silent("Add "+what, ink, false))))
-	return at.group(gui.ContainerCfg{Spacing: gui.SpacingPx(4), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: k.name}}, out...)
+	out = append(out, at.fit(none, press.View(at, at.Icon("plus", "", look.IconSmall, ink.Color), at.Silent("Add "+what, ink, false))))
+	return at.group(gui.ContainerCfg{Spacing: look.SpaceXS.Gap(), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: k.name}}, out...)
 }
 
 // pairOf reads a line that was pasted: "key: value" or "key=value".

@@ -69,7 +69,7 @@ const partSize = 20
 // parts draws n entries. Of many, those that are more than a screen away are
 // room as high as they were: they would cost each frame what they do in sight.
 // stop is an entry that the keyboard goes to, -1 for none that is known.
-func (at Place) parts(id string, n, stop int, gap float32, draw func(i int) []gui.View) (out []gui.View) {
+func (at Place) parts(id string, n, stop int, gap *look.Length, draw func(i int) []gui.View) (out []gui.View) {
 	entries := func(from, to int) (out []gui.View) {
 		for i := from; i < to; i++ {
 			out = append(out, draw(i)...)
@@ -82,7 +82,7 @@ func (at Place) parts(id string, n, stop int, gap float32, draw func(i int) []gu
 	for from := 0; from < n; from += partSize {
 		part := id + ":part-" + strconv.Itoa(from/partSize)
 		s := at.Panel.spot(part)
-		cfg := bare(gui.ContainerCfg{ID: part, Spacing: gui.SpacingPx(gap), AmendLayout: at.Panel.placed(s)})
+		cfg := bare(gui.ContainerCfg{ID: part, Spacing: gap.Gap(), AmendLayout: at.Panel.placed(s)})
 		if s.near || s.focused || s.height == 0 || stop >= from && stop < from+partSize || s.width != at.Width {
 			cfg.Content = entries(from, min(from+partSize, n))
 		} else {

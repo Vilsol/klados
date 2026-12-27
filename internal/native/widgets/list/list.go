@@ -1,7 +1,7 @@
 // Package list draws an internal/ui/list Table with go-gui: a filter box and
 // what there is to say about the rows, the header and the rows.
 //
-//	table := core.New(core.Options{Layout: core.Columns(…), RowHeight: list.RowHeight, Query: …})
+//	table := core.New(core.Options{Layout: core.Columns(…), RowHeight: look.ListRow.Px(), Query: …})
 //	l := list.New(table, list.Options{ID: "pods", Label: "Pods", OnOpen: …})
 //	table.SetSource(source)
 //	…
@@ -33,16 +33,8 @@ import (
 )
 
 const (
-	// RowHeight and CompactRowHeight are the two heights the web list has.
-	RowHeight        = 36
-	CompactRowHeight = 28
-
-	headerHeight = 32
-	fontSize     = 14
-	smallSize    = 12
-	// barPad is around the toolbar, barGap between its parts, statusPad beside the
-	// words of the status.
-	barPad, barGap, statusPad = 12, 10, 7
+	// inBox is around the input within the filter box.
+	inBox = 2
 )
 
 // Options of a List.
@@ -103,6 +95,7 @@ type List struct {
 	bodyH  float32
 	smallH float32
 	headH  float32
+	px     sizes
 
 	// measure, measureSmall and measureMono are the widths of a string in body,
 	// small and mono.
@@ -298,10 +291,10 @@ func (l *List) setStyles(w *gui.Window) {
 	l.version++
 	l.T.Reformat()
 	l.c = look.Current()
-	l.body = gui.TextStyle{Family: theme.TextStyleBody.Family, Size: look.Size(fontSize), Color: l.c.Fg}
+	l.body = gui.TextStyle{Family: theme.TextStyleBody.Family, Size: look.Size(look.ListText.Set()), Color: l.c.Fg}
 	l.small, l.head = l.body, l.body
-	l.mono = gui.TextStyle{Family: theme.TextStyleCodeSmall.Family, Size: look.Size(fontSize - 1), Color: l.c.Fg}
-	l.small.Size, l.head.Size = look.Size(smallSize), look.Size(smallSize)
+	l.mono = gui.TextStyle{Family: theme.TextStyleCodeSmall.Family, Size: look.Size(look.ListText.Set() - 1), Color: l.c.Fg}
+	l.small.Size, l.head.Size = look.Size(look.BadgeText.Set()), look.Size(look.ListHeadText.Set())
 	l.head.Color, l.head.LetterSpacing = l.c.Muted, 0.5
 	width := func(style gui.TextStyle) func(string) float32 {
 		if tm == nil {
@@ -317,6 +310,12 @@ func (l *List) setStyles(w *gui.Window) {
 	}
 	l.measure, l.measureSmall, l.measureMono = width(l.body), width(l.small), width(l.mono)
 	l.bodyH, l.smallH, l.headH = height(l.body), height(l.small), height(l.head)
+	l.px = sizesNow(l.smallH)
+	gutter := float32(0)
+	if l.ticks() {
+		gutter = l.px.gutter
+	}
+	l.T.SetScale(look.Scale(), gutter)
 }
 
 // View is the widget, as large as there is room.
@@ -334,7 +333,7 @@ func (l *List) View(w *gui.Window) gui.View {
 
 // Height is what Rows needs to show so many of them.
 func (l *List) Height(rows int) float32 {
-	h := look.Room(headerHeight) + float32(rows)*l.T.RowHeight()
+	h := look.ListHead.Px() + float32(rows)*l.T.RowHeight()
 	if size, across := l.across(); across > size && size > 0 {
 		h += look.BarSize.Px()
 	}
@@ -388,13 +387,20 @@ func (l *List) toolbar() gui.View {
 	if l.opt.OnColumns != nil {
 		buttons = append(l.tools(), look.Button{ID: l.id("columns"), Label: "Columns", Says: "Choose columns", Do: l.opt.OnColumns})
 	}
-	room := l.width - 2*barPad - 2*barGap - look.Width(l.window, st.Label) - 2*statusPad
+	barPad, barGap := look.ListBarPadX.Px(), look.ListBarGap.Px()
+	least := look.Px(leastBox) // before the box gets less than it needs, words go
+	room := l.width - 2*barPad - 2*barGap - look.Width(l.window, st.Label) - 2*look.BadgePadX.Px()
 	for _, b := range buttons {
 		room -= barGap + b.Width(l.window)
 	}
+	if i := len(buttons) - 1; i >= 0 && room < leastBox {
+		words := buttons[i].Width(l.window)
+		buttons[i].Label, buttons[i].Icon = "", gui.IconColumns
+		room += words - buttons[i].Width(l.window)
+	}
 	fits := func(says string) string {
 		need := barGap + look.Width(l.window, says)
-		if says == "" || room-need < leastBox {
+		if says == "" || room-need < least {
 			return ""
 		}
 		room -= need
@@ -404,13 +410,13 @@ func (l *List) toolbar() gui.View {
 	total = fits(total)
 	label := st.Label
 	if room < leastBox {
-		label = look.Cut(l.window, label, smallSize, false, max(look.Width(l.window, label)-leastBox+room, 40))
+		label = look.Cut(l.window, label, look.BadgeText.Set(), false, max(look.Width(l.window, label)-leastBox+room, 40))
 	}
 	box := room
 	if l.explains() {
-		box -= explainWidth
+		box -= look.Px(explainWidth)
 	}
-	box = max(min(mostBox, box), leastBox)
+	box = max(min(look.Px(mostBox), box), leastBox)
 	content := []gui.View{l.filterBox(l.window, box)}
 	if total != "" {
 		content = append(content, l.text(total, l.small, l.c.Muted))
@@ -421,15 +427,15 @@ func (l *List) toolbar() gui.View {
 			ID:         l.id("status"),
 			Sizing:     gui.FitFit,
 			Color:      tone.Fill,
-			Radius:     gui.RadiusPx(4),
+			Radius:     look.BadgeRadius.Radius(),
 			SizeBorder: gui.NoBorder,
-			Padding:    gui.NewPadding(2, statusPad, 2, statusPad),
+			Padding:    look.Pad(look.BadgePadY, look.BadgePadX),
 			A11YCfg:    gui.A11YCfg{A11YLabel: st.Label, A11YDescription: st.Message},
 			Content:    []gui.View{l.text(label, l.small, tone.Text)},
 		})),
 	)
-	if left := room - box - barGap; l.explains() && left > 60 {
-		content = append(content, l.text(look.Cut(l.window, line(st.Message), smallSize, false, left), l.small, l.c.Muted))
+	if left := room - box - barGap; l.explains() && left > look.Px(60) {
+		content = append(content, l.text(look.Cut(l.window, line(st.Message), look.BadgeText.Set(), false, left), l.small, l.c.Muted))
 	}
 	if order != "" {
 		content = append(content, l.text(order, l.small, l.c.Muted))
@@ -442,8 +448,8 @@ func (l *List) toolbar() gui.View {
 	}
 	return gui.Row(gui.ContainerCfg{
 		Sizing:     gui.FillFit,
-		Padding:    gui.NewPadding(8, barPad, 8, barPad),
-		Spacing:    gui.SpacingPx(barGap),
+		Padding:    look.Pad(look.ListBarPadY, look.ListBarPadX),
+		Spacing:    look.ListBarGap.Gap(),
 		SizeBorder: gui.NoBorder,
 		VAlign:     gui.VAlignMiddle,
 		Clip:       true,
@@ -491,7 +497,7 @@ func (l *List) grid(w *gui.Window) gui.View {
 
 	header := stack(gui.ContainerCfg{
 		Sizing:      gui.FillFixed,
-		Height:      look.Room(headerHeight),
+		Height:      look.ListHead.Px(),
 		AmendLayout: l.placeTitles,
 		Content: []gui.View{
 			l.menu(w),
@@ -607,7 +613,7 @@ func (l *List) message() gui.View {
 		style := l.body
 		style.Color, style.Align = l.c.Muted, gui.TextAlignCenter
 		content = append(content, gui.Column(gui.ContainerCfg{
-			Sizing: gui.FixedFit, Width: min(520, max(l.width-40, 40)), Padding: gui.PaddingNone, HAlign: gui.HAlignCenter,
+			Sizing: gui.FixedFit, Width: min(look.Px(520), max(l.width-look.Px(40), 40)), Padding: gui.PaddingNone, HAlign: gui.HAlignCenter,
 			Content: []gui.View{gui.Text(gui.TextCfg{Text: text, TextStyle: style, Mode: gui.TextModeWrap})},
 		}))
 	}
@@ -621,7 +627,7 @@ func (l *List) message() gui.View {
 	}
 	return gui.Column(gui.ContainerCfg{
 		ID: l.id("message"), Sizing: gui.FillFill, HAlign: gui.HAlignCenter,
-		Padding: gui.NewPadding(56, 20, 20, 20), Spacing: gui.SpacingPx(10),
+		Padding: gui.NewPadding(look.Px(56), look.Px(20), look.Px(20), look.Px(20)), Spacing: look.SpaceM.Gap(),
 		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: strings.TrimSpace(title + ". " + text)},
 		Content: content,
 	})
@@ -670,7 +676,7 @@ func (l *List) placeTitles(ctx gui.EventCtx) {
 		}
 	}
 	if l.ticks() && len(cells) > 0 {
-		place(&cells[0], 0, Gutter)
+		place(&cells[0], 0, l.px.gutter)
 		cells = cells[1:]
 	}
 	for i := range min(len(cells), len(l.T.Columns())) {

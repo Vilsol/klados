@@ -220,7 +220,7 @@ func (a *App) init(w *gui.Window) {
 	a.dress(w)
 	fonts.OnMissing(func(kind string) { a.missesFont(w, kind) })
 	a.sh = shell.New(ctx, a.b, post, shell.Options{
-		RowHeight: look.Room(list.RowHeight), CompactRowHeight: look.Room(list.CompactRowHeight), Gutter: list.Gutter,
+		RowHeight: look.ListRow.Px(), CompactRowHeight: look.ListRowCompact.Px(), Gutter: look.ListCheckRoom.Px(),
 		Changed:   func() { a.changed(w) },
 		Stay:      func(again func()) bool { return a.stays(w, again) },
 		Leftovers: func(l *shell.Leftovers) { a.tellLeftovers(w, l) },

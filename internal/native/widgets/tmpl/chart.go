@@ -86,9 +86,9 @@ func (at Place) chart(k string, d *model.BlockChart) gui.View {
 		content = append(content, at.skeleton("chart", k))
 	}
 	for _, n := range notes {
-		content = append(content, at.Text(n, Ink{Size: small, Color: at.Colors.Muted}))
+		content = append(content, at.Text(n, Ink{Size: small(), Color: at.Colors.Muted}))
 	}
-	return at.group(gui.ContainerCfg{ID: id, Spacing: gui.SpacingPx(6)}, content...)
+	return at.group(gui.ContainerCfg{ID: id, Spacing: look.SpaceS.Gap()}, content...)
 }
 
 // fill gives the widget what the block has now.
@@ -123,9 +123,6 @@ func (at Place) fill(ch *charted, d *model.BlockChart) {
 		data.Limits = append(data.Limits, core.Limit{Label: panelview.Plain(m.Label), Tone: toneOf(string(panelview.Or(m.Tone, ""))), Points: []core.Point{{V: m.Value}}})
 	}
 	ch.of, ch.view.Height = d, map[model.BlockChartHeight]float32{model.BlockChartHeightS: 120, model.BlockChartHeightL: 320}[panelview.Or(d.Height, "")]
-	if ch.view.Height == 0 {
-		ch.view.Height = 200
-	}
 	ch.extent, ch.shows = core.New(data).Extent()
 	ch.view.Set(data)
 	all, any := ch.extent, ch.shows
@@ -160,5 +157,5 @@ func (at Place) ranges(id, key string, s *shared, d *model.BlockChart) gui.View 
 			w.InvalidateLayout()
 		}}.View(at.Colors))
 	}
-	return at.wrap(6, content...)
+	return at.wrap(look.SpaceS, content...)
 }

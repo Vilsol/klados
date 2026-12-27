@@ -195,7 +195,7 @@ func (w *Terminal) View(win *gui.Window) gui.View {
 			Version: w.is.Version(w.bandVer[b]), Clip: true, OnDraw: func(dc *gui.DrawContext) { w.drawBand(dc, b) },
 		}))
 	}
-	plain := gui.ContainerCfg{Sizing: gui.FillFill, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Color: w.p.c.Bg, Clip: true}
+	plain := gui.ContainerCfg{Sizing: gui.FillFill, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Color: w.p.c.Bg, Clip: true}
 	grid, stack, row := plain, plain, plain
 	grid.Content = bands
 	stack.Content = []gui.View{gui.Column(grid), gui.DrawCanvas(gui.DrawCanvasCfg{
@@ -485,24 +485,25 @@ func (w *Terminal) preedit(win *gui.Window) string {
 
 // drawOverlay draws what lies over the grid.
 func (w *Terminal) drawOverlay(dc *gui.DrawContext) {
+	pad := look.SpaceS.Px()
 	if !w.follow {
 		st := w.p.style
 		st.Color = w.p.c.Muted
 		label := "Scrolled back. Shift+End goes on"
 		tw := dc.TextWidth(label, st)
-		dc.FilledRoundedRect(dc.Width-tw-16, 4, tw+12, w.p.CellH+4, 4, w.p.c.Surface)
-		dc.Text(dc.Width-tw-10, 6+w.p.ascent, label, st)
+		dc.FilledRoundedRect(dc.Width-tw-2*pad-look.SpaceXS.Px(), look.SpaceXS.Px(), tw+2*pad, w.p.CellH+4, look.BadgeRadius.Px(), w.p.c.Surface)
+		dc.Text(dc.Width-tw-pad-look.SpaceXS.Px(), look.SpaceXS.Px()+2+w.p.ascent, label, st)
 	}
 	if w.hoverURI != "" {
 		st := w.p.style
 		st.Color = w.p.c.Fg
 		label := "Ctrl+click opens " + w.hoverURI
-		if room := int((dc.Width-16)/w.p.CellW) - 1; len(label) > room {
+		if room := int((dc.Width-2*pad-look.SpaceXS.Px())/w.p.CellW) - 1; len(label) > room {
 			label = label[:max(room, 0)] + "…"
 		}
-		y := dc.Height - w.p.CellH - 8
-		dc.FilledRoundedRect(4, y, dc.TextWidth(label, st)+12, w.p.CellH+4, 4, w.p.c.Surface)
-		dc.Text(10, y+2+w.p.ascent, label, st)
+		y := dc.Height - w.p.CellH - look.SpaceM.Px()
+		dc.FilledRoundedRect(look.SpaceXS.Px(), y, dc.TextWidth(label, st)+2*pad, w.p.CellH+4, look.BadgeRadius.Px(), w.p.c.Surface)
+		dc.Text(look.SpaceXS.Px()+pad, y+2+w.p.ascent, label, st)
 	}
 	if w.preedited != "" {
 		x, y := w.cursorPoint()

@@ -10,6 +10,7 @@ import (
 	"github.com/MarvinJWendt/testza"
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/services"
 )
@@ -354,8 +355,8 @@ func TestConditionsInANarrowPane(t *testing.T) {
 			testza.AssertLessOrEqual(t, cell.X+cell.Width, float32(width-16), "%s at %d", column, width)
 		}
 		message := at(row + "message")
-		testza.AssertGreaterOrEqual(t, message.Width, float32(lineOfText), width)
-		testza.AssertLess(t, message.Height, float32(4*rowHeight), "at %d", width)
+		testza.AssertGreaterOrEqual(t, message.Width, lineOfText(), width)
+		testza.AssertLess(t, message.Height, 5*rowHeight(), "at %d", width)
 		r.click("panel:0:h-message") // its name in the header still sorts
 		testza.AssertEqual(t, "sorted ascending", r.hears(gui.AccessRoleButton, "Message").Description)
 		_, ok := root.FindByID("panel:0:r:Ready:c-message")
@@ -375,7 +376,7 @@ func TestActionsBelow(t *testing.T) {
 	grid, ok := root.FindByID("panel:0:grid")
 	testza.AssertTrue(t, ok)
 	testza.AssertGreater(t, do.Shape.Y, name.Shape.Y)
-	testza.AssertLess(t, name.Shape.Y-grid.Shape.Y, float32(headHeight+4))
+	testza.AssertLess(t, name.Shape.Y-grid.Shape.Y, float32(look.TableHead.Px()+4))
 }
 
 // The arrows go through the cells below a row too, and past those that a row

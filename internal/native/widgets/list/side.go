@@ -25,7 +25,7 @@ func (l *List) side(bar gui.View) gui.View {
 			return
 		}
 		cfg := gui.ContainerCfg{
-			Sizing: gui.FixedFixed, Y: y, Width: l.sideWidth(), Height: l.T.RowHeight(), Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+			Sizing: gui.FixedFixed, Y: y, Width: l.sideWidth(), Height: l.T.RowHeight(), Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
 			HAlign: gui.HAlignRight, VAlign: gui.VAlignMiddle, Content: []gui.View{l.opt.Side.Row(r.Key)},
 		}
 		switch {
@@ -42,7 +42,7 @@ func (l *List) side(bar gui.View) gui.View {
 		Sizing: gui.FitFill, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder,
 		Content: []gui.View{
 			gui.Canvas(gui.ContainerCfg{
-				ID: l.id("side"), Sizing: gui.FixedFill, Width: l.sideWidth(), Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true, OnMouseScroll: l.onWheel, Content: out,
+				ID: l.id("side"), Sizing: gui.FixedFill, Width: l.sideWidth(), Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Clip: true, OnMouseScroll: l.onWheel, Content: out,
 			}),
 			bar,
 		},

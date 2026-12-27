@@ -108,7 +108,7 @@ func (e *Editor) findBar() gui.View {
 		}}.View(e.c)
 	}
 	return look.Strip(e.id("bar"), e.c,
-		e.input("find", "Find", s.Query.Text, max(min(e.width-390, 320), 90), func(t string, w *gui.Window) {
+		e.input("find", "Find", s.Query.Text, max(min(e.width-look.Px(390), look.Px(320)), look.Px(90)), func(t string, w *gui.Window) {
 			s.Query.Text = t
 			e.search(w)
 		}, func(ctx gui.EventCtx) { e.next(ctx.Window, ctx.Event.Modifiers.Has(gui.ModShift)) }),
@@ -129,7 +129,7 @@ func (e *Editor) openLine(w *gui.Window) {
 
 func (e *Editor) lineBar() gui.View {
 	return look.Strip(e.id("bar"), e.c,
-		e.input("line", "Line, or line:column", e.goTo, 200, func(t string, w *gui.Window) {
+		e.input("line", "Line, or line:column", e.goTo, look.Px(200), func(t string, w *gui.Window) {
 			e.goTo = t
 			e.again(w)
 		}, func(ctx gui.EventCtx) {
@@ -159,10 +159,8 @@ func (e *Editor) GoTo(w *gui.Window, where string) bool {
 }
 
 func (e *Editor) input(id, placeholder, value string, width float32, typed func(string, *gui.Window), enter func(gui.EventCtx)) gui.View {
-	return gui.Input(gui.InputCfg{
+	return gui.Input(look.Typed(e.c, true, gui.InputCfg{
 		ID: e.id(id), Text: value, Placeholder: placeholder, Width: width, A11YCfg: gui.A11YCfg{A11YLabel: placeholder},
-		Colors:        gui.ColorSet{Base: e.c.Bg, Border: e.c.Border},
-		Padding:       gui.NewPadding(3, 8, 3, 8),
 		OnTextChanged: func(t string, ctx gui.EventCtx) { typed(t, ctx.Window) },
 		OnEnter: func(ctx gui.EventCtx) {
 			enter(ctx)
@@ -176,7 +174,7 @@ func (e *Editor) input(id, placeholder, value string, width float32, typed func(
 				ctx.Consume()
 			}
 		},
-	})
+	}))
 }
 
 func (e *Editor) button(id, label string, do func(*gui.Window)) gui.View {

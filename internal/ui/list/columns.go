@@ -21,7 +21,7 @@ type Column struct {
 	Title string
 	Type  resource.RenderType
 	Align resource.AlignType
-	// Width in pixels; 0 is a default by Type.
+	// Width in pixels at the usual text size (Table.SetScale); 0 is a default by Type.
 	Width float32
 	// Fixed: the user chose Width, so a wide window does not stretch it.
 	Fixed bool
@@ -440,9 +440,9 @@ func (t *Table) Spans() []Span {
 	isLoose := func(c Column) bool { return !c.Fixed && (c.Grows || !grows) }
 	total, loose := t.gutter, float32(0)
 	for _, c := range t.cols() {
-		total += c.base()
+		total += c.base() * t.scale
 		if isLoose(c) {
-			loose += c.base()
+			loose += c.base() * t.scale
 		}
 	}
 	grow := float32(1)
@@ -456,11 +456,11 @@ func (t *Table) Spans() []Span {
 		t.pinnedRoom = float32(int(t.viewW * 2 / 3))
 	}
 	for i, c := range t.cols() {
-		w := c.base()
+		w := c.base() * t.scale
 		if isLoose(c) {
 			w *= grow
 		}
-		w = float32(int(w))
+		w = float32(int(w + 0.01)) // what Resize had divided is whole again
 		if c.Pinned && (i == 0 || (t.mainW == 0 && t.pinnedW+w <= t.pinnedRoom)) {
 			t.spans[i] = Span{t.pinnedW, w, true}
 			t.pinnedW += w
@@ -499,6 +499,18 @@ func (t *Table) ScrollLeft(dx float32) {
 	}
 }
 
+// SetScale is for larger or smaller text, whose usual size is 1: the columns are so
+// much wider, and the user's widths are kept as they would be at the usual size. gutter
+// is the room before the first column now.
+func (t *Table) SetScale(scale, gutter float32) {
+	if scale == t.scale && gutter == t.gutter {
+		return
+	}
+	t.scale, t.gutter = scale, gutter
+	t.version++
+	t.refit()
+}
+
 // Resize gives a column a width of the user's. The others keep theirs as they
 // are now: none jumps while one is dragged. But one that is narrower for want of
 // room is so only for as long as that is.
@@ -506,10 +518,10 @@ func (t *Table) Resize(id string, w float32) {
 	cols := t.cols()
 	for i, s := range t.Spans() {
 		if of := cols[i]; of.base() >= t.lay.Shown[t.lay.index(of.ID)].base() {
-			t.lay.SetWidth(of.ID, s.W)
+			t.lay.SetWidth(of.ID, s.W/t.scale)
 		}
 	}
-	t.lay.SetWidth(id, w)
+	t.lay.SetWidth(id, w/t.scale)
 	t.version++
 	t.refit()
 	t.keep()

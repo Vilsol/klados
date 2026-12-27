@@ -21,8 +21,6 @@ import (
 )
 
 const (
-	pad         = 16
-	gap         = 16
 	large, less = 200, 120 // heights of charts
 	narrow      = 560      // two charts have no room side by side below that
 	// fewest is how many containers or pods are shown before the user wants more:
@@ -149,10 +147,10 @@ func (v *View) View(w *gui.Window) gui.View {
 		content = append(content, v.all(w, c)...)
 	}
 	return gui.Column(gui.ContainerCfg{
-		ID: v.opt.ID, Sizing: gui.FillFill, Scrollable: true, ScrollMode: gui.ScrollVerticalOnly, Focusable: true, Color: c.Bg, Padding: gui.PadAll(pad), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+		ID: v.opt.ID, Sizing: gui.FillFill, Scrollable: true, ScrollMode: gui.ScrollVerticalOnly, Focusable: true, Color: c.Bg, Padding: look.PadAll(look.SpaceXL), SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
 		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: v.opt.Label},
 		Content: []gui.View{gui.Column(gui.ContainerCfg{
-			Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(gap), SizeBorder: gui.NoBorder, Content: content,
+			Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: look.SpaceXL.Gap(), SizeBorder: gui.NoBorder, Content: content,
 			AmendLayout: func(ctx gui.EventCtx) { look.RevealFocus(ctx.Window, ctx.Layout, &v.focus) },
 		})},
 	})
@@ -173,7 +171,7 @@ func (v *View) bar(c *look.Colors) gui.View {
 		}
 	}
 	if len(content) > 0 {
-		content = append(content, gui.Row(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: 10, Height: 1, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder}))
+		content = append(content, gui.Row(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: look.SpaceM.Px(), Height: 1, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder}))
 	}
 	label, tells := "min: 0", "The axes begin at zero"
 	if v.opt.Shown.Auto {
@@ -189,13 +187,13 @@ func (v *View) bar(c *look.Colors) gui.View {
 		w.InvalidateLayout()
 	}}.View(c), look.Small(from, c.Muted))
 	return gui.Wrap(gui.ContainerCfg{
-		ID: v.opt.ID + ":bar", Sizing: gui.FixedFit, Width: v.Width - 2*pad, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle,
+		ID: v.opt.ID + ":bar", Sizing: gui.FixedFit, Width: v.Width - 2*look.SpaceXL.Px(), Padding: gui.PaddingNone, Spacing: look.SpaceS.Gap(), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle,
 		A11YRole: gui.AccessRoleToolbar, A11YCfg: gui.A11YCfg{A11YLabel: "What the charts show"}, Content: content,
 	})
 }
 
 func (v *View) all(w *gui.Window, c *look.Colors) (out []gui.View) {
-	width := v.Width - 2*pad
+	width := v.Width - 2*look.SpaceXL.Px()
 	small := 0
 	for _, g := range v.groups {
 		if g.Small {
@@ -204,24 +202,24 @@ func (v *View) all(w *gui.Window, c *look.Colors) (out []gui.View) {
 			}
 		}
 		if g.Heads != "" {
-			out = append(out, heading(g.Heads, look.Strong(g.Heads, c.Fg, 14)))
+			out = append(out, heading(g.Heads, look.Strong(g.Heads, c.Fg, look.TextBody.Set())))
 		}
 		if v.feed.Body() == usage.Empty && g.Title == "" {
 			continue
 		}
 		each, row := width, gui.Column
-		if g.Small && width >= narrow {
-			each, row = (width-gap)/float32(len(g.Charts)), gui.Row
+		if g.Small && width >= look.Px(narrow) {
+			each, row = (width-look.SpaceXL.Px())/float32(len(g.Charts)), gui.Row
 		}
 		var charts []gui.View
 		for _, one := range g.Charts {
 			charts = append(charts, v.charts[chartID(g, one)].View(w, each))
 		}
-		content := []gui.View{row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(gap), SizeBorder: gui.NoBorder, Content: charts})}
+		content := []gui.View{row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: look.SpaceXL.Gap(), SizeBorder: gui.NoBorder, Content: charts})}
 		if g.Title != "" {
-			content = slices.Insert(content, 0, heading(g.Title, look.Strong(look.Cut(w, g.Title, 12, true, width), c.Muted, 12)))
+			content = slices.Insert(content, 0, heading(g.Title, look.Strong(look.Cut(w, g.Title, look.TextSmall.Set(), true, width), c.Muted, look.TextSmall.Set())))
 		}
-		out = append(out, gui.Column(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(4), SizeBorder: gui.NoBorder, Content: content}))
+		out = append(out, gui.Column(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: look.SpaceXS.Gap(), SizeBorder: gui.NoBorder, Content: content}))
 	}
 	if left := small - v.more; left > 0 {
 		out = append(out, look.Button{ID: v.opt.ID + ":more", Label: fmt.Sprintf("Show %d more", min(left, fewest)), Says: fmt.Sprintf("Show %d more of %d", min(left, fewest), small), Do: func(w *gui.Window) {
@@ -244,11 +242,11 @@ func says(id string, state gui.AccessState, c *look.Colors, title, text string) 
 	}
 	var content []gui.View
 	if title != "" {
-		content = append(content, wrapped(title, look.StrongStyle(c.Fg, 14)))
+		content = append(content, wrapped(title, look.StrongStyle(c.Fg, look.TextBody.Set())))
 	}
-	content = append(content, wrapped(text, look.PlainStyle(c.Muted, 12)))
+	content = append(content, wrapped(text, look.PlainStyle(c.Muted, look.TextSmall.Set())))
 	return gui.Column(gui.ContainerCfg{
-		ID: id, Sizing: gui.FillFit, HAlign: gui.HAlignCenter, Padding: gui.NewPadding(48, 16, 16, 16), Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder,
+		ID: id, Sizing: gui.FillFit, HAlign: gui.HAlignCenter, Padding: gui.NewPadding(look.Px(48), look.SpaceXL.Px(), look.SpaceXL.Px(), look.SpaceXL.Px()), Spacing: look.SpaceS.Gap(), SizeBorder: gui.NoBorder,
 		A11YRole: gui.AccessRoleGroup, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: strings.TrimSpace(title + " " + text)}, Content: content,
 	})
 }
@@ -256,8 +254,8 @@ func says(id string, state gui.AccessState, c *look.Colors, title, text string) 
 func note(id, text string, c *look.Colors) gui.View {
 	t := c.Tones[list.Bad]
 	return gui.Row(gui.ContainerCfg{
-		ID: id, Sizing: gui.FillFit, Color: look.Over(t.Fill, c.Bg), Padding: gui.NewPadding(4, 8, 4, 8), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(4),
+		ID: id, Sizing: gui.FillFit, Color: look.Over(t.Fill, c.Bg), Padding: look.Pad(look.SpaceS, look.SpaceL), SizeBorder: gui.NoBorder, Radius: look.BadgeRadius.Radius(),
 		A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: text},
-		Content: []gui.View{gui.Text(gui.TextCfg{Text: text, TextStyle: look.PlainStyle(t.Text, 12), Mode: gui.TextModeWrap})},
+		Content: []gui.View{gui.Text(gui.TextCfg{Text: text, TextStyle: look.PlainStyle(t.Text, look.TextSmall.Set()), Mode: gui.TextModeWrap})},
 	})
 }

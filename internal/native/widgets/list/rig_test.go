@@ -14,6 +14,7 @@ import (
 	"github.com/go-gui-org/go-gui/gui"
 	"github.com/go-gui-org/go-gui/gui/backend/soft"
 
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/testenv"
@@ -71,7 +72,7 @@ type rig struct {
 func newRig(t testing.TB, width, height int, opt core.Options) *rig {
 	r := &rig{TB: t}
 	if opt.RowHeight == 0 {
-		opt.RowHeight = RowHeight
+		opt.RowHeight = look.ListRow.Px()
 	}
 	r.l = New(core.New(opt), Options{
 		ID: "list", Label: "Pods",

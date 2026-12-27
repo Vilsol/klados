@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/detail"
@@ -114,12 +115,12 @@ func (at Place) tool(id string, h *hosted, start string, open func(context.Conte
 	}
 	p.shown[focus] = p.frame
 	cfg := bare(gui.ContainerCfg{
-		ID: id + ":tool", Clip: true, Color: at.Colors.Bg, ColorBorder: at.Colors.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), Padding: gui.PadAll(1),
-		Content: []gui.View{t.Draw(at.Window, at.Width-2)},
+		ID: id + ":tool", Clip: true, Color: at.Colors.Bg, ColorBorder: at.Colors.Border, SizeBorder: look.TableBorder.Border(), Radius: look.TableRadius.Radius(), Padding: gui.PadAll(1),
+		Content: []gui.View{t.Draw(at.Window, at.Width-2*look.TableBorder.Set()-2)},
 	})
 	if t.Tall() {
 		_, height := at.Window.WindowSize()
-		cfg.Sizing, cfg.Height = gui.FillFixed, max(float32(height)*0.6, 256)
+		cfg.Sizing, cfg.Height = gui.FillFixed, max(float32(height)*0.6, look.Px(256))
 	}
 	return []gui.View{gui.Column(cfg)}
 }
@@ -177,7 +178,7 @@ func (at Place) yaml(id string, h *hosted, b *panelview.Block, d *model.BlockYam
 	case open == nil:
 		out = append(out, at.Text("Not editable: "+noTool, muted))
 	default:
-		out = append(out, at.fit(0, at.pressed(id+":values", "Show the values and edit", "", "", func(w *gui.Window) {
+		out = append(out, at.fit(none, at.pressed(id+":values", "Show the values and edit", "", "", func(w *gui.Window) {
 			h.open[id] = true
 			w.InvalidateLayout()
 		})))
@@ -221,6 +222,6 @@ func (at Place) severalLogs(k string, b *model.BlockLogs) gui.View {
 	}
 	h.frame, h.id = p.frame, id
 	log := at.tool(id, h, name+logStart(b), func(ctx context.Context) Tool { return open(ctx, at.Window, id+":logs", site.Object.Context, b) })
-	return at.group(gui.ContainerCfg{ID: id, Spacing: gui.SpacingPx(4), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: name}},
+	return at.group(gui.ContainerCfg{ID: id, Spacing: look.SpaceXS.Gap(), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: name}},
 		append([]gui.View{at.Text(name, Ink{Color: at.Colors.Muted})}, log...)...)
 }

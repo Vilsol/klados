@@ -160,7 +160,7 @@ func theme(name string, base gui.Theme, c *Colors, size int) gui.Theme {
 	cfg.ColorTextOnSelect, cfg.ColorTextOnAccent = White, White
 	cfg.SizeFocusRing = gui.SomeF(0) // the border says it on every fill (Button.View); a ring inside it would be a second one
 	larger := float32(size) / UsualSize
-	px := func(l *Length) float32 { return l.set * larger }
+	px := func(l *Length) float32 { return l.Set() * larger }
 	pad := func(y, x *Length) gui.Padding { return gui.PadVH(px(y), px(x)) }
 	cfg.PaddingField, cfg.PaddingButton = pad(FieldPadY, FieldPadX), pad(ButtonPadY, ButtonPadX)
 	cfg.PaddingSmall = pad(TipPadY, TipPadX) // that of a tooltip; a menu has its own, below
@@ -182,7 +182,7 @@ func theme(name string, base gui.Theme, c *Colors, size int) gui.Theme {
 		}
 	}
 	return t.With(gui.MenuPatch{
-		Padding: gui.PadAll(px(MenuPad)), PaddingMenuItem: pad(MenuItemPadY, MenuItemPadX), Radius: gui.RadiusPx(px(MenuRadius)), RadiusMenuItem: gui.RadiusPx(px(MenuItemRadius)),
+		Padding: gui.PadAll(px(MenuPad)), PaddingMenuItem: pad(MenuItemPadY, MenuItemPadX), SizeBorder: MenuBorder.Border(), Radius: gui.RadiusPx(px(MenuRadius)), RadiusMenuItem: gui.RadiusPx(px(MenuItemRadius)), SpacingItems: gui.NoSpacing,
 	})
 }
 
@@ -218,7 +218,7 @@ func Theme(dark bool, size int, own Own) gui.Theme {
 }
 
 // Size is a text size as large as the theme has text.
-func Size(px float32) float32 { return px * scale() }
+func Size(px float32) float32 { return px * Scale() }
 
 // Room is a height, or a width, with text in it: larger with larger text, and not
 // smaller with smaller.

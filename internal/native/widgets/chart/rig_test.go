@@ -111,7 +111,7 @@ func (r *rig) mouse(kind gui.EventType, v *View, at float64) {
 	found, ok := r.w.TestRender(nil).FindByID(v.ID)
 	testza.AssertTrue(r, ok, v.ID)
 	s := found.Shape
-	r.w.EventFn(&gui.Event{Type: kind, MouseX: s.X + gutter + float32(at)*v.plotW(), MouseY: s.Y + s.Height/2, MouseButton: gui.MouseLeft})
+	r.w.EventFn(&gui.Event{Type: kind, MouseX: s.X + v.px.gutter + float32(at)*v.plotW(), MouseY: s.Y + s.Height/2, MouseButton: gui.MouseLeft})
 	r.settle()
 }
 

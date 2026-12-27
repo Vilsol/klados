@@ -15,10 +15,11 @@ import (
 )
 
 const (
-	offerHeight = 28
-	offerRows   = 9
+	offerRows = 9
 	// leastBox and mostBox are how narrow and how wide the box is.
-	leastBox, mostBox = 120, 680
+	leastBox, mostBox = 110, 680
+	// leastInput is what of the least box is left to type in, with text of any size.
+	leastInput = 60
 	// explainWidth is the least room for why something is wrong.
 	explainWidth = 260
 	// recount is how often the counts of values follow the rows.
@@ -52,12 +53,12 @@ func (l *List) filterBox(w *gui.Window, width float32) gui.View {
 	}
 	var words []gui.View
 	for i, word := range b.Words {
-		words = append(words, l.word(w, i, word, min(width-70, 260)))
+		words = append(words, l.word(w, i, word, min(width-look.Px(70), look.Px(260))))
 	}
 	placeholder, faint, bg := "", l.body, l.c.Bg
 	faint.Color = l.c.Muted
 	if b.Query() == "" {
-		placeholder = look.Cut(w, "Filter: name, ns:…, label:…, column:…   ( / )", fontSize, false, width-24)
+		placeholder = look.Cut(w, "Filter: name, ns:…, label:…, column:…   ( / )", look.ListText.Set(), false, width-2*(look.FilterPadX.Px()+look.Px(inBox)+look.FilterBorder.Set()))
 	}
 	offered := ""
 	if b.At >= 0 && b.At < len(b.Offers) {
@@ -65,23 +66,28 @@ func (l *List) filterBox(w *gui.Window, width float32) gui.View {
 	}
 	// The box has the focus ring; that of the input is cut off.
 	words = append(words, gui.Row(gui.ContainerCfg{
-		Sizing: gui.FillFit, MinWidth: 60, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true,
+		Sizing: gui.FillFit, MinWidth: leastInput, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Clip: true,
 		Content: []gui.View{gui.Input(gui.InputCfg{
 			ID: l.id("filter"), Text: b.Text, Placeholder: placeholder, A11YCfg: gui.A11YCfg{A11YLabel: "Filter " + l.opt.Label}, A11YActive: offered,
-			Sizing: gui.FillFit, NoMinWidthFloor: true, Padding: gui.NewPadding(2, 2, 2, 2), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), TextStyle: l.body, PlaceholderStyle: faint,
+			Sizing: gui.FillFit, NoMinWidthFloor: true, Padding: gui.PadAll(look.Px(inBox)), SizeBorder: gui.NoBorder, Radius: gui.NoRadius, TextStyle: l.body, PlaceholderStyle: faint,
 			Colors:        gui.ColorSet{Base: bg, Hover: bg, Focus: bg, Border: bg, BorderFocus: bg},
 			OnTextChanged: l.onFilter, OnEnter: l.onFilterEnter, OnKeyDown: l.onFilterKey,
 		})},
 	}))
+	// Said, and not left to the toolkit, which gives a text that is typed all its room.
+	room := width - 2*(look.FilterPadX.Px()+look.FilterBorder.Set())
+	if b.Query() != "" {
+		room -= look.Size(crossSize()) + 3*look.SpaceXS.Px()
+	}
 	content := []gui.View{gui.Wrap(gui.ContainerCfg{
-		Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(4), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: words,
+		Sizing: gui.FixedFit, Width: room, Clip: true, Padding: gui.PaddingNone, Spacing: look.SpaceXS.Gap(), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: words,
 	})}
 	if b.Query() != "" {
 		content = append(content, cross(l.id("clear"), "Clear", l.c.Muted, l.c.Hover, false, l.clear))
 	}
 	column := []gui.View{gui.Row(gui.ContainerCfg{
-		ID: l.id("box"), Sizing: gui.FillFit, Color: l.c.Bg, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4),
-		Padding: gui.NewPadding(3, 4, 3, 6), Spacing: gui.SpacingPx(4), VAlign: gui.VAlignMiddle, Content: content,
+		ID: l.id("box"), Sizing: gui.FillFit, Color: l.c.Bg, ColorBorder: border, SizeBorder: look.FilterBorder.Border(), Radius: look.FilterRadius.Radius(),
+		Padding: look.Pad(look.FilterPadY, look.FilterPadX), Spacing: look.SpaceXS.Gap(), VAlign: gui.VAlignMiddle, Content: content,
 		OnClick: func(ctx gui.EventCtx) {
 			l.FocusFilter(ctx.Window)
 			ctx.Consume()
@@ -91,16 +97,16 @@ func (l *List) filterBox(w *gui.Window, width float32) gui.View {
 		style := l.small
 		style.Color = l.c.Bad
 		column = append(column, gui.Column(gui.ContainerCfg{
-			ID: l.id("refused"), Sizing: gui.FillFit, Padding: gui.NewPadding(0, 2, 0, 2), SizeBorder: gui.NoBorder,
+			ID: l.id("refused"), Sizing: gui.FillFit, Padding: gui.PadVH(0, look.SpaceXXS.Px()), SizeBorder: gui.NoBorder,
 			A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: why},
 			Content: []gui.View{gui.Text(gui.TextCfg{Text: why, TextStyle: style, Mode: gui.TextModeWrap, Sizing: gui.FillFit})},
 		}))
 	}
 	if len(b.Offers) > 0 {
-		column = append(column, l.offers(w, min(max(width, 240), 460)))
+		column = append(column, l.offers(w, min(max(width, look.Px(240)), look.Px(460))))
 	}
 	return gui.Column(gui.ContainerCfg{
-		Sizing: gui.FixedFit, Width: width, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(4), SizeBorder: gui.NoBorder, Content: column,
+		Sizing: gui.FixedFit, Width: width, Padding: gui.PaddingNone, Spacing: look.SpaceXS.Gap(), SizeBorder: gui.NoBorder, Content: column,
 	})
 }
 
@@ -130,22 +136,24 @@ func (l *List) word(w *gui.Window, i int, word search.Word, width float32) gui.V
 	style.Color, style.Strikethrough = tone.Text, not
 	label := line(word.Label())
 	return gui.Row(gui.ContainerCfg{
-		ID: l.id("word-" + strconv.Itoa(i)), Sizing: gui.FitFit, Color: tone.Fill, ColorBorder: tone.Line, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4),
-		Padding: gui.NewPadding(1, 1, 1, 6), Spacing: gui.SpacingPx(2), VAlign: gui.VAlignMiddle,
+		ID: l.id("word-" + strconv.Itoa(i)), Sizing: gui.FitFit, Color: tone.Fill, ColorBorder: tone.Line, SizeBorder: look.BadgeBorder.Border(), Radius: look.BadgeRadius.Radius(),
+		Padding: gui.NewPadding(look.Px(1), look.Px(1), look.Px(1), look.BadgePadX.Px()), Spacing: look.SpaceXXS.Gap(), VAlign: gui.VAlignMiddle,
 		Content: []gui.View{
-			gui.Text(gui.TextCfg{Text: look.Cut(w, label, smallSize, false, width), TextStyle: style}),
+			gui.Text(gui.TextCfg{Text: look.Cut(w, label, look.BadgeText.Set(), false, width), TextStyle: style}),
 			cross(l.id("drop-"+strconv.Itoa(i)), "Remove "+label, tone.Text, tone.Line, true, func(w *gui.Window) { l.drop(w, i) }),
 		},
 	})
 }
 
+func crossSize() float32 { return look.BadgeText.Set() - 2 }
+
 // cross is a small button that takes something away. One that Backspace does
 // the work of is no stop for Tab.
 func cross(id, says string, ink, hover gui.Color, skip bool, do func(*gui.Window)) gui.View {
 	return gui.Button(gui.ButtonCfg{
-		ID: id, FocusDisabled: skip, Padding: gui.NewPadding(2, 4, 2, 4), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(3),
+		ID: id, FocusDisabled: skip, Padding: look.Pad(look.SpaceXXS, look.SpaceXS), SizeBorder: gui.NoBorder, Radius: look.BadgeRadius.Radius(),
 		Colors:  gui.ColorSet{Base: hover.WithOpacity(0), Hover: hover, Click: hover, Focus: hover},
-		A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{look.Icon(gui.IconClose, ink, smallSize-2)},
+		A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{look.Icon(gui.IconClose, ink, crossSize())},
 		OnClick: func(ctx gui.EventCtx) {
 			do(ctx.Window)
 			ctx.Consume()
@@ -160,17 +168,17 @@ func line(s string) string { return strings.Join(strings.Fields(s), " ") }
 func (l *List) offers(w *gui.Window, width float32) gui.View {
 	b := &l.box
 	return gui.Column(gui.ContainerCfg{
-		ID: l.id("over"), Float: true, FloatAutoFlip: true, FloatAnchor: gui.FloatBottomLeft, FloatTieOff: gui.FloatTopLeft, FloatOffsetY: 4, FloatZIndex: 50,
-		Sizing: gui.FixedFit, Width: width, Color: l.c.Surface, ColorBorder: l.c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(6), Padding: gui.PadAll(4),
+		ID: l.id("over"), Float: true, FloatAutoFlip: true, FloatAnchor: gui.FloatBottomLeft, FloatTieOff: gui.FloatTopLeft, FloatOffsetY: look.SpaceXS.Px(), FloatZIndex: 50,
+		Sizing: gui.FixedFit, Width: width, Color: l.c.Surface, ColorBorder: l.c.Border, SizeBorder: look.MenuBorder.Border(), Radius: look.MenuRadius.Radius(), Padding: look.PadAll(look.MenuPad),
 		Shadow:   &gui.BoxShadow{Color: gui.RGBA(0, 0, 0, 80), OffsetY: 4, BlurRadius: 14},
 		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "Suggestions"},
 		Content: []gui.View{gui.VirtualList(gui.VirtualListCfg{
-			ID: l.id("offers"), ItemCount: len(b.Offers), FocusDisabled: true, Sizing: gui.FillFixed, Height: float32(min(len(b.Offers), offerRows)) * look.Room(offerHeight),
-			Color: l.c.Surface, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+			ID: l.id("offers"), ItemCount: len(b.Offers), FocusDisabled: true, Sizing: gui.FillFixed, Height: float32(min(len(b.Offers), offerRows)) * look.FilterOffer.Px(),
+			Color: l.c.Surface, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
 			A11YCfg:    gui.A11YCfg{A11YLabel: "Suggestions"},
-			ItemHeight: func(int, float32) float32 { return look.Room(offerHeight) },
+			ItemHeight: func(int, float32) float32 { return look.FilterOffer.Px() },
 			ItemKey:    func(i int) string { return b.Offers[i].Value },
-			ItemView:   func(i int, _ float32) gui.View { return l.offer(w, i, width-60) },
+			ItemView:   func(i int, _ float32) gui.View { return l.offer(w, i, width-look.Px(60)) },
 		})},
 	})
 }
@@ -183,7 +191,7 @@ func (l *List) offer(w *gui.Window, i int, width float32) gui.View {
 	}
 	if o.Note {
 		return gui.Row(gui.ContainerCfg{
-			ID: l.id("offer-" + strconv.Itoa(i)), Sizing: gui.FillFixed, Height: look.Room(offerHeight), SizeBorder: gui.NoBorder, Padding: gui.NewPadding(0, 14, 0, 8), VAlign: gui.VAlignMiddle, Clip: true,
+			ID: l.id("offer-" + strconv.Itoa(i)), Sizing: gui.FillFixed, Height: look.FilterOffer.Px(), SizeBorder: gui.NoBorder, Padding: gui.NewPadding(0, look.BarSize.Px()+2, 0, look.SpaceM.Px()), VAlign: gui.VAlignMiddle, Clip: true,
 			A11YRole: gui.AccessRoleListItem, A11YState: gui.AccessStateDisabled, A11YCfg: gui.A11YCfg{A11YLabel: o.Value}, Content: []gui.View{l.text(o.Value, l.small, l.c.Muted)},
 		})
 	}
@@ -198,12 +206,12 @@ func (l *List) offer(w *gui.Window, i int, width float32) gui.View {
 		value, name = "(empty)", "empty"
 	}
 	return gui.Row(gui.ContainerCfg{
-		ID: l.id("offer-" + strconv.Itoa(i)), Sizing: gui.FillFixed, Height: look.Room(offerHeight), Color: bg, Radius: gui.RadiusPx(4), SizeBorder: gui.NoBorder,
-		Padding: gui.NewPadding(0, 14, 0, 8), Spacing: gui.SpacingPx(12), VAlign: gui.VAlignMiddle, Clip: true,
+		ID: l.id("offer-" + strconv.Itoa(i)), Sizing: gui.FillFixed, Height: look.FilterOffer.Px(), Color: bg, Radius: look.MenuItemRadius.Radius(), SizeBorder: gui.NoBorder,
+		Padding: gui.NewPadding(0, look.BarSize.Px()+2, 0, look.SpaceM.Px()), Spacing: look.SpaceL.Gap(), VAlign: gui.VAlignMiddle, Clip: true,
 		Hover:    gui.HoverStyle{Color: l.c.Hover, Cursor: gui.CursorPointingHand},
 		A11YRole: gui.AccessRoleListItem, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: name, A11YDescription: says},
 		Content: []gui.View{
-			look.Text(look.Cut(w, value, 13, false, width-float32(len(more))*7), l.c.Fg, 13), look.Gap(), l.text(more, l.small, l.c.Muted),
+			look.Text(look.Cut(w, value, look.ListText.Set(), false, width-look.Width(w, more)), l.c.Fg, look.ListText.Set()), look.Gap(), l.text(more, l.small, l.c.Muted),
 		},
 		OnClick: func(ctx gui.EventCtx) {
 			ctx.Consume()

@@ -85,13 +85,14 @@ func Icon(s string, c gui.Color, size float32) gui.View {
 // Badge is a word on the colours of its tone.
 func Badge(s string, t Tone) gui.View {
 	return gui.Row(gui.ContainerCfg{
-		Sizing: gui.FitFit, Color: t.Fill, ColorBorder: t.Line, SizeBorder: gui.BorderPx(1), Radius: BadgeRadius.Radius(),
+		Sizing: gui.FitFit, Color: t.Fill, ColorBorder: t.Line, SizeBorder: BadgeBorder.Border(), Radius: BadgeRadius.Radius(),
 		Padding: Pad(BadgePadY, BadgePadX), Content: []gui.View{Text(s, t.Text, BadgeText.Set())},
 	})
 }
 
-// Dot is a round sign in a colour.
+// Dot is a round sign in a colour, of a size as at the usual text size.
 func Dot(c gui.Color, size float32) gui.View {
+	size = Px(size)
 	return gui.Row(gui.ContainerCfg{
 		Sizing: gui.FixedFixed, Width: size, Height: size, Color: c, Radius: gui.RadiusPx(size / 2), SizeBorder: gui.NoBorder, Padding: gui.PaddingNone,
 	})
@@ -145,7 +146,7 @@ func Reveal(id, of string, shown bool, do func(*gui.Window)) Button {
 
 // Width is the room that the button needs.
 func (b Button) Width(w *gui.Window) float32 {
-	width := 2 + 2*ButtonPadX.Px()
+	width := 2*ButtonBorder.Set() + 2*ButtonPadX.Px()
 	if b.Icon != "" {
 		width += Size(ButtonIcon.Set() + 2)
 	}
@@ -213,7 +214,7 @@ func (b Button) View(c *Colors) gui.View {
 	if b.Careful {
 		return gui.Row(gui.ContainerCfg{
 			ID: b.ID, Sizing: gui.FitFit, Disabled: b.Disabled, Focusable: true, ClickOnEnter: true, ClickOnSpace: true, OnKeyDown: NoRepeat,
-			Color: colors.Base, ColorBorder: colors.Border, SizeBorder: gui.BorderPx(1), Radius: ButtonRadius.Radius(), Padding: Pad(ButtonPadY, ButtonPadX),
+			Color: colors.Base, ColorBorder: colors.Border, SizeBorder: ButtonBorder.Border(), Radius: ButtonRadius.Radius(), Padding: Pad(ButtonPadY, ButtonPadX),
 			MinWidth: Px(b.MinWidth), HAlign: gui.HAlignCenter, VAlign: gui.VAlignMiddle, Hover: gui.HoverStyle{Color: colors.Hover, Cursor: gui.CursorPointingHand},
 			A11YRole: gui.AccessRoleButton, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: b.Says, A11YDescription: cmp.Or(b.Off, b.Hint)}, Content: content,
 			AmendLayout: func(ctx gui.EventCtx) {
@@ -228,7 +229,7 @@ func (b Button) View(c *Colors) gui.View {
 		})
 	}
 	return gui.Button(gui.ButtonCfg{
-		ID: b.ID, Disabled: b.Disabled, MinWidth: Px(b.MinWidth), Colors: colors, SizeBorder: gui.BorderPx(1), Radius: ButtonRadius.Radius(),
+		ID: b.ID, Disabled: b.Disabled, MinWidth: Px(b.MinWidth), Colors: colors, SizeBorder: ButtonBorder.Border(), Radius: ButtonRadius.Radius(),
 		Padding: Pad(ButtonPadY, ButtonPadX), A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: b.Says, A11YDescription: cmp.Or(b.Off, b.Hint)},
 		Content: content,
 		OnClick: func(ctx gui.EventCtx) {
@@ -245,7 +246,7 @@ func Tip(w *gui.Window, id, text string, view gui.View) gui.View {
 		return view
 	}
 	return gui.Column(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Spacing: gui.NoSpacing, Content: []gui.View{view, gui.Tooltip(gui.TooltipCfg{
-		ID: id + ":tip", Anchor: gui.Some(gui.FloatBottomLeft), TieOff: gui.Some(gui.FloatTopLeft), OffsetY: gui.SomeF(TipGap.Px()), FloatZIndex: 10, Padding: Pad(TipPadY, TipPadX), Radius: TipRadius.Radius(),
+		ID: id + ":tip", Anchor: gui.Some(gui.FloatBottomLeft), TieOff: gui.Some(gui.FloatTopLeft), OffsetY: gui.SomeF(TipGap.Px()), FloatZIndex: 10, Padding: Pad(TipPadY, TipPadX), Radius: TipRadius.Radius(), SizeBorder: TipBorder.Border(),
 		Content: []gui.View{gui.Text(gui.TextCfg{Text: text, TextStyle: style(Current().Fg, TipText.Set(), false), Mode: gui.TextModeWrap})},
 	})}})
 }

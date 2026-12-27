@@ -5,6 +5,7 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/panelview"
 )
@@ -49,7 +50,7 @@ func (at Place) more(k, id string, shown int, more, next *int, note string) []gu
 		if note != "" {
 			line = append(line, at.fitted(note, muted))
 		}
-		return []gui.View{at.wrap(4, line...)}
+		return []gui.View{at.wrap(look.SpaceXS, line...)}
 	case left > 0:
 		return []gui.View{at.Text(list.Count(left)+" more not shown"+note, muted)}
 	case wish != nil:

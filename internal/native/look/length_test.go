@@ -1,8 +1,12 @@
 package look
 
 import (
+	"flag"
+	"fmt"
 	"math"
+	"os"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
@@ -57,4 +61,28 @@ func TestPx(t *testing.T) {
 		gui.SetTheme(Theme(false, size, Own{}))
 		testza.AssertEqual(t, want, [4]float32{Px(0), Px(1), Px(5), Px(12)}, size)
 	}
+}
+
+var update = flag.Bool("update", false, "write the list of the ids into docs/NATIVE_SIZES.md")
+
+func TestSizes_Doc(t *testing.T) {
+	const path, from, to = "../../../docs/NATIVE_SIZES.md", "<!-- ids -->\n", "<!-- /ids -->"
+	doc, err := os.ReadFile(path)
+	testza.AssertNoError(t, err)
+	before, rest, _ := strings.Cut(string(doc), from)
+	_, after, ok := strings.Cut(rest, to)
+	testza.AssertTrue(t, ok)
+	var list strings.Builder
+	for _, c := range Components() {
+		fmt.Fprintf(&list, "\n**%s.** %s\n\n| Id | What | Size | From, to |\n|---|---|---|---|\n", c.Name, c.Help)
+		for _, l := range c.Sizes {
+			fmt.Fprintf(&list, "| `%s` | %s | %v | %v, %v |\n", l.ID, strings.TrimSpace(l.Name+". "+l.Help), l.Default, l.Least, l.Most)
+		}
+	}
+	want := before + from + strings.ReplaceAll(list.String(), ".** \n", ".**\n") + "\n" + to + after
+	if *update {
+		testza.AssertNoError(t, os.WriteFile(path, []byte(want), 0o644))
+		return
+	}
+	testza.AssertEqual(t, want, string(doc), "go test ./look -run TestSizes_Doc -update writes it")
 }

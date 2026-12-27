@@ -32,7 +32,7 @@ func BenchmarkCharts(b *testing.B) {
 		do   func(r *rig, i int)
 	}{
 		{"rest", func(*rig, int) {}},
-		{"cursor", func(r *rig, i int) { r.charts[i%6].point(r.w, gutter+float32(i%1800)) }},
+		{"cursor", func(r *rig, i int) { r.charts[i%6].point(r.w, r.charts[i%6].px.gutter+float32(i%1800)) }},
 		{"data", func(r *rig, i int) { r.charts[i%6].Set(page[i%6]) }},
 	} {
 		b.Run(c.name, func(b *testing.B) {
