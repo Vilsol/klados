@@ -1,4 +1,4 @@
-splitter "Width of the sidebar" (232 pixels. Left and Right change it, Home makes it as it was at first)
+splitter "Width of the sidebar" (240 pixels. Left and Right change it, Home makes it as it was at first)
 textbox "Filter Pods"
 text "30 items"
 text "Live"

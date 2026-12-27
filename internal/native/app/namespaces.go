@@ -15,8 +15,7 @@ const (
 	namesID   = "header:namespaces"
 	namesList = "namespaces:list"
 	namesRow  = "namespaces:row-"
-	// nameField is how high the field is, namesWidth the least width of its list.
-	nameField  = 28
+	// namesWidth is the least width of the list, as at the usual text size.
 	namesWidth = 300
 )
 
@@ -33,30 +32,28 @@ func (a *App) namespaces(w *gui.Window, c *look.Colors, width float32) gui.View 
 	a.namesOn = on
 	open := a.names != nil
 
-	text, placeholder := a.sh.NamespaceText(), a.sh.Selection()
-	if open {
-		text, placeholder = a.names.Text(), "Search namespaces…"
-	}
 	border := c.Border
 	if on {
 		border = c.Accent
 	}
-	cross := !open && len(a.sh.Snapshot().Selected) > 0 && width >= 130
-	room, height := width-24, look.Room(nameField)-2
+	cross := !open && len(a.sh.Snapshot().Selected) > 0 && width >= look.Px(130)
+	inner := width - 2*look.PickerBorder.Set()
+	room, height := inner-look.Width(w, "▾")-look.PickerPadX.Px(), look.PickerHeight.Px()-2*look.PickerBorder.Set()
 	if cross {
-		room -= look.Size(11) + 10
+		room -= starWidth(w)
 	}
-	style := look.PlainStyle(c.Fg, 12)
-	faint := look.PlainStyle(c.Muted, 12)
-	chosen := ""
+	pad := gui.NewPadding(0, look.SpaceXXS.Px(), 0, look.PickerPadX.Px())
+	size := look.PickerText.Set()
+	text, placeholder, chosen := a.sh.NamespaceText(), a.sh.Selection(), ""
 	if open {
+		text, placeholder = a.names.Text(), look.Cut(w, "Search namespaces…", size, false, room-pad.Left-pad.Right)
 		chosen = namesRow + strconv.Itoa(a.names.At)
 	}
 	// The box has the focus ring; that of the input is cut off.
 	line := []gui.View{gui.Input(gui.InputCfg{
 		ID: namesID, Text: text, Placeholder: placeholder, A11YCfg: gui.A11YCfg{A11YLabel: "Namespaces"}, A11YActive: chosen,
-		Sizing: gui.FixedFixed, Width: room, Height: height, NoMinWidthFloor: true, Padding: gui.NewPadding(0, 2, 0, 8), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
-		TextStyle: style, PlaceholderStyle: faint, Colors: gui.ColorSet{Base: c.Bg, Hover: c.Bg, Focus: c.Bg, Border: c.Bg, BorderFocus: c.Bg},
+		Sizing: gui.FixedFixed, Width: room, Height: height, NoMinWidthFloor: true, Padding: pad, SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
+		TextStyle: look.PlainStyle(c.Fg, size), PlaceholderStyle: look.PlainStyle(c.Muted, size), Colors: gui.ColorSet{Base: c.Bg, Hover: c.Bg, Focus: c.Bg, Border: c.Bg, BorderFocus: c.Bg},
 		OnTextChanged: func(t string, ctx gui.EventCtx) {
 			a.showNamespaces(ctx.Window)
 			a.names.Type(t)
@@ -79,13 +76,13 @@ func (a *App) namespaces(w *gui.Window, c *look.Colors, width float32) gui.View 
 		}
 		// It lies over the input, whose text may be longer than there is room for.
 		line = append(line, gui.Row(gui.ContainerCfg{
-			ID: namesID + "-shown", Sizing: gui.FixedFixed, Width: room, Height: height, Color: c.Bg, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Padding: gui.NewPadding(0, 2, 0, 8),
+			ID: namesID + "-shown", Sizing: gui.FixedFixed, Width: room, Height: height, Color: c.Bg, SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Padding: pad,
 			VAlign: gui.VAlignMiddle, Clip: true, Hover: gui.HoverStyle{Color: c.Hover, Cursor: gui.CursorIBeam}, OnClick: press,
-			Content: []gui.View{look.Text(look.Cut(w, a.sh.Selection(), 12, false, room-10), ink, 12)},
+			Content: []gui.View{look.Text(look.Cut(w, a.sh.Selection(), size, false, room-pad.Left-pad.Right), ink, size)},
 		}))
 	}
 	content := []gui.View{gui.Canvas(gui.ContainerCfg{
-		Sizing: gui.FixedFixed, Width: room, Height: height, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true, Content: line,
+		Sizing: gui.FixedFixed, Width: room, Height: height, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Clip: true, Content: line,
 	})}
 	if cross {
 		content = append(content, starButton(namesID+"-clear", gui.IconClose, "Clear: all namespaces", c, func() { a.sh.SelectNamespaces() }))
@@ -96,10 +93,15 @@ func (a *App) namespaces(w *gui.Window, c *look.Colors, width float32) gui.View 
 		state = gui.AccessStateExpanded
 		content = append(content, a.namespaceList(w, c, width))
 	}
+	return pickerFrame(namesID+"-field", "Namespaces: "+a.sh.Selection(), c, width, border, state, press, content...)
+}
+
+// pickerFrame is what is around the field of the namespaces.
+func pickerFrame(id, says string, c *look.Colors, width float32, border gui.Color, state gui.AccessState, press func(gui.EventCtx), content ...gui.View) gui.View {
 	return gui.Row(gui.ContainerCfg{
-		ID: namesID + "-field", Sizing: gui.FixedFixed, Width: width, Height: height + 2, Color: c.Bg, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4),
-		Padding: gui.NewPadding(0, 6, 0, 0), Spacing: gui.NoSpacing, VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleCombobox, A11YState: state,
-		A11YCfg: gui.A11YCfg{A11YLabel: "Namespaces: " + a.sh.Selection()}, OnClick: press, Content: content,
+		ID: id, Sizing: gui.FixedFixed, Width: width, Height: look.PickerHeight.Px(), Color: c.Bg, ColorBorder: border, SizeBorder: look.PickerBorder.Border(), Radius: look.PickerRadius.Radius(),
+		Padding: gui.NewPadding(0, look.PickerPadX.Px(), 0, 0), Spacing: gui.NoSpacing, VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleCombobox, A11YState: state,
+		A11YCfg: gui.A11YCfg{A11YLabel: says}, OnClick: press, Content: content,
 	})
 }
 
@@ -109,13 +111,15 @@ func (a *App) namespaceList(w *gui.Window, c *look.Colors, width float32) gui.Vi
 	found := a.sh.NamespaceRows(p)
 	p.Move(0, len(found))
 	window, height := overSize(w, len(found))
-	width = min(max(width, look.Room(namesWidth)), window)
-	content := []gui.View{rows(namesList, len(found), look.Room(overRow), gui.VirtualListCfg{
-		Sizing: gui.FillFixed, Height: float32(height) * look.Room(overRow), Color: c.Surface, A11YCfg: gui.A11YCfg{A11YLabel: "Namespaces"},
-		ItemKey: func(i int) string { return "n:" + found[i].Name }, ItemView: func(i int, _ float32) gui.View { return a.namespaceRow(w, c, i, found[i], width) },
+	width = min(max(width, look.Px(namesWidth)), window)
+	content := []gui.View{rows(namesList, len(found), look.PickerRow.Px(), gui.VirtualListCfg{
+		Sizing: gui.FillFixed, Height: float32(height) * look.PickerRow.Px(), Color: c.Surface, A11YCfg: gui.A11YCfg{A11YLabel: "Namespaces"},
+		ItemKey: func(i int) string { return "n:" + found[i].Name }, ItemView: func(i int, _ float32) gui.View {
+			return a.namespaceRow(w, c, i, found[i], width-2*(look.MenuPad.Px()+look.MenuBorder.Set()))
+		},
 	})}
 	note := func(s string) {
-		content = append(content, gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.NewPadding(4, 10, 4, 10), SizeBorder: gui.NoBorder, Content: []gui.View{wrapped(s, c.Muted, 11)}}))
+		content = append(content, gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: look.Pad(look.SpaceXS, look.PickerPadX), SizeBorder: gui.NoBorder, Content: []gui.View{wrapped(s, c.Muted, look.TextSmall.Set())}}))
 	}
 	if why := a.sh.NamespaceNote(); why != "" {
 		note(why)
@@ -127,45 +131,64 @@ func (a *App) namespaceList(w *gui.Window, c *look.Colors, width float32) gui.Vi
 		note("Shift+Enter: only this one")
 	}
 	return gui.Column(gui.ContainerCfg{
-		ID: "namespaces:over", Float: true, FloatAutoFlip: true, FloatAnchor: gui.FloatBottomLeft, FloatTieOff: gui.FloatTopLeft, FloatOffsetY: 4, FloatZIndex: 50,
-		Sizing: gui.FixedFit, Width: width, Color: c.Surface, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(6), Padding: gui.PadAll(4), Spacing: gui.NoSpacing,
-		Shadow: &gui.BoxShadow{Color: gui.RGBA(0, 0, 0, 80), OffsetY: 4, BlurRadius: 14}, Content: content,
+		ID: "namespaces:over", Float: true, FloatAutoFlip: true, FloatAnchor: gui.FloatBottomLeft, FloatTieOff: gui.FloatTopLeft, FloatOffsetY: look.SpaceXS.Px(), FloatZIndex: 50,
+		Sizing: gui.FixedFit, Width: width, Color: c.Surface, ColorBorder: c.Border, SizeBorder: look.MenuBorder.Border(), Radius: look.MenuRadius.Radius(), Padding: look.PadAll(look.MenuPad), Spacing: gui.NoSpacing,
+		Shadow: &gui.BoxShadow{Color: gui.RGBA(0, 0, 0, 80), OffsetY: look.Px(4), BlurRadius: look.Px(14)}, Content: content,
 		OnClick: func(ctx gui.EventCtx) { ctx.Consume() }, OnMouseScroll: func(ctx gui.EventCtx) { ctx.Consume() },
 	})
 }
 
 func (a *App) namespaceRow(w *gui.Window, c *look.Colors, i int, r shell.NamespaceRow, width float32) gui.View {
 	p := a.names
+	var star gui.View
+	if r.Name != "" && (r.Favorite || i == p.At) {
+		sign, says := gui.IconStarO, "Make "+r.Name+" a favourite"
+		if r.Favorite {
+			sign, says = gui.IconStar, r.Name+" is no longer a favourite"
+		}
+		star = starButton("namespaces:star-"+strconv.Itoa(i), sign, says, c, func() { a.sh.ToggleFavorite(r.Name) })
+	}
+	return namespaceLine(w, c, namesRow+strconv.Itoa(i), r, i == p.At, width, star, func(w *gui.Window) {
+		p.At = i
+		a.chose(w, a.sh.ChooseNamespace(p, r, false))
+	})
+}
+
+// namespaceLine is a line of the list, with a star at its end or nil.
+func namespaceLine(w *gui.Window, c *look.Colors, id string, r shell.NamespaceRow, at bool, width float32, star gui.View, do func(*gui.Window)) gui.View {
 	box := gui.ContainerCfg{
-		Sizing: gui.FixedFixed, Width: look.Size(14), Height: look.Size(14), Color: c.Bg, ColorBorder: c.Thumb, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(3), Padding: gui.PaddingNone,
+		Sizing: gui.FixedFixed, Width: look.CheckSize.Px(), Height: look.CheckSize.Px(), Color: c.Bg, ColorBorder: c.Thumb, SizeBorder: look.CheckBorder.Border(), Radius: look.CheckRadius.Radius(), Padding: gui.PaddingNone,
 		HAlign: gui.HAlignCenter, VAlign: gui.VAlignMiddle,
 	}
 	state, bg := gui.AccessStateNone, c.Surface
 	if r.Selected {
-		state, box.Color, box.ColorBorder, box.Content = gui.AccessStateSelected, c.Fill, c.Fill, []gui.View{look.Icon(gui.IconCheck, look.White, 9)}
+		state, box.Color, box.ColorBorder, box.Content = gui.AccessStateSelected, c.Fill, c.Fill, []gui.View{look.Icon(gui.IconCheck, look.White, look.CheckSize.Set()*0.65)}
 	}
-	if i == p.At {
+	if at {
 		bg = c.Selected
 	}
-	line := []gui.View{gui.Row(box), look.Text(look.Cut(w, r.Label, 13, false, width-100-look.Width(w, r.Note)), c.Fg, 13), look.Gap()}
+	size := look.PickerText.Set()
+	room := width - 2*look.PickerPadX.Px() - look.CheckSize.Px() - 2*look.PickerGap.Px()
 	if r.Note != "" {
-		line = append(line, look.Text(r.Note, c.Muted, 11))
+		room -= look.Width(w, r.Note) + look.PickerGap.Px()
 	}
-	if r.Name != "" && (r.Favorite || i == p.At) {
-		star, says := gui.IconStarO, "Make "+r.Name+" a favourite"
-		if r.Favorite {
-			star, says = gui.IconStar, r.Name+" is no longer a favourite"
-		}
-		line = append(line, starButton("namespaces:star-"+strconv.Itoa(i), star, says, c, func() { a.sh.ToggleFavorite(r.Name) }))
+	if star != nil {
+		room -= starWidth(w) + look.PickerGap.Px()
+	}
+	line := []gui.View{gui.Row(box), look.Text(look.Cut(w, r.Label, size, false, room), c.Fg, size), look.Gap()}
+	if r.Note != "" {
+		line = append(line, look.Small(r.Note, c.Muted))
+	}
+	if star != nil {
+		line = append(line, star)
 	}
 	return gui.Row(gui.ContainerCfg{
-		ID: namesRow + strconv.Itoa(i), Sizing: gui.FillFixed, Height: look.Room(overRow), Color: bg, Radius: gui.RadiusPx(4), SizeBorder: gui.NoBorder, Padding: gui.NewPadding(0, 14, 0, 8),
-		Spacing: gui.SpacingPx(8), VAlign: gui.VAlignMiddle, Clip: true, Hover: gui.HoverStyle{Color: c.Hover, Cursor: gui.CursorPointingHand},
+		ID: id, Sizing: gui.FillFixed, Height: look.PickerRow.Px(), Color: bg, Radius: look.PickerRadius.Radius(), SizeBorder: gui.NoBorder, Padding: gui.PadVH(0, look.PickerPadX.Px()),
+		Spacing: look.PickerGap.Gap(), VAlign: gui.VAlignMiddle, Clip: true, Hover: gui.HoverStyle{Color: c.Hover, Cursor: gui.CursorPointingHand},
 		A11YRole: gui.AccessRoleListItem, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: strings.TrimSpace(r.Label + " " + r.Note)}, Content: line,
 		OnClick: func(ctx gui.EventCtx) {
 			ctx.Consume()
-			p.At = i
-			a.chose(ctx.Window, a.sh.ChooseNamespace(p, r, false))
+			do(ctx.Window)
 		},
 	})
 }

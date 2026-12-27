@@ -165,7 +165,7 @@ func (a *App) addFilter(w *gui.Window) {
 
 func (a *App) filterFields(id, kind, name, text string, setName, setText func(string)) []gui.View {
 	field := func(what, hint, value string, width float32, typed func(string)) gui.View {
-		return gui.Row(gui.ContainerCfg{Sizing: gui.FixedFit, Width: look.Room(width), Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: []gui.View{
+		return gui.Row(gui.ContainerCfg{Sizing: gui.FixedFit, Width: look.Px(width), Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: []gui.View{
 			a.named(setID+"field-"+what+"-"+id, map[string]string{"name": "Name of the filter of " + kind, "text": "Text of the filter of " + kind}[what], hint, value, "", typed, func(*gui.Window) {}, func(gui.KeyCode, *gui.Window) bool { return false }),
 		}})
 	}
@@ -252,9 +252,9 @@ func (a *App) keyButton(c *look.Colors, s shortcut, id, label, says string) gui.
 		border = c.Accent
 	}
 	return gui.Row(gui.ContainerCfg{
-		ID: id, Focusable: true, Sizing: gui.FitFit, MinWidth: look.Room(110), Color: bg, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4),
-		Padding: gui.NewPadding(4, 10, 4, 10), HAlign: gui.HAlignCenter, Hover: gui.HoverStyle{Color: c.Hover, Cursor: gui.CursorPointingHand},
-		A11YRole: gui.AccessRoleButton, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{look.Small(label, ink)},
+		ID: id, Focusable: true, Sizing: gui.FitFit, MinWidth: look.Px(110), Color: bg, ColorBorder: border, SizeBorder: look.ButtonBorder.Border(), Radius: look.ButtonRadius.Radius(),
+		Padding: look.Pad(look.ButtonPadY, look.ButtonPadX), HAlign: gui.HAlignCenter, Hover: gui.HoverStyle{Color: c.Hover, Cursor: gui.CursorPointingHand},
+		A11YRole: gui.AccessRoleButton, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{look.Text(label, ink, look.ButtonText.Set())},
 		OnClick: begin,
 		OnKeyDown: func(ctx gui.EventCtx) {
 			if k := ctx.Event.KeyCode; m.key == s.id && m.pressed != "" && ctx.Event.Modifiers == 0 && (k == gui.KeyEnter || k == gui.KeyTab) {

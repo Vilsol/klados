@@ -76,10 +76,10 @@ func TestEverySizeOfEveryComponent(t *testing.T) {
 	})
 	in := look.Scope{Dark: true, Text: look.UsualSize}
 	for _, c := range look.Components() {
+		if !Has(c.ID) {
+			continue // the window shows it (app/demos_test.go, which says if nobody does)
+		}
 		t.Run(c.ID, func(t *testing.T) {
-			if all[c.ID] == nil {
-				t.Fatal(c.Name + " has no demo")
-			}
 			look.SetSizes(nil)
 			usual := shown(t, c.ID, look.ThemeDark, in)
 			for _, l := range c.Sizes {

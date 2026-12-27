@@ -1,4 +1,4 @@
-splitter "Width of the sidebar" (232 pixels. Left and Right change it, Home makes it as it was at first)
+splitter "Width of the sidebar" (240 pixels. Left and Right change it, Home makes it as it was at first)
 group "Pod pod-0000000"
 text "pod-0000000"
 button "Copy name"

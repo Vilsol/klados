@@ -13,9 +13,6 @@ item "End: Go to the end, and follow it" disabled
 heading "Terminal"
 item "Ctrl+Shift+M: Leave the terminal, which has all other keys" disabled
 item "Ctrl+Shift+C or Ctrl+C: Copy; the second one only what is selected" disabled
-heading "YAML"
-item "Ctrl+E: Edit it, or stop" disabled
-item "Ctrl+S: Save" disabled
 scrollbar "Horizontal scrollbar"
 scrollbar "Vertical scrollbar"
 text "Dimmed: not on this screen"

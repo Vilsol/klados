@@ -37,6 +37,9 @@ func Register(component string, demos func(Stand) []Demo) {
 	all[component] = demos
 }
 
+// Has says whether a component can be shown.
+func Has(component string) bool { return all[component] != nil }
+
 // Shelf shows the demos of one component after another in a window. What these need from
 // one frame to the next, and what the user did to them, it keeps for as long as they are
 // shown.

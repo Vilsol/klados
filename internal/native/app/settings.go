@@ -23,9 +23,6 @@ const (
 
 	// Below this width the pages are behind a button.
 	narrowSettings = 720
-	setNavRow      = 30
-	setNavWidth    = 196
-	setField       = 340
 )
 
 // settingsPage is what the page of the settings keeps while it is not shown.
@@ -147,14 +144,14 @@ func (a *App) settingsView(w *gui.Window, c *look.Colors) gui.View {
 func (a *App) drawSettings(w *gui.Window, c *look.Colors) gui.View {
 	m := &a.prefs
 	width, _ := w.WindowSize()
-	wide := float32(width) >= narrowSettings
+	wide := !m.narrow(w)
 	pages := a.settingPages()
 	if !slices.Contains(pages, m.page) {
 		m.page = pages[0]
 	}
 	a.followSettings(w)
 	of := a.settingsOf()
-	head := []gui.View{look.Strong("Settings", c.Fg, 15), look.Button{ID: setID + "of", Label: look.CutMiddle(w, of, 12, false, 220) + "  ▾", Says: "Settings of: " + of, Do: a.chooseSettings}.View(c)}
+	head := []gui.View{look.Strong("Settings", c.Fg, look.TitleBarText.Set()), look.Button{ID: setID + "of", Label: look.CutMiddle(w, of, look.ButtonText.Set(), false, look.Px(220)) + "  ▾", Says: "Settings of: " + of, Do: a.chooseSettings}.View(c)}
 	if !wide && m.Query == "" {
 		head = append(head, look.Button{ID: setID + "page", Label: a.settingsTitle(m.page) + "  ▾", Says: "Page: " + a.settingsTitle(m.page), Do: func(w *gui.Window) {
 			var all []shell.Command
@@ -167,7 +164,7 @@ func (a *App) drawSettings(w *gui.Window, c *look.Colors) gui.View {
 		}}.View(c))
 	}
 	head = append(head, gui.Row(gui.ContainerCfg{
-		Sizing: gui.FillFit, MaxWidth: 360, MinWidth: 120, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
+		Sizing: gui.FillFit, MaxWidth: look.Px(360), MinWidth: look.Px(120), Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
 		Content: []gui.View{a.input(setSearch, "Search all settings", m.Query, func(t string) {
 			m.Query = t
 			w.ScrollVerticalTo(setBody, 0)
@@ -200,40 +197,37 @@ func (a *App) drawSettings(w *gui.Window, c *look.Colors) gui.View {
 	if m.Query != "" {
 		title = counted(len(lines), "setting") + " found"
 	}
-	content = append(content, gui.Row(gui.ContainerCfg{
-		ID: setID + "title", Sizing: gui.FillFit, Padding: gui.NewPadding(0, 0, 4, 0), SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleHeading, A11YState: gui.AccessStateLive,
-		A11YCfg: gui.A11YCfg{A11YLabel: title}, Content: []gui.View{look.Strong(title, c.Fg, 15)},
-	}))
+	heading := []gui.View{gui.Row(gui.ContainerCfg{
+		ID: setID + "title", Sizing: gui.FillFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleHeading, A11YState: gui.AccessStateLive,
+		A11YCfg: gui.A11YCfg{A11YLabel: title}, Content: []gui.View{wrappedStrong(title, c.Fg, look.TextTitle.Set())},
+	})}
 	if about := a.aboutPage(); about != "" && m.Query == "" {
-		content = append(content, wrapped(about, c.Muted, 12))
+		heading = append(heading, wrapped(about, c.Muted, look.TextSmall.Set()))
 	}
+	content = append(content, gui.Column(gui.ContainerCfg{Sizing: gui.FillFit, MaxWidth: look.SettingWidth.Px(), Padding: gui.PaddingNone, Spacing: look.SettingPartGap.Gap(), SizeBorder: gui.NoBorder, Content: heading}))
 	name, ofPlugin := strings.CutPrefix(m.page, ofPlugin)
 	if f := a.schemaForm(); f != nil {
 		ofPlugin = false
 		content = append(content, a.schemaNotes(c, name, f)...)
 	}
-	for _, l := range lines {
-		content = append(content, a.settingView(w, c, l))
-	}
+	content = append(content, settingViews(c, lines, &m.show)...)
 	if ofPlugin = ofPlugin && m.Query == ""; ofPlugin {
-		room := float32(width) - 60
+		room := float32(width) - 2*look.SettingPad.Px() - look.BarSize.Px()
 		if wide {
-			room -= look.Room(setNavWidth)
+			room -= look.SettingNavWidth.Px()
 		}
 		content = append(content, a.pluginSettings(w, c, name, room)...)
 	}
 	body := []gui.View{gui.Column(gui.ContainerCfg{
-		ID: setBody, Focusable: ofPlugin, Sizing: gui.FillFill, Scrollable: true, Color: c.Bg, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
-		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: title}, Content: []gui.View{gui.Column(gui.ContainerCfg{
-			Sizing: gui.FillFit, Padding: gui.NewPadding(14, 24, 40, 20), Spacing: gui.SpacingPx(10), SizeBorder: gui.NoBorder, Content: content,
-		})},
+		ID: setBody, Focusable: ofPlugin, Sizing: gui.FillFill, Scrollable: true, Color: c.Bg, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
+		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: title}, Content: []gui.View{settingsBody(content...)},
 	})}
 	if a.onLicences() {
 		body = []gui.View{a.licences(w, c, content)}
 	} else if a.onComponents() {
 		room := float32(width)
 		if wide {
-			room -= look.Room(setNavWidth)
+			room -= look.SettingNavWidth.Px()
 		}
 		body = []gui.View{a.components(w, c, room)}
 	}
@@ -241,10 +235,8 @@ func (a *App) drawSettings(w *gui.Window, c *look.Colors) gui.View {
 		body = append([]gui.View{a.settingsNav(w, c, pages)}, body...)
 	}
 	return gui.Column(gui.ContainerCfg{
-		Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true,
-		Content: []gui.View{gui.Row(gui.ContainerCfg{
-			Sizing: gui.FillFit, Padding: gui.NewPadding(8, 12, 8, 12), Spacing: gui.SpacingPx(10), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Clip: true, Content: head,
-		}), look.Rule(c), row(body...)},
+		Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Clip: true,
+		Content: []gui.View{titleBar(c, head...), look.Rule(c), row(body...)},
 	})
 }
 
@@ -317,7 +309,7 @@ func (a *App) intoSettings(w *gui.Window) {
 
 func (settingsPage) narrow(w *gui.Window) bool {
 	width, _ := w.WindowSize()
-	return width < narrowSettings
+	return float32(width) < look.Px(narrowSettings)
 }
 
 func (a *App) toSettings(page string) {
@@ -333,27 +325,12 @@ func (a *App) settingsNav(w *gui.Window, c *look.Colors, pages []string) gui.Vie
 	var items []gui.View
 	for i, p := range pages {
 		if strings.HasPrefix(p, ofPlugin) && !strings.HasPrefix(pages[i-1], ofPlugin) {
-			items = append(items, gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.NewPadding(12, 10, 4, 14), SizeBorder: gui.NoBorder, Content: []gui.View{look.Strong("Plugins", c.Muted, 12)}}))
+			items = append(items, gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.NewPadding(look.SpaceL.Px(), look.SettingNavPadX.Px(), look.SpaceXS.Px(), look.SettingNavPadX.Px()+1), SizeBorder: gui.NoBorder, Content: []gui.View{look.Strong("Plugins", c.Muted, look.TextSmall.Set())}}))
 		}
-		ink, bg, border, state := c.Fg, c.Surface, c.Surface, gui.AccessStateNone
-		if i == at {
-			ink, bg, state = c.Link, c.Hover, gui.AccessStateSelected
-			if border = bg; focused {
-				border = c.Accent
-			}
-		}
-		items = append(items, gui.Row(gui.ContainerCfg{
-			ID: setID + "page-" + p, Sizing: gui.FillFixed, Height: look.Room(setNavRow), Color: bg, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(0), Padding: gui.NewPadding(0, 10, 0, 14),
-			VAlign: gui.VAlignMiddle, Clip: true, Hover: gui.HoverStyle{Color: c.Hover, Cursor: gui.CursorPointingHand}, A11YRole: gui.AccessRoleListItem, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: a.settingsTitle(p)},
-			Content: []gui.View{look.Text(look.Cut(w, a.settingsTitle(p), 13, false, look.Room(setNavWidth)-26), ink, 13)},
-			OnClick: func(ctx gui.EventCtx) {
-				a.toSettings(p)
-				ctx.Consume()
-			},
-		}))
+		items = append(items, settingsNavLine(w, c, setID+"page-"+p, a.settingsTitle(p), i == at, focused, func() { a.toSettings(p) }))
 	}
 	return gui.Column(gui.ContainerCfg{
-		ID: setNav, Sizing: gui.FixedFill, Width: look.Room(setNavWidth), Color: c.Surface, Padding: gui.NewPadding(8, 0, 8, 0), Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+		ID: setNav, Sizing: gui.FixedFill, Width: look.SettingNavWidth.Px(), Color: c.Surface, Padding: gui.PadVH(look.SpaceM.Px(), 0), Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
 		Focusable: true, A11YRole: gui.AccessRoleList, A11YCfg: gui.A11YCfg{A11YLabel: "Pages of the settings"}, A11YActive: setID + "page-" + a.prefs.page, Content: items,
 		OnKeyDown: func(ctx gui.EventCtx) {
 			switch k := ctx.Event.KeyCode; {
@@ -373,6 +350,32 @@ func (a *App) settingsNav(w *gui.Window, c *look.Colors, pages []string) gui.Vie
 			ctx.Consume()
 		},
 	})
+}
+
+// settingsNavLine is a page in the list of them.
+func settingsNavLine(w *gui.Window, c *look.Colors, id, title string, on, focused bool, do func()) gui.View {
+	ink, bg, border, state := c.Fg, c.Surface, c.Surface, gui.AccessStateNone
+	if on {
+		ink, bg, state = c.Link, c.Hover, gui.AccessStateSelected
+		if border = bg; focused {
+			border = c.Accent
+		}
+	}
+	size := look.TextBody.Set()
+	return gui.Row(gui.ContainerCfg{
+		ID: id, Sizing: gui.FillFixed, Height: look.SettingNavRow.Px(), Color: bg, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: gui.NoRadius, Padding: gui.PadVH(0, look.SettingNavPadX.Px()),
+		VAlign: gui.VAlignMiddle, Clip: true, Hover: gui.HoverStyle{Color: c.Hover, Cursor: gui.CursorPointingHand}, A11YRole: gui.AccessRoleListItem, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: title},
+		Content: []gui.View{look.Text(look.Cut(w, title, size, false, look.SettingNavWidth.Px()-2*look.SettingNavPadX.Px()-2), ink, size)},
+		OnClick: func(ctx gui.EventCtx) {
+			do()
+			ctx.Consume()
+		},
+	})
+}
+
+// settingsBody is what is on a page.
+func settingsBody(content ...gui.View) gui.View {
+	return gui.Column(gui.ContainerCfg{Sizing: gui.FillFit, Padding: look.PadAll(look.SettingPad), Spacing: look.SettingGap.Gap(), SizeBorder: gui.NoBorder, Content: content})
 }
 
 // aboutPage is what there is to know about a page.
@@ -494,7 +497,7 @@ func (a *App) settingLine(w *gui.Window, c *look.Colors, m *prefs.Model, l prefs
 		out.content = a.settingField(w, c, m, l)
 	}
 	if l.Back != "" {
-		out.actions = append(out.actions, look.Button{ID: setID + "back-" + s.ID(), Label: "As in config.json (" + look.Cut(w, l.Back, 12, false, 160) + ")", Says: s.Title + ": as in config.json, " + l.Back, Do: func(w *gui.Window) {
+		out.actions = append(out.actions, look.Button{ID: setID + "back-" + s.ID(), Label: "As in config.json (" + look.Cut(w, l.Back, look.ButtonText.Set(), false, look.Px(160)) + ")", Says: s.Title + ": as in config.json, " + l.Back, Do: func(w *gui.Window) {
 			m.Reset(s)
 			a.settingGone(w)
 		}})
@@ -520,13 +523,13 @@ func (a *App) settingField(w *gui.Window, c *look.Colors, m *prefs.Model, l pref
 	if l.Else != "" && l.Else != "nothing" {
 		hint = "As for all: " + l.Else
 	}
-	width := look.Room(setField)
+	width := look.Px(340)
 	if s.Step != 0 || s.Swatches != nil {
-		width = look.Room(160)
+		width = look.Px(160)
 	}
 	window, _ := w.WindowSize()
 	out := []gui.View{gui.Row(gui.ContainerCfg{
-		Sizing: gui.FixedFit, Width: min(width, float32(window)-80), Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
+		Sizing: gui.FixedFit, Width: min(width, float32(window)-2*look.SettingPad.Px()-look.BarSize.Px()), Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
 		Content: []gui.View{a.named(id, s.Title, hint, l.Text, l.Wrong, func(t string) { m.Type(s, t) }, func(w *gui.Window) { m.Left(s.ID()) }, func(k gui.KeyCode, w *gui.Window) bool {
 			switch {
 			case k == gui.KeyUp && s.Step != 0:
@@ -556,33 +559,28 @@ func (a *App) settingField(w *gui.Window, c *look.Colors, m *prefs.Model, l pref
 // named is input for a field whose name is over it.
 func (a *App) named(id, says, hint, value, wrong string, typed func(string), enter func(*gui.Window), key func(gui.KeyCode, *gui.Window) bool) gui.View {
 	c := look.Current()
-	faint := gui.CurrentTheme().TextStyleBody
-	text := faint
-	text.Size, faint.Size, text.Color, faint.Color = look.Size(13), look.Size(13), c.Fg, c.Muted
-	border := c.Border
+	cfg := look.Field(c, false)
 	if wrong != "" {
-		border = c.Bad
+		cfg.Colors.Border = c.Bad
 	}
-	return gui.Input(gui.InputCfg{
-		ID: id, Text: value, Placeholder: hint, Sizing: gui.FillFit, A11YCfg: gui.A11YCfg{A11YLabel: says, A11YDescription: wrong},
-		TextStyle: text, PlaceholderStyle: faint, Padding: gui.NewPadding(4, 8, 4, 8),
-		Colors: gui.ColorSet{Base: c.Bg, Border: border, BorderFocus: c.Accent},
-		OnTextChanged: func(t string, ctx gui.EventCtx) {
-			typed(t)
-			ctx.Window.InvalidateLayout()
-		},
-		OnEnter: func(ctx gui.EventCtx) {
-			enter(ctx.Window)
+	cfg.ID, cfg.Text, cfg.Placeholder, cfg.Sizing, cfg.NoMinWidthFloor = id, value, hint, gui.FillFit, true
+	cfg.A11YCfg = gui.A11YCfg{A11YLabel: says, A11YDescription: wrong}
+	cfg.OnTextChanged = func(t string, ctx gui.EventCtx) {
+		typed(t)
+		ctx.Window.InvalidateLayout()
+	}
+	cfg.OnEnter = func(ctx gui.EventCtx) {
+		enter(ctx.Window)
+		ctx.Consume()
+		ctx.Window.InvalidateLayout()
+	}
+	cfg.OnKeyDown = func(ctx gui.EventCtx) {
+		if ctx.Event.Modifiers == 0 && key(ctx.Event.KeyCode, ctx.Window) {
 			ctx.Consume()
 			ctx.Window.InvalidateLayout()
-		},
-		OnKeyDown: func(ctx gui.EventCtx) {
-			if ctx.Event.Modifiers == 0 && key(ctx.Event.KeyCode, ctx.Window) {
-				ctx.Consume()
-				ctx.Window.InvalidateLayout()
-			}
-		},
-	})
+		}
+	}
+	return gui.Input(cfg)
 }
 
 func (a *App) swatch(c *look.Colors, id, says, color string, on bool, do func()) gui.View {
@@ -591,8 +589,9 @@ func (a *App) swatch(c *look.Colors, id, says, color string, on bool, do func())
 	if on {
 		border, state = c.Fg, gui.AccessStateSelected
 	}
+	size := look.Px(32)
 	return gui.Button(gui.ButtonCfg{
-		ID: id, Sizing: gui.FixedFixed, Width: 24, Height: 24, Radius: gui.RadiusPx(12), SizeBorder: gui.BorderPx(2), A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: says},
+		ID: id, Sizing: gui.FixedFixed, Width: size, Height: size, Radius: gui.RadiusPx(size / 2), SizeBorder: gui.BorderPx(look.Px(2)), A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: says},
 		Colors: gui.ColorSet{Base: fill, Hover: fill, Click: fill, Focus: fill, Border: border, BorderFocus: c.Accent},
 		OnClick: func(ctx gui.EventCtx) {
 			do()
@@ -601,25 +600,51 @@ func (a *App) swatch(c *look.Colors, id, says, color string, on bool, do func())
 	})
 }
 
-func (a *App) settingView(w *gui.Window, c *look.Colors, l setLine) gui.View {
-	from, content := l.from, []gui.View{wrappedStrong(l.title, c.Fg, 13)}
+// settingViews are the settings of a page, and closer to each other those that take a line
+// each. show is the ID of what is to come into view.
+func settingViews(c *look.Colors, lines []setLine, show *string) (out []gui.View) {
+	var short []gui.View
+	together := func() {
+		if short != nil {
+			out = append(out, gui.Column(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: look.SpaceL.Gap(), SizeBorder: gui.NoBorder, Content: short}))
+		}
+		short = nil
+	}
+	for _, l := range lines {
+		if l.beside {
+			short = append(short, settingView(c, l, show))
+			continue
+		}
+		together()
+		out = append(out, settingView(c, l, show))
+	}
+	together()
+	return out
+}
+
+func settingView(c *look.Colors, l setLine, show *string) gui.View {
+	small := look.TextSmall.Set()
+	from, content := l.from, []gui.View{wrappedStrong(l.title, c.Fg, look.SettingTitle.Set())}
 	if l.help != "" {
-		content = append(content, wrapped(l.help, c.Muted, 12))
+		content = append(content, wrapped(l.help, c.Muted, small))
+	}
+	line := func(content []gui.View) gui.View {
+		return gui.Wrap(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: look.SpaceM.Gap(), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: content})
 	}
 	if l.beside {
 		for _, b := range l.actions {
 			l.content = append([]gui.View{b.View(c)}, l.content...)
 		}
 		if l.from != "" {
-			content = append(content, look.Text(l.from, c.Muted, 11))
+			content = append(content, look.Small(l.from, c.Muted))
 		}
-		content = []gui.View{gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: append([]gui.View{gui.Column(gui.ContainerCfg{
-			Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Content: content,
+		content = []gui.View{gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: look.SpaceM.Gap(), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: append([]gui.View{gui.Column(gui.ContainerCfg{
+			Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: look.SpaceXXS.Gap(), SizeBorder: gui.NoBorder, Content: content,
 		})}, l.content...)})}
 		l.content, l.actions, l.from = nil, nil, ""
 	}
 	if len(l.content) > 0 {
-		content = append(content, gui.Wrap(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.NewPadding(2, 0, 2, 0), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: l.content}))
+		content = append(content, line(l.content))
 	}
 	if l.wrong != "" {
 		content = append(content, live(setID+"wrong-"+l.id, l.wrong, c.Bad))
@@ -629,16 +654,16 @@ func (a *App) settingView(w *gui.Window, c *look.Colors, l setLine) gui.View {
 	}
 	foot := []gui.View{}
 	if l.from != "" {
-		foot = append(foot, look.Text(l.from, c.Muted, 11))
+		foot = append(foot, look.Small(l.from, c.Muted))
 	}
 	for _, b := range l.actions {
 		foot = append(foot, b.View(c))
 	}
 	if len(foot) > 0 {
-		content = append(content, gui.Wrap(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: foot}))
+		content = append(content, line(foot))
 	}
 	return gui.Column(gui.ContainerCfg{
-		ID: setID + "line-" + l.id, AmendLayout: comesIntoView(&a.prefs.show), Sizing: gui.FillFit, MaxWidth: 760, Color: c.Bg, ColorBorder: c.Line, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(6),
-		Padding: gui.NewPadding(8, 12, 8, 12), Spacing: gui.SpacingPx(4), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: l.title, A11YDescription: from}, Content: content,
+		ID: setID + "line-" + l.id, AmendLayout: comesIntoView(show), Sizing: gui.FillFit, MaxWidth: look.SettingWidth.Px(), Color: c.Bg, SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
+		Padding: gui.PaddingNone, Spacing: look.SettingPartGap.Gap(), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: l.title, A11YDescription: from}, Content: content,
 	})
 }

@@ -85,7 +85,7 @@ func (a *App) offerFilters(w *gui.Window) []shell.Command {
 func (a *App) filters(w *gui.Window, c *look.Colors) gui.View {
 	p := a.overlay.filters
 	if !a.listShown() {
-		return overBox("over:filters", "Saved filters", 460, c, look.Small("There is no list", c.Muted))
+		return overBox("over:filters", "Saved filters", look.Px(460), c, look.Small("There is no list", c.Muted))
 	}
 	all := a.sh.Filters()
 	found := p.Rows(all)
@@ -144,37 +144,35 @@ func (a *App) filters(w *gui.Window, c *look.Colors) gui.View {
 			return overLine("over:row-"+strconv.Itoa(i), label, at, false, c, func(w *gui.Window) { take(i, w) }, line...)
 		}))
 	} else if p.Renamed == nil && len(all) > 0 {
-		content = append(content, gui.Row(gui.ContainerCfg{Padding: gui.PadAll(10), SizeBorder: gui.NoBorder, Content: []gui.View{look.Small("No filter has that in it", c.Muted)}}))
+		content = append(content, overNote("No filter has that in it", c))
 	}
-	return overBox("over:filters", "Saved filters", width, c, append(content, gui.Row(gui.ContainerCfg{
-		Sizing: gui.FillFit, Padding: gui.NewPadding(2, 10, 2, 10), SizeBorder: gui.NoBorder, Content: []gui.View{wrapped(hint, c.Muted, 11)},
-	}))...)
+	return overBox("over:filters", "Saved filters", width, c, append(content, overNote(hint, c))...)
 }
 
 // filterLine is what a row of the picker shows, and what it is called.
 func (a *App) filterLine(w *gui.Window, f shell.FilterRow, naming, at bool, width float32, c *look.Colors) ([]gui.View, string) {
+	size := look.PaletteText.Set()
 	switch {
 	case f.Save && !naming:
 		label := "Save the filter " + f.Query + " …"
-		return []gui.View{look.Icon(gui.IconBookmark, c.Link, 13), look.Text(look.Cut(w, label, 13, false, width-70), c.Link, 13)}, label
+		return []gui.View{look.Icon(gui.IconBookmark, c.Link, look.IconMedium.Set()), look.Text(look.Cut(w, label, size, false, lineRoom(width, 1)-look.IconLarge.Px()), c.Link, size)}, label
 	case f.Save:
 		label, note := "Save for "+f.Kept(), ""
 		if f.Replaces {
 			note = "replaces the one of that name"
 		}
-		return []gui.View{look.Text(label, c.Fg, 13), look.Gap(), look.Text(note, c.Muted, 11)}, strings.TrimSuffix(label+", "+note, ", ")
+		return []gui.View{look.Text(label, c.Fg, size), look.Gap(), look.Small(note, c.Muted)}, strings.TrimSuffix(label+", "+note, ", ")
 	}
 	kept := f.Kept()
-	room := width - 60 - float32(len(kept))*6
+	room := lineRoom(width, 3) - look.Width(w, kept)
+	var does []look.Button
 	if at && f.Own {
-		room -= 60
+		does = []look.Button{{ID: "over:rename", Icon: gui.IconPencil, Says: "Rename " + f.Name, Bare: true, Do: a.renameFilter}, {ID: "over:delete", Icon: gui.IconTrash, Says: "Delete " + f.Name, Bare: true, Do: a.deleteFilter}}
+		room -= together(w, does...) + look.PaletteRowGap.Px()
 	}
-	name := look.Cut(w, f.Name, 13, false, room*0.5)
-	line := []gui.View{look.Text(name, c.Fg, 13), look.Text(look.Cut(w, f.Query, 11, false, room*0.5), c.Muted, 11), look.Gap(), look.Text(kept, c.Muted, 11)}
-	if at && f.Own {
-		line = append(line,
-			look.Button{ID: "over:rename", Icon: gui.IconPencil, Says: "Rename " + f.Name, Bare: true, Do: a.renameFilter}.View(c),
-			look.Button{ID: "over:delete", Icon: gui.IconTrash, Says: "Delete " + f.Name, Bare: true, Do: a.deleteFilter}.View(c))
+	line := []gui.View{look.Text(look.Cut(w, f.Name, size, false, room*0.5), c.Fg, size), look.Small(look.Cut(w, f.Query, look.TextSmall.Set(), false, room*0.5), c.Muted), look.Gap(), look.Small(kept, c.Muted)}
+	if does != nil {
+		line = append(line, beside(look.SpaceS, views(c, does...)...))
 	}
 	return line, f.Name + ", " + f.Query + ", " + kept
 }

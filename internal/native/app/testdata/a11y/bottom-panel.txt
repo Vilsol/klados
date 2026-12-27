@@ -1,4 +1,4 @@
-splitter "Width of the sidebar" (232 pixels. Left and Right change it, Home makes it as it was at first)
+splitter "Width of the sidebar" (240 pixels. Left and Right change it, Home makes it as it was at first)
 group "2 objects selected" live
 button "Clear the selection"
 button "Delete"
@@ -20,7 +20,7 @@ item "pod-0000029" (Namespace ns-002, Ready 2/2, Containers app healthy, sidecar
 item "pod-0000028" (Namespace ns-001, Ready 2/2, Containers app healthy, sidecar healthy, Status Running, Restarts 0, Controlled By ReplicaSet, in the selection) selected
 scrollbar "Scroll up and down"
 scrollbar "Scroll sideways"
-splitter "Width of the object" (521 pixels. Left and Right change it, Home makes it as it was at first)
+splitter "Width of the object" (517 pixels. Left and Right change it, Home makes it as it was at first)
 group "Pod pod-0000000"
 text "pod-0000000"
 button "Copy name"
@@ -70,8 +70,6 @@ group "Age"
 text "‹age›" (1 Jan 2026, ‹time›)
 button "Copy ‹date›"
 group "Service Account"
-text "default"
-button "Copy default"
 group "QoS Class"
 button "Copy Burstable"
 scrollbar "Horizontal scrollbar"

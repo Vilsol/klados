@@ -15,19 +15,19 @@ import (
 )
 
 const (
-	sideRow              = 26
 	sideGrip, objectGrip = "side:grip", "object:grip"
-	// sideWidth is that of a sidebar that was never sized, and gripStep how much
-	// a key makes of it.
-	sideWidth, gripStep = 232, 16
+	// gripStep is how much a key makes of a width, as at the usual text size.
+	gripStep = 16
+	// oldWidth was that of a sidebar that nobody sized, and was kept all the same.
+	oldWidth = 232
 )
 
-// newSide has the sidebar as the last run left it, and keeps what becomes of it.
+// newSide has the sidebar as the last run left it, and keeps what becomes of it. Its width
+// is as at the usual text size, 0 until the user sized it.
 func (a *App) newSide() {
-	a.sideWidth = sideWidth
 	side := &a.sh.Sidebar
 	a.svc.Session.Read(func(s *session.Session) {
-		if s.SidebarWidth > 0 {
+		if s.SidebarWidth > 0 && s.SidebarWidth != oldWidth {
 			a.sideWidth = min(max(float32(s.SidebarWidth), minSide), maxSide)
 		}
 		side.Hidden, side.Open, side.Favorites = s.SidebarCollapsed, maps.Clone(s.SidebarOpen), slices.Clone(s.FavoriteKinds)
@@ -39,12 +39,22 @@ func (a *App) keepSide() {
 	side := &a.sh.Sidebar
 	open := maps.Clone(side.Open)
 	a.svc.Session.Update(func(s *session.Session) {
-		s.SidebarWidth, s.SidebarCollapsed, s.SidebarOpen, s.FavoriteKinds = int(a.sideWidth), side.Hidden, open, side.Favorites
+		s.SidebarWidth, s.SidebarCollapsed, s.SidebarOpen, s.FavoriteKinds = int(a.sideWidth+0.5), side.Hidden, open, side.Favorites
 	})
 }
 
+// sidePx is how wide the sidebar is on the screen.
+func (a *App) sidePx() float32 {
+	if a.sideWidth == 0 {
+		return look.SideWidth.Px()
+	}
+	return look.Px(a.sideWidth)
+}
+
 func (a *App) sizeSide(width float32) {
-	a.sideWidth = min(max(width, minSide), maxSide)
+	if a.sideWidth = min(max(width/look.Scale(), minSide), maxSide); width == look.SideWidth.Px() {
+		a.sideWidth = 0
+	}
 	a.keepSide()
 }
 
@@ -87,12 +97,17 @@ func (a *App) toggleFavorite(*gui.Window) {
 // rows is a list of rows of one height, of which those in view are made. The
 // keyboard is somewhere else: with what has it, reveal shows the cursor.
 func rows(id string, count int, height float32, cfg gui.VirtualListCfg) gui.View {
+	return rowsOf(id, count, func(int) float32 { return height }, cfg)
+}
+
+// rowsOf are rows of any height.
+func rowsOf(id string, count int, height func(int) float32, cfg gui.VirtualListCfg) gui.View {
 	cfg.ID, cfg.ItemCount, cfg.FocusDisabled = id, count, true
-	cfg.ItemHeight = func(int, float32) float32 { return height }
+	cfg.ItemHeight = func(i int, _ float32) float32 { return height(i) }
 	if cfg.Sizing == (gui.Sizing{}) {
 		cfg.Sizing = gui.FillFill
 	}
-	cfg.Padding, cfg.SizeBorder, cfg.Radius = gui.PaddingNone, gui.NoBorder, gui.RadiusPx(0)
+	cfg.Padding, cfg.SizeBorder, cfg.Radius = gui.PaddingNone, gui.NoBorder, gui.NoRadius
 	return gui.VirtualList(cfg)
 }
 
@@ -148,7 +163,7 @@ func (a *App) sidebar(w *gui.Window, c *look.Colors, width float32) gui.View {
 	}
 	content := []gui.View{
 		box(gui.FillFit, c.Surface, gui.Column(gui.ContainerCfg{
-			Sizing: gui.FillFit, Padding: gui.NewPadding(8, 8, 6, 8), SizeBorder: gui.NoBorder,
+			Sizing: gui.FillFit, Padding: look.Pad(look.SpaceM, look.SidePadX), SizeBorder: gui.NoBorder,
 			Content: []gui.View{a.input(sideFilter, "Filter kinds", side.Filter, func(t string) {
 				side.Filter, side.Cursor = t, ""
 			}, func(w *gui.Window) {
@@ -176,10 +191,10 @@ func (a *App) sidebar(w *gui.Window, c *look.Colors, width float32) gui.View {
 	}
 	if len(list) == 0 {
 		content = append(content, gui.Column(gui.ContainerCfg{
-			Sizing: gui.FillFill, Padding: gui.PadAll(12), SizeBorder: gui.NoBorder, Content: []gui.View{look.Small("No kind has that in its name", c.Muted)},
+			Sizing: gui.FillFill, Padding: look.Pad(look.SpaceM, look.SidePadX), SizeBorder: gui.NoBorder, Content: []gui.View{look.Small("No kind has that in its name", c.Muted)},
 		}))
 	} else {
-		content = append(content, rows("side:list", len(list), look.Room(sideRow), gui.VirtualListCfg{
+		content = append(content, rows("side:list", len(list), look.SideRow.Px(), gui.VirtualListCfg{
 			Color: c.Surface, A11YCfg: gui.A11YCfg{A11YLabel: "Kinds"},
 			ItemKey: func(i int) string { return list[i].Key },
 			ItemView: func(i int, _ float32) gui.View {
@@ -189,7 +204,7 @@ func (a *App) sidebar(w *gui.Window, c *look.Colors, width float32) gui.View {
 	}
 	return gui.Column(gui.ContainerCfg{
 		ID: sideID, Sizing: gui.FixedFill, Width: width, Color: c.Surface, Padding: gui.PaddingNone, Spacing: gui.NoSpacing,
-		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true, Focusable: true, A11YRole: gui.AccessRoleTree, A11YCfg: gui.A11YCfg{A11YLabel: "Kinds"}, A11YActive: on,
+		SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Clip: true, Focusable: true, A11YRole: gui.AccessRoleTree, A11YCfg: gui.A11YCfg{A11YLabel: "Kinds"}, A11YActive: on,
 		OnKeyDown: func(ctx gui.EventCtx) {
 			if ctx.Event.Modifiers != 0 {
 				return
@@ -240,94 +255,133 @@ func (a *App) sidebar(w *gui.Window, c *look.Colors, width float32) gui.View {
 }
 
 func (a *App) sideRow(w *gui.Window, c *look.Colors, r shell.SideRow, width float32, cursor, shown bool, click func(*gui.Window)) gui.View {
-	indent := 10 + float32(r.Depth)*14
-	room := width - indent - 28
-	ink, size, bold := c.Fg, float32(13), false
-	role, state := gui.AccessRoleTreeItem, gui.AccessStateNone
-	var content []gui.View
-	if r.Forward != "" {
-		content = append(content, look.Dot(dotOf(c, r.Tone), 7))
-		room -= 14
-	}
-	if !r.Leaf() {
-		sign := "▸"
-		if r.Open {
-			sign, state = "▾", gui.AccessStateExpanded
-		}
-		content = append(content, look.Small(sign, c.Muted))
-		if r.Title {
-			ink, size, bold = c.Muted, 12, true
-		}
-		room -= 16
-	}
-	switch {
-	case shown:
-		ink, bold, state = c.Link, true, gui.AccessStateSelected
-	case r.GVR != "" && !r.Available:
-		ink = c.Muted
-	}
-	label := look.Cut(w, r.Label, size, bold, room)
-	if bold {
-		content = append(content, look.Strong(label, ink, size))
-	} else {
-		content = append(content, look.Text(label, ink, size))
-	}
-	says := r.Label
-	if r.State != "" {
-		says += ", " + r.State
-	}
+	l := sideLine{SideRow: r, cursor: cursor, shown: shown, dot: dotOf(c, r.Tone), click: click}
 	starID := "side:star-" + r.Key
 	if favorite := a.sh.Sidebar.IsFavorite(r.GVR); r.GVR != "" && r.Plugin == "" && (cursor || w.IsHovered("side:"+r.Key) || w.IsHovered(starID)) {
 		star, does := gui.IconStarO, "Make "+r.Label+" a favourite"
 		if favorite {
 			star, does = gui.IconStar, r.Label+" is no longer a favourite"
 		}
-		content = append(content, look.Gap(), starButton(starID, star, does, c, func() { a.sh.Sidebar.ToggleFavorite(r.GVR) }))
+		l.star = starButton(starID, star, does, c, func() { a.sh.Sidebar.ToggleFavorite(r.GVR) })
 	}
-	if r.Plugin != "" {
-		if r.Title {
-			content = append(content, markOf(c))
-			says += ", from plugins"
-		} else {
-			content = append(content, a.sideMore(w, c, r)...)
-			says += ". " + plugins.Mark(r.Plugin)
+	if r.Plugin != "" && !r.Title {
+		l.more = a.sideMore(w, c, r)
+	}
+	return l.view(w, c, width)
+}
+
+// sideLine is a line of the sidebar.
+type sideLine struct {
+	shell.SideRow
+	cursor, shown bool
+	// dot is the colour of a forward.
+	dot gui.Color
+	// star is at its end, nil for none, and more what the plugin of it has there.
+	star  gui.View
+	more  []gui.View
+	click func(*gui.Window)
+}
+
+func (l sideLine) view(w *gui.Window, c *look.Colors, width float32) gui.View {
+	in, gap := float32(l.Depth)*look.SideIndent.Px(), look.SpaceS.Px()
+	room := width - in - 2*look.SidePadX.Px() - 2
+	ink, size, bold := c.Fg, look.SideText.Set(), false
+	role, state := gui.AccessRoleTreeItem, gui.AccessStateNone
+	var content []gui.View
+	if l.Forward != "" {
+		content = append(content, look.Dot(l.dot, look.DotSmall.Set()), space(gap))
+		room -= look.DotSmall.Px() + gap
+	}
+	if !l.Leaf() {
+		sign := "▸"
+		if l.Open {
+			sign, state = "▾", gui.AccessStateExpanded
 		}
+		// As wide as the kinds below it are further in, so that the names are in a line.
+		content = append(content, gui.Row(gui.ContainerCfg{Sizing: gui.FixedFit, Width: look.SideIndent.Px(), Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: []gui.View{look.Small(sign, c.Muted)}}))
+		if l.Title {
+			ink, size, bold = c.Muted, look.SideTitleText.Set(), true
+		}
+		room -= look.SideIndent.Px()
 	}
-	if r.GVR != "" && !r.Available {
+	if l.star != nil {
+		room -= gap + starWidth(w)
+	}
+	switch {
+	case l.shown:
+		ink, bold, state = c.Link, true, gui.AccessStateSelected
+	case l.GVR != "" && !l.Available:
+		ink = c.Muted
+	}
+	label := look.Cut(w, l.Label, size, bold, room)
+	if bold {
+		content = append(content, look.Strong(label, ink, size))
+	} else {
+		content = append(content, look.Text(label, ink, size))
+	}
+	says := l.Label
+	if l.State != "" {
+		says += ", " + l.State
+	}
+	switch {
+	case l.Plugin != "" && l.Title:
+		content = append(content, space(gap), markOf(c))
+		says += ", from plugins"
+	case l.Plugin != "":
+		for _, v := range l.more {
+			content = append(content, space(gap), v)
+		}
+		says += ". " + plugins.Mark(l.Plugin)
+	case l.star != nil:
+		content = append(content, look.Gap(), l.star)
+	}
+	if l.GVR != "" && !l.Available {
 		says += ", not served by this cluster"
-		if len(content) > 1 {
-		} else if look.Cut(w, r.Label, size, bold, room-look.Size(64)) == r.Label {
-			content = append(content, look.Gap(), look.Text("not served", c.Muted, 11))
+		const note = "not served"
+		if l.star == nil && look.Cut(w, l.Label, size, bold, room-look.Width(w, note)-gap) == l.Label {
+			content = append(content, look.Gap(), look.Small(note, c.Muted))
 		}
-	}
-	bg, border := c.Surface, c.Surface
-	if shown {
-		bg = c.Hover
-		border = bg
-	}
-	if cursor {
-		border = c.Accent
 	}
 	cfg := gui.ContainerCfg{
-		ID: "side:" + r.Key, Sizing: gui.FillFixed, Height: look.Room(sideRow), Color: bg, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(0),
-		Padding: gui.NewPadding(0, 14, 0, indent), Spacing: gui.SpacingPx(6), VAlign: gui.VAlignMiddle, Clip: true,
+		ID: "side:" + l.Key, Sizing: gui.FillFixed, Height: look.SideRow.Px(), Color: c.Surface, SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
+		Padding: gui.NewPadding(0, look.SidePadX.Px()+1, 0, in+look.SidePadX.Px()+1), Spacing: gui.NoSpacing, VAlign: gui.VAlignMiddle, Clip: true,
 		A11YRole: role, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: content,
 		OnClick: func(ctx gui.EventCtx) {
-			click(ctx.Window)
+			l.click(ctx.Window)
 			ctx.Consume()
 		},
 	}
-	if !r.Leaf() || r.Available {
-		cfg.Hover = gui.HoverStyle{Color: c.Hover, Cursor: gui.CursorPointingHand}
+	hot := false
+	if !l.Leaf() || l.Available {
+		cfg.Hover, hot = gui.HoverStyle{Cursor: gui.CursorPointingHand}, w.IsHovered(cfg.ID)
+	}
+	if l.shown || l.cursor || hot {
+		// What marks it begins where its group does, and only these rows have it: the
+		// sidebar is drawn anew with every frame of a list.
+		bg, border := c.Surface, c.Surface
+		if l.shown || hot {
+			bg, border = c.Hover, c.Hover
+		}
+		if l.cursor {
+			border = c.Accent
+		}
+		cfg.Padding, cfg.Content = gui.NewPadding(0, 0, 0, in), []gui.View{gui.Row(gui.ContainerCfg{
+			Sizing: gui.FillFill, Color: bg, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: look.SideRadius.Radius(), Padding: gui.PadVH(0, look.SidePadX.Px()), Spacing: gui.NoSpacing, VAlign: gui.VAlignMiddle, Clip: true, Content: content,
+		})}
 	}
 	return gui.Row(cfg)
+}
+
+// space is room of a width between two things in a row.
+func space(width float32) gui.View {
+	return gui.Row(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: width, Height: 1, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder})
 }
 
 // starButton is a small button in a row, for the mouse: the row has a key for it.
 func starButton(id, star, says string, c *look.Colors, do func()) gui.View {
 	return gui.Row(gui.ContainerCfg{
-		ID: id, Sizing: gui.FitFit, Padding: gui.NewPadding(2, 4, 2, 4), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(3), Hover: gui.HoverStyle{Color: c.Border, Cursor: gui.CursorPointingHand},
-		A11YRole: gui.AccessRoleButton, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{look.Icon(star, c.Muted, 11)},
+		ID: id, Sizing: gui.FitFit, Padding: look.Pad(look.SpaceXXS, look.SpaceXS), SizeBorder: gui.NoBorder, Radius: look.ButtonRadius.Radius(), Hover: gui.HoverStyle{Color: c.Border, Cursor: gui.CursorPointingHand},
+		A11YRole: gui.AccessRoleButton, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{look.Icon(star, c.Muted, look.IconSmall.Set())},
 		OnClick: func(ctx gui.EventCtx) {
 			do()
 			ctx.Consume()
@@ -336,12 +390,11 @@ func starButton(id, star, says string, c *look.Colors, do func()) gui.View {
 	})
 }
 
+// starWidth is the room that a starButton needs.
+func starWidth(*gui.Window) float32 { return look.Size(look.IconSmall.Set()+2) + 2*look.SpaceXS.Px() }
+
 // input is a line to type into. key sees the keys first.
 func (a *App) input(id, placeholder, value string, typed func(string), enter func(*gui.Window), key func(gui.KeyCode, *gui.Window) bool) gui.View {
-	c := look.Current()
-	faint := gui.CurrentTheme().TextStyleBody
-	text := faint
-	text.Size, faint.Size, text.Color, faint.Color = look.Size(13), look.Size(13), c.Fg, c.Muted
 	chosen := ""
 	switch id {
 	case inputID:
@@ -349,24 +402,27 @@ func (a *App) input(id, placeholder, value string, typed func(string), enter fun
 	case clusterBox:
 		chosen = a.clusters.on
 	}
-	return gui.Input(gui.InputCfg{
-		ID: id, Text: value, Placeholder: placeholder, Sizing: gui.FillFit, A11YCfg: gui.A11YCfg{A11YLabel: placeholder}, A11YActive: chosen,
-		TextStyle: text, PlaceholderStyle: faint, Padding: gui.NewPadding(4, 8, 4, 8),
-		Colors: gui.ColorSet{Base: c.Bg, Border: c.Border, BorderFocus: c.Accent},
-		OnTextChanged: func(t string, ctx gui.EventCtx) {
-			typed(t)
-			ctx.Window.InvalidateLayout()
-		},
-		OnEnter: func(ctx gui.EventCtx) {
-			enter(ctx.Window)
+	return typeIn(look.Field(look.Current(), id == sideFilter || id == setSearch), id, placeholder, value, chosen, typed, enter, key)
+}
+
+// typeIn is an input that looks as cfg.
+func typeIn(cfg gui.InputCfg, id, placeholder, value, chosen string, typed func(string), enter func(*gui.Window), key func(gui.KeyCode, *gui.Window) bool) gui.View {
+	cfg.ID, cfg.Text, cfg.Placeholder, cfg.Sizing, cfg.NoMinWidthFloor = id, value, placeholder, gui.FillFit, true
+	cfg.A11YCfg, cfg.A11YActive = gui.A11YCfg{A11YLabel: placeholder}, chosen
+	cfg.OnTextChanged = func(t string, ctx gui.EventCtx) {
+		typed(t)
+		ctx.Window.InvalidateLayout()
+	}
+	cfg.OnEnter = func(ctx gui.EventCtx) {
+		enter(ctx.Window)
+		ctx.Consume()
+		ctx.Window.InvalidateLayout()
+	}
+	cfg.OnKeyDown = func(ctx gui.EventCtx) {
+		if ctx.Event.Modifiers&(gui.ModCtrl|gui.ModAlt|gui.ModSuper) == 0 && key(ctx.Event.KeyCode, ctx.Window) {
 			ctx.Consume()
 			ctx.Window.InvalidateLayout()
-		},
-		OnKeyDown: func(ctx gui.EventCtx) {
-			if ctx.Event.Modifiers&(gui.ModCtrl|gui.ModAlt|gui.ModSuper) == 0 && key(ctx.Event.KeyCode, ctx.Window) {
-				ctx.Consume()
-				ctx.Window.InvalidateLayout()
-			}
-		},
-	})
+		}
+	}
+	return gui.Input(cfg)
 }

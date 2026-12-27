@@ -2736,7 +2736,7 @@ it is not saved, and Quit asks.
 **An accent** makes a theme of its own (`look.Own`): the shades that text is on, or in,
 are made as light or dark as 4.5:1 takes. That of a cluster holds while it is on screen.
 **Text** goes from 10 to 32 pixels (the web app: 24), and what has text in it grows with
-it (`look.Room`): `TestTextSize_EverythingStaysInItsPlace` finds text that is cut off
+it (`look.Px`, NATIVE_SIZES.md): `TestTextSize_EverythingStaysInItsPlace` finds text that is cut off
 from 80 to 200 %.
 
 **Port-forwards** (`docs/port-forwarding.md`) start from the toolbar and the menu of a

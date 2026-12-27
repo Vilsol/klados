@@ -169,21 +169,24 @@ func (a *App) components(w *gui.Window, c *look.Colors, room float32) gui.View {
 	line := func() gui.View {
 		return box(gui.FixedFill, c.Border, gui.Row(gui.ContainerCfg{Width: 1, Sizing: gui.FixedFill}))
 	}
-	names, sizes := look.Room(componentsWidth), look.Room(sizesWidth)
+	names, sizes := look.Px(componentsWidth), look.Px(sizesWidth)
 	var parts []gui.View
-	if room < names+look.Room(280) {
+	if room < names+look.Px(280) {
 		names = 0
 	} else {
 		parts = append(parts, a.componentList(w, c, names), line())
 		room -= names + 1
 	}
-	if room >= sizes+look.Room(280) {
+	if room >= sizes+look.Px(280) {
 		parts = append(parts, a.componentDemo(w, c, room-sizes-1, 0), line(), a.componentSizes(w, c, sizes))
 	} else {
-		_, height := w.WindowSize()
-		parts = append(parts, gui.Column(gui.ContainerCfg{Sizing: gui.FillFill, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Content: []gui.View{
-			a.componentDemo(w, c, room, float32(height)*0.3), look.Rule(c), a.componentSizes(w, c, room),
-		}}))
+		_, window := w.WindowSize()
+		var stacked []gui.View
+		// In a low window the sizes have the room: they are what this page is for.
+		if height := min(float32(window)*0.3, float32(window)-look.Px(400)); height >= look.Px(60) {
+			stacked = append(stacked, a.componentDemo(w, c, room, height), look.Rule(c))
+		}
+		parts = append(parts, gui.Column(gui.ContainerCfg{Sizing: gui.FillFill, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Content: append(stacked, a.componentSizes(w, c, room))}))
 	}
 	return gui.Column(gui.ContainerCfg{
 		ID: setBody, Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Clip: true,
@@ -227,9 +230,9 @@ func (a *App) sizeActions(w *gui.Window, c *look.Colors, choose bool) gui.View {
 		content = append(content, b.View(c))
 	}
 	return gui.Column(gui.ContainerCfg{
-		Sizing: gui.FillFit, Padding: gui.NewPadding(10, 14, 10, 14), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Content: []gui.View{
-			wrapped("Sizes in pixels. They hold at once in all of klados, but for this page. All of them grow with the text size.", c.Muted, 12),
-			gui.Wrap(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Content: content}),
+		Sizing: gui.FillFit, Padding: look.Pad(look.SpaceL, look.SpaceXL), Spacing: look.SpaceM.Gap(), SizeBorder: gui.NoBorder, Content: []gui.View{
+			wrapped("Sizes in pixels. They hold at once in all of klados, but for this page. All of them grow with the text size.", c.Muted, look.TextSmall.Set()),
+			gui.Wrap(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: look.SpaceM.Gap(), SizeBorder: gui.NoBorder, Content: content}),
 		},
 	})
 }
@@ -286,18 +289,19 @@ func (a *App) componentList(w *gui.Window, c *look.Colors, width float32) gui.Vi
 				border = c.Accent
 			}
 		}
-		line := []gui.View{look.Text(f.Name, ink, 13), look.Gap()}
+		content := []gui.View{wrapped(f.Name, ink, look.TextBody.Set())}
 		if n := len(changedSizes(f.Component)); n > 0 {
-			line = append(line, look.Badge(strconv.Itoa(n), c.Tones[list.Info]))
+			content = []gui.View{gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: look.SpaceS.Gap(), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: []gui.View{
+				gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: content}), look.Badge(strconv.Itoa(n), c.Tones[list.Info]),
+			}})}
 			says += ", " + strconv.Itoa(n) + " changed"
 		}
-		content := []gui.View{gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, MinHeight: look.Room(22), Padding: gui.PaddingNone, Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: line})}
 		if f.sizes != nil {
-			content = append(content, wrapped(sizeNames(f.sizes), c.Muted, 11))
+			content = append(content, wrapped(sizeNames(f.sizes), c.Muted, look.TextSmall.Set()))
 			says += ": " + sizeNames(f.sizes)
 		}
 		cfg := gui.ContainerCfg{
-			ID: id, Sizing: gui.FillFit, Color: bg, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: gui.NoRadius, Padding: gui.NewPadding(3, 10, 3, 12), Spacing: gui.SpacingPx(1),
+			ID: id, Sizing: gui.FillFit, MinHeight: look.Px(32), VAlign: gui.VAlignMiddle, Color: bg, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: gui.NoRadius, Padding: look.Pad(look.SpaceXS, look.SpaceL), Spacing: look.SpaceXXS.Gap(),
 			Hover: gui.HoverStyle{Color: c.Hover, Cursor: gui.CursorPointingHand}, AmendLayout: comesIntoView(&p.shown), A11YRole: gui.AccessRoleListItem, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: content,
 			OnClick: func(ctx gui.EventCtx) {
 				ctx.Consume()
@@ -314,11 +318,11 @@ func (a *App) componentList(w *gui.Window, c *look.Colors, width float32) gui.Vi
 		// The first of a group comes into view with the title.
 		whole := gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, AmendLayout: cfg.AmendLayout}
 		cfg.AmendLayout = nil
-		whole.Content = []gui.View{gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.NewPadding(10, 10, 4, 12), SizeBorder: gui.NoBorder, Content: []gui.View{look.Strong(f.Group, c.Muted, 12)}}), gui.Column(cfg)}
+		whole.Content = []gui.View{gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.NewPadding(look.SpaceL.Px(), look.SpaceL.Px(), look.SpaceXS.Px(), look.SpaceL.Px()), SizeBorder: gui.NoBorder, Content: []gui.View{look.Strong(f.Group, c.Muted, look.TextSmall.Set())}}), gui.Column(cfg)}
 		rows = append(rows, gui.Column(whole))
 	}
 	if found == nil {
-		rows = append(rows, gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.NewPadding(6, 10, 6, 12), SizeBorder: gui.NoBorder, Content: []gui.View{wrapped("No component and no size is called that.", c.Muted, 12)}}))
+		rows = append(rows, gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: look.Pad(look.SpaceS, look.SpaceL), SizeBorder: gui.NoBorder, Content: []gui.View{wrapped("No component and no size is called that.", c.Muted, look.TextSmall.Set())}}))
 	}
 	chosen := ""
 	if at >= 0 {
@@ -326,9 +330,9 @@ func (a *App) componentList(w *gui.Window, c *look.Colors, width float32) gui.Vi
 	}
 	return gui.Column(gui.ContainerCfg{
 		Sizing: gui.FixedFill, Width: width, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Content: []gui.View{
-			gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PadAll(8), SizeBorder: gui.NoBorder, Content: []gui.View{search}}),
+			gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: look.PadAll(look.SpaceL), SizeBorder: gui.NoBorder, Content: []gui.View{search}}),
 			gui.Column(gui.ContainerCfg{
-				ID: setComponents, Sizing: gui.FillFill, Scrollable: true, Focusable: true, Color: c.Bg, Padding: gui.NewPadding(0, 0, 8, 0), Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
+				ID: setComponents, Sizing: gui.FillFill, Scrollable: true, ScrollMode: gui.ScrollVerticalOnly, Focusable: true, Color: c.Bg, Padding: gui.NewPadding(0, 0, look.SpaceM.Px(), 0), Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
 				A11YRole: gui.AccessRoleList, A11YCfg: gui.A11YCfg{A11YLabel: prefs.Components}, A11YActive: chosen, Content: rows,
 				OnKeyDown: func(ctx gui.EventCtx) {
 					switch k := ctx.Event.KeyCode; {
@@ -383,7 +387,7 @@ func (a *App) componentDemo(w *gui.Window, c *look.Colors, width, height float32
 		label := strconv.Itoa(px)
 		looks = append(looks, look.Button{ID: setID + "demo-" + label, Label: label, Says: "Show it with text of " + label + " pixels", On: px == in.Text, Do: func(*gui.Window) { p.demo.text = px }}.View(c))
 	}
-	const pad = 14
+	pad := look.SpaceXL.Px()
 	component := p.on.ID
 	sizing := gui.FixedFill
 	if height > 0 {
@@ -391,21 +395,21 @@ func (a *App) componentDemo(w *gui.Window, c *look.Colors, width, height float32
 	}
 	return gui.Column(gui.ContainerCfg{
 		Sizing: sizing, Width: width, Height: height, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Clip: true, Content: []gui.View{
-			gui.Wrap(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PadAll(8), Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: looks}),
+			gui.Wrap(gui.ContainerCfg{Sizing: gui.FillFit, Padding: look.Pad(look.SpaceL, look.SpaceXL), Spacing: look.SpaceS.Gap(), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: looks}),
 			in.View(func(w *gui.Window) gui.View {
 				c := look.Current()
 				var states []gui.View
 				for _, d := range p.demos.Of(component, w, width-2*pad-look.Px(12)) {
 					state := []gui.View{d.View}
 					if d.State != "" {
-						state = []gui.View{look.Text(d.State, c.Muted, 11), d.View}
+						state = []gui.View{look.Small(d.State, c.Muted), d.View}
 					}
-					states = append(states, gui.Column(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(5), SizeBorder: gui.NoBorder, Content: state}))
+					states = append(states, gui.Column(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: look.SpaceS.Gap(), SizeBorder: gui.NoBorder, Content: state}))
 				}
 				return gui.Column(gui.ContainerCfg{
 					ID: setComponents + "-demo", Sizing: gui.FillFill, Scrollable: true, Color: c.Bg, Padding: gui.PadAll(pad), SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
 					A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "How it looks"}, Content: []gui.View{gui.Wrap(gui.ContainerCfg{
-						Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(18), SizeBorder: gui.NoBorder, VAlign: gui.VAlignTop, Content: states,
+						Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(look.Px(18)), SizeBorder: gui.NoBorder, VAlign: gui.VAlignTop, Content: states,
 					})},
 				})
 			}),
@@ -417,18 +421,18 @@ func (a *App) componentSizes(w *gui.Window, c *look.Colors, width float32) gui.V
 	p := &a.prefs.sizes
 	content := []gui.View{gui.Row(gui.ContainerCfg{
 		ID: setComponents + "-title", Sizing: gui.FillFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleHeading, A11YState: gui.AccessStateLive,
-		A11YCfg: gui.A11YCfg{A11YLabel: p.on.Name, A11YDescription: p.on.Help}, Content: []gui.View{wrappedStrong(p.on.Name, c.Fg, 15)},
+		A11YCfg: gui.A11YCfg{A11YLabel: p.on.Name, A11YDescription: p.on.Help}, Content: []gui.View{wrappedStrong(p.on.Name, c.Fg, look.TextTitle.Set())},
 	})}
 	if p.on.Help != "" {
-		content = append(content, wrapped(p.on.Help, c.Muted, 12))
+		content = append(content, wrapped(p.on.Help, c.Muted, look.TextSmall.Set()))
 	}
-	const pad = 14
+	pad := look.SpaceXL.Px()
 	for _, l := range p.on.Sizes {
 		content = append(content, a.sizeView(w, c, l, width-2*pad-look.Px(8)))
 	}
 	return gui.Column(gui.ContainerCfg{
 		ID: setComponents + "-sizes", Sizing: gui.FixedFill, Width: width, Scrollable: true, Color: c.Bg, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Content: []gui.View{gui.Column(gui.ContainerCfg{
-			Sizing: gui.FillFit, Padding: gui.NewPadding(10, pad, 24, pad), Spacing: gui.SpacingPx(14), SizeBorder: gui.NoBorder, Content: content,
+			Sizing: gui.FillFit, Padding: gui.NewPadding(look.SpaceL.Px(), pad, look.SpaceXXL.Px(), pad), Spacing: look.SpaceXL.Gap(), SizeBorder: gui.NoBorder, Content: content,
 			AmendLayout: func(ctx gui.EventCtx) { look.RevealFocus(ctx.Window, ctx.Layout, &p.seen) },
 		})},
 	})
@@ -450,7 +454,7 @@ func (a *App) sizeView(w *gui.Window, c *look.Colors, l *look.Length, width floa
 	if !typing {
 		text = pixels(now)
 	}
-	foot := []gui.View{gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: []gui.View{wrapped(about, c.Muted, 11)}})}
+	foot := []gui.View{gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: []gui.View{wrapped(about, c.Muted, look.TextSmall.Set())}})}
 	if now != l.Default {
 		foot = append(foot, look.Button{ID: setID + "size-back-" + l.ID, Label: "Back to " + pixels(l.Default), Says: l.Name + ": back to " + pixels(l.Default), Do: func(w *gui.Window) {
 			a.keepUndo(p.on.Name+": "+l.Name, "")
@@ -459,9 +463,9 @@ func (a *App) sizeView(w *gui.Window, c *look.Colors, l *look.Length, width floa
 		}}.View(c))
 	}
 	content := []gui.View{
-		gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: []gui.View{
-			gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: []gui.View{wrappedStrong(l.Name, c.Fg, 13)}}),
-			gui.Row(gui.ContainerCfg{Sizing: gui.FixedFit, Width: look.Room(64), Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: []gui.View{
+		gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: look.SpaceM.Gap(), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: []gui.View{
+			gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: []gui.View{wrappedStrong(l.Name, c.Fg, look.TextBody.Set())}}),
+			gui.Row(gui.ContainerCfg{Sizing: gui.FixedFit, Width: look.Px(64), Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: []gui.View{
 				a.sizeBox(c, l, text),
 			}}),
 		}}),
@@ -470,17 +474,17 @@ func (a *App) sizeView(w *gui.Window, c *look.Colors, l *look.Length, width floa
 		content = append(content, live(setID+"size-wrong-"+l.ID, why, c.Bad))
 	}
 	if l.Help != "" {
-		content = append(content, wrapped(l.Help, c.Muted, 12))
+		content = append(content, wrapped(l.Help, c.Muted, look.TextSmall.Set()))
 	}
 	content = append(content, look.Slider{
 		ID: setSize + l.ID, Says: l.Name, Hint: about, Width: width, Least: l.Least, Most: l.Most, Step: l.Step, Value: now,
 		Do: func(w *gui.Window, px float32) { _ = a.size(w, l, float64(px)) }, Done: func() { p.going = "" },
 	}.View(w, c), gui.Row(gui.ContainerCfg{
 		// As high with the button as without it: what is below stays where it is while it is dragged.
-		Sizing: gui.FillFit, MinHeight: look.Room(28), Padding: gui.PaddingNone, Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: foot,
+		Sizing: gui.FillFit, MinHeight: look.Px(28), Padding: gui.PaddingNone, Spacing: look.SpaceM.Gap(), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: foot,
 	}))
 	return gui.Column(gui.ContainerCfg{
-		ID: setID + "size-line-" + l.ID, Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(3), SizeBorder: gui.NoBorder, Content: content,
+		ID: setID + "size-line-" + l.ID, Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: look.SpaceXS.Gap(), SizeBorder: gui.NoBorder, Content: content,
 	})
 }
 
@@ -588,7 +592,7 @@ func (a *App) askSizes(w *gui.Window, title, yes string, do func(*gui.Window), b
 		title: title,
 		view: func(*gui.Window, *look.Colors) []gui.View {
 			return []gui.View{usual.View(func(*gui.Window) gui.View {
-				return gui.Column(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Content: body(look.Current())})
+				return gui.Column(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: look.SpaceM.Gap(), SizeBorder: gui.NoBorder, Content: body(look.Current())})
 			})}
 		},
 		foot: func(*look.Colors) gui.View {
@@ -617,7 +621,7 @@ func (a *App) askResetSizes(w *gui.Window) {
 		a.resetAllSizes(w)
 		a.sh.Say("All sizes are klados’ own again")
 	}, func(c *look.Colors) []gui.View {
-		return []gui.View{wrapped(counted(n, "size")+" that you changed will be klados’ own again. To keep them, copy your values first.", c.Muted, 13)}
+		return []gui.View{wrapped(counted(n, "size")+" that you changed will be klados’ own again. To keep them, copy your values first.", c.Muted, look.TextBody.Set())}
 	})
 }
 
@@ -704,7 +708,7 @@ func (a *App) askPasteSizes(w *gui.Window) {
 		if len(changes) > 0 {
 			out = append(out, live(sheetID+"changes", strings.Join(changes, "\n"), c.Fg))
 		}
-		if out = append(out, wrapped(about, c.Muted, 13)); len(wrong) > 0 {
+		if out = append(out, wrapped(about, c.Muted, look.TextBody.Set())); len(wrong) > 0 {
 			out = append(out, live(sheetID+"wrong", left+":\n"+strings.Join(wrong, "\n"), c.Bad))
 		}
 		return out
