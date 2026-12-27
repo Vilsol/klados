@@ -190,15 +190,17 @@ type ConnectionProvider interface {
 type Manager struct {
 	mu       deadlock.Mutex
 	sessions map[string]*execSession
-	connMgr  ConnectionProvider
-	ctx      context.Context
+	// began is what Auto began with in an image, "" if it has no shell.
+	began   map[image]string
+	connMgr ConnectionProvider
+	ctx     context.Context
 
 	// writeTimeout bounds one websocket write, so a client that stops
 	// reading without disconnecting cannot hold a session open forever.
 	writeTimeout time.Duration
 
 	// newExecutor is replaced in tests by an executor that needs no cluster.
-	newExecutor func(kconn *cluster.Connection, session *execSession) (remotecommand.Executor, error)
+	newExecutor func(kconn *cluster.Connection, session *execSession, command []string) (remotecommand.Executor, error)
 
 	// guard (SetGuard) and how often a running session asks it.
 	guard        func(ctxName string) string
@@ -238,8 +240,8 @@ func NewManager(connMgr ConnectionProvider, ctx context.Context) *Manager {
 	}
 }
 
-// OpenSession prepares a shell that starts once HandleConn has a websocket for
-// it.
+// OpenSession prepares a shell, by its name or Auto, that starts once HandleConn has a
+// websocket for it.
 func (m *Manager) OpenSession(ctxName, ns, podName, container, shell string) (string, error) {
 	session, err := m.newSession(m.ctx, ctxName, ns, podName, container, shell)
 	if err != nil {
@@ -286,8 +288,8 @@ func (m *Manager) newSession(ctx context.Context, ctxName, ns, podName, containe
 	return session, nil
 }
 
-func buildExecRequest(kconn *cluster.Connection, session *execSession) *rest.Request {
-	return kconn.Clientset.CoreV1().RESTClient().Post().
+func buildExecRequest(kconn *cluster.Connection, session *execSession, command []string) *rest.Request {
+	req := kconn.Clientset.CoreV1().RESTClient().Post().
 		Resource("pods").
 		Name(session.podName).
 		Namespace(session.ns).
@@ -296,10 +298,11 @@ func buildExecRequest(kconn *cluster.Connection, session *execSession) *rest.Req
 		Param("stdin", "true").
 		Param("stdout", "true").
 		Param("stderr", "true").
-		Param("tty", "true").
-		Param("command", "env").
-		Param("command", "TERM=xterm-256color").
-		Param("command", session.shell)
+		Param("tty", "true")
+	for _, word := range command {
+		req.Param("command", word)
+	}
+	return req
 }
 
 func (m *Manager) HandleConn(sessionID string, conn Conn) {
@@ -367,6 +370,9 @@ func (m *Manager) HandleConn(sessionID string, conn Conn) {
 	sent := make(chan struct{})
 	go func() {
 		defer close(sent)
+		if name, began := shell.Began(); began && session.shell == Auto {
+			tell(conn, m.writeTimeout, map[string]string{"type": "shell", "name": name})
+		}
 		for chunk := shell.next(); chunk != nil; chunk = shell.next() {
 			if !out.write(chunk) {
 				shell.stop()
@@ -389,8 +395,12 @@ func (m *Manager) HandleConn(sessionID string, conn Conn) {
 // sendError tells the terminal why its shell ended, or never began. Not a close
 // frame: what a runtime says is longer than one can hold.
 func (m *Manager) sendError(conn Conn, err error) {
-	msg, _ := json.Marshal(map[string]string{"type": "error", "message": cluster.Cause(err)})
-	_ = conn.SetWriteDeadline(time.Now().Add(m.writeTimeout))
+	tell(conn, m.writeTimeout, map[string]string{"type": "error", "message": cluster.Cause(err)})
+}
+
+func tell(conn Conn, timeout time.Duration, what map[string]string) {
+	msg, _ := json.Marshal(what)
+	_ = conn.SetWriteDeadline(time.Now().Add(timeout))
 	_ = conn.WriteMessage(textMessage, msg)
 }
 
