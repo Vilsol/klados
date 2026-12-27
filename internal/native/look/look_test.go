@@ -72,8 +72,8 @@ func TestThumb(t *testing.T) {
 		{100, 100, 200, 0, 0, 50},
 		{100, 100, 200, 100, 50, 50},
 		{100, 100, 200, 150, 50, 50}, // never off the track
-		{100, 100, 1e7, 0, 0, minThumb},
-		{100, 100, 1e7, 1e7 - 100, 100 - minThumb, minThumb},
+		{100, 100, 1e7, 0, 0, float64(BarThumb.Px())},
+		{100, 100, 1e7, 1e7 - 100, 100 - float64(BarThumb.Px()), float64(BarThumb.Px())},
 	} {
 		at, length, ok := Thumb(c.track, c.size, c.content, c.pos)
 		testza.AssertTrue(t, ok)
