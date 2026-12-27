@@ -23,6 +23,7 @@ import (
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/session"
+	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/shell"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
@@ -44,6 +45,9 @@ func operator(t *testing.T) (*user, *uitest.Cluster, string) {
 // shellText is all that the terminal on screen has.
 func (u *user) shellText() string {
 	x := u.client.term.view.Model.Shown()
+	if x == nil {
+		return "" // it is on its way
+	}
 	x.Term.SelectAll()
 	defer x.Term.ClearSelection()
 	return x.Term.SelectedText()
@@ -116,6 +120,20 @@ func TestShellByKeyboard(t *testing.T) {
 	u.writes(fmt.Sprintf("\n%d %d\n", rows, cols))
 }
 
+// A tab that was left before it got the keyboard does not take it from the next one.
+func TestTheKeyboardIsWithTheLastTab(t *testing.T) {
+	u, _, name := operator(t)
+	for range 2 {
+		u.client.choose(u.w, detail.Logs)
+		for u.client.entering { // the log gets it after this frame
+			u.w.FrameFn()
+		}
+		u.press("Alt+T")
+		u.isAt("terminal", "bash in app of pod "+name)
+		u.press("Ctrl+Shift+M")
+	}
+}
+
 // A shell opens for who asks for the terminal, and not because it is still the tab of
 // the next object, or one on the way through the tabs.
 func TestAShellOpensForWhoAsks(t *testing.T) {
@@ -167,7 +185,7 @@ func TestNoShellInTheContainer(t *testing.T) {
 	prod.Shells.Image("sh")
 	held, release := prod.Hold(func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/exec") })
 	u.press("Alt+T")
-	<-held
+	u.until("the request for a shell", func() bool { return len(held) > 0 }) // which a frame sends
 	u.sees("group", "Opening a shell in app…")
 	pictures("connecting")
 	release()

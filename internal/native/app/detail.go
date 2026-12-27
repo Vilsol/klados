@@ -421,7 +421,7 @@ func (a *App) object(w *gui.Window, c *look.Colors, width float32) gui.View {
 	}
 	if a.entering && t.HasText() {
 		a.entering = false
-		focusFrom(w, objectPane, t)
+		focusFrom(w, objectPane, t, a.tab)
 	}
 	return a.pane(w, c, p, p.on, view, width)
 }
@@ -448,10 +448,11 @@ func (a *App) tabView(w *gui.Window, t tab, width float32) gui.View {
 	return gui.State[safety](w).part(a.partOf(t), func() gui.View { return t.View(w) })
 }
 
-// focusFrom gives t the keyboard after this frame, if it is still at the pane then.
-func focusFrom(w *gui.Window, pane string, t tab) {
+// focusFrom gives t the keyboard after this frame, if it is still at the pane then, and
+// t the tab that is on there.
+func focusFrom(w *gui.Window, pane string, t tab, on func() tab) {
 	w.QueueCommand(func(w *gui.Window) {
-		if w.FocusID() == pane {
+		if w.FocusID() == pane && on() == t {
 			t.Focus(w)
 		}
 	})

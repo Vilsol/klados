@@ -455,7 +455,7 @@ func (a *App) belowView(w *gui.Window, c *look.Colors, width float32) gui.View {
 	view := a.tabView(w, t.tab, width)
 	if a.below.entering && t.HasText() {
 		a.below.entering = false
-		focusFrom(w, bottomPane, t)
+		focusFrom(w, bottomPane, t.tab, a.belowTab)
 	}
 	return view
 }
