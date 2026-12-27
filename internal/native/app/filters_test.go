@@ -108,14 +108,14 @@ func TestFavouriteNamespaces(t *testing.T) {
 	u.reads("grid", "Pods", "30 items, Live")
 	u.press("Alt+N")
 	u.types("ns-002")
-	u.press("Enter", "Alt+N", "Home")
+	u.press("Shift+Enter", "Alt+N")
 	u.types("ns-001")
 	u.press("Ctrl+D")
 	u.sees("item", "ns-001 favourite")
 	u.sees("button", "ns-001 is no longer a favourite")
 	u.press("Escape")
 	u.press("Alt+N")
-	u.press("Up", "Down", "Enter") // all of them
+	u.press("Up", "Enter") // all of them
 	u.reads("grid", "Pods", "30 items, Live")
 	u.press("Alt+N")
 	u.client.shot("namespaces", 1)

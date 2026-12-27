@@ -317,7 +317,7 @@ func TestRowMenu_ItsNamespaceAndItsContainers(t *testing.T) {
 	}
 	u.clickWith(gui.MouseRight, "item", name)
 	u.click("menuitem", "Show only namespace "+namespace)
-	u.sees("button", "Namespaces: "+namespace)
+	u.sees("combobox", "Namespaces: "+namespace)
 	u.counts(1)
 	u.clickWith(gui.MouseRight, "item", name)
 	u.sees("menuitem", "Copy name")

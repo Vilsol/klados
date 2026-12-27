@@ -134,29 +134,6 @@ func TestWithTheKeyboardAlone(t *testing.T) {
 	testza.AssertTrue(t, r.w.CloseRequested())
 }
 
-func TestNamespaces(t *testing.T) {
-	r := open(t, uitest.New(t, two()), 1280, 800)
-	r.sh.OpenCluster(r.id("prod"))
-	r.rows(30)
-	r.until("the namespaces", func() bool { return len(r.sh.Snapshot().Namespaces.Names) == 3 })
-	r.key(gui.KeyN, gui.ModAlt)
-	r.focused(inputID)
-	r.typed("002")
-	r.key(gui.KeyEnter, 0)
-	r.rows(10)
-	r.focused(listRows)
-	testza.AssertTrue(t, r.shows("ns-002"))
-	r.click("header:namespaces")
-	r.click("over:row-2") // ns-000, after the one that is selected
-	r.click("over:row-3")
-	testza.AssertEqual(t, []string{"ns-000", "ns-001", "ns-002"}, r.sh.Snapshot().Selected)
-	r.focused(inputID)
-	r.click("over:row-0")
-	testza.AssertLen(t, r.sh.Snapshot().Selected, 0)
-	r.w.EventFn(&gui.Event{Type: gui.EventKeyDown, KeyCode: gui.KeyEscape})
-	r.rows(30)
-}
-
 // Wherever the user goes, something has the keyboard, no ID is there twice,
 // and go-gui finds nothing wrong.
 func TestTheKeyboardIsNeverLost(t *testing.T) {
@@ -362,7 +339,7 @@ func TestScreens(t *testing.T) {
 				r.key(gui.KeyEscape, 0)
 				r.key(gui.KeyN, gui.ModAlt)
 				r.key(gui.KeyDown, 0)
-				r.key(gui.KeySpace, 0)
+				r.key(gui.KeyEnter, 0)
 				r.key(gui.KeyD, gui.ModCtrl)
 				shot("07-namespaces")
 				r.key(gui.KeyEscape, 0)

@@ -209,7 +209,7 @@ func TestCheck7(t *testing.T) {
 	u.sees("text", "restarting failed container")
 	testza.AssertNotContains(t, u.outline(), "not of this pod")
 
-	u.click("button", "Namespaces: All namespaces")
+	u.click("combobox", "Namespaces: All namespaces")
 	for _, ns := range []string{"ns-000", "ns-001", "ns-002"} {
 		u.sees("item", ns)
 	}

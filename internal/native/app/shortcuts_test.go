@@ -112,8 +112,8 @@ func TestKeys_WhereTheyWork(t *testing.T) {
 		u.press("Escape", "Escape")
 	})
 	u.check("over a picker", func(u *user) {
-		u.press("Alt+N", "Ctrl+B", "Alt+Left")
-		u.sees("dialog", "Choose namespaces")
+		u.press("Alt+O", "Ctrl+B", "Alt+Left")
+		u.sees("dialog", "Choose columns")
 		u.press("Ctrl+K")
 		u.sees("dialog", "Find a kind, an object, a cluster or a command")
 		u.press("Escape")

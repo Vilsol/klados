@@ -111,7 +111,7 @@ object that fills it, the conformance suite compares the models.
 | # | Feature | Native | Where | Shown by |
 |---|---|---|---|---|
 | D01 | Start where the last run ended | yes; back and forward too | `restore.go`, `ui/shell` | `TestRestore`, `TestCloseAndComeBack` |
-| D02 | Header: cluster, namespaces, connection, plugin widgets; drains under way | yes; drains are with the operations at the bottom left | `header.go` | `TestHeader_*`, `TestNamespaces`, `TestAUserWithAPlugin` |
+| D02 | Header: cluster, namespaces, connection, plugin widgets; drains under way | yes, the namespaces as the same text field with its list below it; drains are with the operations at the bottom left | `header.go`, `namespaces.go`, `ui/shell/pick.go` | `TestHeader_*`, `TestNamespaces*`, `TestAUserWithAPlugin` |
 | D02 | Read-only switched with a click in the header | otherwise: on the page of the settings, by cluster; the header shows how the client was started | `settings.go` | `TestCheck56`, `TestSettings_OfACluster` |
 | D03 | Sidebar: groups, custom resources, plugin entries, width, collapse | yes; filter and favourites, which the web has not | `side.go`, `ui/shell/sidebar.go` | `TestSidebar_*` (`IsTheWebApps` compares the groups) |
 | D03 | Port-forwards in the sidebar | yes | `side.go`, `forwards.go` | `TestForwards_WhatBecomesOfThem` |

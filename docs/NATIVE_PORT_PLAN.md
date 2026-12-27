@@ -1288,8 +1288,16 @@ Parallel: {N2.1, N2.3, N2.8}, then {N2.2, N2.4, N2.9}, {N2.5, N2.10, N2.12},
   replaces it. A filter goes into the box as finished words. `search.Saved` is
   `savedFilterToQuery`, but quotes a value that needs it. When this becomes the
   main app: append them to `savedFilters` of `config.json` once.
-- **Namespaces.** After those that are selected come the favourites, and then
-  the five used last, as they were when the picker was opened. The favourites
+- **Namespaces.** A text field in the header with its list right below it, as in
+  the web app (`Combobox.svelte`); the rules are in `internal/ui/shell/pick.go`, the
+  drawing in `app/namespaces.go`. Typing filters; Enter or a click adds a name or
+  takes it out, and the list stays open; "All namespaces" and the cross go back to
+  all; Escape, Tab or a click elsewhere close it. Beyond the web app: Alt+N opens
+  it with its text selected, Shift+Enter shows one name alone, "All namespaces" can be
+  reached with the keys, and the field is there too while the names are not known,
+  when any name can be typed.
+  After those that are selected come the favourites, and then
+  the five used last, as they were when the list was opened. The favourites
   are `favoriteNamespaces` of `config.json`, until the user changes them here
   (Ctrl+D or the star): from then on `session-native.json` has them. The web
   app offers them first, too, changes them in its settings only, and has none
