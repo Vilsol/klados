@@ -759,7 +759,7 @@ async function longRun(display, rounds) {
       }
       for (const path of [`${PODS}/ns-000/pod-0000000`, "apps.v1.deployments/ns-000/app-0000000", "core.v1.nodes/_/node-0000000", MAP]) {
         await app.go(`/c/${ctx}/${path}`);
-        for (const name of ["Events", "Metrics", "YAML", "Logs", "Terminal", "Connect", "Overview"]) {
+        for (const name of ["Events", "Metrics", "YAML", "Logs", "Terminal", "Overview"]) {
           await tab(name);
         }
       }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"runtime"
 	"slices"
@@ -22,6 +23,7 @@ import (
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/session"
+	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/shell"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
@@ -43,6 +45,9 @@ func operator(t *testing.T) (*user, *uitest.Cluster, string) {
 // shellText is all that the terminal on screen has.
 func (u *user) shellText() string {
 	x := u.client.term.view.Model.Shown()
+	if x == nil {
+		return "" // it is on its way
+	}
 	x.Term.SelectAll()
 	defer x.Term.ClearSelection()
 	return x.Term.SelectedText()
@@ -59,10 +64,6 @@ func TestShellByKeyboard(t *testing.T) {
 	u, prod, name := operator(t)
 	bash := "bash in app of pod " + name
 	u.press("Alt+T")
-	u.sees("group", "Nothing runs in the pod until you open a shell. What you do there changes the container.")
-	testza.AssertEqual(t, 0, prod.Shells.Running())
-	u.isAt("button", "Open bash in app")
-	u.press("Enter")
 	u.reads("terminal", bash, "app@"+name+":/$")
 	u.isAt("terminal", bash)
 	u.sees("group", "The shell gets all keys. Ctrl+Shift+M, then Tab: leave it")
@@ -82,7 +83,7 @@ func TestShellByKeyboard(t *testing.T) {
 	})
 	u.press("Ctrl+Shift+M", "Tab")
 	u.misses("group", "The shell gets all keys. Ctrl+Shift+M, then Tab: leave it")
-	u.click("button", "Open another shell: bash in app")
+	u.click("button", "Open another shell in app")
 	second := "bash in app, 2 of pod " + name
 	u.reads("terminal", second, "ready")
 	u.isAt("terminal", second)
@@ -119,10 +120,100 @@ func TestShellByKeyboard(t *testing.T) {
 	u.writes(fmt.Sprintf("\n%d %d\n", rows, cols))
 }
 
+// A tab that was left before it got the keyboard does not take it from the next one.
+func TestTheKeyboardIsWithTheLastTab(t *testing.T) {
+	u, _, name := operator(t)
+	for range 2 {
+		u.client.choose(u.w, detail.Logs)
+		for u.client.entering { // the log gets it after this frame
+			u.w.FrameFn()
+		}
+		u.press("Alt+T")
+		u.isAt("terminal", "bash in app of pod "+name)
+		u.press("Ctrl+Shift+M")
+	}
+}
+
+// A shell opens for who asks for the terminal, and not because it is still the tab of
+// the next object, or one on the way through the tabs.
+func TestAShellOpensForWhoAsks(t *testing.T) {
+	u, prod, name := operator(t)
+	until := "Nothing runs in the pod until you open a shell. What you do there changes the container."
+	u.press("Ctrl+PageDown", "Ctrl+PageDown")
+	u.sees("group", until)
+	u.isAt("button", "Open a shell in app")
+	u.click("tab", "Terminal")
+	u.reads("terminal", "bash in app of pod "+name, "$")
+	u.isAt("terminal", "bash in app of pod "+name)
+
+	u.press("Ctrl+Shift+M", "F6", "F6")
+	u.isAt("grid", "Pods")
+	rows := u.items()
+	u.press("Up", "Enter")
+	u.sees("group", "Pod "+rows[1])
+	u.sees("group", until)
+	testza.AssertEqual(t, []string{"sh"}, prod.Shells.Tried(), "nothing was opened on the way")
+	u.press("Alt+T")
+	u.isAt("terminal", "bash in app of pod "+rows[1])
+
+	u.click("button", "Container: app")
+	u.click("menuitem", "sidecar")
+	u.isAt("terminal", "bash in sidecar of pod "+rows[1])
+	u.click("button", "Container: sidecar")
+	u.click("menuitem", "app")
+	u.isAt("terminal", "bash in app of pod "+rows[1])
+	testza.AssertEqual(t, 3, prod.Shells.Running(), "it was there")
+
+	u.clickWith(gui.MouseRight, "item", rows[0])
+	u.click("menuitem", "Terminal in the bottom panel")
+	u.isAt("terminal", "bash in app of pod "+rows[0])
+}
+
+// What there is to see and to say while a shell is looked for, once it is there, and if
+// there is none.
+func TestNoShellInTheContainer(t *testing.T) {
+	u, prod, name := operator(t)
+	pictures := func(of string) {
+		for _, theme := range []gui.Theme{look.ThemeDark, look.ThemeLight} {
+			u.client.w.SetTheme(theme)
+			for _, width := range []int{1280, 700} {
+				u.client.resize(width, 800)
+				u.client.shot(fmt.Sprintf("terminal-%s-%s-%d", of, theme.Name, width), 1)
+			}
+		}
+	}
+	prod.Shells.Image("sh")
+	held, release := prod.Hold(func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/exec") })
+	u.press("Alt+T")
+	u.until("the request for a shell", func() bool { return len(held) > 0 }) // which a frame sends
+	u.sees("group", "Opening a shell in app…")
+	pictures("connecting")
+	release()
+	u.reads("terminal", "sh in app of pod "+name, "$")
+	pictures("connected")
+	u.press("Ctrl+Shift+M")
+	u.click("button", "Close sh in app")
+	prod.Shells.Image()
+	none := "No shell could be opened: app has no shell in it (klados looked for zsh, bash, ash and sh)"
+	u.click("tab", "Terminal")
+	u.sees("group", none)
+	u.sees("button", "Open it again")
+	pictures("without")
+	u.click("button", "Shell: zsh")
+	u.click("button", "Open another shell in app: zsh")
+	u.sees("group", "No shell could be opened: app seems not to have zsh")
+	prod.Shells.Image("sh")
+	u.click("button", "Open another one instead")
+	u.isAt("terminal", "sh in app of pod "+name)
+}
+
 // Shells run on while the user is elsewhere, and are told of there.
 func TestShellsOutliveTheirTab(t *testing.T) {
 	u, prod, name := operator(t)
 	u.click("tab", "Terminal")
+	u.reads("terminal", "bash in app of pod "+name, "$")
+	u.click("button", "Close bash in app")
+	u.sees("group", "Nothing runs in the pod until you open a shell. What you do there changes the container.")
 	u.click("button", "Shell: sh")
 	u.click("button", "Open sh in app")
 	first := "sh in app of pod " + name
@@ -134,7 +225,6 @@ func TestShellsOutliveTheirTab(t *testing.T) {
 	_, other := prod.Pod(1)
 	u.click("item", other)
 	u.click("tab", "Terminal")
-	u.click("button", "Open sh in app")
 	u.reads("terminal", "sh in app of pod "+other, "$")
 	u.sees("link", "2 shells open. Go to one")
 
@@ -162,8 +252,6 @@ func TestShellsOutliveTheirTab(t *testing.T) {
 func TestAShellKeepsTheKeyboard(t *testing.T) {
 	u, _, name := operator(t)
 	u.press("Alt+T")
-	u.isAt("button", "Open bash in app")
-	u.press("Enter")
 	u.reads("terminal", "bash in app of pod "+name, "$")
 	u.client.resize(900, 800)
 	u.misses("grid", "Pods")
@@ -180,7 +268,7 @@ func TestNoShellWhereNothingMayBeChanged(t *testing.T) {
 	u.click("item", name)
 	u.click("tab", "Terminal")
 	u.sees("group", "No shell can be opened: this preview was started without --allow-writes")
-	u.misses("button", "Open bash in app")
+	u.misses("button", "Open a shell in app")
 	u.press("Escape")
 	u.misses("tab", "Terminal")
 }
@@ -188,8 +276,6 @@ func TestNoShellWhereNothingMayBeChanged(t *testing.T) {
 func TestReadOnlyEndsAShell(t *testing.T) {
 	u, prod, name := operator(t)
 	u.press("Alt+T")
-	u.isAt("button", "Open bash in app")
-	u.press("Enter")
 	u.reads("terminal", "bash in app of pod "+name, "$")
 	on := true
 	must(t, u.client.svc.Settings.Update(func(c *config.Config) {
@@ -219,8 +305,6 @@ func TestWhatAProgramCannotDo(t *testing.T) {
 	})
 	title := u.client.WindowCfg().Title
 	u.press("Alt+T")
-	u.isAt("button", "Open bash in app")
-	u.press("Enter")
 	u.writes("the docs")
 	testza.AssertEqual(t, want, <-answers)
 	testza.AssertEqual(t, "mine", u.desk.clipboard)
@@ -246,8 +330,6 @@ func TestWhatAProgramCannotDo(t *testing.T) {
 func TestCopyAndPasteInAShell(t *testing.T) {
 	u, prod, name := operator(t)
 	u.press("Alt+T")
-	u.isAt("button", "Open bash in app")
-	u.press("Enter")
 	u.reads("terminal", "bash in app of pod "+name, "$")
 	u.desk.clipboard = "echo pasted\n"
 	u.press("Ctrl+Shift+V")
@@ -266,7 +348,7 @@ func TestCopyAndPasteInAShell(t *testing.T) {
 		return 0
 	})
 	u.press("Ctrl+Shift+M")
-	u.click("button", "Open another shell: bash in app")
+	u.click("button", "Open another shell in app")
 	u.writes("ready")
 	u.desk.clipboard = want
 	u.press("Ctrl+Shift+V")
@@ -289,8 +371,6 @@ func TestSizesReachTheProgram(t *testing.T) {
 		}
 	})
 	u.press("Alt+T")
-	u.isAt("button", "Open bash in app")
-	u.press("Enter")
 	u.reads("terminal", "bash in app of pod "+name, "ready")
 	x := u.client.term.view.Model.Shown()
 	var told []remotecommand.TerminalSize
@@ -341,9 +421,6 @@ func TestFullScreenPrograms(t *testing.T) {
 	}
 	u.client.resize(1280, 800)
 	u.press("Alt+T")
-	u.isAt("button", "Open bash in app")
-	u.client.shot("terminal-none-dark", 1)
-	u.press("Enter")
 	u.reads("terminal", "bash in app of pod "+name, "$")
 	for _, line := range []string{"help", "colors", "link", "echo hello", "nonsense"} {
 		u.types(line)
@@ -353,12 +430,12 @@ func TestFullScreenPrograms(t *testing.T) {
 	u.client.shot("terminal-shell-dark", 1)
 	prod.Shells.Run(record("htop"))
 	u.press("Ctrl+Shift+M", "Alt+Enter")
-	u.click("button", "Open another shell: bash in app")
+	u.click("button", "Open another shell in app")
 	u.writes("Load average")
 	u.client.shot("terminal-htop-dark", 1)
 	prod.Shells.Run(record("vim"))
 	u.press("Ctrl+Shift+M")
-	u.click("button", "Open another shell: bash in app")
+	u.click("button", "Open another shell in app")
 	u.until("vim", func() bool {
 		return u.client.term.view.Model.Shown().Term.ScreenTop() >= 0 && len(strings.TrimSpace(u.shellText())) > 200
 	})

@@ -18,7 +18,7 @@ type shell struct {
 	cols, rows int
 }
 
-func (b *Backend) OpenShell(ctx context.Context, in backend.Container, name string, out io.Writer, ended func(error)) backend.Shell {
+func (b *Backend) OpenShell(ctx context.Context, in backend.Container, name string, out io.Writer, began func(string), ended func(error)) backend.Shell {
 	s := &shell{}
 	once(ctx, b, func(ctx context.Context) error {
 		sh, err := b.exec.OpenShell(ctx, string(in.Context), in.Namespace, in.Pod, in.Name, name)
@@ -27,6 +27,9 @@ func (b *Backend) OpenShell(ctx context.Context, in backend.Container, name stri
 		}
 		defer sh.Close()
 		s.begin(sh)
+		if name, ok := sh.Began(); ok {
+			b.deliver(ctx, func() { began(name) })
+		}
 		_, err = io.Copy(out, sh)
 		return err
 	}, ended)

@@ -2466,7 +2466,6 @@ async function bottomPanelChecks(browser) {
       const shell = async () => {
         await go(`/c/${server.ctx}/${PODS}/${namespace}/${name}`);
         await page.getByRole("button", {name: "Terminal", exact: true}).click({timeout: 20_000});
-        await page.getByRole("button", {name: "Connect", exact: true}).click({timeout: 20_000});
         await page.locator(".xterm-screen").waitFor({timeout: 20_000});
       };
       const drawn = () => page.locator(".xterm-screen canvas").count();
@@ -2476,6 +2475,31 @@ async function bottomPanelChecks(browser) {
       await page.getByLabel("Use WebGL renderer for terminal").check({timeout: 20_000});
       await shell();
       await until("the canvases of the WebGL renderer", async () => (await drawn()) > 0, 20_000);
+      assert(errors.length === 0, `errors on the page: ${errors[0]}`);
+    });
+
+    await check("a click on Terminal finds the shell, the next pod gets none by itself, and a container without one says so", async () => {
+      const shells = async (...names) => {
+        const res = await fetch(`${server.api}/klados-fake/shells`, {method: "POST", body: names.join(" ")});
+        assert(res.status === 204, `shells: ${res.status}`);
+      };
+      const drawer = page.locator("[role=dialog] [data-live-detail]");
+      const button = (name) => drawer.getByRole("button", {name, exact: true});
+      const tabs = () => drawer.locator("button:has([aria-label='Remove session'])").allInnerTexts();
+      await openPods(page);
+      await waitTotal(page, 6);
+      await (await rowByName(page, podName(1))).click();
+      await button("Terminal").click();
+      await until("the name of the shell", async () => /^bash:app/.test((await tabs())[0] ?? ""));
+      await (await rowByName(page, podName(2))).click();
+      await button("Connect").waitFor();
+      await shells("zsh", "sh");
+      await button("Terminal").click();
+      await until("a better shell", async () => /^zsh:app/.test((await tabs())[0] ?? ""));
+      await shells();
+      await button("New terminal session").click();
+      await drawer.getByText("No shell could be opened: app has no shell in it (klados looked for zsh, bash, ash and sh)").waitFor();
+      await shells("bash", "sh");
       assert(errors.length === 0, `errors on the page: ${errors[0]}`);
     });
 
@@ -5448,7 +5472,6 @@ async function brokenChecks(browser) {
     await openPods(page);
     await waitTotal(page, 6);
     await menu(podName(1), "Open terminal");
-    await button("Connect", panel).click({timeout: 20_000});
     await panel.locator(".xterm-screen").waitFor({timeout: 20_000});
     await menu(podName(2), "View YAML");
     await button("Edit", panel).click({timeout: 20_000});

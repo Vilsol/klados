@@ -32,8 +32,6 @@ func TestAShellInTheBottomPanel(t *testing.T) {
 	u, prod, name := operator(t)
 	bash, tab := "bash in app of pod "+name, "Terminal of "+name+", app, prod"
 	u.press("Alt+T")
-	u.isAt("button", "Open bash in app")
-	u.press("Enter")
 	u.reads("terminal", bash, "$")
 	u.types("echo before")
 	u.press("Enter")
@@ -60,7 +58,7 @@ func TestAShellInTheBottomPanel(t *testing.T) {
 	// The page has a shell of its own, and says where the other one is.
 	u.press("Ctrl+Shift+M", "Alt+T")
 	u.sees("button", "Go to the shell in the bottom panel")
-	u.isAt("button", "Open bash in app")
+	u.isAt("button", "Open a shell in app")
 	u.press("Enter")
 	second := "bash in app, 2 of pod " + name
 	u.isAt("terminal", second)
@@ -116,7 +114,8 @@ func TestTheWaysToTheBottomPanelAreInView(t *testing.T) {
 	u.sees("tab", logs)
 	u.click("button", below("terminal"))
 	u.sees("tab", shell)
-	u.sees("group", "Overview of Pod "+name) // the page stays where it is
+	u.isAt("terminal", "bash in app of pod "+name) // without another click
+	u.sees("group", "Overview of Pod "+name)       // the page stays where it is
 	testza.AssertLen(t, u.client.bottom.Tabs(), 3)
 
 	// Any of them goes into a window, also one that is not on screen.
@@ -129,6 +128,9 @@ func TestTheWaysToTheBottomPanelAreInView(t *testing.T) {
 	u.isAt("textarea", "Log of pod "+name)
 	for _, tab := range []string{logs, shell, yaml} {
 		u.click("button", "Close "+tab)
+		if tab == shell {
+			u.click("button", "Close it") // it runs
+		}
 	}
 	u.misses("group", "Bottom panel")
 
@@ -398,8 +400,6 @@ func TestSizeOfTheBottomPanel(t *testing.T) {
 func TestTheBottomPanelWithoutItsCluster(t *testing.T) {
 	u, prod, name := operator(t)
 	u.press("Alt+T")
-	u.isAt("button", "Open bash in app")
-	u.press("Enter")
 	u.reads("terminal", "bash in app of pod "+name, "$")
 	u.press("Ctrl+Shift+M", "Alt+J")
 	u.isAt("terminal", "bash in app of pod "+name)
@@ -461,8 +461,6 @@ func TestScreensOfTheBottomPanel(t *testing.T) {
 		app.Write(fmt.Sprintf("2026-07-23T10:12:%02dZ INFO request served path=/api/v1/things/%d status=200 took=%dms", i%60, i, i%37))
 	}
 	u.press("Alt+T")
-	u.isAt("button", "Open bash in app")
-	u.press("Enter")
 	u.reads("terminal", "bash in app of pod "+name, "$")
 	u.press("Ctrl+Shift+M", "Alt+J")
 	u.types("help")

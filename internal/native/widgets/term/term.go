@@ -130,6 +130,9 @@ func (w *Terminal) SetID(id string) {
 	}
 }
 
+// SetLabel is for a program whose name is learned later.
+func (w *Terminal) SetLabel(label string) { w.opt.Label = label }
+
 // Wake asks for a frame after output was written to the terminal; safe
 // from any goroutine and cheap to call per read (wake-ups coalesce until
 // the frame runs).

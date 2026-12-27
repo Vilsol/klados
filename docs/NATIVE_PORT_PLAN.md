@@ -2177,8 +2177,19 @@ display can show of N5.8.
   fake cluster has an exec endpoint (`internal/fakecluster/podexec`): a small shell
   (`help` says what it knows, `yes` floods), or a `Program` of a test, over a
   WebSocket and SPDY as the real one.
-- **The tab** (Alt+T): container, shell (bash, sh, zsh, as in the web app), and
-  nothing connects until "Open bash in app". Several shells of one pod side by
+- **Which shell** (`internal/exec/auto.go`, for both clients): "Automatic" is one exec
+  of `sh` with a script that becomes the first of zsh, bash, ash and sh that is there,
+  and says which. Only where there is no `sh` the others are tried, each once, and what
+  began is remembered for the image and container as long as klados runs. On Windows
+  nodes it is pwsh, powershell and cmd. That a program is not there is said by each
+  runtime in its own words (`absences`; `podexec.Runtimes` plays them), and any other
+  failure is told as it is and ends the search. Never seen against a real runtime but
+  for the script itself, which was run in bash, zsh, dash and BusyBox.
+- **The tab** (Alt+T): container, shell (Automatic, zsh, bash, ash, sh, as in the web
+  app). Who goes to it by a click, Alt+T or the menu of a row gets a shell at once, in
+  the container that kubectl's annotation names, or the first; so does who chooses
+  another container. Where it is only still the tab of the next object, or one on the
+  way through the tabs, nothing connects until "Open a shell in app". Several shells of one pod side by
   side. A shell belongs to the window, not to its tab: it runs on behind YAML, logs,
   another object or another cluster, and ends with the window. The status bar says
   how many are open; it and Alt+S list all of them, ended ones too, and go to one.
@@ -2188,7 +2199,7 @@ display can show of N5.8.
 - **Why a shell ended** stands over what it wrote, with a button for the next one:
   the exit code; that the container was restarted, and how it had ended, or that the
   pod is gone (from the watch of the pod, which may come up to 10 s later); that the
-  container has no such shell (another one is offered); read-only; the connection
+  container has no shell, or not the one that was asked for; read-only; the connection
   that was lost, or that the user disconnected. While the cluster does not answer the
   shell stays: it goes on if its connection outlives that. client-go calls a lost
   connection a good end, so `exec.ErrBroken` looks at whether the server had said how

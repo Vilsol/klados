@@ -170,7 +170,7 @@ func (a *App) yamlBelow(w *gui.Window, ref realtime.ObjectRef) *bottomTab {
 }
 
 // showBelow shows the logs, the shells or the YAML of an object in the bottom panel,
-// of the container if that is not "".
+// of the container if that is not "". If the pod has no shell yet one opens.
 func (a *App) showBelow(w *gui.Window, id string, ref realtime.ObjectRef, container string) {
 	var t *bottomTab
 	switch id {
@@ -179,7 +179,7 @@ func (a *App) showBelow(w *gui.Window, id string, ref realtime.ObjectRef, contai
 	case detail.Terminal:
 		t = a.shellsBelow(ref)
 		if v, ok := t.tab.(*podshell.Tab); ok {
-			v.Model.Choose(container)
+			v.Model.Want(container)
 		}
 	default:
 		t = a.logsBelow(w, ref)
@@ -245,9 +245,15 @@ func (a *App) putBelow(w *gui.Window, id string) {
 			here = a.term.shells.Tab(ctx, p.o.Ref)
 		}
 		here.Model.Dock()
+		here.Model.Drop() // what was to open there opens below
 		t = a.shellsBelow(p.o.Ref)
-		if there, ok := t.tab.(*podshell.Tab); ok && here.Model.Container() != "" {
-			there.Model.Choose(here.Model.Container())
+		if there, ok := t.tab.(*podshell.Tab); ok {
+			container := here.Model.Container()
+			if len(there.Model.Sessions()) == 0 {
+				there.Model.Want(container)
+			} else if container != "" {
+				there.Model.Choose(container)
+			}
 		}
 	case a.logs.view == nil:
 		t = a.logsBelow(w, p.o.Ref)
@@ -506,7 +512,7 @@ func (a *App) belowView(w *gui.Window, c *look.Colors, width float32) gui.View {
 	view := a.tabView(w, t.tab, width)
 	if a.below.entering && t.HasText() {
 		a.below.entering = false
-		focusFrom(w, bottomPane, t)
+		focusFrom(w, bottomPane, t.tab, a.belowTab)
 	}
 	return view
 }

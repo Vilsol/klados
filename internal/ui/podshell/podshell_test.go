@@ -6,7 +6,9 @@ import (
 	"io"
 	"math/rand/v2"
 	"net/http"
+	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +18,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/exec"
 	"github.com/Vilsol/klados/internal/fakecluster/podexec"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
@@ -91,6 +94,7 @@ func TestShell(t *testing.T) {
 	testza.AssertNil(t, r.Shown())
 	x := r.Begin()
 	x.Resize(101, 33)
+	testza.AssertEqual(t, "shell in app", x.Title())
 	x.Input([]byte("size\r"))
 	r.reads(x, "33 101")
 	says, _ := x.Says()
@@ -131,7 +135,7 @@ func TestCommand(t *testing.T) {
 	testza.AssertEqual(t, []*Session{y}, only.Sessions())
 	testza.AssertEqual(t, []*Session{x}, shells.Sessions())
 	testza.AssertEqual(t, []*Session{x, y}, r.Sessions())
-	testza.AssertEqual(t, "bash", r.Next(), "what the user chose stays")
+	testza.AssertEqual(t, exec.Auto, r.Next(), "what the user chose stays")
 }
 
 func TestClosedShellIsGoneFromTheContainer(t *testing.T) {
@@ -168,7 +172,7 @@ func TestWhyNoShellBegan(t *testing.T) {
 	r := prepare(t, true)
 	r.Shells.Name = "zsh"
 	x := r.begin()
-	r.ends(x, "zsh did not start: app seems not to have it")
+	r.ends(x, "No shell could be opened: app seems not to have zsh")
 	testza.AssertTrue(t, x.Missing())
 	r.Close(x)
 
@@ -178,6 +182,99 @@ func TestWhyNoShellBegan(t *testing.T) {
 	x.Input([]byte("vim\rexit 127\r"))
 	r.ends(x, "The shell has ended with exit code 127")
 	testza.AssertFalse(t, x.Missing())
+}
+
+func TestAContainerWithoutAShell(t *testing.T) {
+	r := prepare(t, true)
+	r.c.Shells.Image()
+	x := r.begin()
+	r.ends(x, "No shell could be opened: app has no shell in it (klados looked for zsh, bash, ash and sh)")
+	testza.AssertTrue(t, x.Missing())
+	testza.AssertEqual(t, "shell in app", x.Title())
+	testza.AssertEqual(t, "", text(x))
+}
+
+func TestNames_AreTheWebApps(t *testing.T) {
+	web, err := os.ReadFile("../../../frontend/src/lib/components/panels/TerminalPanel.svelte")
+	testza.AssertNoError(t, err)
+	testza.AssertContains(t, string(web), `const AUTO = "`+exec.Auto+`"`)
+	testza.AssertContains(t, string(web), `const shells = [AUTO, "`+strings.Join(exec.Names, `", "`)+`"];`)
+}
+
+// Shells that were found are counted by what they are.
+func TestNamesOfFoundShells(t *testing.T) {
+	r := prepare(t, true)
+	x, y := r.begin(), r.begin()
+	r.reads(x, "@")
+	r.reads(y, "@")
+	r.Shells.Name = "bash"
+	z := r.begin()
+	names := []string{x.Title(), y.Title(), z.Title()}
+	slices.Sort(names)
+	testza.AssertEqual(t, []string{"bash in app", "bash in app, 2", "bash in app, 3"}, names)
+}
+
+// Who asks for a shell gets the one that is there, or one is due once the container runs.
+func TestWant(t *testing.T) {
+	r := prepare(t, true)
+	due := func(what string) {
+		t.Helper()
+		r.Until(t, what, r.Due)
+		r.begin()
+		testza.AssertFalse(t, r.Wanted())
+	}
+	testza.AssertFalse(t, r.Wanted())
+	r.Want("")
+	due("a shell in the first container")
+	x := r.Shown()
+	r.Want("")
+	r.Want("app")
+	testza.AssertFalse(t, r.Wanted(), "it is there")
+
+	r.Want("sidecar")
+	due("one in the other container")
+	testza.AssertEqual(t, "sidecar", r.Shown().In.Name)
+	r.Want("app")
+	testza.AssertTrue(t, r.Shown() == x && !r.Wanted())
+	x.Input([]byte("exit\r"))
+	r.Until(t, "the end", x.Ended)
+	r.Want("")
+	testza.AssertFalse(t, r.Wanted(), "that it ended is what there is to see")
+	r.Want("app")
+	due("another one")
+
+	// Another tab of the pod leads to those that run.
+	down := r.Shells.Docked(t.Context(), r.ref)
+	r.Until(t, "the pod", func() bool { return down.Container() != "" })
+	down.Want("")
+	testza.AssertFalse(t, down.Wanted())
+
+	r.c.SetPod(t, 0, func(pod *corev1.Pod) {
+		pod.Status.ContainerStatuses[0].State = corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ContainerCreating"}}
+	})
+	r.Until(t, "that it waits", func() bool { return r.Waits() != "" })
+	r.Close(r.Shown())
+	r.Want("app")
+	r.Until(t, "what the user may", func() bool { return !r.asking })
+	testza.AssertTrue(t, r.Wanted() && !r.Due())
+	r.c.SetPod(t, 0, func(pod *corev1.Pod) {
+		pod.Status.ContainerStatuses[0].State = corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}
+	})
+	due("a shell once it runs")
+}
+
+func TestTheContainerThatThePodNames(t *testing.T) {
+	r := prepare(t, true)
+	for named, want := range map[string]string{"sidecar": "sidecar", "gone": "app"} {
+		r.c.SetPod(t, 0, func(pod *corev1.Pod) {
+			pod.Annotations = map[string]string{"kubectl.kubernetes.io/default-container": named}
+		})
+		r.Until(t, named, func() bool {
+			tab := r.Shells.Tab(t.Context(), r.ref)
+			r.Until(t, "the pod", func() bool { return tab.Container() != "" })
+			return tab.Container() == want
+		})
+	}
 }
 
 // answered has the cluster answer every request for a shell like that.

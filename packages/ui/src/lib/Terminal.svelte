@@ -28,9 +28,11 @@
   const HIGH_WATER = 512 * 1024
   const LOW_WATER = 128 * 1024
 
-  let { sessionID, streamingConfig, ondisconnect, useWebGL, fontSize = 13, onclear, inputBlocked = false }: {
+  let { sessionID, streamingConfig, onstart, ondisconnect, useWebGL, fontSize = 13, onclear, inputBlocked = false }: {
     sessionID: string
     streamingConfig: StreamingConfig
+    /** The shell runs. Its name is "" unless klados looked for one, and could tell. */
+    onstart?: (shell: string) => void
     ondisconnect?: (info: { code: number; reason: string; receivedData: boolean }) => void
     useWebGL?: boolean
     fontSize?: number
@@ -176,13 +178,24 @@
     }
 
     let receivedData = false
+    let started = false
     let failure = ''
     ws.onmessage = (e) => {
       if (typeof e.data === 'string') {
-        failure = JSON.parse(e.data).message
+        const told = JSON.parse(e.data)
+        if (told.type === 'shell') {
+          started = true
+          onstart?.(told.name)
+        } else {
+          failure = told.message
+        }
         return
       }
       if (e.data instanceof ArrayBuffer) {
+        if (!started) {
+          started = true
+          onstart?.('')
+        }
         receivedData = true
         const chunk = new Uint8Array(e.data)
         unparsed += chunk.length

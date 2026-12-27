@@ -20,11 +20,13 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/exec"
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/term"
 	"github.com/Vilsol/klados/internal/realtime"
@@ -171,15 +173,17 @@ func (t *Tab) termOf(x *model.Session) *term.Terminal {
 	if t.docked {
 		at = t.ID
 	}
+	label := x.Title() + " of pod " + x.In.Pod
 	if there, ok := t.s.terms.Load(x); ok {
 		on := there.(*terminal)
 		on.SetID(at + ":" + on.n)
+		on.SetLabel(label)
 		return on.Terminal
 	}
 	t.s.last++
 	n := strconv.Itoa(t.s.last)
 	on := term.New(x.Term, term.Options{
-		ID: at + ":" + n, Label: x.Title() + " of pod " + x.In.Pod, CursorBlink: true,
+		ID: at + ":" + n, Label: label, CursorBlink: true,
 		Says:  func() string { says, _ := x.Says(); return says },
 		Input: x.Input, OnResize: x.Resize,
 		OnOpenLink: t.s.opt.OnLink,
@@ -195,8 +199,11 @@ func (t *Tab) Grabs(w *gui.Window) bool {
 }
 
 // HasText says whether there is something to give the keyboard to: a terminal, or
-// the button that opens one.
-func (t *Tab) HasText() bool { return t.term() != nil || t.canBegin() }
+// the button that opens one, unless one opens in a moment.
+func (t *Tab) HasText() bool { return t.term() != nil || t.canBegin() && !t.comes() }
+
+// comes says whether a shell opens by itself as soon as the cluster has said that it may.
+func (t *Tab) comes() bool { return t.Model.Wanted() && t.Model.Waits() == "" }
 
 // Settled says whether the tab has what it is there for, or why not.
 func (t *Tab) Settled() bool { return t.HasText() || t.refused() != "" }
@@ -238,9 +245,27 @@ func (t *Tab) begin(w *gui.Window) {
 	t.Focus(w)
 }
 
+// arrive opens the shell that the user asked for, if it can be opened now.
+func (t *Tab) arrive(w *gui.Window) {
+	switch {
+	case !t.Model.Wanted():
+	case t.refused() != "" || t.Model.Gone():
+		t.Model.Drop()
+	case t.Model.Due():
+		t.termOf(t.Model.Begin())
+		// They may have gone elsewhere meanwhile.
+		w.QueueCommand(func(w *gui.Window) {
+			if strings.HasPrefix(w.FocusID(), t.id("")) {
+				t.Focus(w)
+			}
+		})
+	}
+}
+
 // View is the tab, as large as there is room.
 func (t *Tab) View(w *gui.Window) gui.View {
 	c := look.Current()
+	t.arrive(w)
 	x := t.Model.Shown()
 	what, more := t.choice(w, c)
 	sizing, content := gui.FillFill, []gui.View{}
@@ -289,16 +314,27 @@ func (t *Tab) choice(w *gui.Window, c *look.Colors) (content, more []gui.View) {
 		names, content = nil, append(content, look.Small("Runs "+t.Model.Command, c.Fg))
 	}
 	for _, name := range names {
-		content = append(content, look.Button{ID: t.id("shell-" + name), Label: name, Says: "Shell: " + name, On: name == t.Model.Name, Do: func(*gui.Window) {
+		label := name
+		if name == exec.Auto {
+			label = "Automatic"
+		}
+		content = append(content, look.Button{ID: t.id("shell-" + name), Label: label, Says: "Shell: " + label, On: name == t.Model.Name, Do: func(*gui.Window) {
 			t.Model.Name = name
 		}}.View(c))
 	}
 	// Last, because it gets its width only once the pod is known.
 	content = append(content, look.Small("in", c.Muted), t.menu.View(w, c, look.Button{
 		ID: t.id("container"), Label: look.Cut(w, label, 12, false, 160) + "  ▾", Says: "Container: " + label, Disabled: len(all) < 2,
-	}, items, func(_ *gui.Window, name string) { t.Model.Choose(name) }))
+	}, items, func(w *gui.Window, name string) {
+		if t.Model.Want(name); !t.Model.Wanted() { // there is one
+			t.Focus(w)
+		}
+	}))
 	if t.Model.Shown() != nil {
-		says := "Open another shell: " + t.next()
+		says := "Open another shell in " + t.Model.Container()
+		if name := t.Model.Next(); name != exec.Auto {
+			says += ": " + name
+		}
 		if why := t.refused(); why != "" {
 			says = "No shell can be opened: " + why
 		}
@@ -306,8 +342,6 @@ func (t *Tab) choice(w *gui.Window, c *look.Colors) (content, more []gui.View) {
 	}
 	return content, more
 }
-
-func (t *Tab) next() string { return t.Model.Next() + " in " + t.Model.Container() }
 
 // sessions are the shells of the pod, after what else is in their line.
 func (t *Tab) sessions(w *gui.Window, c *look.Colors, before ...gui.View) gui.View {
@@ -392,10 +426,9 @@ func inkOf(c *look.Colors, tone list.Tone) gui.Color {
 // over is why a shell has ended, with another one to open in its place.
 func (t *Tab) over(x *model.Session, c *look.Colors) gui.View {
 	says, tone := x.Says()
-	again, name := "Open it again", x.Shell
-	if x.Missing() && t.Model.Command == "" {
-		name = other(x.Shell)
-		again = "Open " + name + " instead"
+	again, name := "Open it again", x.Asked
+	if x.Missing() && t.Model.Command == "" && name != exec.Auto {
+		again, name = "Open another one instead", exec.Auto
 	}
 	return gui.Row(gui.ContainerCfg{
 		ID: t.id("over"), Sizing: gui.FillFit, Color: c.Surface, Padding: gui.NewPadding(5, 10, 5, 10), Spacing: gui.SpacingPx(8), VAlign: gui.VAlignMiddle,
@@ -413,20 +446,14 @@ func (t *Tab) over(x *model.Session, c *look.Colors) gui.View {
 	})
 }
 
-// other is a shell that a container without the named one may have.
-func other(shell string) string {
-	if shell == "sh" {
-		return "bash"
-	}
-	return "sh"
-}
-
 // foot says what there is to know about a shell that runs, and how the keyboard
 // gets out of it.
 func (t *Tab) foot(w *gui.Window, c *look.Colors, x *model.Session, on *term.Terminal) gui.View {
 	says, tone := x.Says()
 	ink := inkOf(c, tone)
 	switch {
+	case x.Missing():
+		says, ink = "Nothing was started in the container", c.Muted
 	case x.Ended():
 		says, ink = "What it wrote stays until you close it", c.Muted
 	case says != "":
@@ -448,15 +475,27 @@ func (t *Tab) none(c *look.Colors, sizing gui.Sizing) gui.View {
 	says, note, tone := "Nothing runs in the pod until you open a shell. What you do there changes the container.", "", list.Info
 	if why := t.refused(); why != "" {
 		says = "No shell can be opened: " + why
-	} else if note = t.Model.Waits(); note != "" {
-		tone = list.Warn
+	} else {
+		if note = t.Model.Waits(); note != "" {
+			tone = list.Warn
+		}
+		switch {
+		case t.comes():
+			says = "Opening a shell in " + t.Model.Container() + "…"
+		case t.Model.Wanted():
+			says = "A shell opens as soon as the container runs."
+		}
 	}
 	content := []gui.View{wrapped(says, c.Muted, 14, 460, gui.TextAlignCenter)}
 	if note != "" {
 		content = append(content, wrapped(note, inkOf(c, tone), 12, 460, gui.TextAlignCenter))
 	}
-	if t.refused() == "" {
-		content = append(content, look.Button{ID: t.id("begin"), Label: "Open " + t.next(), On: true, Disabled: !t.canBegin(), Do: t.begin}.View(c))
+	if t.refused() == "" && !t.comes() {
+		what := t.Model.Next()
+		if what == exec.Auto {
+			what = "a shell"
+		}
+		content = append(content, look.Button{ID: t.id("begin"), Label: "Open " + what + " in " + t.Model.Container(), On: true, Disabled: !t.canBegin(), Do: t.begin}.View(c))
 	}
 	if there := t.Model.Elsewhere(); len(there) > 0 {
 		label := "Go to the shell in the bottom panel"

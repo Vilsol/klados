@@ -267,7 +267,7 @@ func TestAccessibility_Dialogs(t *testing.T) {
 	u.client.sh.OpenObject(u.client.nth(pods, 0))
 	u.sees("group", "Overview of Pod "+pod)
 	u.press("Alt+T")
-	u.until("the shell", func() bool { return settled(u.client.tab()) })
+	u.reads("terminal", "bash in app of pod "+pod, "$")
 	u.says("shell", "group", "Pod "+pod)
 	u.press("Ctrl+Shift+M", "Alt+J")
 	u.until("what the page has instead", func() bool { return settled(u.client.tab()) })

@@ -90,6 +90,10 @@ class FakeWebSocket {
     this.onclose?.({code, reason});
   }
 
+  runs(name: string) {
+    this.onmessage?.({data: JSON.stringify({type: "shell", name})});
+  }
+
   receive(text: string) {
     this.onmessage?.({data: new TextEncoder().encode(text).buffer});
   }
@@ -104,6 +108,8 @@ function socketFor(id: string): FakeWebSocket {
 }
 
 const podObj = {spec: {containers: [{name: "app"}], initContainers: []}};
+
+const status = (name: string, state: object) => ({name, state});
 
 async function openTwoSessions() {
   render(TerminalPanel, {props: {obj: podObj, ctxName: "ctx", namespace: "default", name: "mypod"}});
@@ -210,6 +216,7 @@ describe("TerminalPanel sessions", () => {
   it("a session that ends on the server stays open with a message and does not end the others", async () => {
     await openTwoSessions();
     socketFor("A").receive("$ ");
+    socketFor("B").runs("bash");
 
     socketFor("A").serverClose();
     await new Promise((r) => setTimeout(r, 0));
@@ -222,6 +229,7 @@ describe("TerminalPanel sessions", () => {
   it("a shell the server closed because its cluster turned read-only says so", async () => {
     await openTwoSessions();
     socketFor("A").receive("$ ");
+    socketFor("B").runs("bash");
 
     socketFor("A").serverClose(1008, 'shell closed: cluster "prod" is read-only');
     await new Promise((r) => setTimeout(r, 0));
@@ -237,15 +245,92 @@ describe("TerminalPanel sessions", () => {
     await fireEvent.click(screen.getByText("Connect"));
     await waitFor(() => socketFor("A"));
 
+    expect(screen.getByRole("status").textContent).toBe("Opening a shell in app…");
     socketFor("A").serverClose(1011, "exec failed");
 
-    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/before any output/i));
-    expect(screen.getByRole("status").textContent).toContain("exec failed");
+    await waitFor(() => expect(screen.getByRole("status").textContent?.trim()).toBe("No shell could be opened: exec failed"));
     expect(sessionTabs()).toHaveLength(1);
+  });
+
+  it("says which shell was found, once the server tells", async () => {
+    await openTwoSessions();
+    expect(exec.OpenExecSession.mock.lastCall?.at(-1)).toBe("auto");
+    expect(sessionTabs()).toEqual(["shell:app", "shell:app"]);
+    socketFor("A").runs("bash");
+    socketFor("B").runs("");
+    await waitFor(() => expect(sessionTabs()).toEqual(["bash:app", "shell:app"]));
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  describe("somebody asks for a shell", () => {
+    const props = {ctxName: "ctx", namespace: "default", name: "mypod"};
+    const two = {spec: {containers: [{name: "app"}, {name: "sidecar"}]}};
+    const opened = () => exec.OpenExecSession.mock.calls.map((c) => c[3]);
+
+    it("opens one without Connect, once the rights are known, and no other for the same wish", async () => {
+      let answer: (refusals: Record<string, string>) => void = () => undefined;
+      rights.GetRefusals.mockReturnValue(new Promise((r) => (answer = r)));
+      const ask = {container: ""};
+      const {rerender} = render(TerminalPanel, {props: {...props, obj: podObj, ask}});
+      expect(await screen.findByText("Connecting…")).toBeTruthy();
+      expect(opened()).toEqual([]);
+      answer({});
+      await waitFor(() => socketFor("A"));
+      await fireEvent.click(screen.getByLabelText("Remove session"));
+      await rerender({...props, obj: {...podObj}, ask});
+      expect(await screen.findByText("Connect")).toBeTruthy();
+      expect(opened()).toEqual(["app"]);
+      await rerender({...props, obj: podObj, ask: {container: ""}});
+      await waitFor(() => socketFor("B"));
+    });
+
+    it("opens none that is refused", async () => {
+      rights.GetRefusals.mockResolvedValue({exec: "not you"});
+      render(TerminalPanel, {props: {...props, obj: podObj, ask: {container: ""}}});
+      expect(await screen.findByText("not you")).toBeTruthy();
+      expect(opened()).toEqual([]);
+    });
+
+    it("shows the one that is there, and opens one in another container", async () => {
+      const {rerender} = render(TerminalPanel, {props: {...props, obj: two, ask: {container: ""}}});
+      await waitFor(() => socketFor("A"));
+      await rerender({...props, obj: two, ask: {container: ""}});
+      await rerender({...props, obj: two, initialContainer: "sidecar", ask: {container: "sidecar"}});
+      await waitFor(() => socketFor("B"));
+      await rerender({...props, obj: two, initialContainer: "app", ask: {container: "app"}});
+      await waitFor(() => expect(screen.getAllByLabelText("Remove session")[0].closest("button")?.className).toContain("text-accent"));
+      expect(opened()).toEqual(["app", "sidecar"]);
+    });
+
+    it("opens one for two clicks, and a shell that comes late is not the next pod's", async () => {
+      let come: (id: string) => void = () => undefined;
+      exec.OpenExecSession.mockReset();
+      exec.OpenExecSession.mockReturnValue(new Promise((r) => (come = r)));
+      const {rerender} = render(TerminalPanel, {props: {...props, obj: podObj, ask: {container: ""}}});
+      await waitFor(() => expect(opened()).toHaveLength(1));
+      await rerender({...props, obj: podObj, ask: {container: ""}});
+      expect(opened()).toHaveLength(1);
+      await rerender({...props, name: "other", obj: podObj, ask: undefined});
+      come("A");
+      await waitFor(() => expect(exec.CloseExecSession).toHaveBeenCalledWith("A"));
+      expect(await screen.findByText("Connect")).toBeTruthy();
+      expect(opened()).toHaveLength(1);
+      expect(FakeWebSocket.instances).toEqual([]);
+    });
+
+    it("waits for a container that does not run yet", async () => {
+      const waits = {...two, metadata: {annotations: {"kubectl.kubernetes.io/default-container": "sidecar"}}, status: {containerStatuses: [status("app", {running: {}}), status("sidecar", {waiting: {reason: "ContainerCreating"}})]}};
+      const {rerender} = render(TerminalPanel, {props: {...props, obj: waits, ask: {container: ""}}});
+      expect(await screen.findByText("A shell opens as soon as the container runs.")).toBeTruthy();
+      expect(opened()).toEqual([]);
+      await rerender({obj: {...waits, status: {containerStatuses: [status("sidecar", {running: {}})]}}});
+      await waitFor(() => expect(opened()).toEqual(["sidecar"]));
+    });
   });
 
   it("says what the server said about a shell that failed", async () => {
     await openTwoSessions();
+    socketFor("B").runs("bash");
     socketFor("A").onmessage?.({data: JSON.stringify({type: "error", message: "the container is gone"})});
     socketFor("A").serverClose(1006, "");
 

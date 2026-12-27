@@ -181,7 +181,7 @@ func TestRights_OfAShell(t *testing.T) {
 	u.client.sh.OpenObject(id)
 	u.click("tab", "Terminal")
 	u.sees("group", "No shell can be opened: "+notLet+"open a shell in pods in namespace "+id.Namespace)
-	u.misses("button", "Open bash in app")
+	u.misses("button", "Open a shell in app")
 	testza.AssertEqual(t, 0, prod.Shells.Running())
 }
 

@@ -176,7 +176,9 @@ func (a *App) openTab(w *gui.Window, p *page, t detail.Tab) tab {
 		return a.openLogs(w, p)
 	case detail.Terminal:
 		a.term.view = a.term.shells.Tab(p.o.Ctx, p.o.Ref)
-		a.term.view.Model.Choose(a.takeGoal(p).container)
+		if g := a.takeGoal(p); g.of == p.o.ID {
+			a.term.view.Model.Want(g.container)
+		}
 		return a.term.view
 	case detail.Metrics:
 		o := p.o
@@ -354,7 +356,11 @@ func (a *App) tabBar(w *gui.Window, p *page, on string, c *look.Colors, width fl
 			Colors:  gui.ColorSet{Base: clear, Hover: c.Hover, Click: c.Hover, Focus: clear, Border: clear, BorderFocus: c.Accent},
 			A11YCfg: gui.A11YCfg{A11YLabel: t.Label, A11YDescription: from}, Content: content,
 			OnClick: func(ctx gui.EventCtx) {
-				a.choose(ctx.Window, t.ID)
+				if t.ID == detail.Terminal {
+					a.showTerminal(ctx.Window)
+				} else {
+					a.choose(ctx.Window, t.ID)
+				}
 				ctx.Consume()
 			},
 		})}
@@ -412,7 +418,7 @@ func (a *App) object(w *gui.Window, c *look.Colors, width float32) gui.View {
 	}
 	if a.entering && t.HasText() {
 		a.entering = false
-		focusFrom(w, objectPane, t)
+		focusFrom(w, objectPane, t, a.tab)
 	}
 	return a.pane(w, c, p, p.on, view, width)
 }
@@ -439,10 +445,11 @@ func (a *App) tabView(w *gui.Window, t tab, width float32) gui.View {
 	return gui.State[safety](w).part(a.partOf(t), func() gui.View { return t.View(w) })
 }
 
-// focusFrom gives t the keyboard after this frame, if it is still at the pane then.
-func focusFrom(w *gui.Window, pane string, t tab) {
+// focusFrom gives t the keyboard after this frame, if it is still at the pane then, and
+// t the tab that is on there.
+func focusFrom(w *gui.Window, pane string, t tab, on func() tab) {
 	w.QueueCommand(func(w *gui.Window) {
-		if w.FocusID() == pane {
+		if w.FocusID() == pane && on() == t {
 			t.Focus(w)
 		}
 	})

@@ -117,7 +117,7 @@ func TestBrowseAVolume(t *testing.T) {
 	u.client.sh.OpenObject(shell.ObjectID{GVR: pods, Namespace: claim.Namespace, Name: pod})
 	u.sees("group", "Overview of Pod "+pod)
 	u.press("Alt+T")
-	u.isAt("button", "Open bash in browser")
+	u.isAt("button", "Open a shell in browser")
 	u.press("Enter")
 	u.isAt("terminal", "bash in browser of pod "+pod)
 	u.press("Ctrl+Shift+M", "Alt+J")

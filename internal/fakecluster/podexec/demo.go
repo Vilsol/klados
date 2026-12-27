@@ -14,11 +14,6 @@ import (
 // Demo is a small shell to look at a terminal with: it edits a line and knows the
 // commands that help lists.
 func Demo(s *Shell) int {
-	name := s.Command[len(s.Command)-1]
-	if name != "bash" && name != "sh" {
-		fmt.Fprintf(s.Out, "env: can't execute '%s': No such file or directory\r\n", name)
-		return 127
-	}
 	keys := make(chan rune)
 	go func() {
 		defer close(keys)
@@ -95,7 +90,7 @@ func Demo(s *Shell) int {
 					flood(s, keys)
 				default:
 					code = 127
-					fmt.Fprintf(s.Out, "%s: %s: command not found\r\n", name, words[0])
+					fmt.Fprintf(s.Out, "%s: %s: command not found\r\n", s.Name, words[0])
 				}
 			}
 			fmt.Fprint(s.Out, prompt)

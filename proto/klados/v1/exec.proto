@@ -18,6 +18,8 @@ message OpenExecSessionRequest {
   string namespace = 2;
   string pod_name = 3;
   string container = 4;
+  // A program, or "auto" for the best shell that the container has (exec.Auto): then
+  // the WebSocket tells which, {"type":"shell","name":"bash"}, before its output.
   string shell = 5;
 }
 

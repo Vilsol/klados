@@ -57,6 +57,7 @@ type execHarness struct {
 	srv     *httptest.Server
 	handled chan string
 
+	shell     string
 	mu        sync.Mutex
 	executors map[string]*fakeExecutor // by pod name
 }
@@ -64,12 +65,12 @@ type execHarness struct {
 func newExecHarness(t *testing.T, ctx context.Context, writeTimeout time.Duration) *execHarness {
 	t.Helper()
 	checkNoGoroutineLeak(t)
-	h := &execHarness{t: t, handled: make(chan string, 16), executors: map[string]*fakeExecutor{}}
+	h := &execHarness{t: t, shell: "sh", handled: make(chan string, 16), executors: map[string]*fakeExecutor{}}
 	h.m = NewManager(&fakeProvider{conn: fakeConn()}, slox.Into(ctx, slog.Default()))
 	if writeTimeout > 0 {
 		h.m.writeTimeout = writeTimeout
 	}
-	h.m.newExecutor = func(_ *cluster.Connection, s *execSession) (remotecommand.Executor, error) {
+	h.m.newExecutor = func(_ *cluster.Connection, s *execSession, _ []string) (remotecommand.Executor, error) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		return h.executors[s.podName], nil
@@ -97,7 +98,7 @@ func (h *execHarness) open(stream func(ctx context.Context, opts remotecommand.S
 	pod := fmt.Sprintf("pod-%d", len(h.executors))
 	h.executors[pod] = exe
 	h.mu.Unlock()
-	id, err := h.m.OpenSession("ctx", "ns", pod, "c", "sh")
+	id, err := h.m.OpenSession("ctx", "ns", pod, "c", h.shell)
 	testza.AssertNoError(h.t, err)
 	client, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(h.srv.URL, "http")+"/"+id, nil)
 	testza.AssertNoError(h.t, err)
