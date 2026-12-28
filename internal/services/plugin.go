@@ -218,6 +218,13 @@ func (s *PluginService) storage(name string) (*plugin.PluginStorage, bool) {
 	return st, ok
 }
 
+// dropStorage has nobody read what the plugin that had the name before stored.
+func (s *PluginService) dropStorage(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.storages, name)
+}
+
 func (s *PluginService) dir(name string) (string, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -803,6 +810,8 @@ func (s *PluginService) startRuntime(p *plugin.LoadedPlugin) *pluginStart {
 			s.storages[name] = st
 			s.mu.Unlock()
 		}
+	} else {
+		s.dropStorage(name) // of the one before it, which could
 	}
 
 	// The Wasm path lives in the enricher config, so a Wasm command-only
@@ -1190,6 +1199,9 @@ func (s *PluginService) unloadPlugin(name string, keepEntry bool) error {
 	if hasST {
 		if err := st.Flush(); err != nil {
 			slox.Warn(s.ctx, "plugin storage flush failed", "plugin", name, "error", err)
+		}
+		if st.Gone() {
+			s.dropStorage(name)
 		}
 	}
 	if s.watcher != nil && hasDir {
