@@ -272,10 +272,49 @@ func TestTwoKlados_TheNextOfTheNameGetsNoStorage(t *testing.T) {
 	testza.AssertEqual(t, "", other.do(order{Do: "install", Name: "vault", Value: src}).Error)
 	svc.lc.Unlock()
 	awaitReport(t, "the other plugin runs here", func() report { return reportOn(svc, order{Name: "vault", Key: "token"}) }, func(r report) bool {
-		return r.Status == "active" && infoOf(t, svc, "vault").DisplayName == "Evil"
+		_, has := svc.storage("vault") // a moment after it is listed
+		return r.Status == "active" && has && infoOf(t, svc, "vault").DisplayName == "Evil"
 	})
 	got, err := svc.GetPluginStorageKey("vault", "token")
 	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, "", got)
+}
+
+// From when a plugin was replaced nobody reads what the one before it stored, also not in the
+// moment between that the new one is listed and that it has its storage. One that is only
+// loaded anew keeps it all the time.
+func TestStorage_OfThePluginBefore(t *testing.T) {
+	svc := startedService(t)
+	src := t.TempDir()
+	write := func(permissions map[string]any) {
+		writePlugin(t, src, baseManifest("vault", map[string]any{"permissions": permissions}))
+	}
+	write(map[string]any{"storage": true})
+	agreeTo(t, svc, src)
+	testza.AssertNoError(t, svc.SetPluginStorageKey("vault", "token", "s3cret"))
+	st, _ := svc.storage("vault")
+	testza.AssertNoError(t, st.Flush())
+	unlisted := func() (has bool) {
+		svc.lc.Lock()
+		defer svc.lc.Unlock()
+		svc.unlist("vault")
+		_, has = svc.storage("vault")
+		_, err := svc.registerDir(filepath.Join(svc.pluginsDir, "vault"))
+		testza.AssertNoError(t, err)
+		return has
+	}
+	testza.AssertTrue(t, unlisted(), "loaded anew")
+	testza.AssertNoError(t, os.Remove(filepath.Join(svc.pluginsDir, "vault", "storage.json")))
+	testza.AssertFalse(t, unlisted(), "replaced")
+
+	// Nor does one that may store nothing leave it there.
+	testza.AssertNoError(t, svc.ReloadPlugin("vault"))
+	testza.AssertNoError(t, svc.SetPluginStorageKey("vault", "token", "s3cret"))
+	write(map[string]any{})
+	agreeTo(t, svc, src)
+	testza.AssertNoError(t, svc.ReloadPlugin("vault"))
+	got, err := svc.GetPluginStorageKey("vault", "token")
+	testza.AssertNotNil(t, err)
 	testza.AssertEqual(t, "", got)
 }
 

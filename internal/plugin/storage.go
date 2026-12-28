@@ -87,7 +87,9 @@ func storagePath(pluginName string) string {
 // NewSecondStorage is the storage of a plugin that another klados owns.
 func NewSecondStorage(pluginName string) *PluginStorage {
 	s := &PluginStorage{second: true, path: storagePath(pluginName)}
-	s.data, s.size, _ = s.read()
+	var err error
+	s.data, s.size, err = s.read()
+	s.saved.Store(err == nil)
 	return s
 }
 
@@ -249,6 +251,13 @@ func (s *PluginStorage) List() []string {
 	return keys
 }
 
+// Gone says whether what was saved is not there any more: another klados uninstalled the
+// plugin, and one of its name that is there now has nothing to do with this.
+func (s *PluginStorage) Gone() bool {
+	_, err := os.Lstat(s.path)
+	return s.saved.Load() && errors.Is(err, fs.ErrNotExist)
+}
+
 // Flush writes it out now, and no change waits to be written any more. When the
 // plugin's folder is gone, or what was saved in it, so is what it stored.
 func (s *PluginStorage) Flush() error {
@@ -262,7 +271,7 @@ func (s *PluginStorage) Flush() error {
 	if s.isSecond() {
 		return nil
 	}
-	if _, gone := os.Lstat(s.path); s.saved.Load() && errors.Is(gone, fs.ErrNotExist) {
+	if s.Gone() {
 		return nil
 	}
 	if !s.ask() {

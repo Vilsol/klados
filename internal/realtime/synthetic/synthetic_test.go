@@ -164,8 +164,10 @@ func TestReflectorAfterResourceVersionsBeganAgain(t *testing.T) {
 	st := acquire(t, stores(t, conn), synthetic.GVRPods, "")
 	realtimetest.Eventually(t, "the pods", func() bool { return count(st) == 3 })
 	restored.Store(true)
-	before.CloseWatches()
-	realtimetest.Eventually(t, "the pods after the restore", func() bool { return count(st) == 5 })
+	realtimetest.Eventually(t, "the pods after the restore", func() bool {
+		before.CloseWatches() // one may be on its way to the old server still
+		return count(st) == 5
+	})
 	testza.AssertEqual(t, int32(1), tooLarge.Load())
 }
 
