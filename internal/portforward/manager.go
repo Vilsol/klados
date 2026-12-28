@@ -415,7 +415,9 @@ func (m *Manager) DisconnectContext(ctxID string) {
 		}
 		ids = append(ids, id)
 		if local := f.spec.local(); m.ports[local].spec.ID == id {
-			m.ports[local] = claim{f.spec, time.Now().Add(m.portGrace)}
+			spec := f.spec
+			spec.Status = StatusStopped
+			m.ports[local] = claim{spec, time.Now().Add(m.portGrace)}
 		}
 	}
 	m.mu.Unlock()
