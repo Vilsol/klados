@@ -60,6 +60,9 @@ func (c *Cluster) Handler() http.Handler {
 		for _, k := range c.bareGroups() {
 			groups = append(groups, group(k.group, k.version))
 		}
+		if c.cfg.Metrics {
+			groups = append(groups, group("metrics.k8s.io", "v1beta1"))
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"kind": "APIGroupList", "apiVersion": "v1", "groups": groups})
 	})
 	// The index of the schemas; a test that wants one serves the document.
@@ -95,6 +98,9 @@ func (c *Cluster) Handler() http.Handler {
 		}})
 	})
 	mux.HandleFunc("POST /apis/authorization.k8s.io/v1/{review}", c.review)
+	if c.cfg.Metrics {
+		c.serveMetrics(mux)
+	}
 	mux.HandleFunc("/api/v1/", c.serveResource)
 	mux.HandleFunc("/apis/apps/v1/", c.serveResource)
 	mux.HandleFunc("/", http.NotFound)

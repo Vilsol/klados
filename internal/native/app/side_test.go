@@ -20,14 +20,14 @@ func TestSidebar_StaysAsItWasLeft(t *testing.T) {
 	u.reads("grid", "Pods", "30 items, Live")
 
 	u.check("sized with the mouse and the keyboard", func(u *user) {
-		u.reads("splitter", "Width of the sidebar", "232 pixels")
+		u.reads("splitter", "Width of the sidebar", "240 pixels")
 		u.drag("splitter", "Width of the sidebar", spot{0.5, 0.5}, spot{12.5, 0.5})
-		u.reads("splitter", "Width of the sidebar", "292 pixels")
+		u.reads("splitter", "Width of the sidebar", "300 pixels")
 		u.client.w.SetFocus(sideGrip)
 		u.press("Left", "Left", "Right")
-		u.reads("splitter", "Width of the sidebar", "276 pixels")
+		u.reads("splitter", "Width of the sidebar", "284 pixels")
 		u.press("Home")
-		u.reads("splitter", "Width of the sidebar", "232 pixels")
+		u.reads("splitter", "Width of the sidebar", "240 pixels")
 		u.press("Right", "Right")
 		u.press("F6", "Shift+F6")
 	})
@@ -57,7 +57,7 @@ func TestSidebar_StaysAsItWasLeft(t *testing.T) {
 	u.reads("grid", "Pods", "30 items, Live")
 	u.misses("tree", "Kinds")
 	u.press("Ctrl+B")
-	u.reads("splitter", "Width of the sidebar", "264 pixels")
+	u.reads("splitter", "Width of the sidebar", "272 pixels")
 	u.sees("treeitem", "ConfigMaps")
 	u.sees("treeitem", "Favourites")
 }

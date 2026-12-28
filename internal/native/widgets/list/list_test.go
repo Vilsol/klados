@@ -11,6 +11,7 @@ import (
 	"github.com/MarvinJWendt/testza"
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
@@ -139,10 +140,10 @@ func TestTheMouse(t *testing.T) {
 	testza.AssertEqual(t, r.l.natural(0), r.l.T.Spans()[0].W)
 
 	// Hovering a row marks it, leaving the list no more.
-	r.mouse(gui.EventMouseMove, body.X+50, body.Y+3*RowHeight/2)
+	r.mouse(gui.EventMouseMove, body.X+50, body.Y+3*look.ListRow.Px()/2)
 	testza.AssertGreaterOrEqual(t, r.l.T.Hovered(), 0)
 	pinned := r.shape("list:body-pinned")
-	r.mouse(gui.EventMouseMove, pinned.X+50, body.Y+3*RowHeight/2)
+	r.mouse(gui.EventMouseMove, pinned.X+50, body.Y+3*look.ListRow.Px()/2)
 	r.w.FrameFn()
 	testza.AssertGreaterOrEqual(t, r.l.T.Hovered(), 0)
 	r.mouse(gui.EventMouseMove, 5, 5)
@@ -376,7 +377,7 @@ func TestScreenshots(t *testing.T) {
 		r.key(gui.KeyDown)
 		r.key(gui.KeyDown)
 		body := r.shape("list:body-main")
-		r.mouse(gui.EventMouseMove, body.X+50, body.Y+10*RowHeight+5)
+		r.mouse(gui.EventMouseMove, body.X+50, body.Y+10*look.ListRow.Px()+5)
 		r.shoot("pods-"+name+"-1x", 1)
 		r.shoot("pods-"+name+"-2x", 2)
 

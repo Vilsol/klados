@@ -506,6 +506,13 @@ run = '''
 exec bin/klados-native "$@"
 '''
 
+# For work on how it looks: `mise run native:dev`, then save a file. F12 in the window
+# opens go-gui's inspector.
+[tasks."native:dev"]
+description = "Run the native client on a fake cluster, and again after each save of one of its Go files, where it was (mise run native:dev -- --allow-writes for your clusters)"
+raw = true
+run = "internal/native/dev.sh"
+
 # The system's GL driver must not need a newer glibc than the package has. If it
 # does, build with the system's nixpkgs: -- --override-input nixpkgs nixpkgs
 [tasks."native:package"]

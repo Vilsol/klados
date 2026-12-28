@@ -39,14 +39,14 @@ func (e *Editor) foot() gui.View {
 		state = 0
 	}
 	return gui.Row(gui.ContainerCfg{
-		ID: e.id("foot"), Sizing: gui.FillFixed, Height: look.Room(26), Color: e.c.Surface, Padding: gui.NewPadding(0, 10, 0, 10), Spacing: gui.SpacingPx(8),
-		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), VAlign: gui.VAlignMiddle, Clip: true,
+		ID: e.id("foot"), Sizing: gui.FillFixed, Height: look.CodeFoot.Px(), Color: e.c.Surface, Padding: gui.PadVH(0, look.StripPadX.Px()), Spacing: look.SpaceM.Gap(),
+		SizeBorder: gui.NoBorder, Radius: gui.NoRadius, VAlign: gui.VAlignMiddle, Clip: true,
 		Content: append(append([]gui.View{gui.Row(gui.ContainerCfg{
 			ID: e.id("says"), Sizing: gui.FillFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Clip: true,
 			A11YRole: gui.AccessRoleStaticText, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: says},
 			Content: []gui.View{look.Small(says, color)},
 		})}, next...), gui.Row(gui.ContainerCfg{
-			Sizing: gui.FitFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+			Sizing: gui.FitFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
 			A11YRole: gui.AccessRoleStaticText, A11YCfg: gui.A11YCfg{A11YLabel: "Line " + strconv.Itoa(line+1) + ", column " + strconv.Itoa(col)},
 			Content: []gui.View{look.Small(at, e.c.Muted)},
 		})),
@@ -151,7 +151,7 @@ func (e *Editor) withMenu(w *gui.Window, text gui.View) gui.View {
 			add("format", "Format", e.Format)
 		}
 	}
-	return gui.ContextMenu(w, gui.ContextMenuCfg{
+	return look.ContextMenu(w, gui.ContextMenuCfg{
 		ID: e.id("menu"), Sizing: gui.FillFill, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Items: items, Content: []gui.View{text},
 		OnAnyClick: func(ctx gui.EventCtx) {
 			if ctx.Event.MouseButton == gui.MouseRight {

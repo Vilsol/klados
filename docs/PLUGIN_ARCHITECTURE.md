@@ -580,7 +580,8 @@ interface PluginContext {
         stop(streamId: string): Promise<void>;
     };
     exec?: {     // permissions.exec
-        open(pod: string, ns: string, container: string, shell?: string): Promise<string>;   // session id
+        // session id; shell is a program, or "auto" for the first of zsh, bash, ash and sh that is there
+        open(pod: string, ns: string, container: string, shell?: string): Promise<string>;
         close(sessionId: string): Promise<void>;
     };
     storage?: {  // permissions.storage

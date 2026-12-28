@@ -107,7 +107,7 @@ func (d *Drift) toolbar(c *look.Colors) gui.View {
 	}
 	first := []gui.View{line(d.id+":notice", says, c.Muted)}
 	last := d.copy.button(c, d.id+":copy", d.copyAll)
-	if d.Width == 0 || d.Width >= twoLines {
+	if d.Width == 0 || d.Width >= look.Px(twoLines) {
 		return look.Strip(d.id+":bar", c, append(append(first, toggles...), last)...)
 	}
 	return twoStrips(d.id, c, append(first, last), toggles)

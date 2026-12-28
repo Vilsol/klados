@@ -214,7 +214,7 @@ func (at Place) listing(id string, t listing) gui.View {
 			w.InvalidateLayout()
 		}))
 		if !framed && t.version != "" && t.text != "" {
-			below[0] = at.fit(4, below[0], at.copySign(id, "the whole text", copies))
+			below[0] = at.fit(look.SpaceXS, below[0], at.copySign(id, "the whole text", copies))
 		}
 	}
 	if l != nil && l.Failure != "" {
@@ -222,8 +222,8 @@ func (at Place) listing(id string, t listing) gui.View {
 		if l.Late {
 			says = "It changed meanwhile and is read again with what is new."
 		}
-		below = append(below, at.group(gui.ContainerCfg{ID: id + ":failure", A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, Spacing: gui.SpacingPx(4)},
-			at.In(at.Width-24).Text(says, Ink{Color: c.Tones[list.Warn].Text}), at.asLink(id+":again", "Try again", gui.AccessStateNone, func(w *gui.Window) {
+		below = append(below, at.group(gui.ContainerCfg{ID: id + ":failure", A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, Spacing: look.SpaceXS.Gap()},
+			at.In(at.Width-2*look.ListingPadX.Px()).Text(says, Ink{Color: c.Tones[list.Warn].Text}), at.asLink(id+":again", "Try again", gui.AccessStateNone, func(w *gui.Window) {
 				l.Again()
 				l.Want(t.version, t.read, redraw)
 				w.InvalidateLayout()
@@ -231,7 +231,7 @@ func (at Place) listing(id string, t listing) gui.View {
 	}
 	below = append(below, at.truncated(&t.cut)...)
 	if !framed {
-		return at.column(4, append([]gui.View{body}, below...)...)
+		return at.column(look.SpaceXS, append([]gui.View{body}, below...)...)
 	}
 	size, language := "", t.language
 	if known > 0 {
@@ -242,20 +242,20 @@ func (at Place) listing(id string, t listing) gui.View {
 	}
 	content := []gui.View{in.codeHead(id, t.title, copies, size, language), in.line(), body}
 	if len(below) > 0 {
-		content = append(content, gui.Column(bare(gui.ContainerCfg{Padding: gui.NewPadding(2, 12, 4, 12), Spacing: gui.SpacingPx(4), Content: below})))
+		content = append(content, gui.Column(bare(gui.ContainerCfg{Padding: gui.NewPadding(look.SpaceXXS.Px(), look.ListingPadX.Px(), look.SpaceS.Px(), look.ListingPadX.Px()), Spacing: look.SpaceXS.Gap(), Content: below})))
 	}
 	return gui.Column(bare(gui.ContainerCfg{
-		Sizing: gui.FixedFit, Width: at.Width, Color: c.Surface, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(8), Clip: true, Content: content,
+		Sizing: gui.FixedFit, Width: at.Width, Color: c.Surface, ColorBorder: c.Border, SizeBorder: look.ListingBorder.Border(), Radius: look.ListingRadius.Radius(), Clip: true, Content: content,
 	}))
 }
 
 // awaited is as high as the beginning of the text will be, so that nothing moves
 // when it comes.
 func (at Place) awaited(id string, t listing, comes bool) gui.View {
-	in := at.In(at.Width - 26)
+	in := at.In(at.Width - inset(look.ListingPadX, look.ListingBorder))
 	lines := max(min(t.lines, t.most), 1)
 	s := memo(in, t.of, "awaited", func() sheet { return in.sheet(make([]panelview.Row, lines), false) })
-	cfg := gui.ContainerCfg{ID: id + ":awaited", AmendLayout: at.Panel.placed(at.Panel.spot(id + ":awaited")), Sizing: gui.FixedFit, Width: at.Width, Padding: gui.NewPadding(9, 13, 9, 13)}
+	cfg := gui.ContainerCfg{ID: id + ":awaited", AmendLayout: at.Panel.placed(at.Panel.spot(id + ":awaited")), Sizing: gui.FixedFit, Width: at.Width, Padding: gui.PadVH(look.ListingPadY.Px()+1, look.ListingPadX.Px()+1)}
 	blank := gui.RTF(gui.RTFCfg{RichText: gui.RichText{Runs: s.runs}, Mode: gui.TextModeMultiline})
 	if !comes {
 		return at.group(cfg, blank)
@@ -299,7 +299,7 @@ func (at Place) edited(id string, l *long, t listing, label string, framed bool)
 // tall is how high a text may be before it scrolls.
 func (at Place) tall() float32 {
 	_, height := at.Window.WindowSize()
-	return max(float32(height)*0.7, 200)
+	return max(float32(height)*0.7, look.Px(200))
 }
 
 // copySign copies a text, and says for a moment that it did.
@@ -317,24 +317,24 @@ const copiedFor = 1500 * time.Millisecond
 // codeHead has the name of a text, what there is to know of it, and its copy
 // button.
 func (at Place) codeHead(id, name string, do func(*gui.Window), facts ...string) gui.View {
-	muted, room := Ink{Color: at.Colors.Muted}, at.Width-16-copyWidth
+	muted, room := Ink{Color: at.Colors.Muted}, at.Width-look.ListingPadX.Px()-look.SpaceXS.Px()-look.SpaceM.Px()-copyWidth()
 	var after []gui.View
 	for _, fact := range facts {
 		if fact != "" {
-			after, room = append(after, at.Line(fact, muted, "")), room-at.width(fact, at.style(muted))-9
+			after, room = append(after, at.Line(fact, muted, "")), room-at.width(fact, at.style(muted))-look.SpaceM.Px()-1
 		}
 	}
 	in := at.In(max(room, 40))
 	content := append([]gui.View{in.sized(in.Width, in.Text(name, Ink{Mono: true, Bold: true}))}, after...)
 	return gui.Row(bare(gui.ContainerCfg{
-		Sizing: gui.FixedFit, Width: at.Width, Color: at.Colors.Hover, Padding: gui.NewPadding(4, 4, 4, 12), Spacing: gui.SpacingPx(8), VAlign: gui.VAlignMiddle,
+		Sizing: gui.FixedFit, Width: at.Width, Color: at.Colors.Hover, Padding: gui.NewPadding(look.SpaceS.Px(), look.SpaceXS.Px(), look.SpaceS.Px(), look.ListingPadX.Px()), Spacing: look.SpaceM.Gap(), VAlign: gui.VAlignMiddle,
 		Content: append(content, at.copySign(id, name, do)),
 	}))
 }
 
 // asLink is a button that looks like a link and begins where a text would.
 func (at Place) asLink(id, says string, state gui.AccessState, do func(*gui.Window)) gui.View {
-	return Press{ID: id, Role: gui.AccessRoleButton, Says: says, State: state, Padding: gui.NewPadding(3, 0, 3, 0), Do: do}.
+	return Press{ID: id, Role: gui.AccessRoleButton, Says: says, State: state, Padding: gui.PadVH(look.SpaceXS.Px(), 0), Do: do}.
 		View(at, at.Silent(says, Ink{Color: at.Colors.Link}, false))
 }
 
@@ -401,7 +401,7 @@ func (at Place) sheet(lines []panelview.Row, wrap bool) sheet {
 
 // code is a text in a box that scrolls sideways, and a tall one up and down.
 func (at Place) code(id string, of any, text, language, label string, tall, wrap, framed bool) gui.View {
-	in := at.In(at.Width - 26)
+	in := at.In(at.Width - inset(look.ListingPadX, look.ListingBorder))
 	what := "code"
 	if tall {
 		what = "all of the code"
@@ -416,7 +416,7 @@ func (at Place) code(id string, of any, text, language, label string, tall, wrap
 	})
 	out := at.scrolled(id, label, in.lines(id, s, wrap), tall, framed)
 	if left := panelview.Lines(text) - maxCode; left > 0 {
-		return at.column(4, out, at.Text(list.Count(left)+" more lines not shown", Ink{Color: at.Colors.Muted}))
+		return at.column(look.SpaceXS, out, at.Text(list.Count(left)+" more lines not shown", Ink{Color: at.Colors.Muted}))
 	}
 	return out
 }
@@ -438,11 +438,11 @@ func (at Place) scrolled(id, label string, content gui.View, tall, framed bool) 
 		line = c.Accent
 	}
 	cfg := gui.ContainerCfg{
-		ID: id + ":scroll", Sizing: gui.FixedFit, Width: at.Width, Color: c.Bg, ColorBorder: line, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), Padding: gui.NewPadding(8, 12, 8, 12),
+		ID: id + ":scroll", Sizing: gui.FixedFit, Width: at.Width, Color: c.Bg, ColorBorder: line, SizeBorder: look.ListingBorder.Border(), Radius: look.ListingRadius.Radius(), Padding: look.Pad(look.ListingPadY, look.ListingPadX),
 		Scrollable: true, ScrollMode: gui.ScrollHorizontalOnly, Clip: true, A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: label}, Content: []gui.View{content},
 	}
 	if framed {
-		cfg.Radius = gui.RadiusPx(0)
+		cfg.Radius = gui.NoRadius
 		if cfg.Color = gui.ColorTransparent; line == c.Border {
 			cfg.ColorBorder = gui.ColorTransparent
 		}
@@ -461,7 +461,7 @@ func (at Place) diff(b *panelview.Block, d *model.BlockDiff) gui.View {
 	left, right := strings.TrimSuffix(panelview.Or(d.Left, ""), "\n"), strings.TrimSuffix(panelview.Or(d.Right, ""), "\n")
 	cut := at.truncated(d.Truncated)
 	if left == right {
-		return at.column(4, append([]gui.View{at.Text("No differences between “"+before+"” and “"+after+"”.", Ink{Color: c.Muted})}, cut...)...)
+		return at.column(look.SpaceXS, append([]gui.View{at.Text("No differences between “"+before+"” and “"+after+"”.", Ink{Color: c.Muted})}, cut...)...)
 	}
 	all := at.Memory().ShowAll(b.Key)
 	split := panelview.Or(d.Mode, model.BlockDiffModeSplit) == model.BlockDiffModeSplit && at.Width >= beside
@@ -489,18 +489,18 @@ func (at Place) diff(b *panelview.Block, d *model.BlockDiff) gui.View {
 		return s
 	})
 	head := func(at Place, sign, label string) gui.View {
-		return at.fit(6, at.Silent(sign, Ink{Color: c.Muted, Mono: true}, false), at.In(at.Width-16).Line(label, Ink{Color: c.Muted}, ""))
+		return at.fit(look.SpaceS, at.Silent(sign, Ink{Color: c.Muted, Mono: true}, false), at.In(at.Width-look.SpaceXL.Px()).Line(label, Ink{Color: c.Muted}, ""))
 	}
 	var out []gui.View
 	if split {
-		in := at.In((at.Width - 12) / 2)
-		out = append(out, gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(12), Content: []gui.View{
-			in.sized(in.Width, in.column(4, head(in, "−", before), in.scrolled(id+":left", before, in.painted(id+":left", s.left), all, false))),
-			in.sized(in.Width, in.column(4, head(in, "+", after), in.scrolled(id+":right", after, in.painted(id+":right", s.right), all, false))),
+		in := at.In((at.Width - look.SpaceL.Px()) / 2)
+		out = append(out, gui.Row(bare(gui.ContainerCfg{Spacing: look.SpaceL.Gap(), Content: []gui.View{
+			in.sized(in.Width, in.column(look.SpaceXS, head(in, "−", before), in.scrolled(id+":left", before, in.painted(id+":left", s.left), all, false))),
+			in.sized(in.Width, in.column(look.SpaceXS, head(in, "+", after), in.scrolled(id+":right", after, in.painted(id+":right", s.right), all, false))),
 		}})))
 	} else {
-		half := at.In(at.Width/2 - 8)
-		out = append(out, at.fit(16, head(half, "−", before), head(half, "+", after)), at.scrolled(id+":both", before+" "+after, at.painted(id+":both", s.both), all, false))
+		half := at.In(at.Width/2 - look.SpaceM.Px())
+		out = append(out, at.fit(look.SpaceXL, head(half, "−", before), head(half, "+", after)), at.scrolled(id+":both", before+" "+after, at.painted(id+":both", s.both), all, false))
 	}
 	if s.more > 0 {
 		out = append(out, at.Text(list.Count(s.more)+" more lines not shown", Ink{Color: c.Muted}))
@@ -515,7 +515,7 @@ func (at Place) diff(b *panelview.Block, d *model.BlockDiff) gui.View {
 			w.InvalidateLayout()
 		}))
 	}
-	return at.column(4, append(out, cut...)...)
+	return at.column(look.SpaceXS, append(out, cut...)...)
 }
 
 // side is a drawn side of a diff: its text, with a sign before every line, and
@@ -565,7 +565,7 @@ func (at Place) painted(id string, s side) gui.View {
 	if s.layout == nil {
 		return text
 	}
-	width := max(at.Width-26, s.layout.Width)
+	width := max(at.Width-inset(look.ListingPadX, look.ListingBorder), s.layout.Width)
 	var content []gui.View
 	lines := s.layout.Lines
 	for i := 0; i < min(len(s.rows), len(lines)); {

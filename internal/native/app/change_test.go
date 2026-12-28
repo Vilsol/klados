@@ -253,7 +253,7 @@ func TestRowMenu(t *testing.T) {
 	u, prod := writer(t, two())
 	rows := u.items()
 	u.clickWith(gui.MouseRight, "item", rows[3])
-	for _, item := range []string{"Open", "View YAML beside the list", "Copy name", "Copy YAML", "Labels…", "Annotations…", "Delete…"} {
+	for _, item := range []string{"Open", "View YAML", "Copy name", "Copy YAML", "Labels…", "Annotations…", "Delete…"} {
 		u.sees("menuitem", item)
 	}
 	u.press("Escape")
@@ -267,7 +267,7 @@ func TestRowMenu(t *testing.T) {
 	u.click("menuitem", "Copy YAML")
 	u.until("the YAML", func() bool { u.look(); return strings.Contains(u.desk.clipboard, "\n  name: "+rows[3]) })
 	u.clickWith(gui.MouseRight, "item", rows[3])
-	u.click("menuitem", "View YAML beside the list")
+	u.click("menuitem", "View YAML")
 	u.sees("textarea", "YAML of Pod "+rows[3])
 	u.sees("grid", "Pods")
 	u.clickWith(gui.MouseRight, "item", rows[4])
@@ -317,7 +317,7 @@ func TestRowMenu_ItsNamespaceAndItsContainers(t *testing.T) {
 	}
 	u.clickWith(gui.MouseRight, "item", name)
 	u.click("menuitem", "Show only namespace "+namespace)
-	u.sees("button", "Namespaces: "+namespace)
+	u.sees("combobox", "Namespaces: "+namespace)
 	u.counts(1)
 	u.clickWith(gui.MouseRight, "item", name)
 	u.sees("menuitem", "Copy name")

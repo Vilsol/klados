@@ -31,8 +31,6 @@ func busy(t *testing.T) (u *user, prod *uitest.Cluster, name string) {
 	t.Helper()
 	u, prod, name = operator(t)
 	u.press("Alt+T")
-	u.isAt("button", "Open bash in app")
-	u.press("Enter")
 	u.reads("terminal", "bash in app of pod "+name, "$")
 	u.types("echo before")
 	u.press("Enter")

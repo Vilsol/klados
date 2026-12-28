@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
 	"github.com/Vilsol/klados/internal/ui/panelview"
 )
@@ -19,7 +20,7 @@ func init() {
 func (at Place) picture(k string, d *model.BlockPicture) gui.View {
 	p, id := d.Picture, at.ID(k)
 	if p == nil || p.Width <= 0 || p.Height <= 0 {
-		return at.column(0)
+		return at.column(none)
 	}
 	width := float32(panelview.PictureWidth(p, float64(at.Width)))
 	by := width / float32(p.Width)
@@ -41,7 +42,7 @@ func (at Place) picture(k string, d *model.BlockPicture) gui.View {
 	if width <= at.Width {
 		return drawing
 	}
-	return gui.Column(bare(gui.ContainerCfg{ID: id + ":scroll", Sizing: gui.FixedFit, Width: at.Width, Scrollable: true, ScrollMode: gui.ScrollHorizontalOnly, Clip: true, Padding: gui.NewPadding(0, 0, 12, 0), Content: []gui.View{drawing}}))
+	return gui.Column(bare(gui.ContainerCfg{ID: id + ":scroll", Sizing: gui.FixedFit, Width: at.Width, Scrollable: true, ScrollMode: gui.ScrollHorizontalOnly, Clip: true, Padding: gui.NewPadding(0, 0, look.SpaceL.Px(), 0), Content: []gui.View{drawing}}))
 }
 
 // ink is an SVG with the colour of the text in it, for go-gui, which makes &lt; of

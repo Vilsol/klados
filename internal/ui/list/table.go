@@ -23,7 +23,10 @@ package list
 import (
 	"math"
 	"reflect"
+	"slices"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime"
@@ -46,6 +49,9 @@ const (
 	// pace is the least time between two reads for changes: rows that change
 	// all the time are read as often as the web client gets them.
 	pace = 50 * time.Millisecond
+	// calm is how long a list whose order changes by itself stays as it is after
+	// the user moved over it: they may be about to click a row.
+	calm = 2 * time.Second
 	// typing is how long a filter has to stay before it is asked for, as in the
 	// web client.
 	typing = 150 * time.Millisecond
@@ -74,6 +80,9 @@ type Options struct {
 	// it is to be told again at the latest, the zero time for never. Nil is
 	// nobody.
 	Seen func(now time.Time, rows []realtime.ObjectKey) (again time.Time)
+	// Reading is told what the rows are sorted by from now on, for a column that
+	// Records do not have (realtime.WindowResult), nil for any other.
+	Reading func(*realtime.Reading)
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
 	// Top is how far to scroll once there are so many rows.
@@ -100,8 +109,9 @@ type Table struct {
 	pinnedW, mainW float32
 	pinnedRoom     float32
 	viewW, viewH   float32
+	under          float32 // Cover
 	rowH           float64
-	gutter         float32
+	gutter, scale  float32
 	picking        Picking
 	follows        bool
 	column         func(*Column)
@@ -109,6 +119,11 @@ type Table struct {
 
 	tell   func(time.Time, []realtime.ObjectKey) time.Time // Options.Seen
 	tellAt time.Time
+
+	learn   func(*realtime.Reading) // Options.Reading
+	reading *realtime.Reading
+	trouble string
+	touched time.Time // the user moved the pointer over the rows, or a key was used
 
 	now      time.Time
 	openedAt time.Time
@@ -153,8 +168,8 @@ type Table struct {
 // New is a Table without a source, which shows nothing yet.
 func New(o Options) *Table {
 	t := &Table{
-		query: o.Query, save: o.Save, clock: o.Now, column: o.Column, rowH: float64(o.RowHeight), gutter: o.Gutter, picking: o.Picking, follows: o.Follows, begin: o.Top,
-		tell: o.Seen, byUID: map[string]*Row{}, old: map[string]*Row{}, placed: map[string]int{}, pointer: -1,
+		query: o.Query, save: o.Save, clock: o.Now, column: o.Column, rowH: float64(o.RowHeight), gutter: o.Gutter, scale: 1, picking: o.Picking, follows: o.Follows, begin: o.Top,
+		tell: o.Seen, learn: o.Reading, byUID: map[string]*Row{}, old: map[string]*Row{}, placed: map[string]int{}, pointer: -1,
 	}
 	if t.clock == nil {
 		t.clock = time.Now
@@ -194,7 +209,7 @@ func (t *Table) Columns() []Column { return t.cols() }
 
 func (t *Table) cols() []Column {
 	if t.fitted == nil {
-		t.fitted = t.lay.fit(t.viewW-t.gutter, t.oneNamespace)
+		t.fitted = t.lay.fit((t.viewW+t.under-t.gutter)/t.scale, t.oneNamespace)
 		if t.held != nil {
 			t.fitted = t.inPlace(t.fitted)
 		}
@@ -217,9 +232,55 @@ func (t *Table) Sort() realtime.Sort { return t.lay.Sort }
 // Provisional: the rows are in the order they arrive, until all have.
 func (t *Table) Provisional() bool { return t.provisional && t.total > 0 }
 
-// ToggleSort sorts by a column, upwards first, then the other way round.
+// Order says what is to be said about the order of the rows, "" for nothing, and
+// why it is so.
+func (t *Table) Order() (says, why string) {
+	first, n := utf8.DecodeRuneInString(t.trouble)
+	why = string(unicode.ToUpper(first)) + t.trouble[n:]
+	by := ""
+	if i := t.lay.index(t.lay.Sort.ColumnID); i >= 0 {
+		by = " by " + t.lay.Shown[i].Title
+	}
+	switch {
+	case t.total == 0:
+	case t.waiting && t.Restless():
+		return "sorting…", "Asking what all of them use"
+	case t.trouble != "" && t.reading != nil:
+		return "order of " + t.reading.At.Local().Format("15:04:05"), why
+	case t.trouble != "":
+		return "not sorted" + by, why
+	case t.provisional:
+		return "in load order", ""
+	}
+	return "", ""
+}
+
+// ToggleSort sorts by a column, upwards first, then the other way round; by one
+// that is Restless the most comes first.
 func (t *Table) ToggleSort(id string) {
-	t.SortBy(id, t.lay.Sort.ColumnID == id && !t.lay.Sort.Descending)
+	if t.lay.Sort.ColumnID == id {
+		t.SortBy(id, !t.lay.Sort.Descending)
+		return
+	}
+	t.SortBy(id, t.restless(id))
+}
+
+// restless says whether the order by a column changes while the objects do not.
+func (t *Table) restless(id string) bool {
+	i := t.lay.index(id)
+	return i >= 0 && t.lay.Shown[i].Restless
+}
+
+// Restless says whether the rows change their order while the objects do not.
+func (t *Table) Restless() bool { return t.restless(t.lay.Sort.ColumnID) }
+
+// due is when to read news.
+func (t *Table) due() time.Time {
+	at := t.readAt.Add(pace)
+	if still := t.touched.Add(calm); still.After(at) && t.answered && !t.waiting && t.Restless() {
+		return still
+	}
+	return at
 }
 
 // SortBy sorts by a column.
@@ -230,6 +291,12 @@ func (t *Table) SortBy(id string, descending bool) {
 	}
 	t.lay.Sort = s
 	t.keep()
+	was := t.cols()
+	t.refit()
+	is := func(c Column) bool { return c.ID == id }
+	if at := slices.IndexFunc(t.cols(), is); at >= 0 && at != slices.IndexFunc(was, is) {
+		t.RevealColumn(at) // it has another place now
+	}
 	t.ask()
 }
 
@@ -304,7 +371,7 @@ func (t *Table) Poll() bool {
 		t.askFilter()
 	}
 	t.settle()
-	if t.dirty && !t.now.Before(t.readAt.Add(pace)) {
+	if t.dirty && !t.now.Before(t.due()) {
 		t.read()
 	}
 	t.comeBack()
@@ -344,7 +411,7 @@ func (t *Table) Wake() time.Time {
 		}
 	}
 	if t.dirty {
-		sooner(t.readAt.Add(pace))
+		sooner(t.due())
 	}
 	if t.picks.stale {
 		sooner(t.lookAt())
@@ -404,7 +471,7 @@ func (t *Table) Frame(width, height float32) bool {
 	}
 	t.ease()
 	t.settle()
-	if t.src != nil && (!t.covered() || (t.dirty && !t.now.Before(t.readAt.Add(pace)))) {
+	if t.src != nil && (!t.covered() || (t.dirty && !t.now.Before(t.due()))) {
 		t.read()
 	}
 	t.comeBack()
@@ -594,6 +661,9 @@ func (t *Table) hold(off int) []realtime.Anchor {
 	t.anchors = t.anchors[:0]
 	first, end := t.window()
 	pin := -1
+	if t.top <= 0 && t.Restless() {
+		return nil // whoever sorts by that looks at the first ones, whichever they are
+	}
 	switch {
 	case t.pointer >= 0 && !t.keyboard && !(t.follows && t.top <= 0):
 		pin = t.RowAt(t.pointer)
@@ -636,13 +706,20 @@ func (t *Table) take(w realtime.WindowResult) {
 	total, provisional := t.total, t.provisional
 	wasAt, wasOff, wasRows := t.sel.index-t.off, t.off, t.rows
 	inWindow := t.sel.valid && wasAt >= 0 && wasAt < len(wasRows)
+	read := w.Reading != t.reading
+	if read {
+		t.reading = w.Reading
+		if t.learn != nil {
+			t.learn(w.Reading)
+		}
+	}
 
 	t.old, t.byUID = t.byUID, t.old
 	clear(t.byUID)
 	rows := make([]*Row, len(w.Records))
 	for i, rec := range w.Records {
 		r := t.old[rec.UID]
-		if r == nil || r.rec != rec || r.cols != rec.Columns.Latest() {
+		if r == nil || read || r.rec != rec || r.cols != rec.Columns.Latest() {
 			n := t.format.row(rec, t.cols())
 			if r != nil && r.looksLike(n) {
 				r.rec, r.cols = n.rec, n.cols
@@ -661,6 +738,10 @@ func (t *Table) take(w realtime.WindowResult) {
 		t.sel.index = t.whereWas(wasRows, wasAt, wasOff)
 	}
 
+	if t.trouble != w.Trouble {
+		t.trouble = w.Trouble
+		t.version++
+	}
 	if t.total != total || t.provisional != provisional || !sameRows(t.seen, t.onScreen()) {
 		t.version++
 	}

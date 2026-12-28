@@ -94,7 +94,7 @@ func TestVisit_DoesNotTryAgainWhatFailed(t *testing.T) {
 	svc.manager().ReloadKubeconfigs(nil)
 	testza.AssertEqual(t, cluster.StatusDisconnected, svc.only().Status)
 	testza.AssertNoError(t, svc.Visit(id))
-	testza.AssertEqual(t, cluster.StatusConnecting, svc.only().Status)
+	testza.AssertEqual(t, 3, began())
 }
 
 // A credential plugin that failed may open a login in the browser each time: going

@@ -36,7 +36,7 @@ type popped struct {
 // windowCommands are those for logs and windows.
 func (a *App) windowCommands() []command {
 	return []command{
-		{id: "pop-out", group: inPanel, title: "Open the tab of the bottom panel, or the logs or the terminal, in a window of its own", keys: "Alt+W", when: a.canPopOut, do: a.popOut},
+		{id: "pop-out", group: inPanel, title: "Open the tab of the bottom panel, or the logs, the terminal or the YAML of the page, in a window of its own", keys: "Alt+W", when: a.canPopOut, do: a.popOut},
 		{id: "windows-back", group: inPanel, title: "Put all windows back into the bottom panel", when: func() bool { return len(a.popped) > 0 }, do: func(*gui.Window) {
 			for _, p := range slices.Clone(a.popped) {
 				p.leave()
@@ -104,13 +104,16 @@ func (a *App) canPopOut() bool { return a.popsBelow() || a.canGoToBottom() }
 // popsBelow says whether the bottom panel shows something for a window of its own.
 func (a *App) popsBelow() bool { return a.bottom.Open() && a.bottom.On() != nil }
 
-// popOut moves the tab of the bottom panel, or the logs or the shells on the page
-// when the keyboard is not in the panel, into a window of its own.
+// popOut moves the tab of the bottom panel, or that of the page when the keyboard is not
+// in the panel, into a window of its own.
 func (a *App) popOut(w *gui.Window) {
 	if a.canGoToBottom() && !(a.inBottom() && a.popsBelow()) {
 		a.toBottom(w)
 	}
-	t := a.bottom.On()
+	a.popTab(w, a.bottom.On())
+}
+
+func (a *App) popTab(w *gui.Window, t *bottomTab) {
 	p := &popped{a: a, net: a.newNet(), t: t, entering: true}
 	a.popped = append(a.popped, p)
 	a.takeOut(w, t, false)
@@ -261,24 +264,29 @@ func (p *popped) view(w *gui.Window) gui.View {
 	if p.grabs(w) {
 		hint = "Ctrl+Shift+M gives klados its keys  ·  " + hint
 	}
-	says := append([]gui.View{look.Small(hint, c.Muted)}, a.savesLink(c)...)
+	pad, gap := look.SpaceXL.Px(), look.SpaceM.Px()
+	inside := float32(width) - 2*pad
+	says := append([]gui.View{look.Small(look.Cut(w, hint, look.TextSmall.Set(), false, inside), c.Muted)}, a.savesLink(c)...)
 	if said := a.sh.Said(); said != "" {
-		says[0] = look.Strong(said, c.Fg, 12)
+		says[0] = look.Strong(said, c.Fg, look.TextSmall.Set())
 	}
 	mark := Mark(writes)
-	name := look.CutMiddle(w, a.nameOf(p.t), 13, true, max(float32(width)-330, 60))
+	back := look.Button{ID: "pop:back", Icon: gui.IconArrowDown, Label: "Put back", Says: "Put it back into the bottom panel", Do: func(*gui.Window) { p.leave() }}
+	room := inside - iconRoom(look.IconMedium) - back.Width(w) - badgeWidth(w, mark) - 4*gap
+	size := look.TextBody.Set()
+	name := look.CutMiddle(w, a.nameOf(p.t), size, true, max(room, look.Px(60)))
 	head := gui.Row(gui.ContainerCfg{
-		ID: "pop:bar", Sizing: gui.FillFixed, Height: look.Room(headerHeight), Color: c.Surface, Padding: gui.NewPadding(0, 12, 0, 12), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder,
-		Radius: gui.RadiusPx(0), VAlign: gui.VAlignMiddle, Clip: true, A11YRole: gui.AccessRoleToolbar, A11YCfg: gui.A11YCfg{A11YLabel: "Header"}, Content: []gui.View{
-			look.Icon(p.t.icon, c.Muted, 13), look.Strong(name, c.Fg, 13), look.Gap(),
-			look.Button{ID: "pop:back", Icon: gui.IconArrowDown, Label: "Put back", Says: "Put it back into the bottom panel", Do: func(*gui.Window) { p.leave() }}.View(c),
+		ID: "pop:bar", Sizing: gui.FillFixed, Height: look.HeaderHeight.Px(), Color: c.Surface, Padding: gui.PadVH(0, pad), Spacing: look.SpaceM.Gap(), SizeBorder: gui.NoBorder,
+		Radius: gui.NoRadius, VAlign: gui.VAlignMiddle, Clip: true, A11YRole: gui.AccessRoleToolbar, A11YCfg: gui.A11YCfg{A11YLabel: "Header"}, Content: []gui.View{
+			look.Icon(p.t.icon, c.Muted, look.IconMedium.Set()), look.Strong(name, c.Fg, size), look.Gap(),
+			back.View(c),
 			look.Badge(mark, c.Tones[tone]),
 		},
 	})
 	return gui.Column(gui.ContainerCfg{
-		Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+		Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
 		Content: []gui.View{head, look.Rule(c), a.tabView(w, p.t.tab, float32(width)), look.Rule(c), gui.Row(gui.ContainerCfg{
-			ID: "pop:status", Sizing: gui.FillFixed, Height: statusHeight, Color: c.Surface, Padding: gui.NewPadding(0, 12, 0, 12), Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+			ID: "pop:status", Sizing: gui.FillFixed, Height: look.StatusBarHeight.Px(), Color: c.Surface, Padding: gui.PadVH(0, pad), Spacing: look.SpaceS.Gap(), SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
 			VAlign: gui.VAlignMiddle, Clip: true, Content: says,
 		})},
 	})

@@ -31,6 +31,8 @@ type Config struct {
 	Grace  time.Duration
 	// How long a View nobody uses keeps its index (view.Options.Grace).
 	ViewGrace time.Duration
+	// Columns to sort by that are not in the objects (view.Options.Outside).
+	Outside realtime.Outside
 	// Ingest workers per Store; zero takes the store default.
 	Workers int
 	// Load plans of the Stores (store.Config.Plans); nil loads every Store
@@ -93,7 +95,7 @@ func New(ctx context.Context, cfg Config) *Engine {
 		Columns:   columns,
 		Cache:     cache,
 		Stores:    stores,
-		Views:     view.NewWithOptions(ctx, stores, columns, view.Options{Grace: cfg.ViewGrace}),
+		Views:     view.NewWithOptions(ctx, stores, columns, view.Options{Grace: cfg.ViewGrace, Outside: cfg.Outside}),
 		Objects:   objects,
 	}
 }

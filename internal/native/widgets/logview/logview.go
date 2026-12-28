@@ -27,12 +27,14 @@ import (
 )
 
 const (
-	// gutter is what is left free before the text, with the marks of the lines
-	// that open, and margin what is after it.
-	gutter, margin = 16, 6
 	// said is how much of a line is said without being asked for.
 	said = 300
 )
+
+// gutter is what is left free before the text, with the marks of the lines that open, and
+// margin what is after it.
+func gutter() float32 { return look.Px(16) }
+func margin() float32 { return look.SpaceS.Px() }
 
 // Options of a Log.
 type Options struct {
@@ -140,7 +142,7 @@ func (l *Log) Changed(w *gui.Window) { w.InvalidateLayout() }
 
 // size is the room there is, in cells.
 func (l *Log) size() (cols, rows int) {
-	return max(int((l.width-gutter-margin)/l.p.CellW), 1), max(int(l.height/l.p.CellH), 1)
+	return max(int((l.width-gutter()-margin())/l.p.CellW), 1), max(int(l.height/l.p.CellH), 1)
 }
 
 // rows is the version of the text: another one whenever something in view is not
@@ -171,7 +173,7 @@ func (l *Log) View(w *gui.Window) gui.View {
 	}
 	l.V.Sync()
 	c := look.Current()
-	plain := gui.ContainerCfg{Sizing: gui.FillFill, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Color: c.Bg, Clip: true}
+	plain := gui.ContainerCfg{Sizing: gui.FillFill, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Color: c.Bg, Clip: true}
 	body, over, root := plain, plain, plain
 	over.Content = []gui.View{gui.DrawCanvas(gui.DrawCanvasCfg{
 		ID: l.id("text"), Sizing: gui.FillFill, Color: c.Bg, Clip: true, VersionFn: l.rows, OnDraw: l.draw,
@@ -261,7 +263,7 @@ func (l *Log) toEnd(c *look.Colors) gui.View {
 		says = counted(n, "new line") + ". " + says
 	}
 	return gui.Column(gui.ContainerCfg{
-		Sizing: gui.FillFill, Padding: gui.NewPadding(0, 16, 10, 0), SizeBorder: gui.NoBorder, HAlign: gui.HAlignRight, VAlign: gui.VAlignBottom,
+		Sizing: gui.FillFill, Padding: gui.NewPadding(0, look.SpaceXL.Px(), look.SpaceL.Px(), 0), SizeBorder: gui.NoBorder, HAlign: gui.HAlignRight, VAlign: gui.VAlignBottom,
 		Content: []gui.View{look.Button{ID: l.id("end"), Label: label, Says: says, On: n > 0, Do: func(w *gui.Window) {
 			l.V.ToEnd()
 			l.Focus(w)
@@ -302,7 +304,7 @@ func (l *Log) draw(dc *gui.DrawContext) {
 			d.Matches = append(d.Matches, term.Span{From: m[0], To: m[1], Now: now})
 		}
 		y := float32(i) * l.p.CellH
-		l.p.RowAt(dc, gutter, y, &r.RowView, d)
+		l.p.RowAt(dc, gutter(), y, &r.RowView, d)
 		if can, open := l.V.OpensAt(r); can {
 			mark(dc, y+l.p.CellH/2, open)
 		}
@@ -311,7 +313,7 @@ func (l *Log) draw(dc *gui.DrawContext) {
 
 // mark is a triangle: to the right for a line that opens, down for one that is open.
 func mark(dc *gui.DrawContext, y float32, open bool) {
-	const x, long, half = 4, 5, 3.5
+	x, long, half := look.Px(4), look.Px(5), look.Px(7)/2
 	points := []float32{x, y - half, x + long, y, x, y + half}
 	if open {
 		points = []float32{x - 1, y - long/2, x - 1 + 2*half, y - long/2, x - 1 + half, y + long/2}
@@ -439,7 +441,7 @@ func (l *Log) onWheel(ctx gui.EventCtx) {
 func (l *Log) at(x, y float32) core.Pos {
 	rows := l.V.Rows()
 	i := min(max(int(y/l.p.CellH), 0), len(rows)-1)
-	return l.V.PosAt(&rows[i], max(int((x-gutter)/l.p.CellW), 0))
+	return l.V.PosAt(&rows[i], max(int((x-gutter())/l.p.CellW), 0))
 }
 
 func near(a, b float32) bool { return a-b < 4 && b-a < 4 }
@@ -452,7 +454,7 @@ func (l *Log) onPress(ctx gui.EventCtx) {
 		return
 	}
 	x, y, now := ctx.Event.MouseX, ctx.Event.MouseY, w.Now()
-	if rows := l.V.Rows(); x < gutter && int(y/l.p.CellH) < len(rows) {
+	if rows := l.V.Rows(); x < gutter() && int(y/l.p.CellH) < len(rows) {
 		if r := &rows[int(y/l.p.CellH)]; r.Line != nil {
 			if can, open := l.V.OpensAt(r); can {
 				l.V.Open(r.Number(), !open)
@@ -577,9 +579,8 @@ func (l *Log) findBar(c *look.Colors) gui.View {
 		found = "Nothing found"
 	}
 	return look.Strip(l.id("bar"), c,
-		gui.Input(gui.InputCfg{
-			ID: l.id("find"), Text: q.Text, Placeholder: "Search the log", Width: max(min(l.width-400, 320), 90), A11YCfg: gui.A11YCfg{A11YLabel: "Search the log"},
-			Colors: gui.ColorSet{Base: c.Bg, Border: c.Border, BorderFocus: c.Accent}, Padding: gui.NewPadding(3, 8, 3, 8),
+		gui.Input(look.Typed(c, true, gui.InputCfg{
+			ID: l.id("find"), Text: q.Text, Placeholder: "Search the log", Width: max(min(l.width-look.Px(400), look.Px(320)), look.Px(90)), A11YCfg: gui.A11YCfg{A11YLabel: "Search the log"},
 			OnTextChanged: func(t string, ctx gui.EventCtx) { ask(ctx.Window, func(q *core.Query) { q.Text = t }) },
 			OnEnter: func(ctx gui.EventCtx) {
 				l.next(ctx.Window, ctx.Event.Modifiers.Has(gui.ModShift))
@@ -593,7 +594,7 @@ func (l *Log) findBar(c *look.Colors) gui.View {
 					ctx.Consume()
 				}
 			},
-		}),
+		})),
 		toggle("case", "Aa", "Match case", q.CaseSensitive, func(w *gui.Window) { ask(w, func(q *core.Query) { q.CaseSensitive = !q.CaseSensitive }) }),
 		toggle("regexp", ".*", "Regular expression", q.Regexp, func(w *gui.Window) { ask(w, func(q *core.Query) { q.Regexp = !q.Regexp }) }),
 		toggle("only", "Filter", "Show only the lines that match", l.V.Only(), func(w *gui.Window) {

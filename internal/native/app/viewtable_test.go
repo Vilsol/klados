@@ -123,7 +123,7 @@ func (u *user) seesItems(names ...string) {
 }
 
 func TestAUserAtATableOverAView(t *testing.T) {
-	u, prod := near(t, false, 1000, 840)
+	u, prod := near(t, false, 1000, 890)
 	u.sees("text", "40 pods are near")
 	u.seesItems(neighbours(0, 12)...)
 	u.reads("grid", "Near", "40 items, Live")
@@ -235,7 +235,7 @@ func watches(c *uitest.Cluster) (n int) {
 
 // What runs, runs for the object of the row, wherever that is by then.
 func TestTheRowsOfATableDoWhatTheirObjectCan(t *testing.T) {
-	u, prod := near(t, true, 1000, 800)
+	u, prod := near(t, true, 1000, 900)
 	lists := watches(prod)
 	u.click("item", neighbour(3))
 	u.sees("group", "Pod "+neighbour(3))
@@ -298,7 +298,7 @@ func TestTheRowsOfATableDoWhatTheirObjectCan(t *testing.T) {
 }
 
 func TestAnEmptyTableOverAView(t *testing.T) {
-	u, _ := near(t, false, 1000, 800)
+	u, _ := near(t, false, 1000, 900)
 	u.click("tab", "Marked")
 	u.sees("text", "Nobody is marked")
 	u.sees("text", "0 items")
@@ -312,7 +312,7 @@ func TestScreensOfViewTables(t *testing.T) {
 	}
 	for theme, th := range map[string]gui.Theme{"dark": look.ThemeDark, "light": look.ThemeLight} {
 		for _, width := range []int{620, 1600} {
-			u, prod := near(t, true, width, 860)
+			u, prod := near(t, true, width, 890)
 			r, name := u.client, fmt.Sprintf("viewtable-%s-%d-", theme, width)
 			r.w.SetTheme(th)
 			for i, phase := range []corev1.PodPhase{corev1.PodPending, corev1.PodFailed, corev1.PodSucceeded} {

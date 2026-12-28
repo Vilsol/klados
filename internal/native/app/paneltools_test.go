@@ -51,10 +51,10 @@ func TestAUserAtToolsOfATemplate(t *testing.T) {
 	u.press("Escape")
 	u.isAt("textarea", log)
 	u.press("Tab")
-	u.isAt("button", "Shell: bash")
+	u.isAt("button", "Shell: Automatic")
 
 	bash := "bash in app of pod " + name
-	u.tabTo("Open bash in app")
+	u.tabTo("Open a shell in app")
 	u.press("Enter")
 	u.reads("terminal", bash, "app@"+name+":/$")
 	u.isAt("terminal", bash)
@@ -177,7 +177,7 @@ func TestToolsInTheirThreePlaces(t *testing.T) {
 		u.reads("terminal", bash, "echo "+said)
 		u.press("Enter")
 	}
-	u.tabTo("Open bash in app")
+	u.tabTo("Open a shell in app")
 	u.press("Enter")
 	has("template", "one")
 	u.press("Ctrl+Shift+M", "Alt+T")
@@ -195,7 +195,7 @@ func TestToolsInTheirThreePlaces(t *testing.T) {
 	u.client.shot("tools-three-places-dark", 1)
 	u.isAt("textarea", log)
 	u.press("Tab")
-	u.tabTo("Open bash in app")
+	u.tabTo("Open a shell in app")
 	u.press("Enter")
 	second := "bash in app, 2 of pod " + name
 	u.isAt("terminal", second)
@@ -213,7 +213,7 @@ func TestToolsOnAReadOnlyCluster(t *testing.T) {
 	app.Write("hello")
 	u.until("the reason in every terminal", func() bool { return u.count("Read-only mode is on for prod") == 3 })
 	u.sees("textarea", "Log of pod "+name)
-	testza.AssertEqual(t, 0, u.count("Open bash in app"))
+	testza.AssertEqual(t, 0, u.count("Open a shell in app"))
 }
 
 // A log that nobody looks at is not read, and is where it was when they do.
@@ -318,7 +318,7 @@ func TestWhereATemplateLeads(t *testing.T) {
 	u.sees("group", "Pod "+pod(0))
 	back()
 	u.click("button", "Its shell")
-	u.sees("button", "Open bash in sidecar")
+	u.reads("terminal", "bash in sidecar of pod "+pod(0), "$")
 	back()
 	u.click("button", "Change it")
 	u.isAt("textarea", "YAML of Pod "+pod(0))

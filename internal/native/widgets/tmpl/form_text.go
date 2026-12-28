@@ -57,13 +57,13 @@ func (k control) number(at Place) gui.View {
 	}
 	// The arrow keys do the same, so these are for the pointer only.
 	button := func(icon string, by float64) gui.View {
-		return gui.Row(bare(gui.ContainerCfg{ID: k.id + ":" + icon, Sizing: gui.FixedFixed, Width: 28, Height: 28, Radius: gui.RadiusPx(4), HAlign: gui.HAlignCenter, VAlign: gui.VAlignMiddle, Hover: gui.HoverStyle{Color: c.Hover, Cursor: gui.CursorPointingHand},
-			Content: []gui.View{at.Icon(icon, "", 14, c.Muted)}, OnClick: func(ctx gui.EventCtx) {
+		return gui.Row(bare(gui.ContainerCfg{ID: k.id + ":" + icon, Sizing: gui.FixedFixed, Width: smallSide(), Height: smallSide(), Radius: look.ButtonRadius.Radius(), HAlign: gui.HAlignCenter, VAlign: gui.VAlignMiddle, Hover: gui.HoverStyle{Color: c.Hover, Cursor: gui.CursorPointingHand},
+			Content: []gui.View{at.Icon(icon, "", look.IconMedium, c.Muted)}, OnClick: func(ctx gui.EventCtx) {
 				ctx.Consume()
 				bump(ctx.Window, by)
 			}}))
 	}
-	return at.fit(2, box(at.In(at.Width-60)), button("minus", -1), button("plus", 1))
+	return at.fit(look.SpaceXXS, box(at.In(at.Width-2*(smallSide()+look.SpaceXXS.Px()))), button("minus", -1), button("plus", 1))
 }
 
 func decimals(f float64) int {
@@ -100,16 +100,16 @@ func (k control) quantity(at Place) gui.View {
 			k.f.Edit(d, false)
 		}}
 	}
-	wide := min(at.Width*0.55, 170)
+	wide := min(at.Width*0.55, look.Px(170))
 	c, off := at.Colors, k.f.Disabled()
-	unit := Press{ID: k.id + "-unit", Role: gui.AccessRoleCombobox, Says: "Unit of " + k.name, Tells: strings.TrimSpace(name(k.f.Draft.Part) + " " + k.more), Off: off, Border: k.border(c), Color: c.Bg, Hot: c.Bg, Radius: 4, Sizing: gui.FixedFit, Width: wide, Padding: gui.NewPadding(7, 8, 7, 10), Left: true}
+	unit := Press{ID: k.id + "-unit", Role: gui.AccessRoleCombobox, Says: "Unit of " + k.name, Tells: strings.TrimSpace(name(k.f.Draft.Part) + " " + k.more), Off: off, Border: k.border(c), Color: c.Bg, Hot: c.Bg, Radius: look.FieldRadius.Px(), Edge: look.FieldBorder, Sizing: gui.FixedFit, Width: wide, Padding: gui.NewPadding(look.FieldPadY.Px(), look.SpaceM.Px(), look.FieldPadY.Px(), look.FieldPadX.Px()), Left: true}
 	if off {
 		unit.Color = c.Surface
 	}
-	in := at.In(wide - 18 - 22)
-	return at.row(8,
-		k.box(at.In(at.Width-wide-8), textBox{id: k.id, name: k.name, more: k.more, text: k.f.Draft.Text, hint: k.hint(), change: k.typed(setText)}),
-		at.menu(unit, items, in.sized(in.Width, in.Silent(name(k.f.Draft.Part), Ink{Size: medium}, false)), at.Icon("chevron-down", "", 16, c.Muted)))
+	in := at.In(wide - look.FieldPadX.Px() - look.SpaceM.Px() - 2*look.FieldBorder.Set() - look.IconLarge.Px() - look.SpaceS.Px())
+	return at.row(look.SpaceM,
+		k.box(at.In(at.Width-wide-look.SpaceM.Px()), textBox{id: k.id, name: k.name, more: k.more, text: k.f.Draft.Text, hint: k.hint(), change: k.typed(setText)}),
+		at.menu(unit, items, in.sized(in.Width, in.Silent(name(k.f.Draft.Part), Ink{Size: medium()}, false)), at.Icon("chevron-down", "", look.IconLarge, c.Muted)))
 }
 
 // datetime is a date and a time of the user's clock, in two lines of text. The
@@ -132,7 +132,7 @@ func (k control) datetime(at Place) gui.View {
 	}
 	d := k.f.Draft
 	date := textBox{id: k.id, name: k.name, more: k.more, text: d.Text, hint: "YYYY-MM-DD", mono: true, change: k.typed(setText), keys: bump(time.DateOnly, 24*time.Hour, d.Text, setText)}
-	width := min(at.Width, 130)
+	width := min(at.Width, look.Px(130))
 	if panelview.Or(k.f.Input.DateOnly, false) {
 		return k.box(at.In(width), date)
 	}
@@ -146,8 +146,8 @@ func (k control) datetime(at Place) gui.View {
 	if name, offset, _ := strings.Cut(zone, ", "); strings.ContainsAny(name, "+-0123456789") {
 		zone = offset
 	}
-	return gui.Column(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(4), Content: []gui.View{
-		at.fit(8, k.box(at.In(width), date), k.box(at.In(90), clock)), at.Text(zone, Ink{Color: at.Colors.Muted}),
+	return gui.Column(bare(gui.ContainerCfg{Spacing: look.SpaceXS.Gap(), Content: []gui.View{
+		at.fit(look.SpaceM, k.box(at.In(width), date), k.box(at.In(look.Px(90)), clock)), at.Text(zone, Ink{Color: at.Colors.Muted}),
 	}}))
 }
 
@@ -186,7 +186,7 @@ func (k control) code(at Place) gui.View {
 		border = at.Colors.Accent
 	}
 	return gui.Column(bare(gui.ContainerCfg{
-		Sizing: gui.FixedFixed, Width: at.Width, Height: float32(rows)*look.Room(lineHeight) + 40, SizeBorder: gui.BorderPx(1), ColorBorder: border, Radius: gui.RadiusPx(4), Clip: true, Padding: gui.PadAll(1),
+		Sizing: gui.FixedFixed, Width: at.Width, Height: float32(rows)*look.Px(lineHeight) + look.CodeFoot.Px() + look.BarSize.Px(), SizeBorder: look.FieldBorder.Border(), ColorBorder: border, Radius: look.FieldRadius.Radius(), Clip: true, Padding: gui.PadAll(1),
 		Content: []gui.View{stated{b.View(at.Window), k.states()}},
 	}))
 }
@@ -203,7 +203,7 @@ func (k control) file(at Place) gui.View {
 	if f.Draft.File != nil {
 		label = "Choose another file…"
 	}
-	press := Press{ID: k.id, Role: gui.AccessRoleButton, Says: label, Tells: strings.TrimSpace(off + " " + k.name + ". " + k.more), State: k.states(), Off: off != "" || f.Disabled(), Border: k.border(c), Hot: c.Hover, Radius: 4, Padding: gui.NewPadding(6, 12, 6, 12), Do: func(w *gui.Window) {
+	press := Press{ID: k.id, Role: gui.AccessRoleButton, Says: label, Tells: strings.TrimSpace(off + " " + k.name + ". " + k.more), State: k.states(), Off: off != "" || f.Disabled(), Border: k.border(c), Hot: c.Hover, Radius: look.LargeButtonRadius.Px(), Edge: look.LargeButtonBorder, Padding: look.Pad(look.LargeButtonPadY, look.LargeButtonPadX), Do: func(w *gui.Window) {
 		in := f.Input
 		choose(w, in.Accept, panelview.MaxFile(in), func(name string, data []byte, err error) {
 			if v.gone || name == "" && err == nil {
@@ -224,21 +224,21 @@ func (k control) file(at Place) gui.View {
 			w.InvalidateLayout()
 		})
 	}}
-	line := []gui.View{press.View(at, at.Silent(label, Ink{Size: medium}, false))}
-	room := at.Width - at.width(label, at.style(Ink{Size: medium})) - 26 - 8
+	line := []gui.View{press.View(at, at.Silent(label, Ink{Size: medium()}, false))}
+	room := at.Width - at.width(label, at.style(Ink{Size: medium()})) - inset(look.LargeButtonPadX, look.LargeButtonBorder) - look.SpaceM.Px()
 	if file := f.Draft.File; file != nil {
-		in := at.In(max(room-36, 60))
+		in := at.In(max(room-smallSide()-look.SpaceM.Px(), look.Px(60)))
 		text := panelview.Plain(file.Name) + ", " + list.Count(file.Size) + " bytes"
-		line = append(line, in.sized(in.Width, in.Line(text, Ink{Size: medium}, "")))
+		line = append(line, in.sized(in.Width, in.Line(text, Ink{Size: medium()}, "")))
 		if !f.Disabled() {
-			line = append(line, Press{ID: k.id + "-clear", Role: gui.AccessRoleButton, Says: "Remove the file of " + k.name, Sizing: gui.FixedFixed, Width: 28, Height: 28, Radius: 4, Hot: c.Hover, Do: func(w *gui.Window) {
+			line = append(line, Press{ID: k.id + "-clear", Role: gui.AccessRoleButton, Says: "Remove the file of " + k.name, Sizing: gui.FixedFixed, Width: smallSide(), Height: smallSide(), Radius: look.ButtonRadius.Px(), Hot: c.Hover, Do: func(w *gui.Window) {
 				f.Edit(panelview.Draft{}, false)
 				w.SetFocus(k.id)
 				w.InvalidateLayout()
-			}}.View(at, at.Icon("x", "", 14, c.Muted)))
+			}}.View(at, at.Icon("x", "", look.IconMedium, c.Muted)))
 		}
 	}
-	out := []gui.View{at.row(8, line...)}
+	out := []gui.View{at.row(look.SpaceM, line...)}
 	if why := v.files[f.ID]; why != "" {
 		out = append(out, at.live(k.id+"-refused", why, c.Bad))
 	}
@@ -249,7 +249,7 @@ func (k control) file(at Place) gui.View {
 		}
 		out = append(out, at.Text(hint, Ink{Color: c.Muted}))
 	}
-	return at.column(4, out...)
+	return at.column(look.SpaceXS, out...)
 }
 
 func size(bytes int) string {

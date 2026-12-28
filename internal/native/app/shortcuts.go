@@ -6,7 +6,6 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
-	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/bottom"
@@ -36,7 +35,8 @@ type command struct {
 	unlisted bool
 }
 
-// The groups of the help, the web app's first.
+// The groups of the commands in the settings, the web app's first. Those of the help
+// are helpGroups.
 const (
 	general    = "General"
 	navigation = "Navigation"
@@ -58,6 +58,8 @@ func (a *App) commandList() []command {
 		{id: "settings", group: general, title: "Settings", keys: "Ctrl+,", do: func(*gui.Window) { a.openSettings("", a.prefs.page) }},
 		{id: "cluster-settings", group: general, title: "Settings of this cluster", when: func() bool { return a.sh.Place().Context != "" }, do: func(*gui.Window) { a.openSettings(a.sh.Place().Context, prefs.Cluster) }},
 		{id: "change-keys", group: general, title: "Change the keys", do: func(*gui.Window) { a.openSettings("", prefs.Keys) }},
+		{id: "change-sizes", group: general, title: "Change the sizes of buttons, lists and all else", do: func(*gui.Window) { a.openSettings("", prefs.Components) }},
+		{id: "reset-sizes", group: general, title: "Reset all sizes", when: func() bool { return len(a.ownSizes()) > 0 }, do: a.askResetSizes},
 		{id: "quit", group: general, title: "Quit", keys: "Ctrl+Q", anywhere: true, do: a.quit},
 		{id: "text-larger", group: general, title: "Make the text larger", keys: "Ctrl++ or Ctrl+=", anywhere: true, when: func() bool { return a.textSize() < maxText }, do: func(w *gui.Window) { a.setTextSize(w, a.textSize()+1) }},
 		{id: "text-smaller", group: general, title: "Make the text smaller", keys: "Ctrl+-", anywhere: true, when: func() bool { return a.textSize() > minText }, do: func(w *gui.Window) { a.setTextSize(w, a.textSize()-1) }},
@@ -113,85 +115,12 @@ func (a *App) commandList() []command {
 		{id: "stop-log-downloads", group: inObject, title: "Stop the downloads of logs", when: func() bool { return len(a.saves) > 0 }, do: a.stopSaves},
 
 		{id: "bottom-panel", group: inPanel, title: "Open or close the bottom panel", keys: "Ctrl+J", do: func(w *gui.Window) { a.openBottom(w, !a.bottom.Open()) }},
-		{id: "to-bottom", group: inPanel, title: "Move the logs or the terminal to the bottom panel", keys: "Alt+J", when: a.canGoToBottom, do: a.toBottom},
+		{id: "to-bottom", group: inPanel, title: "Open the logs, the terminal or the YAML of the page in the bottom panel", keys: "Alt+J", when: a.canGoToBottom, do: a.toBottom},
 		{id: "yaml-below", group: inPanel, title: "Show the YAML of the object in the bottom panel, too", when: func() bool { return a.page.has(detail.YAML) }, do: func(w *gui.Window) { a.goBelow(w, a.yamlBelow(w, a.page.o.Ref)) }},
 		{id: "bottom-higher", group: inPanel, title: "Make the bottom panel higher", keys: "Alt+Up", when: a.canSizeBottom, do: func(w *gui.Window) { a.sizeBottom(w, bottom.Step) }},
 		{id: "bottom-lower", group: inPanel, title: "Make the bottom panel lower", keys: "Alt+Down", when: a.canSizeBottom, do: func(w *gui.Window) { a.sizeBottom(w, -bottom.Step) }},
 		{id: "close-bottom-tab", group: inPanel, title: "Close the tab of the bottom panel", keys: "Ctrl+W", when: func() bool { return a.inBottom() && a.bottom.On() != nil }, do: func(w *gui.Window) { a.closeBelow(w, a.bottom.On()) }},
 	}, a.windowCommands()...)
-}
-
-// widgetKey is one that a part of the window has for itself, while it has the
-// keyboard. A command with the same key runs where no part takes it.
-type widgetKey struct {
-	// chords have " or " in between; mouse is what does it too.
-	chords, mouse, what string
-}
-
-type widgetGroup struct {
-	name string
-	keys []widgetKey
-}
-
-// widgetGroups are in the help below the commands.
-var widgetGroups = []widgetGroup{
-	{"Everywhere", []widgetKey{
-		{"Tab or Shift+Tab", "", "The next or previous part, button or link"},
-		{"Escape", "", "Close what is on top; clear the filter"},
-		{"", "Mouse back, forward", "Go back, go forward"},
-	}},
-	{"In the rows of a list", []widgetKey{
-		{"Up or Down or PgUp or PgDn or Home or End", "", "Go through the rows"},
-		{"Enter", "", "Open the row; again, go to its YAML"},
-		{"Left or Right", "", "Scroll the columns; close and open in the sidebar"},
-		{"Space", "Ctrl and a click, or its box", "Select the row, or no longer"},
-		{"Shift+Up or Shift+Down", "Shift and a click", "Select all rows up to there"},
-		{"Menu or Shift+F10", "the right button", "What can be done with the row"},
-		{"Delete", "", "In the list of clusters: disconnect"},
-		{"Menu", "its … button", "In the list of clusters: what can be done with one"},
-		{"Tab", "", "Go to the titles of the columns; there:"},
-		{"Left or Right or Home or End", "", "Go through the titles"},
-		{"Enter", "", "Sort by the column; again, the other way"},
-		{"Ctrl+Left or Ctrl+Right", "", "Move the column"},
-		{"Shift+Left or Shift+Right", "", "Make the column narrower or wider"},
-		{"Menu or Shift+F10", "", "Pin, hide, fit or sort the column"},
-	}},
-	{"In a filter", []widgetKey{
-		{"Up or Down or Tab or Enter", "", "Go through what the filter offers, and take it"},
-	}},
-	{"In the YAML", []widgetKey{
-		{"F5 or Ctrl+R", "", "Read it again"},
-		{"Ctrl+F", "", "Search it"},
-		{"F3 or Shift+F3", "", "The next and previous match"},
-		{"Ctrl+Alt+G", "", "Go to a line"},
-		{"Ctrl+S", "", "Save what is edited"},
-		{"F8 or Shift+F8", "", "The next and previous problem in it"},
-		{"Escape", "", "While it is edited, before Tab: leave it; Tab alone indents"},
-	}},
-	{"In a log", []widgetKey{
-		{"Up or PgUp or Home", "", "Go up; at its first line, read older ones"},
-		{"End", "", "Go to the end, and follow it"},
-		{"/ or Ctrl+F or F3 or Shift+F3", "", "Search it; the next and previous line found"},
-		{"Shift+Up or Shift+Down or Ctrl+A or Ctrl+C", "", "Select lines, or all of them; copy"},
-		{"W or T", "", "Wrap the lines; show their times"},
-		{"Ctrl+Up or Ctrl+Down", "", "Go from line to line"},
-		{"Enter", "", "Open the fields of a line that is JSON, or fold them again"},
-	}},
-	{"In a terminal", []widgetKey{
-		{"Ctrl+Shift+M", "", "Leave it, before Tab: it has all other keys; then those above work"},
-		{"Ctrl+Shift+C or Ctrl+C", "", "Copy, the second one what is selected"},
-		{"Ctrl+Shift+V or Shift+Insert", "the middle button", "Paste"},
-		{"Ctrl+Shift+F", "", "Search it"},
-		{"Shift+PgUp or Shift+PgDn or Shift+Home or Shift+End", "", "Go through what it has shown"},
-		{"", "Shift and the mouse", "Select where a program has the mouse for itself; with Alt, a block"},
-		{"", "Ctrl and a click on a link", "Open it in the browser"},
-	}},
-	{"On a chart, or in the timeline of the events", []widgetKey{
-		{"Left or Right or Home or End", "", "Read the values at another time, on all charts; choose when the events were"},
-		{"+ or - or 0", "", "Zoom in and out, and show all again"},
-		{"Shift+Left or Shift+Right", "", "Move the chart; take in more or less of the time"},
-		{"Escape", "", "Show the events of all times again"},
-	}},
 }
 
 // shortcut is a command with the keys it has now.
@@ -207,9 +136,9 @@ type shortcut struct {
 // settings (keybindings).
 func (a *App) settleKeys() {
 	widgets := map[keys.Chord]bool{}
-	for _, g := range widgetGroups {
-		for _, k := range g.keys {
-			for _, c := range keys.Chords(k.chords) {
+	for _, g := range helpGroups() {
+		for _, l := range g.lines {
+			for _, c := range keys.Chords(l.chords) {
 				widgets[c] = true
 			}
 		}
@@ -371,89 +300,4 @@ func (a *App) claim() realtime.ObjectRef {
 		}
 	}
 	return realtime.ObjectRef{}
-}
-
-func (a *App) openHelp(w *gui.Window) { a.openOverlay(w, overlay{kind: overHelp}) }
-
-func (a *App) help(w *gui.Window, c *look.Colors) gui.View {
-	width, _ := overSize(w, 1)
-	_, height := w.WindowSize()
-	var lines []gui.View
-	add := func(keys, what, note string, ink gui.Color) {
-		text := []gui.View{wrapped(what, c.Muted, 12)}
-		if note != "" {
-			text = append(text, wrapped(note, ink, 11))
-		}
-		lines = append(lines, gui.Row(gui.ContainerCfg{
-			ID: "help:" + keys + " " + what, Sizing: gui.FillFit, Padding: gui.NewPadding(3, 10, 3, 10), Spacing: gui.SpacingPx(10), SizeBorder: gui.NoBorder,
-			A11YRole: gui.AccessRoleListItem, A11YCfg: gui.A11YCfg{A11YLabel: strings.TrimSpace(keys + ": " + what + " " + note)},
-			Content: []gui.View{
-				gui.Row(gui.ContainerCfg{Sizing: gui.FixedFit, Width: width * 0.4, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: []gui.View{wrapped(keys, c.Fg, 12)}}),
-				gui.Column(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Content: text}),
-			},
-		}))
-	}
-	title := func(s string) {
-		lines = append(lines, gui.Row(gui.ContainerCfg{
-			ID: "help:" + s, Sizing: gui.FillFit, Padding: gui.NewPadding(10, 10, 3, 10), SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleHeading, A11YCfg: gui.A11YCfg{A11YLabel: s},
-			Content: []gui.View{look.Strong(s, c.Fg, 12)},
-		}))
-	}
-	group := ""
-	for _, s := range a.shortcuts {
-		if s.group != group {
-			group = s.group
-			title(group)
-		}
-		switch keys := s.Resolved.String(); {
-		case s.Problem != "":
-			if keys == "" {
-				keys = "None"
-			}
-			add(keys, s.title, s.Problem, c.Warn)
-		case s.Own:
-			add(keys, s.title, "Your key", c.Link)
-		case keys != "":
-			add(keys, s.title, "", c.Muted)
-		}
-	}
-	for _, g := range widgetGroups {
-		title(g.name)
-		for _, k := range g.keys {
-			on := keys.Resolved{Chords: keys.Chords(k.chords)}.String()
-			if k.mouse != "" && on != "" {
-				on += ", " + k.mouse
-			} else {
-				on += k.mouse
-			}
-			add(strings.ReplaceAll(on, " or ", ", "), k.what, "", c.Muted)
-		}
-	}
-	return overBox("over:keys", "Keys", width, c,
-		gui.Column(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.NewPadding(4, 10, 4, 10), Spacing: gui.SpacingPx(2), SizeBorder: gui.NoBorder, Content: []gui.View{
-			look.Strong("Keys", c.Fg, 15),
-			look.Button{ID: "over:change-keys", Label: "Change the keys…", Do: func(w *gui.Window) {
-				a.closeOverlay(w)
-				a.openSettings("", prefs.Keys)
-			}}.View(c),
-		}}),
-		gui.Column(gui.ContainerCfg{
-			ID: helpID, Sizing: gui.FillFit, MaxHeight: float32(height) - 200, Scrollable: true, Focusable: true, Padding: gui.PaddingNone, Spacing: gui.NoSpacing,
-			SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "Keys"}, Content: lines,
-			OnKeyDown: func(ctx gui.EventCtx) {
-				page := float32(height) - 260
-				by, ok := map[gui.KeyCode]float32{gui.KeyUp: 40, gui.KeyDown: -40, gui.KeyPageUp: page, gui.KeyPageDown: -page}[ctx.Event.KeyCode]
-				switch k := ctx.Event.KeyCode; {
-				case ok:
-					ctx.Window.ScrollVerticalBy(helpID, by)
-				case k == gui.KeyEscape, k == gui.KeyEnter:
-					a.closeOverlay(ctx.Window)
-				case k == gui.KeyTab:
-				default:
-					return
-				}
-				ctx.Consume()
-			},
-		}),
-	)
 }

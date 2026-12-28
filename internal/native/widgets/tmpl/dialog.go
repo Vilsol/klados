@@ -83,7 +83,7 @@ func (p *Panel) DialogWidth() float32 {
 	if p.model != nil && p.model.Dialog != nil {
 		size = panelview.Or(p.model.Dialog.Size, size)
 	}
-	return cmp.Or(dialogWidths[size], dialogWidths[model.DialogSizeM])
+	return look.Px(cmp.Or(dialogWidths[size], dialogWidths[model.DialogSizeM]))
 }
 
 const (
@@ -128,7 +128,7 @@ func (at Place) dialog(m *model.Dialog) gui.View {
 	v.enter = func(w *gui.Window) { d.forward(p, w) }
 
 	name := panelview.Clean(title(&m.Title))
-	out := []gui.View{at.heading(name, at.Silent(name, Ink{Size: 16, Bold: true}, true))}
+	out := []gui.View{at.heading(name, at.Silent(name, Ink{Size: look.TextTitle.Set(), Bold: true}, true))}
 	flow := len(m.Steps) > 1
 	if flow {
 		out = append(out, at.stepsOf(m, d.Index()))
@@ -138,7 +138,7 @@ func (at Place) dialog(m *model.Dialog) gui.View {
 		body = append(body, at.readOnly(d.Form.ReadOnly))
 	}
 	body = append(body, at.Blocks(m.Blocks)...)
-	place := gui.ContainerCfg{ID: v.id + ":step", Focusable: true, FocusSkip: true, Spacing: gui.SpacingPx(16)}
+	place := gui.ContainerCfg{ID: v.id + ":step", Focusable: true, FocusSkip: true, Spacing: look.DialogGap.Gap()}
 	if flow {
 		place.A11YRole, place.A11YLabel = gui.AccessRoleGroup, fmt.Sprintf("Step %d of %d: %s", d.Index()+1, len(m.Steps), panelview.Plain(title(&step.Title)))
 	}
@@ -156,25 +156,25 @@ func (at Place) dialog(m *model.Dialog) gui.View {
 	}
 	body = append(body, v.errors(at, d.Errors())...)
 	if d.Uncertain != "" {
-		body = append(body, at.box(list.Warn, gui.ContainerCfg{A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive}, at.In(at.Width-26).Text("This may have taken effect. Look before you send it again. "+d.Uncertain, Ink{Size: medium, Color: c.Tones[list.Warn].Text})))
+		body = append(body, at.box(list.Warn, gui.ContainerCfg{A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive}, at.In(at.Width-inset(look.CalloutPadX, look.CalloutBorder)).Text("This may have taken effect. Look before you send it again. "+d.Uncertain, Ink{Size: medium(), Color: c.Tones[list.Warn].Text})))
 	}
 	result := d.Result()
 	if result != nil && result.Stay {
-		body = append(body, at.box(list.OK, gui.ContainerCfg{A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive}, at.In(at.Width-26).Text(or(panelview.Plain(result.Toast), "Done"), Ink{Size: medium, Color: c.Tones[list.OK].Text})))
+		body = append(body, at.box(list.OK, gui.ContainerCfg{A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive}, at.In(at.Width-inset(look.CalloutPadX, look.CalloutBorder)).Text(or(panelview.Plain(result.Toast), "Done"), Ink{Size: medium(), Color: c.Tones[list.OK].Text})))
 	}
 	v.settleFocus(at.Window)
 	if frame == nil {
 		out = append(append(out, body...), at.dialogButtons(d, blocked, result != nil))
-		return at.group(gui.ContainerCfg{Spacing: gui.SpacingPx(12), A11YRole: gui.AccessRoleDialog, A11YCfg: gui.A11YCfg{A11YLabel: name}}, out...)
+		return at.group(gui.ContainerCfg{Spacing: look.DialogGap.Gap(), A11YRole: gui.AccessRoleDialog, A11YCfg: gui.A11YCfg{A11YLabel: name}}, out...)
 	}
 	_, height := at.Window.WindowSize()
-	body = []gui.View{at.group(gui.ContainerCfg{ID: v.id + ":body", Spacing: gui.SpacingPx(12), Padding: gui.PadAll(ringRoom), MaxHeight: max(float32(height)*0.85-190, 90), Scrollable: true, ScrollMode: gui.ScrollVerticalOnly}, body...)}
+	body = []gui.View{at.group(gui.ContainerCfg{ID: v.id + ":body", Spacing: look.DialogGap.Gap(), Padding: gui.PadAll(ringRoom), MaxHeight: max(float32(height)*0.85-look.Px(190), look.Px(90)), Scrollable: true, ScrollMode: gui.ScrollVerticalOnly}, body...)}
 	below := at.dialogButtons(d, blocked, result != nil)
 	if d.leaving != nil {
 		below = at.leaveQuestion(d)
 	}
-	sides := gui.ContainerCfg{Spacing: gui.SpacingPx(12), Padding: gui.NewPadding(0, ringRoom, 0, ringRoom)}
-	return gui.Column(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(9), Content: []gui.View{at.group(sides, out...), body[0], at.group(sides, below)}}))
+	sides := gui.ContainerCfg{Spacing: look.DialogGap.Gap(), Padding: gui.NewPadding(0, ringRoom, 0, ringRoom)}
+	return gui.Column(bare(gui.ContainerCfg{Spacing: look.DialogGap.Gap(), Content: []gui.View{at.group(sides, out...), body[0], at.group(sides, below)}}))
 }
 
 // focusStep has the keyboard in the first field of the step, or on what goes on
@@ -196,7 +196,7 @@ func (d *dialogView) focusStep(w *gui.Window) {
 func (at Place) stepsOf(m *model.Dialog, now int) gui.View {
 	c := at.Colors
 	parts := make([]gui.View, len(m.Steps))
-	columns := columnsFor(at.Width, 130, 12, len(parts))
+	columns := columnsFor(at.Width, look.Px(130), look.SpaceL.Px(), len(parts))
 	for i := range m.Steps {
 		text := panelview.Plain(title(&m.Steps[i].Title))
 		ink, state, line := Ink{Color: c.Muted}, gui.AccessStateNone, c.Border
@@ -205,20 +205,20 @@ func (at Place) stepsOf(m *model.Dialog, now int) gui.View {
 		}
 		sign := at.Silent(fmt.Sprint(i+1), Ink{Color: ink.Color}, false)
 		if i < now {
-			sign = at.Icon("check", "", 12, c.Muted)
+			sign = at.Icon("check", "", look.IconSmall, c.Muted)
 		}
-		width := (at.Width-float32(columns-1)*12)/float32(columns) - 28
+		width := (at.Width-float32(columns-1)*look.SpaceL.Px())/float32(columns) - look.Px(20) - look.SpaceM.Px()
 		in := at.In(min(width, at.width(text, at.style(ink))+2))
-		parts[i] = gui.Row(bare(gui.ContainerCfg{Sizing: gui.FitFit, Spacing: gui.SpacingPx(6), VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleListItem, A11YState: state, Content: []gui.View{
-			gui.Row(bare(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: 20, Height: 20, Radius: gui.RadiusPx(10), SizeBorder: gui.BorderPx(1), ColorBorder: line, HAlign: gui.HAlignCenter, VAlign: gui.VAlignMiddle, Content: []gui.View{sign}})),
+		parts[i] = gui.Row(bare(gui.ContainerCfg{Sizing: gui.FitFit, Spacing: look.SpaceS.Gap(), VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleListItem, A11YState: state, Content: []gui.View{
+			gui.Row(bare(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: look.Px(20), Height: look.Px(20), Radius: gui.RadiusPx(look.Px(20) / 2), SizeBorder: gui.BorderPx(1), ColorBorder: line, HAlign: gui.HAlignCenter, VAlign: gui.VAlignMiddle, Content: []gui.View{sign}})),
 			in.sized(in.Width, in.Line(text, ink, "")),
 		}}))
 	}
 	var lines []gui.View
 	for i := 0; i < len(parts); i += columns {
-		lines = append(lines, at.fit(12, parts[i:min(i+columns, len(parts))]...))
+		lines = append(lines, at.fit(look.SpaceL, parts[i:min(i+columns, len(parts))]...))
 	}
-	return at.group(gui.ContainerCfg{A11YRole: gui.AccessRoleList, A11YCfg: gui.A11YCfg{A11YLabel: "Steps"}, Spacing: gui.SpacingPx(6)}, lines...)
+	return at.group(gui.ContainerCfg{A11YRole: gui.AccessRoleList, A11YCfg: gui.A11YCfg{A11YLabel: "Steps"}, Spacing: look.SpaceS.Gap()}, lines...)
 }
 
 func (at Place) dialogButtons(d *dialogView, blocked string, saved bool) gui.View {
@@ -230,7 +230,7 @@ func (at Place) dialogButtons(d *dialogView, blocked string, saved bool) gui.Vie
 	if label = or(title(m.CancelLabel), label); saved {
 		label = "Close"
 	}
-	half := at.In((at.Width - 16) / 2)
+	half := at.In((at.Width - look.FormGap.Px()) / 2)
 	buttons := []gui.View{half.formButton(v.id+":cancel", label, "", false, false, false, "", func(*gui.Window) {
 		if f := p.opt.Frame; f != nil {
 			f.Leave()
@@ -330,17 +330,17 @@ func (d *dialogView) stepID() string {
 
 func (at Place) leaveQuestion(d *dialogView) gui.View {
 	c, id := at.Colors, d.form.id
-	in := at.In(at.Width - 26)
+	in := at.In(at.Width - inset(look.CalloutPadX, look.CalloutBorder))
 	const says = "Discard what you entered?"
-	return at.box(list.Warn, gui.ContainerCfg{ID: id + ":leave", A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: says}}, in.column(8,
-		in.Silent(says, Ink{Size: medium, Bold: true, Color: c.Tones[list.Warn].Text}, true),
-		gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(8), HAlign: gui.HAlignRight, Content: []gui.View{
+	return at.box(list.Warn, gui.ContainerCfg{ID: id + ":leave", A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: says}}, in.column(look.SpaceM,
+		in.Silent(says, Ink{Size: medium(), Bold: true, Color: c.Tones[list.Warn].Text}, true),
+		gui.Row(bare(gui.ContainerCfg{Spacing: look.SpaceM.Gap(), HAlign: gui.HAlignRight, Content: []gui.View{
 			in.formButton(id+":keep", "Keep editing", "", false, false, false, "", at.Panel.Stay),
-			Press{ID: id + ":discard", Role: gui.AccessRoleButton, Says: "Discard", Color: look.Danger, Border: look.Danger, Hot: look.DangerHot, Radius: 4, Padding: gui.NewPadding(6, 12, 6, 12), Do: func(*gui.Window) {
+			Press{ID: id + ":discard", Role: gui.AccessRoleButton, Says: "Discard", Color: look.Danger, Border: look.Danger, Hot: look.DangerHot, Do: func(*gui.Window) {
 				then := d.leaving
 				d.leaving = nil
 				then()
-			}}.View(in, in.Silent("Discard", Ink{Size: medium, Color: look.White}, false)),
+			}}.Large().View(in, in.Silent("Discard", Ink{Size: medium(), Color: look.White}, false)),
 		}})),
 	))
 }

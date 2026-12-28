@@ -177,7 +177,7 @@ var (
 		"ClusterService": "ListNamespaces GetClusterInfo",
 		"HelmService":    "GetReleasePermissions OnClusterConnected",
 		"LogService":     "StartLogStream",
-		"MetricsService": "GetResourceMetrics GetListMetrics GetRowMetrics GetPluginMetrics AskMetrics RedetectSources",
+		"MetricsService": "GetResourceMetrics GetListMetrics GetRowMetrics GetPluginMetrics AskMetrics RedetectSources Usage",
 		"PluginService":  "OpenObjectStream RevealSecret",
 		"ResourceService": "ListResources ListResourcesWithVersion GetResource GetResourceRaw ListAPIResources GetRolloutHistory " +
 			"GetTemplates GetAllTemplateGVRs TryApply TryCreate FindKind",

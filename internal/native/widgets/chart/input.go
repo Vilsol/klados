@@ -9,7 +9,7 @@ func (v *View) onMove(ctx gui.EventCtx) { v.point(ctx.Window, ctx.Event.MouseX) 
 // point moves the cursor of the page to the samples at x.
 func (v *View) point(w *gui.Window, x float32) {
 	was, on := v.Span.Cursor()
-	if x < gutter || x > gutter+v.plotW() {
+	if x < v.px.gutter || x > v.px.gutter+v.plotW() {
 		v.Span.Leave()
 	} else if at, ok := v.c.At(v.timeAt(x), 0, v.hidden); ok {
 		v.Span.Point(at.T)
@@ -39,7 +39,7 @@ func (v *View) onPress(ctx gui.EventCtx) {
 			v.drag = v.drag || max(now-x, x-now) >= drags
 			v.to = v.timeAt(now)
 			v.over++
-			v.point(ctx.Window, min(max(now, gutter), gutter+v.plotW()))
+			v.point(ctx.Window, min(max(now, v.px.gutter), v.px.gutter+v.plotW()))
 			ctx.Window.InvalidateLayout()
 		},
 		MouseUp: func(ctx gui.EventCtx) {

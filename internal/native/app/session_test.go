@@ -71,14 +71,14 @@ func TestAWholeSession(t *testing.T) {
 	for _, box := range []string{"Hide managedFields", "Indent guides", "Word wrap"} {
 		u.click("checkbox", box)
 	}
-	for _, button := range []string{"Copy", "Copy name", "Refresh", "Give the object the whole page", "Put the object beside the list"} {
+	for _, button := range []string{"Copy", "Copy name", "Refresh", "Give the object the whole page", "Put the object over the list"} {
 		u.click("button", button)
 	}
 	u.click("link", "Namespace ns-000")
 	u.sees("group", "Namespace ns-000")
 	u.click("button", "Close the object")
 
-	u.click("button", "Namespaces: All namespaces")
+	u.click("combobox", "Namespaces: All namespaces")
 	u.click("item", "ns-001…")
 	u.press("Escape")
 	u.reads("grid", "Pods", "10 items, Live")

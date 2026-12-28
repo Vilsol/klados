@@ -66,16 +66,17 @@ func TestCurrent(t *testing.T) {
 }
 
 func TestThumb(t *testing.T) {
-	_, _, ok := Thumb(100, 50, 50, 0)
+	b := Bar{least: float64(BarThumb.Px())}
+	_, _, ok := b.thumb(100, 50, 50, 0)
 	testza.AssertFalse(t, ok, "all is in view")
 	for _, c := range []struct{ track, size, content, pos, at, length float64 }{
 		{100, 100, 200, 0, 0, 50},
 		{100, 100, 200, 100, 50, 50},
 		{100, 100, 200, 150, 50, 50}, // never off the track
-		{100, 100, 1e7, 0, 0, minThumb},
-		{100, 100, 1e7, 1e7 - 100, 100 - minThumb, minThumb},
+		{100, 100, 1e7, 0, 0, b.least},
+		{100, 100, 1e7, 1e7 - 100, 100 - b.least, b.least},
 	} {
-		at, length, ok := Thumb(c.track, c.size, c.content, c.pos)
+		at, length, ok := b.thumb(c.track, c.size, c.content, c.pos)
 		testza.AssertTrue(t, ok)
 		testza.AssertEqual(t, [2]float64{c.at, c.length}, [2]float64{at, length})
 	}

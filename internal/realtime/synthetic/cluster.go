@@ -184,6 +184,9 @@ type Config struct {
 	// a PUT or a merge patch gives them a body. With 0 the cluster does not
 	// serve these kinds.
 	BareKinds int
+	// Metrics serves metrics.k8s.io as metrics-server does: what the pods and
+	// nodes use is made up, and changes while there is Churn (see Uses).
+	Metrics bool
 	// Objects is a file or a folder with objects that are served besides these
 	// (package fakecluster/objects).
 	Objects string
@@ -196,7 +199,7 @@ type Config struct {
 // ignore metadata requests), fail_full (a resource whose full lists and
 // watches fail), hold_full (a resource whose full lists and watches wait for
 // ReleaseFull), twin_kubeconfig (true: a second kubeconfig, see
-// TwinKubeconfig), tls (true: see TLS), objects (see Objects), bare_kinds (objects of each kind of BareKinds), churn,
+// TwinKubeconfig), tls (true: see TLS), metrics (true: see Metrics), objects (see Objects), bare_kinds (objects of each kind of BareKinds), churn,
 // history, ttfb_ms, bytes_per_s, link_bytes_per_s. Kinds not named default to sizes derived from pods;
 // Secrets default to none. Lists are gzip-compressed.
 func ParseSpec(spec string) (Config, error) {
@@ -239,6 +242,14 @@ func ParseSpec(spec string) (Config, error) {
 				return Config{}, fmt.Errorf("fake cluster spec %q: want tls=true or tls=false", part)
 			}
 			cfg.TLS = on
+			continue
+		}
+		if key == "metrics" {
+			on, err := strconv.ParseBool(val)
+			if !ok || err != nil {
+				return Config{}, fmt.Errorf("fake cluster spec %q: want metrics=true or metrics=false", part)
+			}
+			cfg.Metrics = on
 			continue
 		}
 		if key == "fail_full" || key == "hold_full" {
@@ -414,6 +425,9 @@ type Cluster struct {
 	rules   atomic.Pointer[Rules] // of Restrict
 	changes atomic.Int64
 	lists   atomic.Int64
+	// uses are those of Uses, by name; measured counts lists of metrics.
+	uses     sync.Map
+	measured atomic.Int64
 
 	// Random base64 that Secret values are cut from (secrets.go), made at
 	// the first Secret.

@@ -90,9 +90,8 @@ func TestColumns(t *testing.T) {
 		u.point("grid", "Pods") // a menu goes by the pointer that lies over it
 		u.isAt("button", "Ready")
 		u.press("Shift+F10", "Up", "Enter") // up from the first is the last
-		// They stand as the kind has them again, so the namespace makes room for the others.
-		u.seesTitles("Name", "Age", "Containers", "Restarts", "Controlled By", "Namespace")
-		u.isAt("button", "Containers")
+		u.seesTitles("Name", "Age", "Namespace", "Containers", "Restarts", "Controlled By")
+		u.isAt("button", "Namespace")
 	})
 
 	u.check("the picker shows and hides", func(u *user) {
@@ -124,13 +123,13 @@ func TestColumns(t *testing.T) {
 		u.press("Alt+O")
 		u.click("button", "Reset the columns, their widths and the sort")
 		u.press("Escape")
-		u.seesTitles("Name", "Status", "Ready", "Containers", "Restarts", "Controlled By", "Age", "Namespace")
+		u.seesTitles("Name", "Namespace", "Ready", "Containers", "Status", "Restarts", "Controlled By", "Age")
 		u.reads("button", "Age", "sorted downwards")
 	})
 }
 
-// The status of an object is what one looks for in the list beside it.
-func TestTheListBesideAnObjectShowsTheStatus(t *testing.T) {
+// The status of an object is what one looks for in a list without much room.
+func TestANarrowListShowsTheStatus(t *testing.T) {
 	u, _, _ := workload(t, 3)
 	u.click("treeitem", "Pods")
 	u.reads("grid", "Pods", "3 items, Live")
@@ -141,10 +140,10 @@ func TestTheListBesideAnObjectShowsTheStatus(t *testing.T) {
 		}
 		return out
 	}
-	u.click("item", pod(0))
+	u.client.resize(700, 800)
 	u.until("the status behind the name", func() bool { c := columns(); return c[1] == "Status" && c[len(c)-1] == "Namespace" })
 	spans := table.Spans()
-	testza.AssertTrue(t, spans[1].X+spans[1].W <= u.client.room-u.client.besideWidth()-table.PinnedWidth(), "it is on the screen")
+	testza.AssertTrue(t, spans[1].X+spans[1].W <= u.client.room-table.PinnedWidth(), "it is on the screen")
 	u.client.sh.Store.SelectNamespaces("ns-000")
 	u.until("no namespace, as there is only one", func() bool { c := columns(); return c[len(c)-1] != "Namespace" })
 }

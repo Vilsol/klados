@@ -11,17 +11,20 @@ text "ReplicaSet app-0000000-7d9c8b6f5"
 toolbar "Actions"
 button "Forward Port" (Klados was started read-only: port-forwards need --allow-writes) disabled
 group "Not possible: this preview was started without --allow-writes" live
-text "Not possible: this preview…"
+text "Not possible: this pr…"
 button "Delete" (this preview was started without --allow-writes) disabled
 button "Force Delete" (this preview was started without --allow-writes) disabled
 role-28 "What to show of the pod"
 tab "Overview" selected
 tab "Logs"
+button "Open the logs in the bottom panel"
 tab "Terminal"
+button "Open the terminal in the bottom panel"
 tab "Related"
 tab "Events"
 tab "Metrics"
 tab "YAML"
+button "Open the YAML in the bottom panel"
 tab "Drift"
 group "Overview of Pod pod-0000000" focused
 group "Details"
@@ -66,14 +69,5 @@ text "Running" (Ready)
 tab "Details" selected
 tab "Environment 12"
 tab "Mounts 1"
-group "Details"
-group "Image"
-text "registry.example.com/app-0000000:1.0.0"
-button "Copy registry.example.com/app-0000000:1.0.0"
-group "Running for"
-text "‹age›"
-group "CPU"
-text "requests ‹age› · limit 1"
-button "Copy requests ‹age› · limit 1"
 scrollbar "Horizontal scrollbar"
 scrollbar "Vertical scrollbar"

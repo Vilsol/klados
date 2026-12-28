@@ -32,7 +32,7 @@ func TestGalleryOfMore(t *testing.T) {
 	for _, width := range []int{280, 640, 1280} {
 		for _, theme := range []gui.Theme{look.ThemeDark, look.ThemeLight} {
 			gui.SetTheme(theme)
-			r := newRig(t, width, 1500, model)
+			r := newRig(t, width, 1800, model)
 			r.texts = nil
 			r.click("panel:a:all")
 			r.text(all, nil)

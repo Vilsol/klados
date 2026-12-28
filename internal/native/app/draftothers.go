@@ -41,9 +41,9 @@ func (f *draft) choose(c *look.Colors, id, of string, items []*manifest.Item) (o
 // of them.
 func (f *draft) asks(w *gui.Window, c *look.Colors, i *manifest.Item, fields []services.FieldConflict, width, height float32) []gui.View {
 	return []gui.View{f.kept(0, gui.FillFit, 0,
-		gui.Column(gui.ContainerCfg{Sizing: gui.FillFit, Color: c.Surface, Padding: gui.NewPadding(8, 10, 8, 10), Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Content: []gui.View{
+		gui.Column(gui.ContainerCfg{Sizing: gui.FillFit, Color: c.Surface, Padding: look.Pad(look.SpaceM, look.TablePadX), Spacing: look.SpaceS.Gap(), SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Content: []gui.View{
 			f.strip(f.choose(c, "one-", i.Title(), []*manifest.Item{i})...),
-			wrapped(manifest.Answers([]*manifest.Item{i})[i.Choice].Then, c.Muted, 12),
+			wrapped(manifest.Answers([]*manifest.Item{i})[i.Choice].Then, c.Muted, look.TextSmall.Set()),
 		}}),
 		fieldTable(w, c, i, fields, width, height),
 		look.Rule(c),
@@ -54,7 +54,7 @@ func (f *draft) asks(w *gui.Window, c *look.Colors, i *manifest.Item, fields []s
 // with the keyboard.
 func (f *draft) kept(part int, sizing gui.Sizing, least float32, content ...gui.View) gui.View {
 	return gui.Column(gui.ContainerCfg{
-		Sizing: sizing, MinHeight: least, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Content: content,
+		Sizing: sizing, MinHeight: least, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Content: content,
 		AmendLayout: func(ctx gui.EventCtx) { look.RevealFocus(ctx.Window, ctx.Layout, &f.seen[part]) },
 	})
 }
@@ -64,8 +64,8 @@ func fieldTable(w *gui.Window, c *look.Colors, i *manifest.Item, fields []servic
 	column := width / 4
 	text := func(text string, ink tmpl.Ink, columns float32) gui.View {
 		return gui.Column(gui.ContainerCfg{
-			Sizing: gui.FixedFit, Width: column * columns, Padding: gui.NewPadding(4, 6, 4, 10), SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGridCell,
-			Content: []gui.View{tmpl.Place{Window: w, Colors: c, Width: column*columns - 16}.Text(text, ink)},
+			Sizing: gui.FixedFit, Width: column * columns, Padding: look.Pad(look.TablePadY, look.TablePadX), SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGridCell,
+			Content: []gui.View{tmpl.Place{Window: w, Colors: c, Width: column*columns - 2*look.TablePadX.Px()}.Text(text, ink)},
 		})
 	}
 	row := func(id, says string, cells ...gui.View) gui.View {
@@ -92,13 +92,13 @@ func fieldTable(w *gui.Window, c *look.Colors, i *manifest.Item, fields []servic
 		return row(draftID+"field-"+strconv.Itoa(n), says, cells...)
 	}
 	return gui.Column(gui.ContainerCfg{
-		ID: draftID + "table", Sizing: gui.FillFit, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+		ID: draftID + "table", Sizing: gui.FillFit, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
 		A11YRole: gui.AccessRoleGrid, A11YCfg: gui.A11YCfg{A11YLabel: "Fields of " + i.Title() + " that others manage"},
 		Content: []gui.View{
 			row(draftID+"heads", "Titles", text("Field", muted, 1), text("Managed by", muted, 1), text("Now", muted, 1), text("Would become", muted, 1)),
 			look.Rule(c),
 			gui.VirtualList(gui.VirtualListCfg{
-				ID: draftID + "fields-" + strconv.Itoa(i.Line), Sizing: gui.FillFit, MaxHeight: height, ItemCount: len(fields), Colors: gui.ColorSet{Base: c.Bg, Border: c.Bg, BorderFocus: c.Accent}, Padding: gui.PaddingNone, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(0),
+				ID: draftID + "fields-" + strconv.Itoa(i.Line), Sizing: gui.FillFit, MaxHeight: height, ItemCount: len(fields), Colors: gui.ColorSet{Base: c.Bg, Border: c.Bg, BorderFocus: c.Accent}, Padding: gui.PaddingNone, SizeBorder: gui.BorderPx(1), Radius: gui.NoRadius,
 				A11YCfg:  gui.A11YCfg{A11YLabel: "Fields"},
 				ItemKey:  func(n int) string { return fmt.Sprint(i.Title(), n, fields[n]) },
 				ItemView: func(n int, _ float32) gui.View { return line(n, fields[n]) },

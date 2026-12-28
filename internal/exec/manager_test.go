@@ -33,10 +33,9 @@ func TestBuildExecRequest_CommandArgv(t *testing.T) {
 		ns:        "default",
 		podName:   "my-pod",
 		container: "app",
-		shell:     "bash",
 	}
 
-	req := buildExecRequest(conn, session)
+	req := buildExecRequest(conn, session, []string{"env", "TERM=xterm-256color", "bash"})
 	u := req.URL()
 	params := u.Query()
 

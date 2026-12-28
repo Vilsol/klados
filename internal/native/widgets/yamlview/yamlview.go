@@ -213,7 +213,7 @@ func (v *View) View(w *gui.Window) gui.View {
 func page(id string, content ...gui.View) gui.View {
 	return gui.Column(gui.ContainerCfg{
 		ID: id, Sizing: gui.FillFill, Color: look.Current().Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing,
-		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true, Content: content,
+		SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Clip: true, Content: content,
 	})
 }
 
@@ -221,21 +221,18 @@ func page(id string, content ...gui.View) gui.View {
 func message(id string, c *look.Colors, title, text string, do ...gui.View) gui.View {
 	var content []gui.View
 	if title != "" {
-		content = append(content, look.Text(title, c.Fg, 16))
+		content = append(content, look.Text(title, c.Fg, look.TextTitle.Set()))
 	}
-	content = append(content, gui.Column(gui.ContainerCfg{
-		Sizing: gui.FillFit, MaxWidth: 560, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
-		Content: []gui.View{gui.Text(gui.TextCfg{Text: text, TextStyle: centered(c.Muted), Mode: gui.TextModeWrap, Sizing: gui.FillFit})},
-	}))
+	content = append(content, look.Wrapped(text, c.Muted, look.TextBody.Set(), 560, gui.TextAlignCenter))
 	return gui.Column(gui.ContainerCfg{
-		ID: id + ":message", Focusable: true, FocusSkip: true, Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PadAll(24), Spacing: gui.SpacingPx(10),
-		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), HAlign: gui.HAlignCenter, VAlign: gui.VAlignMiddle,
+		ID: id + ":message", Focusable: true, FocusSkip: true, Sizing: gui.FillFill, Color: c.Bg, Padding: look.PadAll(look.SpaceXXL), Spacing: look.SpaceL.Gap(),
+		SizeBorder: gui.NoBorder, Radius: gui.NoRadius, HAlign: gui.HAlignCenter, VAlign: gui.VAlignMiddle,
 		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: strings.TrimPrefix(title+". "+text, ". ")}, Content: append(content, do...),
 	})
 }
 
 // narrow says whether a bar takes two lines.
-func (v *View) narrow() bool { return v.Width > 0 && v.Width < twoLines }
+func (v *View) narrow() bool { return v.Width > 0 && v.Width < look.Px(twoLines) }
 
 func toneColor(c *look.Colors, t core.Tone) gui.Color {
 	return [...]gui.Color{core.Quiet: c.Muted, core.Info: c.Info, core.Warn: c.Warn, core.Bad: c.Bad}[t]
@@ -305,25 +302,14 @@ func twoStrips(id string, c *look.Colors, first, second []gui.View) gui.View {
 // line is what there is to say, on one line of a bar.
 func line(id, text string, ink gui.Color) gui.View {
 	return gui.Row(gui.ContainerCfg{
-		ID: id, Sizing: gui.FillFit, Padding: gui.NewPadding(0, 4, 0, 4), SizeBorder: gui.NoBorder, Clip: true,
+		ID: id, Sizing: gui.FillFit, Padding: gui.PadVH(0, look.SpaceXS.Px()), SizeBorder: gui.NoBorder, Clip: true,
 		A11YRole: gui.AccessRoleStaticText, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: text},
 		Content: []gui.View{look.Small(text, ink)},
 	})
 }
 
 func toggle(c *look.Colors, id, label string, on bool, set func(w *gui.Window, on bool)) gui.View {
-	style := gui.CurrentTheme().TextStyleBody
-	style.Size, style.Color = look.Size(12), c.Muted
-	return gui.Row(gui.ContainerCfg{
-		Sizing: gui.FitFit, Padding: gui.NewPadding(0, 8, 0, 0), SizeBorder: gui.NoBorder,
-		Content: []gui.View{gui.Checkbox(gui.CheckboxCfg{
-			ID: id, Label: label, Selected: on, TextStyleLabel: style, Size: gui.SomeF(14), Radius: gui.RadiusPx(3),
-			OnClick: func(ctx gui.EventCtx) {
-				set(ctx.Window, !on)
-				ctx.Consume()
-			},
-		})},
-	})
+	return look.Tick(id, label, "", c.Muted, on, set)
 }
 
 // copied is a button that copies, and says so for a moment. ctx is that of what
@@ -357,10 +343,4 @@ func (b *copied) take(w *gui.Window, text string) {
 			}
 		})
 	})
-}
-
-func centered(c gui.Color) gui.TextStyle {
-	s := gui.CurrentTheme().TextStyleBody
-	s.Color, s.Size, s.Align = c, look.Size(14), gui.TextAlignCenter
-	return s
 }

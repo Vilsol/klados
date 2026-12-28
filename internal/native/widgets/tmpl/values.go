@@ -27,7 +27,7 @@ func valueOf(v model.Value) *panelview.Value {
 }
 
 // copyWidth is the room of a copy button, taken also while it does not show.
-const copyWidth = 24
+func copyWidth() float32 { return look.Px(24) }
 
 // Value draws a value of any type: its state, or the value with its onClick and
 // its copy button. id is an ID (Place.ID) that is only its own, and that of the
@@ -37,7 +37,7 @@ const copyWidth = 24
 func (at Place) Value(id string, v *panelview.Value, name string) gui.View {
 	c := at.Colors
 	if at.Ink.Size == 0 {
-		at.Ink.Size = small
+		at.Ink.Size = small()
 	}
 	if v == nil {
 		return at.Line("—", Ink{Size: at.Ink.Size, Color: c.Muted}, "")
@@ -67,20 +67,20 @@ func (at Place) Value(id string, v *panelview.Value, name string) gui.View {
 	var trail []gui.View
 	if v.State == panelview.Stale {
 		more = strings.TrimPrefix(more+", updating", ", ")
-		trail = append(trail, look.Dot(c.Muted, 6))
-		at = at.In(at.Width - 12)
+		trail = append(trail, look.Dot(c.Muted, look.DotSmall.Set()-2))
+		at = at.In(at.Width - look.DotSmall.Px() - look.SpaceXS.Px())
 	}
 	handlers := at.Handlers()
 	if v.Copy != nil && v.Type != "secret" {
 		text := *v.Copy
 		trail = append(trail, at.copyButton(id, "Copy "+panelview.Plain(text), func(w *gui.Window) { handlers.copy(w, text) }))
-		at = at.In(at.Width - copyWidth - 4)
+		at = at.In(at.Width - copyWidth() - look.SpaceXS.Px())
 	}
 	body := at.body(id, v, name, more)
 	if len(trail) == 0 {
 		return body
 	}
-	return at.fit(4, append([]gui.View{body}, trail...)...)
+	return at.fit(look.SpaceXS, append([]gui.View{body}, trail...)...)
 }
 
 // copy goes to the clipboard of the window if nobody wants it.
@@ -104,24 +104,24 @@ func (at Place) sign(id, icon, says string, shown bool, state gui.AccessState, d
 	if at.Window.IsHovered(id) || at.Window.IsFocus(id) {
 		color = at.Colors.Fg
 	}
-	press := Press{ID: id, Role: gui.AccessRoleButton, Says: panelview.Head(says, 200), State: state, Width: copyWidth, Height: 16, Sizing: gui.FixedFixed, Do: do}
+	press := Press{ID: id, Role: gui.AccessRoleButton, Says: panelview.Head(says, 200), State: state, Width: copyWidth(), Height: look.Px(16), Sizing: gui.FixedFixed, Do: do}
 	if !shown {
 		return press.View(at)
 	}
-	return press.View(at, at.Icon(icon, "", 12, color))
+	return press.View(at, at.Icon(icon, "", look.IconSmall, color))
 }
 
 // loading is a value on its way.
 func (at Place) loading() gui.View {
 	return gui.Row(gui.ContainerCfg{
-		Sizing: gui.FixedFixed, Width: min(48, at.Width), Height: 12, Color: at.Colors.Placeholder, Radius: gui.RadiusPx(4), SizeBorder: gui.NoBorder, Padding: gui.PaddingNone,
+		Sizing: gui.FixedFixed, Width: min(look.Px(48), at.Width), Height: look.Px(12), Color: at.Colors.Placeholder, Radius: look.BadgeRadius.Radius(), SizeBorder: gui.NoBorder, Padding: gui.PaddingNone,
 		A11YRole: gui.AccessRoleImage, A11YState: gui.AccessStateBusy, A11YCfg: gui.A11YCfg{A11YLabel: "Loading"},
 	})
 }
 
 // stop is where Tab stops to read what a tooltip has to say, if on.
 func (at Place) stop(id string, on bool, cfg gui.ContainerCfg, content ...gui.View) gui.View {
-	cfg.ID, cfg.Focusable, cfg.Sizing, cfg.Radius, cfg.Content = id, on, gui.FitFit, gui.RadiusPx(2), content
+	cfg.ID, cfg.Focusable, cfg.Sizing, cfg.Radius, cfg.Content = id, on, gui.FitFit, gui.RadiusPx(look.Px(2)), content
 	if on {
 		cfg.AmendLayout = at.outline(id)
 	}
@@ -256,7 +256,7 @@ func (at Place) plain(id string, v *panelview.Value, name, more string, k Ink) g
 		if !color.IsSet() {
 			color = c.Fg
 		}
-		return at.fit(4, at.Icon(icon, "", 14, color), at.In(at.Width-18).Line(text, k, more))
+		return at.fit(look.SpaceXS, at.Icon(icon, "", look.IconMedium, color), at.In(at.Width-look.IconMedium.Px()-look.SpaceXS.Px()).Line(text, k, more))
 	case *model.ValueProgress:
 		return at.progress(d, v.Tone, name, more)
 	case *model.ValueMeter:
@@ -274,7 +274,7 @@ func (at Place) plain(id string, v *panelview.Value, name, more string, k Ink) g
 		if !color.IsSet() {
 			color = c.Fg
 		}
-		return at.Icon(panelview.Or(d.Icon, ""), panelview.Clean(panelview.Or(d.Label, panelview.Or(d.Icon, "icon"))), 16, color)
+		return at.Icon(panelview.Or(d.Icon, ""), panelview.Clean(panelview.Or(d.Label, panelview.Or(d.Icon, "icon"))), look.IconLarge, color)
 	case *model.ValueImage:
 		return at.image(d, more)
 	case *model.ValueSecret:
@@ -354,29 +354,29 @@ func (at Place) clamp(text string, k Ink, lines int) string {
 func (at Place) badge(text, tone string, dot bool, more string, k Ink) gui.View {
 	if dot {
 		k.Color = at.Ink.Color
-		return at.fit(6, look.Dot(at.solid(tone), 10), at.In(at.Width-16).Line(text, k, more))
+		return at.fit(look.DotGap, look.Dot(at.solid(tone), look.DotSize.Set()), at.In(at.Width-look.DotSize.Px()-look.DotGap.Px()).Line(text, k, more))
 	}
 	t := at.Colors.Tones[toneOf(tone)]
 	return gui.Row(gui.ContainerCfg{
-		Sizing: gui.FitFit, Color: t.Fill, ColorBorder: t.Line, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4),
-		Padding: gui.NewPadding(1, 6, 1, 6), Content: []gui.View{at.In(at.Width-14).Line(text, Ink{Size: small, Color: t.Text}, more)},
+		Sizing: gui.FitFit, Color: t.Fill, ColorBorder: t.Line, SizeBorder: look.BadgeBorder.Border(), Radius: look.BadgeRadius.Radius(),
+		Padding: look.Pad(look.BadgePadY, look.BadgePadX), Content: []gui.View{at.In(at.Width-inset(look.BadgePadX, look.BadgeBorder)).Line(text, Ink{Size: look.BadgeText.Set(), Color: t.Text}, more)},
 	})
 }
 
 // button is a chip that does something, and looks like it.
 func (at Place) button(text, tone string, does *model.Action) gui.View {
 	t := at.Colors.Tones[toneOf(tone)]
-	ink := Ink{Size: small, Color: t.Text}
+	ink := Ink{Size: look.BadgeText.Set(), Color: t.Text}
 	if tone == "" && at.Panel.actions.Off(does) == "" {
 		ink.Color, t.Line, t.Fill = at.Colors.Link, at.Colors.Link, gui.ColorTransparent
 	}
-	content := []gui.View{at.In(at.Width-28).Line(text, ink, "")}
+	content := []gui.View{at.In(at.Width-inset(look.BadgePadX, look.BadgeBorder)-look.IconSmall.Px()-look.SpaceXS.Px()).Line(text, ink, "")}
 	if icon := panelview.Or(does.Icon, ""); icon != "" {
-		content = append(content, at.Icon(icon, "", 11, ink.Color))
+		content = append(content, at.Icon(icon, "", look.IconSmall, ink.Color))
 	}
 	return gui.Row(gui.ContainerCfg{
-		Sizing: gui.FitFit, Color: t.Fill, ColorBorder: t.Line, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), VAlign: gui.VAlignMiddle,
-		Padding: gui.NewPadding(1, 6, 1, 6), Spacing: gui.SpacingPx(4), Content: content,
+		Sizing: gui.FitFit, Color: t.Fill, ColorBorder: t.Line, SizeBorder: look.BadgeBorder.Border(), Radius: look.BadgeRadius.Radius(), VAlign: gui.VAlignMiddle,
+		Padding: look.Pad(look.BadgePadY, look.BadgePadX), Spacing: look.SpaceXS.Gap(), Content: content,
 	})
 }
 
@@ -422,37 +422,35 @@ func (at Place) time(d *model.ValueTime, more string, k Ink) gui.View {
 	})
 }
 
-const (
-	gaugeWidth  = 128
-	leastGauge  = 32
-	gaugeHeight = 6
-)
+// leastGauge is how narrow a gauge gets beside its text.
+func leastGauge() float32 { return look.Px(32) }
 
 // gauge is a bar and the text beside it, which says the same.
 func (at Place) gauge(info gui.ContainerCfg, fraction float64, color gui.Color, marks []float64, label string) gui.View {
 	// The bar gives way to its text, down to what can still be read; those above
 	// each other are as long as each other. Without room for both the text is under it.
 	text := max(at.width(label, at.style(Ink{})), at.width("100%", at.style(Ink{}))) + 1
-	width := min(gaugeWidth, at.Width-8-text)
-	under := width < leastGauge
+	most, gaugeHeight, over, gap := look.GaugeWidth.Px(), look.GaugeHeight.Px(), look.Px(2), look.SpaceM.Px()
+	width := min(most, at.Width-gap-text)
+	under := width < leastGauge()
 	if under {
-		width = min(gaugeWidth, at.Width)
+		width = min(most, at.Width)
 	}
 	part := float32(panelview.Percent(fraction)) / 100
 	c := at.Colors
-	info.Sizing, info.Width, info.Height, info.A11YRole = gui.FixedFixed, width, gaugeHeight+4, gui.AccessRoleProgressBar
-	content := []gui.View{at.put(0, 2, at.bar(width, gaugeHeight, c.Placeholder))}
+	info.Sizing, info.Width, info.Height, info.A11YRole = gui.FixedFixed, width, gaugeHeight+2*over, gui.AccessRoleProgressBar
+	content := []gui.View{at.put(0, over, at.bar(width, gaugeHeight, c.Placeholder))}
 	if part > 0 {
-		content = append(content, at.put(0, 2, at.bar(max(width*part, 2), gaugeHeight, color)))
+		content = append(content, at.put(0, over, at.bar(max(width*part, over), gaugeHeight, color)))
 	}
 	for _, m := range marks {
-		content = append(content, at.put(float32(panelview.Percent(m))/100*(width-2), 0, at.bar(2, gaugeHeight+4, c.Fg)))
+		content = append(content, at.put(float32(panelview.Percent(m))/100*(width-over), 0, at.bar(over, gaugeHeight+2*over, c.Fg)))
 	}
 	info.Content = content
 	if under {
-		return at.column(2, gui.Canvas(bare(info)), at.Silent(label, Ink{Size: small, Color: c.Muted}, true))
+		return at.column(look.SpaceXXS, gui.Canvas(bare(info)), at.Silent(label, Ink{Size: small(), Color: c.Muted}, true))
 	}
-	return at.fit(8, gui.Canvas(bare(info)), at.In(at.Width-width-8).Silent(label, Ink{Size: small, Color: c.Muted}, false))
+	return at.fit(look.SpaceM, gui.Canvas(bare(info)), at.In(at.Width-width-gap).Silent(label, Ink{Size: small(), Color: c.Muted}, false))
 }
 
 // put is a part of a canvas at a place in it.
@@ -509,11 +507,6 @@ func (at Place) meter(d *model.ValueMeter, tone, name, more string) gui.View {
 	}, fraction, at.solid(tone), marks, label)
 }
 
-const (
-	healthDot = 10
-	healthGap = 6
-)
-
 // health is the dot that the list of its kind has for an object, a ring for one that
 // does not exist.
 func (at Place) health(id string, h *model.Health) gui.View {
@@ -521,7 +514,7 @@ func (at Place) health(id string, h *model.Health) gui.View {
 	if why := panelview.Plain(panelview.Or(h.Reason, "")); why != "" {
 		says += ": " + why
 	}
-	cfg := gui.ContainerCfg{ID: id + ":health", Sizing: gui.FixedFixed, Width: healthDot, Height: healthDot, Radius: gui.RadiusPx(healthDot / 2), A11YRole: gui.AccessRoleImage, A11YCfg: gui.A11YCfg{A11YLabel: says}}
+	cfg := gui.ContainerCfg{ID: id + ":health", Sizing: gui.FixedFixed, Width: look.DotSize.Px(), Height: look.DotSize.Px(), Radius: gui.RadiusPx(look.DotSize.Px() / 2), A11YRole: gui.AccessRoleImage, A11YCfg: gui.A11YCfg{A11YLabel: says}}
 	switch h.Level {
 	case model.HealthLevelHealthy:
 		cfg.Color = c.Healthy
@@ -530,7 +523,7 @@ func (at Place) health(id string, h *model.Health) gui.View {
 	case model.HealthLevelUnhealthy:
 		cfg.Color = c.Failed
 	default:
-		cfg.ColorBorder, cfg.SizeBorder = c.Muted, gui.BorderPx(2)
+		cfg.ColorBorder, cfg.SizeBorder = c.Muted, gui.BorderPx(look.Px(2))
 	}
 	return at.Tip(cfg.ID, says, gui.Row(bare(cfg)))
 }
@@ -545,8 +538,8 @@ func (at Place) ref(id string, d *model.ValueRef, more string, k Ink) gui.View {
 		own.Health = nil
 		link := *d
 		link.Ref = &own
-		in := at.In(at.Width - healthDot - healthGap)
-		return at.fit(healthGap, at.health(id, ref.Health), in.ref(id, &link, more, k))
+		in := at.In(at.Width - look.DotSize.Px() - look.DotGap.Px())
+		return at.fit(look.DotGap, at.health(id, ref.Health), in.ref(id, &link, more, k))
 	}
 	kind := panelview.Or(ref.Kind, "")
 	text := panelview.Or(d.Text, panelview.Or(ref.Text, ref.Name))
@@ -571,7 +564,7 @@ func (at Place) ref(id string, d *model.ValueRef, more string, k Ink) gui.View {
 // linked is a text that leads somewhere.
 func (at Place) linked(id, text, more string, k Ink, do func(*gui.Window), after ...gui.View) gui.View {
 	k.Color = at.Colors.Link
-	in, long := at.In(at.Width-16*float32(len(after))), at.width(text, at.style(k))+1
+	in, long := at.In(at.Width-(look.IconSmall.Px()+look.SpaceXS.Px())*float32(len(after))), at.width(text, at.style(k))+1
 	// The name of an object is whole, an address has its end in the tip.
 	line := in.Silent(text, k, false)
 	if long > in.Width && len(after) == 0 {
@@ -593,7 +586,7 @@ func (at Place) link(id string, d *model.ValueLink, more string, k Ink) gui.View
 	if open == nil {
 		return at.Line(text, k, more)
 	}
-	return at.linked(id, text, more, k, func(w *gui.Window) { open(w, url) }, at.Icon("external-link", "", 12, at.Colors.Link))
+	return at.linked(id, text, more, k, func(w *gui.Window) { open(w, url) }, at.Icon("external-link", "", look.IconSmall, at.Colors.Link))
 }
 
 func more(n int) string { return "+" + strconv.Itoa(n) + " more" }
@@ -605,7 +598,7 @@ type rest struct {
 	more, next *int
 }
 
-func (at Place) items(id, says string, gap float32, items []gui.View, rest rest) gui.View {
+func (at Place) items(id, says string, gap *look.Length, items []gui.View, rest rest) gui.View {
 	if i := at.seam(rest.k, id, len(items)); i >= 0 {
 		items[i] = at.began(rest.k, id, len(items), gui.FitFit, items[i])
 	}
@@ -615,12 +608,12 @@ func (at Place) items(id, says string, gap float32, items []gui.View, rest rest)
 			last.Content = []gui.View{at.pressed(id+":more", more(n), "Show "+list.Count(to-rest.shown)+" more", "", at.ask(rest.k, rest.shown, to))}
 		} else {
 			last.A11YDescription = strconv.Itoa(n) + " more not shown"
-			last.Content = []gui.View{at.Line(more(n), Ink{Size: small, Color: at.Colors.Muted}, "")}
+			last.Content = []gui.View{at.Line(more(n), Ink{Size: small(), Color: at.Colors.Muted}, "")}
 		}
 		items = append(items, gui.Row(bare(last)))
 	}
 	return gui.Wrap(bare(gui.ContainerCfg{
-		ID: id + ":items", Sizing: gui.FixedFit, Width: at.Width, Spacing: gui.SpacingPx(gap), VAlign: gui.VAlignMiddle,
+		ID: id + ":items", Sizing: gui.FixedFit, Width: at.Width, Spacing: gap.Gap(), VAlign: gui.VAlignMiddle,
 		A11YRole: gui.AccessRoleList, A11YCfg: gui.A11YCfg{A11YDescription: says}, Content: items,
 	}))
 }
@@ -639,11 +632,11 @@ func (at Place) chips(id string, d *model.ValueChips, says string) gui.View {
 				tip = chip.Text
 			}
 			cfg.ID, cfg.A11YLabel = part, tip
-			cfg.Sizing, cfg.Width, cfg.Height, cfg.Color, cfg.Radius = gui.FixedFixed, 10, 10, at.solid(tone), gui.RadiusPx(2)
+			cfg.Sizing, cfg.Width, cfg.Height, cfg.Color, cfg.Radius = gui.FixedFixed, look.SquareSize.Px(), look.SquareSize.Px(), at.solid(tone), look.SquareRadius.Radius()
 			out = append(out, at.Tip(part, tip, gui.Row(bare(cfg))))
 			continue
 		}
-		if tip == "" && at.In(at.Width-14).cutShort(chip.Text, Ink{Size: small}) {
+		if tip == "" && at.In(at.Width-inset(look.BadgePadX, look.BadgeBorder)).cutShort(chip.Text, Ink{Size: small()}) {
 			tip = panelview.Clean(chip.Text)
 		}
 		if ref := chip.Ref; ref != nil && panelview.Or(ref.Served, true) && open != nil {
@@ -652,24 +645,24 @@ func (at Place) chips(id string, d *model.ValueChips, says string) gui.View {
 			}
 			t := at.Colors.Tones[toneOf(tone)]
 			cfg.Content = []gui.View{Press{
-				ID: part, Role: gui.AccessRoleLink, Says: panelview.Clean(chip.Text), More: tip, Color: t.Fill, Border: t.Line, Radius: 4, Padding: gui.NewPadding(1, 6, 1, 6),
+				ID: part, Role: gui.AccessRoleLink, Says: panelview.Clean(chip.Text), More: tip, Color: t.Fill, Border: t.Line, Radius: look.BadgeRadius.Px(), Edge: look.BadgeBorder, Padding: look.Pad(look.BadgePadY, look.BadgePadX),
 				Do: func(w *gui.Window) { open(w, ref) },
-			}.View(at, at.In(at.Width-14).Silent(chip.Text, Ink{Size: small, Color: t.Text}, false))}
+			}.View(at, at.In(at.Width-inset(look.BadgePadX, look.BadgeBorder)).Silent(chip.Text, Ink{Size: look.BadgeText.Set(), Color: t.Text}, false))}
 		} else if chip.OnClick != nil && at.Panel.actions.Can(chip.OnClick) {
 			cfg.Content = []gui.View{at.does(part, gui.AccessRoleButton, chip.OnClick, panelview.Clean(chip.Text), tip, at.button(chip.Text, tone, chip.OnClick))}
 		} else {
-			cfg.Content = []gui.View{at.badge(chip.Text, tone, false, tip, Ink{Size: small})}
+			cfg.Content = []gui.View{at.badge(chip.Text, tone, false, tip, Ink{Size: small()})}
 			if tip != "" {
 				cfg.Content[0] = at.Tip(part, tip, at.stop(part, true, gui.ContainerCfg{}, cfg.Content[0]))
 			}
 		}
 		if chip.Ref != nil && chip.Ref.Health != nil {
-			cfg.Spacing, cfg.VAlign = gui.SpacingPx(healthGap), gui.VAlignMiddle
+			cfg.Spacing, cfg.VAlign = look.DotGap.Gap(), gui.VAlignMiddle
 			cfg.Content = append([]gui.View{at.health(part, chip.Ref.Health)}, cfg.Content...)
 		}
 		out = append(out, gui.Row(bare(cfg)))
 	}
-	return at.items(id, says, 4, out, rest{string(panelview.Or(d.K, "")), len(d.Items), d.More, d.Next})
+	return at.items(id, says, look.SpaceXS, out, rest{string(panelview.Or(d.K, "")), len(d.Items), d.More, d.Next})
 }
 
 func (at Place) labels(id string, d *model.ValueLabels, says string) gui.View {
@@ -677,12 +670,12 @@ func (at Place) labels(id string, d *model.ValueLabels, says string) gui.View {
 	c := at.Colors
 	gvr := panelview.Or(d.Gvr, "")
 	filters := h.Filter != nil && gvr != "" && panelview.Or(d.FilterLink, true)
-	key, value := at.style(Ink{Size: small, Color: c.Link, Mono: true}), at.style(Ink{Size: small, Mono: true})
+	key, value := at.style(Ink{Size: small(), Color: c.Link, Mono: true}), at.style(Ink{Size: small(), Mono: true})
 	equals := key
 	equals.Color = c.Muted
 	build := func(part string, item model.ValueLabelsItemsElem) gui.View {
 		text := item.Key + "=" + item.Value
-		room := at.In(at.Width - copyWidth - 20)
+		room := at.In(at.Width - copyWidth() - look.SpaceXS.Px() - inset(look.LabelPadX, look.LabelBorder))
 		measure := func(s string) float32 { return at.width(s, value) }
 		name, rest := panelview.Head(panelview.Plain(item.Key), maxLine), panelview.Head(panelview.Plain(item.Value), maxLine)
 		cfg := gui.RTFCfg{A11YCfg: gui.A11YCfg{A11YLabel: panelview.Clean(text)}}
@@ -693,15 +686,15 @@ func (at Place) labels(id string, d *model.ValueLabels, says string) gui.View {
 			under := gui.RTFCfg{Mode: gui.TextModeWrap, RichText: gui.RichText{Runs: []gui.RichTextRun{gui.RichRun(room.breakable(rest, value), value)}}}
 			line = room.sized(room.Width, gui.RTF(cfg), gui.RTF(under))
 		}
-		label := gui.Row(bare(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.NewPadding(2, 8, 2, 8), Content: []gui.View{line}}))
+		label := gui.Row(bare(gui.ContainerCfg{Sizing: gui.FitFit, Padding: look.Pad(look.LabelPadY, look.LabelPadX), Content: []gui.View{line}}))
 		if filters {
 			label = Press{
-				ID: part + ":filter", Role: gui.AccessRoleButton, Says: panelview.Clean(text), More: "List " + panelview.Plain(gvr) + " with " + panelview.Plain(text), Padding: gui.NewPadding(2, 8, 2, 8),
+				ID: part + ":filter", Role: gui.AccessRoleButton, Says: panelview.Clean(text), More: "List " + panelview.Plain(gvr) + " with " + panelview.Plain(text), Padding: look.Pad(look.LabelPadY, look.LabelPadX),
 				Do: func(w *gui.Window) { h.Filter(w, gvr, item.Key, item.Value) },
 			}.View(at, line)
 		}
 		return gui.Row(bare(gui.ContainerCfg{
-			ID: part, Sizing: gui.FitFit, Color: c.Bg, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleListItem,
+			ID: part, Sizing: gui.FitFit, Color: c.Bg, ColorBorder: c.Border, SizeBorder: look.LabelBorder.Border(), Radius: look.LabelRadius.Radius(), VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleListItem,
 			Content: []gui.View{label, at.sign(part+":copy", "copy", "Copy "+panelview.Plain(text), true, gui.AccessStateNone, func(w *gui.Window) { h.copy(w, text) })},
 		}))
 	}
@@ -716,7 +709,7 @@ func (at Place) labels(id string, d *model.ValueLabels, says string) gui.View {
 		// There can be hundreds, and only the ones above ever look different.
 		out = append(out, memo(at, [2]string{part, item.Value}, gvr, func() gui.View { return build(part, item) }))
 	}
-	return at.items(id, says, 6, out, rest{string(panelview.Or(d.K, "")), len(d.Items), d.More, d.Next})
+	return at.items(id, says, look.LabelGap, out, rest{string(panelview.Or(d.K, "")), len(d.Items), d.More, d.Next})
 }
 
 // maxPixels is how wide and how high an image may be: a small file can unpack
@@ -822,7 +815,7 @@ func (at Place) sparkline(d *model.ValueSparkline, tone, name, more string) gui.
 	}
 	color := at.solid(tone)
 	return gui.DrawCanvas(gui.DrawCanvasCfg{
-		Sizing: gui.FixedFixed, Width: min(96, at.Width), Height: 20, Clip: true, A11YCfg: gui.A11YCfg{A11YLabel: says, A11YDescription: more},
+		Sizing: gui.FixedFixed, Width: min(look.Px(96), at.Width), Height: look.Px(20), Clip: true, A11YCfg: gui.A11YCfg{A11YLabel: says, A11YDescription: more},
 		OnDraw: func(dc *gui.DrawContext) {
 			if len(points) < 2 {
 				if len(points) == 1 {
@@ -875,7 +868,7 @@ func (at Place) secret(id string, d *model.ValueSecret, more string) gui.View {
 	k := Ink{Size: at.Ink.Size, Mono: true}
 	buttons := float32(0)
 	if h.Reveal != nil {
-		buttons = 2 * (copyWidth + 4)
+		buttons = 2 * (copyWidth() + look.SpaceXS.Px())
 	}
 	in := at.In(at.Width - buttons)
 	content := []gui.View{at.Line("••••••", k, more)}
@@ -888,17 +881,17 @@ func (at Place) secret(id string, d *model.ValueSecret, more string) gui.View {
 	default:
 		text := []gui.View{in.Text(s.text.Text, k)}
 		if s.text.Note != "" {
-			text = append(text, in.Text(s.text.Note, Ink{Size: small, Color: c.Muted}))
+			text = append(text, in.Text(s.text.Note, Ink{Size: small(), Color: c.Muted}))
 		}
-		content[0] = at.sized(in.Width, gui.Column(bare(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: gui.SpacingPx(2), Content: text})))
+		content[0] = at.sized(in.Width, gui.Column(bare(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: look.SpaceXXS.Gap(), Content: text})))
 	}
 	if s.failed != "" {
 		content = append(content, at.Tip(id+":why", s.failed, at.stop(id+":why", true, gui.ContainerCfg{
 			A11YRole: gui.AccessRoleImage, A11YCfg: gui.A11YCfg{A11YLabel: "Error", A11YDescription: s.failed},
-		}, at.Silent("!", Ink{Size: small, Color: c.Tones[toneError].Text, Bold: true}, false))))
+		}, at.Silent("!", Ink{Size: small(), Color: c.Tones[toneError].Text, Bold: true}, false))))
 	}
 	if h.Reveal == nil {
-		return at.fit(4, content...)
+		return at.fit(look.SpaceXS, content...)
 	}
 	read := func(copies bool, then func(w *gui.Window, b64 string)) func(*gui.Window) {
 		return func(w *gui.Window) {
@@ -944,5 +937,5 @@ func (at Place) secret(id string, d *model.ValueSecret, more string) gui.View {
 			h.copy(w, panelview.SecretCopy(b64, decode))
 			s.copied = p.opt.Now().Add(copiedFor)
 		})))
-	return at.fit(4, content...)
+	return at.fit(look.SpaceXS, content...)
 }

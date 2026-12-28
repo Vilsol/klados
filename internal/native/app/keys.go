@@ -79,7 +79,7 @@ func (a *App) offered(w *gui.Window) []shell.Command {
 			add("Use compact rows", "", func(*gui.Window) { a.sh.SetCompact(true) })
 		}
 	}
-	if a.canGoToBottom() || a.bottom.Open() {
+	if a.logsShown() || a.terminalShown() || a.bottom.Open() {
 		shells := a.term.shells
 		add("Larger text in logs and terminals", "", func(*gui.Window) { shells.SetSize(shells.Size() + 1) })
 		add("Smaller text in logs and terminals", "", func(*gui.Window) { shells.SetSize(shells.Size() - 1) })
@@ -101,6 +101,9 @@ func (a *App) offered(w *gui.Window) []shell.Command {
 func (a *App) onEvent(e *gui.Event, w *gui.Window) {
 	if e.IsHandled || a.sh == nil {
 		return
+	}
+	if e.Type == gui.EventVisibilityChanged && a.list != nil {
+		a.list.Changed(w)
 	}
 	if a.modal() {
 		if e.Type == gui.EventKeyDown && e.KeyCode == gui.KeyEscape {
@@ -166,14 +169,14 @@ func (a *App) onKey(e *gui.Event, w *gui.Window) bool {
 	if a.onTabKey(e, w) || a.onToolKey(e, w) {
 		return true
 	}
-	inYAML := a.page != nil && (a.sh.Place().Full || !a.beside() || strings.HasPrefix(w.FocusID(), "object:"))
+	inYAML := a.page != nil && (a.sh.Place().Full || !a.inDrawer() || strings.HasPrefix(w.FocusID(), "object:"))
 	if inYAML && a.tab().Shortcut(e, w) {
 		return true
 	}
 	if a.lateKey(e, w) {
 		return true
 	}
-	// Read the object again also from beside it.
+	// Read the object again also from its list.
 	return a.page != nil && a.tab().Shortcut(e, w)
 }
 
@@ -188,7 +191,7 @@ func (a *App) escape(w *gui.Window) bool {
 	case strings.HasPrefix(id, "object:") && a.page != nil && a.tab().Escape(w):
 	case id == sideID && a.sh.Sidebar.Filter != "":
 		a.sh.Sidebar.Filter = ""
-	case id == sideID:
+	case id == sideID, id == namesID:
 		a.home = true
 	case a.listShown() && a.sh.List().Table.PickedCount() > 0:
 		a.sh.List().Table.Unpick()
@@ -213,7 +216,7 @@ func (a *App) inText(w *gui.Window) bool {
 		return true
 	}
 	switch id := w.FocusID(); id {
-	case setSearch, sideFilter, clusterBox, inputID, listFilter, yamlID + ":text:find", yamlID + ":text:line", driftID + ":text:find", driftID + ":text:line":
+	case setSearch, sideFilter, clusterBox, inputID, namesID, listFilter, yamlID + ":text:find", yamlID + ":text:line", driftID + ":text:find", driftID + ":text:line":
 		return true
 	}
 	if p := a.settingsPanel(); p != nil && p.p.AtForm(w) != nil {
@@ -265,7 +268,7 @@ func (a *App) arrived(w *gui.Window, from, to shell.Place) {
 	}
 	a.bottom.Whole = false
 	inList := strings.HasPrefix(w.FocusID(), listID)
-	if inList && from.Context == to.Context && from.GVR == to.GVR && a.beside() {
+	if inList && from.Context == to.Context && from.GVR == to.GVR && a.inDrawer() {
 		return
 	}
 	a.home = true
@@ -276,8 +279,6 @@ func (a *App) arrived(w *gui.Window, from, to shell.Place) {
 func (a *App) homeID() string {
 	p := a.sh.Place()
 	switch {
-	case a.overlay.kind == overHelp:
-		return helpID
 	case a.overlay.kind != noOverlay:
 		return inputID
 	case a.bottom.Whole:
@@ -300,7 +301,7 @@ func (a *App) homeID() string {
 		return clusterID
 	case a.termComes():
 		return a.term.view.FocusID()
-	case a.page != nil && (!a.beside() || !a.listShown() || p.Object.GVR != p.GVR):
+	case a.page != nil && (!a.inDrawer() || !a.listShown() || p.Object.GVR != p.GVR):
 		if t := a.tab(); t.HasText() {
 			return t.FocusID()
 		}
@@ -390,7 +391,7 @@ func (a *App) nextPane(w *gui.Window, by int) {
 		if a.stream() != nil && a.listShown() && !whole {
 			panes = append(panes, eventsTime)
 		}
-		if a.listShown() && (a.page == nil || a.beside()) && !whole {
+		if a.listShown() && (a.page == nil || a.inDrawer()) && !whole {
 			panes = append(panes, listID+":rows")
 		}
 		if a.page != nil && a.tab().HasText() && !whole {

@@ -21,14 +21,19 @@ type Column struct {
 	Title string
 	Type  resource.RenderType
 	Align resource.AlignType
-	// Width in pixels; 0 is a default by Type.
+	// Width in pixels at the usual text size (Table.SetScale); 0 is a default by Type.
 	Width float32
 	// Fixed: the user chose Width, so a wide window does not stretch it.
 	Fixed bool
 	// Pinned columns come first and do not scroll sideways.
 	Pinned bool
-	// Unsorted: there is no order by it.
+	// Unsorted: there is no order by it. Why says why, where it is not plain.
 	Unsorted bool
+	Why      string
+	// Restless: the order by it changes while the objects do not. The list stays
+	// as it is for a moment after the user moved over it, and at its top it
+	// stays at the top.
+	Restless bool
 	// From makes the cells of a column that a template describes; Type is not
 	// used then.
 	From Reader
@@ -163,6 +168,10 @@ const (
 // ones scroll. Where not even the status would be in view, it comes right behind the
 // name, and the namespace behind all others. Neither moves a column that is pinned, nor
 // any of a user who ordered them.
+//
+// What pods and nodes use gives way first: if there is no room for such a column it is
+// behind the others, which stand as if it was not there; the one that the list is
+// sorted by comes behind the name.
 func (l *Layout) fit(room float32, oneNamespace bool) []Column {
 	name := l.index(NameID)
 	if l.kind == nil || name < 0 || room <= 0 {
@@ -191,7 +200,24 @@ func (l *Layout) fit(room float32, oneNamespace bool) []Column {
 		cols = slices.Delete(cols, i, i+1)
 		return c, true
 	}
-	if least+others(cols) > room && l.asTheKind() {
+	kinds := l.asTheKind()
+	var last []Column
+	for least+others(cols) > room && kinds {
+		i := lastIndex(cols, func(c Column) bool {
+			return c.Type == resource.RenderUsage && !c.Pinned && c.ID != l.Sort.ColumnID
+		})
+		if i < 0 {
+			break
+		}
+		last = slices.Insert(last, 0, cols[i])
+		cols = slices.Delete(cols, i, i+1)
+	}
+	if least+others(cols) > room && kinds {
+		if i := at(l.Sort.ColumnID); i >= 0 && cols[i].Type == resource.RenderUsage {
+			if c, ok := take(l.Sort.ColumnID); ok {
+				cols = slices.Insert(cols, max(l.Pinned(), at(NameID)+1), c)
+			}
+		}
 		if oneNamespace {
 			take("Namespace")
 		}
@@ -210,7 +236,16 @@ func (l *Layout) fit(room float32, oneNamespace bool) []Column {
 	}
 	name = at(NameID)
 	cols[name].Width = min(max(room-others(cols), least), cols[name].base())
-	return cols
+	return append(cols, last...)
+}
+
+func lastIndex(cols []Column, is func(Column) bool) int {
+	for i := len(cols) - 1; i >= 0; i-- {
+		if is(cols[i]) {
+			return i
+		}
+	}
+	return -1
 }
 
 // asTheKind says whether the columns that are not pinned stand in the order of the kind.
@@ -440,27 +475,27 @@ func (t *Table) Spans() []Span {
 	isLoose := func(c Column) bool { return !c.Fixed && (c.Grows || !grows) }
 	total, loose := t.gutter, float32(0)
 	for _, c := range t.cols() {
-		total += c.base()
+		total += c.base() * t.scale
 		if isLoose(c) {
-			loose += c.base()
+			loose += c.base() * t.scale
 		}
 	}
-	grow := float32(1)
-	if extra := t.viewW - total; extra > 0 && loose > 0 {
+	room, grow := t.viewW+t.under, float32(1)
+	if extra := room - total; extra > 0 && loose > 0 {
 		grow = 1 + extra/loose
 	}
 	t.spans = make([]Span, len(t.cols()))
 	t.pinnedW, t.mainW = t.gutter, 0
-	t.pinnedRoom = t.viewW
-	if total > t.viewW && t.lay.Pinned() < len(t.cols()) {
-		t.pinnedRoom = float32(int(t.viewW * 2 / 3))
+	t.pinnedRoom = room
+	if total > room && t.lay.Pinned() < len(t.cols()) {
+		t.pinnedRoom = float32(int(room * 2 / 3))
 	}
 	for i, c := range t.cols() {
-		w := c.base()
+		w := c.base() * t.scale
 		if isLoose(c) {
 			w *= grow
 		}
-		w = float32(int(w))
+		w = float32(int(w + 0.01)) // what Resize had divided is whole again
 		if c.Pinned && (i == 0 || (t.mainW == 0 && t.pinnedW+w <= t.pinnedRoom)) {
 			t.spans[i] = Span{t.pinnedW, w, true}
 			t.pinnedW += w
@@ -473,21 +508,64 @@ func (t *Table) Spans() []Span {
 	return t.spans
 }
 
+// Cover says that so much of the list lies under something, at its right end, which
+// the width of Frame is without. The columns stand as if it did not, and all of them
+// can be scrolled to where they are in view.
+func (t *Table) Cover(width float32) {
+	if width != t.under {
+		t.under = width
+		t.version++
+		t.refit()
+	}
+}
+
+// Sees says whether a column of this type is in the viewport, also partly.
+func (t *Table) Sees(is resource.RenderType) bool {
+	spans, room, left := t.Spans(), t.viewW-t.PinnedWidth(), t.Left()
+	for i, c := range t.cols() {
+		if s := spans[i]; c.Type == is && (s.Held || s.X < left+room && s.X+s.W > left) {
+			return true
+		}
+	}
+	return false
+}
+
 // PinnedWidth is how much of the viewport the pinned columns take: at most two
-// thirds, unless there is room for all or nothing else shows.
+// thirds, unless there is room for all or nothing else shows. Of a list that is
+// covered they take less the further it is scrolled, down to that.
 func (t *Table) PinnedWidth() float32 {
 	t.Spans()
-	return min(t.pinnedW, t.pinnedRoom)
+	all, least := t.pinned()
+	return max(all-t.left, least)
+}
+
+// pinned is how much they take of a list that is not scrolled, and at least.
+func (t *Table) pinned() (all, least float32) {
+	all = min(t.pinnedW, t.pinnedRoom)
+	if t.under > 0 && t.mainW > 0 {
+		return all, min(all, float32(int(t.viewW*2/3)))
+	}
+	return all, all
+}
+
+// Across is what scrolls sideways: how much of it is in view, how wide it is, and how
+// far it is scrolled.
+func (t *Table) Across() (size, content, at float32) {
+	t.Spans()
+	all, least := t.pinned()
+	return t.viewW - least, t.mainW + all - least, t.left
 }
 
 func (t *Table) maxLeft() float32 {
-	return max(0, t.mainW-(t.viewW-min(t.pinnedW, t.pinnedRoom)))
+	all, _ := t.pinned()
+	return max(0, all+t.mainW-t.viewW)
 }
 
-// Left is how far the columns that are not pinned are scrolled.
+// Left is how far the columns that are not pinned are scrolled behind those that are.
 func (t *Table) Left() float32 {
 	t.Spans()
-	return t.left
+	all, least := t.pinned()
+	return max(t.left-(all-least), 0)
 }
 
 // ScrollLeft scrolls sideways by dx pixels.
@@ -499,6 +577,18 @@ func (t *Table) ScrollLeft(dx float32) {
 	}
 }
 
+// SetScale is for larger or smaller text, whose usual size is 1: the columns are so
+// much wider, and the user's widths are kept as they would be at the usual size. gutter
+// is the room before the first column now.
+func (t *Table) SetScale(scale, gutter float32) {
+	if scale == t.scale && gutter == t.gutter {
+		return
+	}
+	t.scale, t.gutter = scale, gutter
+	t.version++
+	t.refit()
+}
+
 // Resize gives a column a width of the user's. The others keep theirs as they
 // are now: none jumps while one is dragged. But one that is narrower for want of
 // room is so only for as long as that is.
@@ -506,10 +596,10 @@ func (t *Table) Resize(id string, w float32) {
 	cols := t.cols()
 	for i, s := range t.Spans() {
 		if of := cols[i]; of.base() >= t.lay.Shown[t.lay.index(of.ID)].base() {
-			t.lay.SetWidth(of.ID, s.W)
+			t.lay.SetWidth(of.ID, s.W/t.scale)
 		}
 	}
-	t.lay.SetWidth(id, w)
+	t.lay.SetWidth(id, w/t.scale)
 	t.version++
 	t.refit()
 	t.keep()
@@ -546,10 +636,11 @@ func (t *Table) RevealColumn(i int) {
 	if s.Held {
 		return
 	}
-	room := t.viewW - t.PinnedWidth()
-	if s.X < t.left {
-		t.ScrollLeft(s.X - t.left)
-	} else if end := s.X + s.W; end > t.left+room {
-		t.ScrollLeft(min(end-room, s.X) - t.left)
+	all, least := t.pinned()
+	first, last := s.X+all-least, all+s.X+s.W-t.viewW // where it begins and ends in view
+	if first < t.left {
+		t.ScrollLeft(first - t.left)
+	} else if last > t.left {
+		t.ScrollLeft(min(last, first) - t.left)
 	}
 }

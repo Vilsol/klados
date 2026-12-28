@@ -208,7 +208,7 @@ func (n *safety) instead(p *part) gui.View {
 	title := "Klados failed to show " + p.name
 	view := n.words(brokenID+"part-"+id, title, mistake+"The rest goes on.", p.line, do...)
 	if p.width > 0 {
-		view = gui.Column(gui.ContainerCfg{Sizing: gui.FixedFill, Width: p.width, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true, Content: []gui.View{view}})
+		view = gui.Column(gui.ContainerCfg{Sizing: gui.FixedFill, Width: p.width, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Clip: true, Content: []gui.View{view}})
 	}
 	return view
 }
@@ -218,9 +218,14 @@ func (n *safety) words(id, title, text string, line bool, do ...gui.View) gui.Vi
 	if line {
 		return note(id, title, list.Bad, c, do...)
 	}
-	return message(id, title+". "+text, false, c, look.Strong(title, c.Fg, 16), para(text, c.Muted), gui.Wrap(gui.ContainerCfg{
-		Sizing: gui.FillFit, HAlign: gui.HAlignCenter, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder, Content: do,
-	}))
+	// As a message, which does not scroll where there is little room.
+	return gui.Column(gui.ContainerCfg{
+		ID: id, Sizing: gui.FillFill, Scrollable: true, ScrollMode: gui.ScrollVerticalOnly, Color: c.Bg, Padding: look.PadAll(look.SpaceXXL), Spacing: look.SpaceL.Gap(), SizeBorder: gui.NoBorder,
+		Focusable: true, FocusSkip: true, Radius: gui.NoRadius, HAlign: gui.HAlignCenter, VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: title + ". " + text},
+		Content: []gui.View{look.Strong(title, c.Fg, look.TextTitle.Set()), para(text, c.Muted), gui.Wrap(gui.ContainerCfg{
+			Sizing: gui.FillFit, HAlign: gui.HAlignCenter, Padding: gui.PaddingNone, Spacing: look.SpaceM.Gap(), SizeBorder: gui.NoBorder, Content: do,
+		})},
+	})
 }
 
 func (n *safety) button(id, label string, do func(*gui.Window)) gui.View {

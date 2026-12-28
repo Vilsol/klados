@@ -34,7 +34,7 @@ vi.mock("$lib/realtime/components/detail/LivePodDiagnosisBanner.svelte", () => (
 import ResourceDetail from "$lib/components/ResourceDetail.svelte";
 import LiveDetailHarness from "./stubs/LiveDetailHarness.svelte";
 import {logsLifecycle} from "./stubs/LogsPanelStub.svelte";
-import {terminalLifecycle} from "./stubs/TerminalPanelStub.svelte";
+import {terminalAsks, terminalLifecycle} from "./stubs/TerminalPanelStub.svelte";
 
 const podDescriptor: DescriptorDef = {
   group: "",
@@ -65,6 +65,7 @@ function renderPod() {
 describe("ResourceDetail terminal and logs lifetime", () => {
   beforeEach(() => {
     terminalLifecycle.length = 0;
+    terminalAsks.length = 0;
     logsLifecycle.length = 0;
   });
 
@@ -94,6 +95,19 @@ describe("ResourceDetail terminal and logs lifetime", () => {
     renderPod();
     expect(terminalLifecycle).toEqual([]);
     expect(screen.queryByTestId("terminal-stub")).toBeNull();
+  });
+
+  it("asks for a shell when the user goes to the tab, and not when it is still the tab of another object", async () => {
+    const childProps = {obj: pod, descriptor: podDescriptor, ctxName: "ctx", gvr: "core.v1.pods", namespace: "default", name: "web-1", tab: "terminal"};
+    const {rerender} = render(LiveDetailHarness, {props: {component: ResourceDetail, childProps}});
+    expect(screen.getByTestId("terminal-stub")).toBeTruthy();
+    expect(terminalAsks).toEqual([]);
+    await fireEvent.click(screen.getByText("Terminal"));
+    expect(terminalAsks).toEqual([""]);
+    await rerender({component: ResourceDetail, childProps: {...childProps, obj: {...pod, metadata: {...pod.metadata, name: "web-2"}}, name: "web-2"}});
+    expect(terminalAsks).toEqual([""]);
+    await fireEvent.click(screen.getByText("Terminal"));
+    expect(terminalAsks).toEqual(["", ""]);
   });
 
   it("ends the shell when the view closes", async () => {

@@ -48,14 +48,6 @@ import (
 	"github.com/Vilsol/klados/internal/ui/yamledit"
 )
 
-const (
-	fontSize = 13
-	// numberPad is on either side of the line numbers, foldWidth is for the
-	// arrows after them.
-	numberPad = 10
-	foldWidth = 16
-)
-
 // Options of an Editor.
 type Options struct {
 	// ID is unique in the window, has a ":" (go-gui then takes it as it is), and
@@ -91,12 +83,15 @@ type Editor struct {
 	// lines are those of a comparison (NewDiff).
 	lines []yamledit.Line
 
-	c        *look.Colors
-	syntax   *syntax
-	theme    string
-	style    gui.TextStyle
-	fontH    float32
-	advances map[string]float32
+	c      *look.Colors
+	syntax *syntax
+	theme  string
+	style  gui.TextStyle
+	fontH  float32
+	// numberPad is on either side of the line numbers, foldWidth is for the arrows after
+	// them, each of which is two of foldArrow high.
+	numberPad, foldWidth, foldArrow float32
+	advances                        map[string]float32
 
 	is      look.Drawing
 	version uint64 // of all that is drawn, but for the session's own
@@ -177,7 +172,7 @@ func (e *Editor) contentHeight() float64 {
 }
 
 // Height is what all of the text takes, with its scroll bar.
-func (e *Editor) Height() float32 { return float32(e.contentHeight()) + look.BarWidth }
+func (e *Editor) Height() float32 { return float32(e.contentHeight()) + look.BarSize.Px() }
 
 // Focus gives the text the keyboard.
 func (e *Editor) Focus(w *gui.Window) { w.SetFocus(e.opt.ID) }
@@ -238,7 +233,8 @@ func (e *Editor) setStyles(w *gui.Window) {
 	if e.c.Dark {
 		e.syntax = &dark
 	}
-	e.style = gui.TextStyle{Family: theme.TextStyleCodeSmall.Family, Size: look.Size(fontSize), Color: e.c.Fg}
+	e.style = gui.TextStyle{Family: theme.TextStyleCodeSmall.Family, Size: look.Size(look.CodeText.Set()), Color: e.c.Fg}
+	e.numberPad, e.foldWidth, e.foldArrow = look.CodePadX.Px(), look.IconLarge.Px(), look.Px(2)
 	v := &e.S.View
 	if tm == nil {
 		e.fontH, v.CharWidth, v.Measure = e.style.Size*1.2, e.style.Size*0.6, nil
@@ -319,7 +315,7 @@ func (e *Editor) View(w *gui.Window) gui.View {
 	}
 	return e.withMenu(w, gui.Column(gui.ContainerCfg{
 		ID: e.opt.ID, Focusable: true, AcceptsTextInput: e.editable, Sizing: gui.FillFill,
-		Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+		Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius,
 		Clip: true, Color: e.c.Bg,
 		A11YRole:  gui.AccessRoleTextArea,
 		A11YState: state,
@@ -382,8 +378,8 @@ func (e *Editor) left() float32 { return e.S.View.CharWidth / 2 }
 
 func (e *Editor) gutterWidth() float32 {
 	if e.lines != nil {
-		return 2*float32(e.numbers())*e.S.View.CharWidth + 3*numberPad + foldWidth
+		return 2*float32(e.numbers())*e.S.View.CharWidth + 3*e.numberPad + e.foldWidth
 	}
 	digits := max(3, len(strconv.Itoa(e.S.Doc.Text().Lines())))
-	return float32(digits)*e.S.View.CharWidth + 2*numberPad + foldWidth
+	return float32(digits)*e.S.View.CharWidth + 2*e.numberPad + e.foldWidth
 }

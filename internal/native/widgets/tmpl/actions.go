@@ -81,64 +81,79 @@ func (b actionBar) off(at Place, a *model.Action) string {
 
 func (b actionBar) ink() Ink {
 	if b.small {
-		return Ink{Size: small}
+		return Ink{Size: look.RowButtonText.Set()}
 	}
-	return Ink{Size: medium}
+	return Ink{Size: look.LargeButtonText.Set()}
 }
 
 // width is that of a button.
 func (b actionBar) width(at Place, a *model.Action) float32 {
-	w := at.width(title(&a.Label), at.style(b.ink())) + 1 + 26
-	if b.small {
-		w -= 8
-	}
+	w := at.width(title(&a.Label), at.style(b.ink())) + 1 + b.around()
 	if panelview.Or(a.Icon, "") != "" || at.Panel.actions.RunningRow(a, b.row) {
-		w += 20
+		w += b.sign()
 	}
 	return min(w, at.Width)
 }
 
-const moreWidthSmall = 26
+// around is what a button takes beside its text, and sign what it takes for an icon.
+func (b actionBar) around() float32 {
+	if b.small {
+		return inset(look.RowButtonPadX, look.RowButtonBorder)
+	}
+	return inset(look.LargeButtonPadX, look.LargeButtonBorder)
+}
+
+func (b actionBar) sign() float32 {
+	if b.small {
+		return look.IconSmall.Px() + look.RowButtonGap.Px()
+	}
+	return look.IconMedium.Px() + look.LargeButtonGap.Px()
+}
+
+// moreSmall is the button with the rest of the actions of a row.
+func moreSmall() (width, height float32) { return look.Px(26), look.Px(24) }
 
 // room is what the bar takes on one line.
 func (b actionBar) room(at Place) float32 {
-	shown := at.shown(b.actions)
+	shown, gap := at.shown(b.actions), look.SpaceM.Px()
 	all := float32(0)
 	for _, a := range shown[:min(len(shown), b.inline)] {
-		all += b.width(at, a) + 8
+		all += b.width(at, a) + gap
 	}
 	if len(shown) > b.inline {
-		all += moreWidthSmall + 8
+		width, _ := moreSmall()
+		all += width + gap
 	}
-	return max(all-8, 0)
+	return max(all-gap, 0)
 }
 
 func (at Place) actions(b actionBar) gui.View {
 	c, run := at.Colors, at.Panel.actions
 	shown := at.shown(b.actions)
 	if len(shown) == 0 {
-		return at.fit(0)
+		return at.fit(none)
 	}
 	names := panelview.Names(len(shown), func(i int) string { return string(shown[i].K) })
 	stops := []string{}
 	var lines [][]gui.View
-	used := at.Width + 1
+	used, gap := at.Width+1, look.SpaceM.Px()
 	put := func(view gui.View, width float32) {
-		if used+8+width > at.Width && !(b.small && len(lines) > 0) {
-			lines, used = append(lines, nil), -8
+		if used+gap+width > at.Width && !(b.small && len(lines) > 0) {
+			lines, used = append(lines, nil), -gap
 		}
 		lines[len(lines)-1] = append(lines[len(lines)-1], view)
-		used += 8 + width
+		used += gap + width
 	}
 	for i, a := range shown[:min(len(shown), b.inline)] {
 		id := b.id + ":" + names[i]
 		stops = append(stops, id)
 		put(b.button(at, id, a), b.width(at, a))
 	}
+	moreWidth, moreHeight := moreSmall()
 	if len(shown) > b.inline && b.menu != nil {
 		put(Press{
-			ID: b.id + ":more", Role: gui.AccessRoleButton, Says: panelview.Head(panelview.Plain(b.more), 200), Border: c.Border, Hot: c.Hover, Radius: 4, Sizing: gui.FixedFixed, Width: moreWidthSmall, Height: 24, Skip: true, Do: b.menu,
-		}.View(at, at.svg(ellipsisIcon, "", 14, c.Fg)), moreWidthSmall)
+			ID: b.id + ":more", Role: gui.AccessRoleButton, Says: panelview.Head(panelview.Plain(b.more), 200), Border: c.Border, Hot: c.Hover, Radius: look.RowButtonRadius.Px(), Edge: look.RowButtonBorder, Sizing: gui.FixedFixed, Width: moreWidth, Height: moreHeight, Skip: true, Do: b.menu,
+		}.View(at, at.svg(ellipsisIcon, "", look.IconMedium, c.Fg)), moreWidth)
 	} else if len(shown) > b.inline {
 		rest := shown[b.inline:]
 		items := make([]choice, len(rest))
@@ -150,16 +165,16 @@ func (at Place) actions(b actionBar) gui.View {
 				danger: panelview.Or(a.Intent, "") == model.ActionIntentDanger, do: func(*gui.Window) { b.run(run, a) },
 			}
 		}
-		press := Press{ID: b.id + ":more", Role: gui.AccessRoleButton, Says: panelview.Head(panelview.Plain(b.more), 200), Border: c.Border, Hot: c.Hover, Radius: 4, Padding: gui.NewPadding(6, 12, 6, 12)}
-		sign := at.svg(ellipsisIcon, "", 14, c.Fg)
+		press := Press{ID: b.id + ":more", Role: gui.AccessRoleButton, Says: panelview.Head(panelview.Plain(b.more), 200), Border: c.Border, Hot: c.Hover}.Large()
+		sign := at.svg(ellipsisIcon, "", look.IconMedium, c.Fg)
 		if busy {
-			press.State, sign = gui.AccessStateBusy, at.spinner(14, c.Fg)
+			press.State, sign = gui.AccessStateBusy, at.spinner(look.IconMedium, c.Fg)
 		}
-		content, width := []gui.View{sign}, float32(moreWidthSmall)
+		content, width := []gui.View{sign}, moreWidth
 		if b.small {
-			press.Sizing, press.Width, press.Height, press.Padding = gui.FixedFixed, moreWidthSmall, 24, gui.PaddingNone
+			press.Sizing, press.Width, press.Height, press.Padding, press.Radius, press.Edge = gui.FixedFixed, moreWidth, moreHeight, gui.PaddingNone, look.RowButtonRadius.Px(), look.RowButtonBorder
 		} else {
-			content, width = append(content, at.Silent("More", b.ink(), false)), at.width("More", at.style(b.ink()))+45
+			content, width = append(content, at.Silent("More", b.ink(), false)), at.width("More", at.style(b.ink()))+1+b.around()+b.sign()
 		}
 		stops = append(stops, press.ID)
 		put(at.menu(press, items, content...), width)
@@ -173,9 +188,9 @@ func (at Place) actions(b actionBar) gui.View {
 	}
 	rows := make([]gui.View, len(lines))
 	for i, line := range lines {
-		rows[i] = gui.Row(bare(gui.ContainerCfg{Sizing: sizing, Spacing: gui.SpacingPx(8), HAlign: align, VAlign: gui.VAlignMiddle, Content: line}))
+		rows[i] = gui.Row(bare(gui.ContainerCfg{Sizing: sizing, Spacing: look.SpaceM.Gap(), HAlign: align, VAlign: gui.VAlignMiddle, Content: line}))
 	}
-	return gui.Column(bare(gui.ContainerCfg{Sizing: sizing, Spacing: gui.SpacingPx(8), Content: rows}))
+	return gui.Column(bare(gui.ContainerCfg{Sizing: sizing, Spacing: look.SpaceM.Gap(), Content: rows}))
 }
 
 // button is one action. Off or running it keeps its place for the keyboard: the
@@ -184,14 +199,13 @@ func (b actionBar) button(at Place, id string, a *model.Action) gui.View {
 	c, run := at.Colors, at.Panel.actions
 	off, busy := b.off(at, a), run.RunningRow(a, b.row)
 	press := Press{
-		ID: id, Role: gui.AccessRoleButton, Says: panelview.Clean(title(&a.Label)), More: or(off, panelview.ChangesAtOnce(a)), Off: off != "" || busy, Radius: 4, Border: c.Border, Hot: c.Hover, Gap: 6,
-		Padding: gui.NewPadding(6, 12, 6, 12), Skip: b.menu != nil, Do: func(w *gui.Window) {
+		ID: id, Role: gui.AccessRoleButton, Says: panelview.Clean(title(&a.Label)), More: or(off, panelview.ChangesAtOnce(a)), Off: off != "" || busy, Border: c.Border, Hot: c.Hover, Skip: b.menu != nil, Do: func(w *gui.Window) {
 			if b.home != "" {
 				w.SetFocus(b.home)
 			}
 			b.run(run, a)
 		},
-	}
+	}.Large()
 	ink := b.ink()
 	ink.Color = c.Fg
 	switch intent := panelview.Or(a.Intent, ""); {
@@ -203,15 +217,15 @@ func (b actionBar) button(at Place, id string, a *model.Action) gui.View {
 		tone := c.Tones[list.Bad]
 		ink.Color, press.Border, press.Hot = tone.Text, tone.Line, tone.Fill
 	}
-	size := float32(14)
+	size := look.IconMedium
 	if b.small {
-		size, press.Padding = 12, gui.NewPadding(4, 8, 4, 8)
+		size, press = look.IconSmall, press.InRow()
 	}
 	var content []gui.View
-	room := b.width(at, a) - press.Padding.Left - press.Padding.Right - 2
+	room := b.width(at, a) - b.around()
 	icon := panelview.Or(a.Icon, "")
 	if icon != "" || busy {
-		room -= 20
+		room -= b.sign()
 	}
 	if busy {
 		press.State = gui.AccessStateBusy
@@ -225,7 +239,7 @@ func (b actionBar) button(at Place, id string, a *model.Action) gui.View {
 
 // spinner turns while something runs, and rests while the user is asked about
 // something: that may take them long.
-func (at Place) spinner(size float32, color gui.Color) gui.View {
+func (at Place) spinner(size *look.Length, color gui.Color) gui.View {
 	const step = 125 * time.Millisecond
 	if at.Panel.actions.Asking() == nil {
 		at.Until(at.Now().Truncate(step).Add(step))

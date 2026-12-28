@@ -36,6 +36,7 @@ const AGAIN = 65_000;
  */
 export class Rights {
   #refusals = $state.raw<Record<string, string>>({});
+  #answered = $state(false);
 
   /** To be made while a component is. query is what it shows, null for nothing. */
   constructor(query: () => RightsQuery | null) {
@@ -53,6 +54,7 @@ export class Rights {
       if (at !== place) {
         place = at;
         this.#refusals = {};
+        this.#answered = false;
       }
       if (!q) {
         return;
@@ -70,6 +72,7 @@ export class Rights {
         }
         if (!gone && isNext()) {
           this.#refusals = refusals;
+          this.#answered = true;
           clearTimeout(later);
           if (Object.keys(refusals).length > 0) {
             later = setTimeout(() => void ask(), AGAIN);
@@ -84,6 +87,11 @@ export class Rights {
         off();
       };
     });
+  }
+
+  /** Whether the cluster was asked, whatever it said: for what is done as soon as it may be. */
+  get answered(): boolean {
+    return this.#answered;
   }
 
   /** Why the user may not do it, undefined if they may or it is not known. */

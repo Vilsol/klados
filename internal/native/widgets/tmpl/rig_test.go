@@ -234,10 +234,10 @@ func newRigIn(t testing.TB, width, height int, data, dir string) *rig {
 	r.set(data)
 	r.w.SetView(func(w *gui.Window) gui.View {
 		full, _ := w.WindowSize()
-		r.p.Width = float32(full) - 32
+		r.p.Width = float32(full) - 2*look.SpaceXL.Px()
 		return gui.Column(gui.ContainerCfg{
 			ID: "page", Sizing: gui.FillFill, Scrollable: true, ScrollMode: gui.ScrollVerticalOnly, Color: look.Current().Bg,
-			Padding: gui.PadAll(16), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Content: append([]gui.View{r.p.View(w)}, r.toasts.Views(w)...),
+			Padding: look.PadAll(look.SpaceXL), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Content: append([]gui.View{r.p.View(w)}, r.toasts.Views(w)...),
 		})
 	})
 	if r.w.SetTextMeasurer(looktest.Metrics{}); os.Getenv("NATIVE_SCREENSHOTS") != "" {

@@ -105,6 +105,11 @@ func TestAppearance_SwitchedWhileRunning(t *testing.T) {
 			testza.AssertNoError(u, u.client.b.SaveSetting("", "containerStateColors/healthy", "#06b6d4"))
 			u.client.settingsChanged(u.w)
 		}},
+		{"own sizes", `{"theme":"dark"}`, `{"theme":"dark","native":{"sizes":{"button.pad-x":16,"strip.pad-y":12,"badge.radius":8}}}`, func(u *user) {
+			for id, px := range map[string]float64{"button.pad-x": 16, "strip.pad-y": 12, "badge.radius": 8} {
+				testza.AssertNoError(u, u.client.setSize(u.w, look.Sized(id), px))
+			}
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			wantTexts, want := seen(c.like, nil)

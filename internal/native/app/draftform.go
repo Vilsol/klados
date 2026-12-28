@@ -168,14 +168,14 @@ func (m *maker) trouble() string {
 
 // view is the form, as high as there is room with a height of 0.
 func (m *maker) view(w *gui.Window, c *look.Colors, width, height float32) gui.View {
-	m.p.Width = width - 28
+	m.p.Width = width - 2*look.SpaceL.Px() - 2 - look.Px(10) // the scroll bar
 	sizing := gui.FixedFixed
 	if height == 0 {
 		sizing = gui.FixedFill
 	}
 	return gui.Column(gui.ContainerCfg{
-		ID: draftID + "form", Sizing: sizing, Width: width, Height: height, Padding: gui.PadAll(8), Spacing: gui.SpacingPx(10), Scrollable: true, ScrollMode: gui.ScrollVerticalOnly,
-		ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(0), Clip: true,
+		ID: draftID + "form", Sizing: sizing, Width: width, Height: height, Padding: look.PadAll(look.SpaceL), Spacing: look.DialogGap.Gap(), Scrollable: true, ScrollMode: gui.ScrollVerticalOnly,
+		ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.NoRadius, Clip: true,
 		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "Form of the plugin " + m.of.Plugin},
 		Content: []gui.View{look.Small("Form of the plugin "+m.of.Plugin, c.Muted), m.p.View(w)},
 	})
@@ -212,13 +212,13 @@ func (f *draft) formTools(about string, tools []gui.View) (string, []gui.View) {
 // beside is the form with the text that it makes: beside it, or below in a
 // narrow window.
 func (f *draft) beside(w *gui.Window, c *look.Colors, width float32) gui.View {
-	room := width - 28
-	cfg := gui.ContainerCfg{Sizing: gui.FillFill, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder}
-	if room < 640 {
+	room, gap := insideOf(width), look.SpaceM
+	cfg := gui.ContainerCfg{Sizing: gui.FillFill, Padding: gui.PaddingNone, Spacing: gap.Gap(), SizeBorder: gui.NoBorder}
+	if room < look.Px(640) {
 		_, height := f.size(w)
 		cfg.Content = []gui.View{f.maker.view(w, c, room, height*0.4), f.framed(c, f.text.View(w))}
 		return gui.Column(cfg)
 	}
-	cfg.Content = []gui.View{f.maker.view(w, c, room/2-4, 0), f.framed(c, f.text.View(w))}
+	cfg.Content = []gui.View{f.maker.view(w, c, (room-gap.Px())/2, 0), f.framed(c, f.text.View(w))}
 	return gui.Row(cfg)
 }

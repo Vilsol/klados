@@ -81,7 +81,7 @@ func (l *List) onPress(ctx gui.EventCtx) {
 	switch {
 	case e.Modifiers.Has(gui.ModShift) && l.ticks():
 		l.T.PickTo(row)
-	case e.Modifiers.Has(gui.ModCtrl) && l.T.Picking() != core.PickNone, l.ticks() && ctx.Layout.Shape.ID == l.id("body-pinned") && e.MouseX < Gutter:
+	case e.Modifiers.Has(gui.ModCtrl) && l.T.Picking() != core.PickNone, l.ticks() && ctx.Layout.Shape.ID == l.id("body-pinned") && e.MouseX < l.px.gutter:
 		l.T.Pick(row)
 	case l.onCell(row, ctx):
 	default:
@@ -198,12 +198,8 @@ func (l *List) follow(w *gui.Window, at func(x, y float32), done func()) {
 // across is how much of the columns that scroll sideways is in view, and how
 // wide they are.
 func (l *List) across() (size, content float64) {
-	for _, s := range l.T.Spans() {
-		if !s.Held {
-			content = max(content, float64(s.X+s.W))
-		}
-	}
-	return float64(l.width - l.T.PinnedWidth()), content
+	s, c, _ := l.T.Across()
+	return float64(s), float64(c)
 }
 
 // inPinned says whether ctx is of the header canvas of the pinned columns.
@@ -248,6 +244,7 @@ func (l *List) onHeadMove(ctx gui.EventCtx) {
 		ctx.Window.SetMouseCursorPointingHand()
 	}
 	if col != l.headOver || atEdge != l.edgeOver {
+		l.pointAtTitle(col, ctx.Window)
 		l.headOver, l.edgeOver = col, atEdge
 		l.version++
 		ctx.Window.InvalidateLayout()
@@ -255,6 +252,7 @@ func (l *List) onHeadMove(ctx gui.EventCtx) {
 }
 
 func (l *List) onHeadLeave(ctx gui.EventCtx) {
+	l.pointAtTitle(-1, ctx.Window)
 	l.headOver, l.edgeOver = -1, false
 	l.version++
 	ctx.Window.InvalidateLayout()
@@ -262,7 +260,7 @@ func (l *List) onHeadLeave(ctx gui.EventCtx) {
 
 func (l *List) onHeadPress(ctx gui.EventCtx) {
 	ctx.Consume()
-	if l.ticks() && l.inPinned(ctx) && ctx.Event.MouseX < Gutter {
+	if l.ticks() && l.inPinned(ctx) && ctx.Event.MouseX < l.px.gutter {
 		l.T.PickAll()
 		l.again(ctx.Window)
 		return

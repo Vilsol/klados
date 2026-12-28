@@ -72,6 +72,7 @@ func TestAUserWithTheFluxPlugin(t *testing.T) {
 		u.client.shot("flux-inventory", 1)
 	})
 	u.check("one click asks the source and then the object, after one question", func(u *user) {
+		u.client.objectWidth = 640 // there is room for all actions
 		u.click("button", "Reconcile with source")
 		u.sees("heading", "Change GitRepository flux-system/flux-system, then change Kustomization flux-system/apps?")
 		u.click("button", "Show what would change")

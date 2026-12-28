@@ -7,6 +7,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/backend"
+	"github.com/Vilsol/klados/internal/ui/keys"
 	"github.com/Vilsol/klados/internal/ui/list"
 )
 
@@ -56,7 +57,7 @@ type ColumnRow struct {
 func (p *ColumnPicker) Filter() string { return p.filter }
 
 // SetFilter filters by a part of the title, and goes to the first match. A
-// space chooses, as in the NamespacePicker.
+// space chooses, and is not a change.
 func (p *ColumnPicker) SetFilter(s string) {
 	if s = strings.TrimSpace(s); s != p.filter {
 		p.filter, p.At = s, 0
@@ -85,7 +86,7 @@ func (p *ColumnPicker) Rows(l *list.Layout) []ColumnRow {
 	return out
 }
 
-// NamespaceRow is a row of the namespace picker.
+// NamespaceRow is a row of the list of namespaces.
 type NamespaceRow struct {
 	// Name is "" for all namespaces.
 	Name     string
@@ -97,25 +98,111 @@ type NamespaceRow struct {
 	Favorite bool
 }
 
-// NamespacePicker chooses the namespaces of the active context.
+// NamespacePicker is the list below the field of the namespaces in the header, and
+// what was typed into that. The rules are those of the web app's Combobox: a name
+// that is chosen joins the others or leaves them, and the list stays open.
 type NamespacePicker struct {
 	Cursor
-	filter string
+	// text is in the field. typed: the user wrote it, and it filters.
+	text  string
+	typed bool
 	// first are the namespaces that come first, as they were when it was
 	// opened: the selected ones, the favourites, the last used.
 	first  []string
 	recent []string
 }
 
-// OpenNamespaces is a picker of those of the active context.
+// OpenNamespaces opens the list for the active context, at the first that is
+// selected.
 func (s *Shell) OpenNamespaces() *NamespacePicker {
-	p := &NamespacePicker{recent: slices.Clone(s.recent[s.Snapshot().Active])}
-	for _, name := range slices.Concat(s.Snapshot().Selected, s.Favorites(), p.recent) {
+	snap := s.Snapshot()
+	p := &NamespacePicker{text: s.NamespaceText(), recent: slices.Clone(s.recent[snap.Active])}
+	for _, name := range slices.Concat(snap.Selected, s.Favorites(), p.recent) {
 		if !slices.Contains(p.first, name) {
 			p.first = append(p.first, name)
 		}
 	}
+	p.At = min(len(snap.Selected), 1)
 	return p
+}
+
+// NamespaceText is what is in the field, to be edited: the name of the one
+// namespace on screen. Selection says what it is if there is none, or several.
+func (s *Shell) NamespaceText() string {
+	if selected := s.Snapshot().Selected; len(selected) == 1 {
+		return selected[0]
+	}
+	return ""
+}
+
+// NamespaceRows are the rows of the list now.
+func (s *Shell) NamespaceRows(p *NamespacePicker) []NamespaceRow {
+	snap := s.Snapshot()
+	return p.Rows(snap.Namespaces, snap.Selected, s.Favorites())
+}
+
+// NamespaceNote is what to know of the names in the list, "" for nothing.
+func (s *Shell) NamespaceNote() string {
+	switch known := s.Snapshot().Namespaces; {
+	case complete(known):
+		return ""
+	case known.Status.State == realtime.StateForbidden:
+		return "You may not list the namespaces: type the name of one"
+	case slices.Contains([]realtime.SourceState{realtime.StateUnspecified, realtime.StateSyncing, realtime.StateRelisting}, known.Status.State):
+		return "Reading the namespaces…"
+	case len(known.Names) > 0:
+		return "These were the namespaces when the cluster last answered"
+	}
+	return "The namespaces are not known: type the name of one"
+}
+
+func complete(known backend.Namespaces) bool {
+	return known.Status.State == realtime.StateLive || known.Status.State == realtime.StatePolling
+}
+
+// NamespaceKey does what a key is for while the list is open, with page rows in
+// view. took is false for one that is left to the text and to the window; closes
+// says that the list closes.
+func (s *Shell) NamespaceKey(p *NamespacePicker, key keys.Chord, page int) (took, closes bool) {
+	rows := s.NamespaceRows(p)
+	p.Move(0, len(rows))
+	switch key {
+	case keys.Chord{Key: "ArrowUp"}:
+		p.Move(-1, len(rows))
+	case keys.Chord{Key: "ArrowDown"}:
+		p.Move(1, len(rows))
+	case keys.Chord{Key: "PageUp"}:
+		p.Move(-page, len(rows))
+	case keys.Chord{Key: "PageDown"}:
+		p.Move(page, len(rows))
+	case keys.Chord{Key: "Enter"}, keys.Chord{Key: "Enter", Shift: true}:
+		return true, p.At < len(rows) && s.ChooseNamespace(p, rows[p.At], key.Shift)
+	case keys.Chord{Key: "Escape"}:
+		return true, true
+	case keys.Chord{Key: "Tab"}, keys.Chord{Key: "Tab", Shift: true}:
+		return false, true
+	default:
+		return false, false
+	}
+	return true, false
+}
+
+// ChooseNamespace takes a row of the list: the namespace joins those on screen or
+// leaves them, or is there alone from now on. closes says that the list closes.
+func (s *Shell) ChooseNamespace(p *NamespacePicker, r NamespaceRow, alone bool) (closes bool) {
+	if !p.typed {
+		p.text = ""
+	}
+	switch {
+	case r.Name == "":
+		s.SelectNamespaces()
+	case alone:
+		s.SelectNamespaces(r.Name)
+	default:
+		s.ToggleNamespace(r.Name)
+		return false
+	}
+	return true
 }
 
 // Favorites are the favourite namespaces of the active context.
@@ -133,25 +220,51 @@ func (s *Shell) ToggleFavorite(name string) {
 	s.opt.Changed()
 }
 
-func (p *NamespacePicker) Filter() string { return p.filter }
+// Text is what is in the field.
+func (p *NamespacePicker) Text() string { return p.text }
 
-// SetFilter filters by a part of the name, and goes to the first match. A space
-// is in no name: it selects, and is not a change.
-func (p *NamespacePicker) SetFilter(s string) {
-	if s = strings.TrimSpace(s); s != p.filter {
-		p.filter, p.At = s, 0
+// Type puts what the user has written into the field, and goes to the first name
+// that has it.
+func (p *NamespacePicker) Type(text string) {
+	was := p.filter()
+	p.text, p.typed = text, true
+	if p.filter() != was {
+		p.At = p.lowest()
 	}
 }
 
-// Rows are the namespaces that match. A name that is not listed can be chosen
-// where the namespaces cannot be known.
-func (p *NamespacePicker) Rows(known backend.Namespaces, selected, favorites []string) []NamespaceRow {
-	filter := strings.ToLower(p.filter)
-	var out []NamespaceRow
-	if filter == "" {
-		out = append(out, NamespaceRow{Label: "All namespaces", Selected: len(selected) == 0})
+func (p *NamespacePicker) filter() string {
+	if !p.typed {
+		return ""
 	}
-	complete := known.Status.State == realtime.StateLive || known.Status.State == realtime.StatePolling
+	return strings.TrimSpace(p.text)
+}
+
+// lowest is the first row for the keys. While something is typed that is a name:
+// Enter after one that is not there must not choose them all.
+func (p *NamespacePicker) lowest() int {
+	if p.filter() != "" {
+		return 1
+	}
+	return 0
+}
+
+// Move moves the cursor by a number of rows, past the last one if there is none
+// for it.
+func (p *NamespacePicker) Move(by, rows int) {
+	low := p.lowest()
+	p.At = max(p.At-low, 0)
+	p.Cursor.Move(by, rows-low)
+	p.At += low
+}
+
+// Rows are all namespaces, and then those that match. A name that is not listed
+// can be chosen where the namespaces cannot be known.
+func (p *NamespacePicker) Rows(known backend.Namespaces, selected, favorites []string) []NamespaceRow {
+	typed := p.filter()
+	filter := strings.ToLower(typed)
+	out := []NamespaceRow{{Label: "All namespaces", Selected: len(selected) == 0}}
+	complete := complete(known)
 	add := func(name string) {
 		if !strings.Contains(strings.ToLower(name), filter) {
 			return
@@ -182,9 +295,9 @@ func (p *NamespacePicker) Rows(known backend.Namespaces, selected, favorites []s
 	}
 	if filter != "" {
 		// The name itself before those it is a part of.
-		slices.SortStableFunc(out, func(a, b NamespaceRow) int { return cmp.Compare(rank(a.Name, filter), rank(b.Name, filter)) })
-		if !complete && !slices.ContainsFunc(out, func(r NamespaceRow) bool { return r.Name == p.filter }) {
-			out = append(out, NamespaceRow{Name: p.filter, Label: "Use “" + p.filter + "”", Note: "the namespaces are not known"})
+		slices.SortStableFunc(out[1:], func(a, b NamespaceRow) int { return cmp.Compare(rank(a.Name, filter), rank(b.Name, filter)) })
+		if !complete && !slices.ContainsFunc(out, func(r NamespaceRow) bool { return r.Name == typed }) {
+			out = append(out, NamespaceRow{Name: typed, Label: "Use “" + typed + "”", Note: "the namespaces are not known"})
 		}
 	}
 	return out

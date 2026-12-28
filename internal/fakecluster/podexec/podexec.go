@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/httpstream"
 	"k8s.io/apimachinery/pkg/util/httpstream/spdy"
@@ -27,8 +28,9 @@ import (
 // wants to.
 type Shell struct {
 	Namespace, Pod, Container string
-	// Command is what klados wants to run.
+	// Command is what klados wants to run, and Name the shell that it comes to.
 	Command []string
+	Name    string
 	// In has what the user types, Sizes the sizes of their terminal.
 	In    io.Reader
 	Out   io.Writer
@@ -44,11 +46,16 @@ type Program func(*Shell) int
 type Shells struct {
 	mu      sync.Mutex
 	run     Program
+	image   []string
+	runtime Runtime
+	tried   []string
 	running map[int]context.CancelCauseFunc
 	last    int
 }
 
-func New() *Shells { return &Shells{run: Demo, running: map[int]context.CancelCauseFunc{}} }
+func New() *Shells {
+	return &Shells{run: Demo, image: []string{"bash", "sh"}, runtime: Runtimes["containerd with runc"], running: map[int]context.CancelCauseFunc{}}
+}
 
 // Run has the shells that are opened from now on run p.
 func (s *Shells) Run(p Program) {
@@ -235,14 +242,22 @@ func (s *Shells) serve(w http.ResponseWriter, r *http.Request, namespace, pod st
 			}
 		}
 	}()
+	command := r.URL.Query()["command"]
+	program, writes, fails, code := s.find(command)
+	if writes != "" {
+		_, _ = io.WriteString(named["stdout"], writes)
+	}
 	over := make(chan int, 1)
 	go func() {
+		if program == "" {
+			over <- code
+			return
+		}
 		over <- run(&Shell{
-			Namespace: namespace, Pod: pod, Container: r.URL.Query().Get("container"), Command: r.URL.Query()["command"],
+			Namespace: namespace, Pod: pod, Container: r.URL.Query().Get("container"), Command: command, Name: program,
 			In: named["stdin"], Out: named["stdout"], Sizes: sizes, Ctx: ctx,
 		})
 	}()
-	var code int
 	select {
 	case code = <-over:
 		s.forget(id)
@@ -253,7 +268,10 @@ func (s *Shells) serve(w http.ResponseWriter, r *http.Request, namespace, pod st
 		code = 137
 	}
 	status := metav1.Status{Status: metav1.StatusSuccess}
-	if code != 0 {
+	switch {
+	case fails != "":
+		status = apierrors.NewInternalError(errors.New(fails)).ErrStatus
+	case code != 0:
 		status = metav1.Status{
 			Status: metav1.StatusFailure, Reason: "NonZeroExitCode", Message: "command terminated with non-zero exit code",
 			Details: &metav1.StatusDetails{Causes: []metav1.StatusCause{{Type: "ExitCode", Message: strconv.Itoa(code)}}},

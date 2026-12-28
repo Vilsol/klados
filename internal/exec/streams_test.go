@@ -60,7 +60,7 @@ type site struct {
 func newSite(t *testing.T, between func(http.Handler) http.Handler) *site {
 	t.Helper()
 	s := &site{t: t, Shells: podexec.New()}
-	handler := between(s.Shells.Handler(synthetic.New(synthetic.Config{Namespaces: 1, History: 64}).Handler()))
+	handler := between(s.Shells.Handler(synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRPods: 1}, Namespaces: 1, History: 64}).Handler()))
 	s.net = clustertest.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/exec") {
 			s.mu.Lock()

@@ -26,7 +26,7 @@ func openShell(t *testing.T, ctx context.Context, guard func(string) string, str
 	m.SetGuard(guard)
 	m.pollInterval = 10 * time.Millisecond
 	exe := &fakeExecutor{stream: stream, finished: make(chan struct{})}
-	m.newExecutor = func(*cluster.Connection, *execSession) (remotecommand.Executor, error) { return exe, nil }
+	m.newExecutor = func(*cluster.Connection, *execSession, []string) (remotecommand.Executor, error) { return exe, nil }
 	sh, err := m.Open(ctx, "ctx", "ns", "pod", "c", "sh")
 	testza.AssertNoError(t, err)
 	t.Cleanup(sh.Close)
@@ -165,7 +165,7 @@ func TestShell_AnswersThatNobodyReads(t *testing.T) {
 func TestShell_StaysOpen(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m := newTestManager(&fakeProvider{conn: fakeConn()})
-		m.newExecutor = func(*cluster.Connection, *execSession) (remotecommand.Executor, error) {
+		m.newExecutor = func(*cluster.Connection, *execSession, []string) (remotecommand.Executor, error) {
 			return &fakeExecutor{finished: make(chan struct{}), stream: func(ctx context.Context, _ remotecommand.StreamOptions) error {
 				<-ctx.Done()
 				return nil

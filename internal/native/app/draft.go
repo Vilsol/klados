@@ -26,7 +26,6 @@ const (
 	draftID     = "draft:"
 	draftText   = draftID + "text"
 	draftItems  = draftID + "items"
-	draftRow    = 24
 	draftWidth  = 960
 	draftHeight = 720
 	// mostOfAFile is the largest manifest that is opened.
@@ -156,11 +155,11 @@ func (f *draft) title() string {
 
 func (f *draft) size(w *gui.Window) (width, height float32) {
 	ww, wh := w.WindowSize()
-	return min(draftWidth, float32(ww)-24), min(draftHeight, float32(wh)-24)
+	return min(look.Px(draftWidth), float32(ww)-look.SpaceXXL.Px()), min(look.Px(draftHeight), float32(wh)-look.SpaceXXL.Px())
 }
 
 func (f *draft) show(w *gui.Window, focus string) {
-	popup{name: f.title, focus: focus, width: func(w *gui.Window) float32 { width, _ := f.size(w); return width }, view: f.view, part: &part{again: f.anew, typed: f.typed}}.show(w)
+	popup{name: f.title, focus: focus, bare: true, width: func(w *gui.Window) float32 { width, _ := f.size(w); return width }, view: f.view, part: &part{again: f.anew, typed: f.typed}}.show(w)
 }
 
 // close ends it, with all that was written. What is on its way is the last that
@@ -377,33 +376,33 @@ func (f *draft) view(w *gui.Window) gui.View {
 	default:
 		content = f.items(w, c, width, height)
 	}
-	cfg := gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PadAll(14), Spacing: gui.SpacingPx(10), SizeBorder: gui.NoBorder, Content: content}
+	cfg := gui.ContainerCfg{Sizing: gui.FillFit, Padding: look.PadAll(look.DialogPad), Spacing: look.DialogGap.Gap(), SizeBorder: gui.NoBorder, Content: content}
 	if height > 0 {
-		cfg.Sizing, cfg.Height = gui.FillFixed, height-2
+		cfg.Sizing, cfg.Height = gui.FillFixed, height-2*look.DialogBorder.Set()
 	}
 	return gui.Column(cfg)
 }
 
 func (f *draft) strip(content ...gui.View) gui.View {
-	return gui.Wrap(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: content})
+	return gui.Wrap(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: look.SpaceM.Gap(), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: content})
 }
 
 // buttons are the row at the bottom, with why the last one is off.
 func (f *draft) buttons(c *look.Colors, why string, buttons ...look.Button) gui.View {
-	content := []gui.View{gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: []gui.View{wrapped(why, c.Muted, 12)}})}
+	content := []gui.View{gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: []gui.View{wrapped(why, c.Muted, look.TextSmall.Set())}})}
 	for _, b := range buttons {
 		content = append(content, b.View(c))
 	}
-	return gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: content})
+	return gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: look.SpaceM.Gap(), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: content})
 }
 
 func (f *draft) framed(c *look.Colors, view gui.View) gui.View {
-	return gui.Row(gui.ContainerCfg{Sizing: gui.FillFill, Padding: gui.PaddingNone, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(0), Clip: true, Content: []gui.View{view}})
+	return gui.Row(gui.ContainerCfg{Sizing: gui.FillFill, Padding: gui.PaddingNone, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.NoRadius, Clip: true, Content: []gui.View{view}})
 }
 
 func (f *draft) writing(w *gui.Window, c *look.Colors, width float32) []gui.View {
 	m := f.m
-	content := []gui.View{wrappedStrong(f.title(), c.Fg, 15)}
+	content := []gui.View{wrappedStrong(f.title(), c.Fg, look.TextTitle.Set())}
 	about := "Objects without a namespace go to " + f.a.namespaceNow() + "."
 	var tools []gui.View
 	if m.Create() {
@@ -426,7 +425,7 @@ func (f *draft) writing(w *gui.Window, c *look.Colors, width float32) []gui.View
 		tools = append(tools, look.Button{ID: draftID + "open", Label: "Open a file…", Do: f.open}.View(c), look.Button{ID: draftID + "paste", Label: "Paste", Says: "Paste in place of the text", Do: f.paste}.View(c))
 	}
 	if about != "" {
-		tools = append(tools, look.Small(look.Cut(w, about, 12, false, width-40), c.Muted))
+		tools = append(tools, look.Small(look.Cut(w, about, look.TextSmall.Set(), false, insideOf(width)), c.Muted))
 	}
 	if len(tools) > 0 {
 		content = append(content, f.strip(tools...))
@@ -470,8 +469,8 @@ func (f *draft) items(w *gui.Window, c *look.Colors, width, height float32) []gu
 	}
 	content := []gui.View{gui.Row(gui.ContainerCfg{
 		ID: draftID + "title", Sizing: gui.FillFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive,
-		A11YCfg: gui.A11YCfg{A11YLabel: page.Title}, Content: []gui.View{wrappedStrong(page.Title, c.Fg, 15)},
-	}), wrapped(page.Summary, c.Muted, 12)}
+		A11YCfg: gui.A11YCfg{A11YLabel: page.Title}, Content: []gui.View{wrappedStrong(page.Title, c.Fg, look.TextTitle.Set())},
+	}), wrapped(page.Summary, c.Muted, look.TextSmall.Set())}
 	content = append(content, f.others(c, page.Others)...)
 	for _, note := range [][2]string{{"untried", page.Untried}, {"filled", page.Filled}} {
 		if note[1] != "" {
@@ -480,9 +479,9 @@ func (f *draft) items(w *gui.Window, c *look.Colors, width, height float32) []gu
 	}
 	if len(m.Items) > 0 {
 		f.at = min(f.at, len(m.Items)-1)
-		shown := min(len(m.Items), max(int(height*0.35/look.Room(draftRow)), 2))
-		content = append(content, f.list(w, c, width, float32(shown)*look.Room(draftRow)))
-		content = append(content, f.framed(c, f.what(w, c, m.Items[f.at], width-30, height*0.25)))
+		shown := min(len(m.Items), max(int(height*0.35/look.ManifestRow.Px()), 2))
+		content = append(content, f.list(w, c, insideOf(width), float32(shown)*look.ManifestRow.Px()))
+		content = append(content, f.framed(c, f.what(w, c, m.Items[f.at], insideOf(width)-2, height*0.25)))
 	} else {
 		content = append(content, look.Gap())
 	}
@@ -492,7 +491,7 @@ func (f *draft) items(w *gui.Window, c *look.Colors, width, height float32) []gu
 func (f *draft) list(w *gui.Window, c *look.Colors, width, height float32) gui.View {
 	items := f.m.Items
 	focused := w.IsFocus(draftItems)
-	view := rows(draftID+"rows", len(items), look.Room(draftRow), gui.VirtualListCfg{
+	view := rows(draftID+"rows", len(items), look.ManifestRow.Px(), gui.VirtualListCfg{
 		Sizing: gui.FillFixed, Height: height, Color: c.Bg, A11YCfg: gui.A11YCfg{A11YLabel: "Objects"}, ItemKey: strconv.Itoa,
 		ItemView: func(n int, _ float32) gui.View {
 			item := items[n]
@@ -504,22 +503,15 @@ func (f *draft) list(w *gui.Window, c *look.Colors, width, height float32) gui.V
 					bg = c.Selected
 				}
 			}
-			ink := c.Tones[tone].Text
-			title := look.CutMiddle(w, item.Title(), 13, false, width*0.45)
-			return gui.Row(gui.ContainerCfg{
-				ID: draftID + "item-" + strconv.Itoa(n), Sizing: gui.FillFixed, Height: look.Room(draftRow), Color: bg, Padding: gui.NewPadding(0, 10, 0, 10), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
-				VAlign: gui.VAlignMiddle, Clip: true, A11YRole: gui.AccessRoleListItem, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: item.Title(), A11YDescription: item.Says()},
-				Content: []gui.View{
-					gui.Row(gui.ContainerCfg{Sizing: gui.FixedFit, Width: 12, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: []gui.View{look.Strong(mark, ink, 13)}}),
-					look.Text(title, c.Fg, 13), look.Small(look.Cut(w, item.Says(), 12, false, max(width-look.Width(w, title)-90, 60)), ink),
-				},
+			return manifestLine(w, c, gui.ContainerCfg{
+				ID: draftID + "item-" + strconv.Itoa(n), Color: bg, A11YState: state,
 				OnClick: func(ctx gui.EventCtx) {
 					f.at = n
 					ctx.Window.SetFocus(draftItems)
 					ctx.Window.InvalidateLayout()
 					ctx.Consume()
 				},
-			})
+			}, mark, item.Title(), item.Says(), c.Tones[tone].Text, width-2)
 		},
 	})
 	border := c.Border
@@ -527,7 +519,7 @@ func (f *draft) list(w *gui.Window, c *look.Colors, width, height float32) gui.V
 		border = c.Accent
 	}
 	return gui.Column(gui.ContainerCfg{
-		ID: draftItems, Focusable: true, Sizing: gui.FillFixed, Height: height + 2, Padding: gui.PaddingNone, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(0), Clip: true,
+		ID: draftItems, Focusable: true, Sizing: gui.FillFixed, Height: height + 2, Padding: gui.PaddingNone, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: gui.NoRadius, Clip: true,
 		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "Objects", A11YDescription: f.m.Summary()}, A11YActive: draftID + "item-" + strconv.Itoa(f.at), Content: []gui.View{view},
 		OnKeyDown: func(ctx gui.EventCtx) {
 			by, ok := map[gui.KeyCode]int{gui.KeyUp: -1, gui.KeyDown: 1, gui.KeyPageUp: -8, gui.KeyPageDown: 8, gui.KeyHome: -len(items), gui.KeyEnd: len(items)}[ctx.Event.KeyCode]
@@ -538,6 +530,21 @@ func (f *draft) list(w *gui.Window, c *look.Colors, width, height float32) gui.V
 			}
 		},
 	})
+}
+
+// manifestLine is an object in the list of a manifest, with what becomes of it.
+func manifestLine(w *gui.Window, c *look.Colors, cfg gui.ContainerCfg, mark, title, says string, ink gui.Color, width float32) gui.View {
+	size, sign, gap := look.ManifestText.Set(), look.Px(12), look.ManifestGap.Px()
+	inside := width - 2*look.ManifestPadX.Px() - sign - 2*gap
+	name := look.CutMiddle(w, title, size, false, inside/2)
+	cfg.Sizing, cfg.Height, cfg.Padding, cfg.Spacing = gui.FillFixed, look.ManifestRow.Px(), gui.PadVH(0, look.ManifestPadX.Px()), look.ManifestGap.Gap()
+	cfg.SizeBorder, cfg.Radius, cfg.VAlign, cfg.Clip = gui.NoBorder, gui.NoRadius, gui.VAlignMiddle, true
+	cfg.A11YRole, cfg.A11YCfg = gui.AccessRoleListItem, gui.A11YCfg{A11YLabel: title, A11YDescription: says}
+	cfg.Content = []gui.View{
+		gui.Row(bareRow(gui.ContainerCfg{Sizing: gui.FixedFit, Width: sign, Content: []gui.View{look.Strong(mark, ink, size)}})),
+		look.Text(name, c.Fg, size), look.Text(look.Cut(w, says, size, false, inside-look.TextWidth(w, name, size, false)), ink, size),
+	}
+	return gui.Row(cfg)
 }
 
 // what is the change of one object, or what there is to say in its place, below
@@ -565,13 +572,13 @@ func (f *draft) what(w *gui.Window, c *look.Colors, i *manifest.Item, width, hei
 			}
 			f.of, f.diff = lines, text.NewDiff(changes, text.Options{ID: draftID + "diff", Label: label + i.Title()})
 		}
-		content = append(content, f.kept(1, gui.FillFill, look.Room(100), f.diff.View(w)))
+		content = append(content, f.kept(1, gui.FillFill, look.Px(100), f.diff.View(w)))
 	case says != "":
-		content = append(content, gui.Column(gui.ContainerCfg{ID: draftID + "says", Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PadAll(14), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Content: []gui.View{
+		content = append(content, gui.Column(gui.ContainerCfg{ID: draftID + "says", Sizing: gui.FillFill, Color: c.Bg, Padding: look.PadAll(look.SpaceL), SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Content: []gui.View{
 			live(draftID+"why", says, c.Muted),
 		}}))
 	}
-	return gui.Column(gui.ContainerCfg{ID: draftID + "what-" + strconv.Itoa(i.Line), Scrollable: true, ScrollMode: gui.ScrollVerticalOnly, Sizing: gui.FillFill, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Content: content})
+	return gui.Column(gui.ContainerCfg{ID: draftID + "what-" + strconv.Itoa(i.Line), Scrollable: true, ScrollMode: gui.ScrollVerticalOnly, Sizing: gui.FillFill, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.NoRadius, Content: content})
 }
 
 // question asks whether to give up what was written.
@@ -584,7 +591,7 @@ func (f *draft) question(c *look.Colors) []gui.View {
 		title, text, lose = "Leave now?", "Objects are on their way to "+f.cluster+". What was sent may take effect, and the rest is not sent.", "Leave"
 	}
 	return []gui.View{
-		wrappedStrong(title, c.Fg, 15), wrapped(text, c.Muted, 13),
+		wrappedStrong(title, c.Fg, look.TextTitle.Set()), wrapped(text, c.Muted, look.TextBody.Set()),
 		f.buttons(c, "", look.Button{ID: draftID + "keep", Label: "Go on", Do: f.stay}, look.Button{ID: draftID + "lose", Label: lose, Danger: true, Do: f.leave}),
 	}
 }

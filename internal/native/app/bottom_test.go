@@ -32,8 +32,6 @@ func TestAShellInTheBottomPanel(t *testing.T) {
 	u, prod, name := operator(t)
 	bash, tab := "bash in app of pod "+name, "Terminal of "+name+", app, prod"
 	u.press("Alt+T")
-	u.isAt("button", "Open bash in app")
-	u.press("Enter")
 	u.reads("terminal", bash, "$")
 	u.types("echo before")
 	u.press("Enter")
@@ -60,7 +58,7 @@ func TestAShellInTheBottomPanel(t *testing.T) {
 	// The page has a shell of its own, and says where the other one is.
 	u.press("Ctrl+Shift+M", "Alt+T")
 	u.sees("button", "Go to the shell in the bottom panel")
-	u.isAt("button", "Open bash in app")
+	u.isAt("button", "Open a shell in app")
 	u.press("Enter")
 	second := "bash in app, 2 of pod " + name
 	u.isAt("terminal", second)
@@ -97,6 +95,68 @@ func TestAShellInTheBottomPanel(t *testing.T) {
 	u.sees("link", "1 shell open. Go to one")
 }
 
+// Somebody who knows no key finds the panel and the windows: each tab that can go there
+// has its button, whichever is shown, and each tab of the panel one for a window.
+func TestTheWaysToTheBottomPanelAreInView(t *testing.T) {
+	u, _, name := operator(t)
+	logs, shell, yaml := "Logs of "+name+", app, prod", "Terminal of "+name+", app, prod", "YAML of "+name+", Pod, prod"
+	below := func(what string) string { return "Open the " + what + " in the bottom panel" }
+	for _, what := range []string{"logs", "terminal", "YAML"} {
+		u.sees("button", below(what))
+	}
+	u.point("button", below("logs"))
+	u.until("the tip with the key", func() bool { return strings.Contains(strings.Join(u.client.texts(), "\n"), "(Alt+J on this tab)") })
+	u.point("tab", "Overview") // the tip may lie over the second row of the tabs
+
+	u.click("button", below("YAML"))
+	u.sees("tab", yaml)
+	u.click("button", below("logs"))
+	u.isAt("textarea", "Log of pod "+name)
+	u.sees("tab", logs)
+	u.click("button", below("terminal"))
+	u.sees("tab", shell)
+	u.isAt("terminal", "bash in app of pod "+name) // without another click
+	u.sees("group", "Overview of Pod "+name)       // the page stays where it is
+	testza.AssertLen(t, u.client.bottom.Tabs(), 3)
+
+	// Any of them goes into a window, also one that is not on screen.
+	u.click("button", "Open "+logs+", in a window of its own")
+	p := u.opened()
+	p.isAt("textarea", "Log of pod "+name)
+	testza.AssertLen(t, u.client.bottom.Tabs(), 2)
+	p.click("button", "Put it back into the bottom panel")
+	p.shut()
+	u.isAt("textarea", "Log of pod "+name)
+	for _, tab := range []string{logs, shell, yaml} {
+		u.click("button", "Close "+tab)
+		if tab == shell {
+			u.click("button", "Close it") // it runs
+		}
+	}
+	u.misses("group", "Bottom panel")
+
+	// What is open on the page goes there as it is.
+	u.click("tab", "Logs")
+	u.isAt("textarea", "Log of pod "+name)
+	was := u.client.logs.view
+	u.click("tab", "Overview")
+	u.click("button", below("logs"))
+	u.isAt("textarea", "Log of pod "+name)
+	testza.AssertTrue(t, u.client.belowTab() == tab(was))
+	u.press("Ctrl+W")
+
+	// The keys do the same for the tab on screen.
+	u.click("tab", "YAML")
+	u.press("Alt+J")
+	u.sees("tab", yaml)
+	u.press("Ctrl+W", "Alt+W")
+	p = u.opened()
+	p.isAt("textarea", "YAML of Pod "+name)
+	p.press("Ctrl+W")
+	p.shut()
+	u.sees("textarea", "YAML of Pod "+name)
+}
+
 // Logs keep their lines, their place and what they are searched for, and go on
 // while nobody sees them.
 func TestLogsInTheBottomPanel(t *testing.T) {
@@ -117,7 +177,7 @@ func TestLogsInTheBottomPanel(t *testing.T) {
 	u.press("PageUp")
 	_, _, at := u.client.logs.view.Model.Log.Place()
 
-	u.click("button", "Open in the bottom panel")
+	u.click("button", "Open the logs in the bottom panel")
 	u.isAt("textarea", log)
 	u.sees("group", "Overview of Pod "+name)
 	u.reads("textarea", log, "2,000 lines")
@@ -341,8 +401,6 @@ func TestSizeOfTheBottomPanel(t *testing.T) {
 func TestTheBottomPanelWithoutItsCluster(t *testing.T) {
 	u, prod, name := operator(t)
 	u.press("Alt+T")
-	u.isAt("button", "Open bash in app")
-	u.press("Enter")
 	u.reads("terminal", "bash in app of pod "+name, "$")
 	u.press("Ctrl+Shift+M", "Alt+J")
 	u.isAt("terminal", "bash in app of pod "+name)
@@ -377,7 +435,7 @@ func TestTheBottomPanelInThePalette(t *testing.T) {
 	u.click("tab", "Logs")
 	u.reads("textarea", "Log of pod "+name, "hello")
 	u.press("Ctrl+K")
-	u.types("move the logs")
+	u.types("open the logs, the terminal")
 	u.press("Enter")
 	u.sees("tab", "Logs of "+name+", app, prod")
 	u.isAt("textarea", "Log of pod "+name)
@@ -404,8 +462,6 @@ func TestScreensOfTheBottomPanel(t *testing.T) {
 		app.Write(fmt.Sprintf("2026-07-23T10:12:%02dZ INFO request served path=/api/v1/things/%d status=200 took=%dms", i%60, i, i%37))
 	}
 	u.press("Alt+T")
-	u.isAt("button", "Open bash in app")
-	u.press("Enter")
 	u.reads("terminal", "bash in app of pod "+name, "$")
 	u.press("Ctrl+Shift+M", "Alt+J")
 	u.types("help")

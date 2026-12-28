@@ -6,9 +6,11 @@
     "app",
     {"role":"button","name":"Show the options"},
     "Shell",
-    {"role":"button","name":"bash","pressed":true},
-    {"role":"button","name":"sh","pressed":false},
+    {"role":"button","name":"Automatic","pressed":true},
     {"role":"button","name":"zsh","pressed":false},
+    {"role":"button","name":"bash","pressed":false},
+    {"role":"button","name":"ash","pressed":false},
+    {"role":"button","name":"sh","pressed":false},
     {"role":"button","name":"Connect"}
   ]},
   {"role":"region","name":"Terminal of web-1","children":[

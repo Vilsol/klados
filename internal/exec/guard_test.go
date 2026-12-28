@@ -179,7 +179,7 @@ func TestHandleConn_SaysWhyItEnded(t *testing.T) {
 	testza.AssertEqual(t, `{"message":"`+why.Error()+`","type":"error"}`, message(client))
 	h.waitHandled(id)
 
-	h.m.newExecutor = func(*cluster.Connection, *execSession) (remotecommand.Executor, error) { return nil, why }
+	h.m.newExecutor = func(*cluster.Connection, *execSession, []string) (remotecommand.Executor, error) { return nil, why }
 	id, client, _ = h.open(nil)
 	testza.AssertContains(t, message(client), why.Error())
 	h.waitHandled(id)

@@ -102,6 +102,11 @@ func (s *Shell) openList(gvr string, snap *state.Snapshot) *List {
 			l.Table.Reformat()
 			s.opt.Changed()
 		}
+	}, func() {
+		if l.Table != nil {
+			l.Table.SetLayout(s.layout(l, s.b.Settings(snap.Active)))
+			s.opt.Changed()
+		}
 	})
 	open := func(ctx context.Context, q backend.Query, changed func()) backend.List {
 		return s.b.OpenList(ctx, snap.Active, gvr, q, changed)
@@ -121,16 +126,20 @@ func (s *Shell) openList(gvr string, snap *state.Snapshot) *List {
 		} else {
 			options.Layout, options.RowHeight, options.Query, options.Top = columns, s.rowHeight(prefs.CompactRows), l.ask, l.top
 			options.Save = func(p *config.GVRColumnPrefs) {
+				if l.usage != nil {
+					l.usage.Keep(p)
+				}
 				s.b.SaveColumns(snap.Active, gvr, p)
 				l.prefs = s.b.Settings(snap.Active).ColumnPrefs[gvr]
 			}
 			if l.usage != nil {
 				options.Seen = func(now time.Time, rows []realtime.ObjectKey) time.Time {
-					if !usage.Shown(l.Table.Layout()) {
+					if !l.Table.Sees(resource.RenderUsage) {
 						return time.Time{}
 					}
 					return l.usage.See(now, rows)
 				}
+				options.Reading = l.usage.Sorted
 			}
 			l.Table = list.New(options)
 			l.Table.OneNamespace(len(l.src.Query().Namespaces) == 1)
@@ -171,10 +180,10 @@ func (s *Shell) layout(l *List, prefs config.ResolvedPrefs) list.Layout {
 		}
 		d = &more
 	}
-	if l.usage != nil {
-		d = l.usage.Columns(d)
-	}
 	l.prefs = prefs.ColumnPrefs[l.GVR]
+	if l.usage != nil {
+		d = l.usage.Columns(d, l.prefs)
+	}
 	return list.Columns(d, l.prefs)
 }
 

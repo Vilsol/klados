@@ -96,14 +96,14 @@ object that fills it, the conformance suite compares the models.
 | B07 | Logs of a pod: containers, previous, times, from the start, search, formats | yes; keeps lines over a restart, merges all containers by time | `ui/podlogs`, `widgets/logview` | `TestLogsByKeyboard`, `TestFieldsOfALine` |
 | B07 | Download of a log | yes; all of it, or the lines that are shown | `savelog.go` | `TestDownloadOfALog` |
 | B08 | Logs of a workload, of a Job and of the jobs of a CronJob | yes; pods that come later are there, and a note says which came and went | `ui/podlogs/set.go` | `TestLogsOfAWorkload`, `TestLogsOfACronJob` |
-| B09 | Terminal: containers, shells, several, search, sizes, links | yes; programs cannot reach the clipboard | `ui/podshell`, `ui/term` | `TestShellByKeyboard`, `TestWhatAProgramCannotDo`, `TestFullScreenPrograms` |
+| B09 | Terminal: a click opens the best shell of the container (zsh, bash, ash, sh; `internal/exec`, for both); containers, shells, several, search, sizes, links | yes; programs cannot reach the clipboard | `ui/podshell`, `ui/term` | `TestShellByKeyboard`, `TestAShellOpensForWhoAsks`, `TestNoShellInTheContainer`, `TestWhatAProgramCannotDo`, `TestFullScreenPrograms` |
 
 ### 1.3 Charts (C)
 
 | # | Feature | Native | Where | Shown by |
 |---|---|---|---|---|
 | C01 | Metrics tab: lines, limits, zoom, range, metrics of plugins | yes | `ui/chart`, `ui/usage`, `widgets/chart` | `TestMetricsByKeyboard`, `TestMetrics_*` |
-| C02 | Sparklines of CPU and memory in the lists of pods and nodes | yes; with the present value, kept between runs, and of Prometheus without the limit of 200 rows: only those on screen are asked about | `ui/usage/rows.go`, `widgets/list/draw.go` | `TestUsageInTheLists`, `TestRows*` |
+| C02 | Sparklines of CPU and memory in the lists of pods and nodes | yes, and more: they show by themselves where there is a source of metrics, have the present value, sort the whole list (up to 20,000 objects), and have no limit of 200 rows. The web app shows them when chosen, up to 200 rows, and does not sort by them | `ui/usage/rows.go`, `widgets/list/draw.go`, `realtime/view/outside.go`, `services/metrics_usage.go` | `TestUsageInTheLists`, `TestSortByUse`, `TestRows*`, `TestOutside_*`, `TestUsage_*` |
 | C03 | Timeline of the events with a range | yes | `widgets/timeline` | `TestEvents_ATimeWithTheMouse`, `TestEvents_ATimeWithTheKeyboard` |
 
 ### 1.4 The window and its screens (D)
@@ -111,17 +111,17 @@ object that fills it, the conformance suite compares the models.
 | # | Feature | Native | Where | Shown by |
 |---|---|---|---|---|
 | D01 | Start where the last run ended | yes; back and forward too | `restore.go`, `ui/shell` | `TestRestore`, `TestCloseAndComeBack` |
-| D02 | Header: cluster, namespaces, connection, plugin widgets; drains under way | yes; drains are with the operations at the bottom left | `header.go` | `TestHeader_*`, `TestNamespaces`, `TestAUserWithAPlugin` |
+| D02 | Header: cluster, namespaces, connection, plugin widgets; drains under way | yes, the namespaces as the same text field with its list below it; drains are with the operations at the bottom left | `header.go`, `namespaces.go`, `ui/shell/pick.go` | `TestHeader_*`, `TestNamespaces*`, `TestAUserWithAPlugin` |
 | D02 | Read-only switched with a click in the header | otherwise: on the page of the settings, by cluster; the header shows how the client was started | `settings.go` | `TestCheck56`, `TestSettings_OfACluster` |
 | D03 | Sidebar: groups, custom resources, plugin entries, width, collapse | yes; filter and favourites, which the web has not | `side.go`, `ui/shell/sidebar.go` | `TestSidebar_*` (`IsTheWebApps` compares the groups) |
 | D03 | Port-forwards in the sidebar | yes | `side.go`, `forwards.go` | `TestForwards_WhatBecomesOfThem` |
-| D04 | Bottom panel: logs, terminal, volume browser | yes | `bottom.go`, `ui/bottom` | `TestTabsOfTheBottomPanel`, `TestLogsInTheBottomPanel` |
+| D04 | Bottom panel: logs, terminal, volume browser | yes; the button for it is on each tab of an object that can go there, as on the web, and in the menu of a row | `bottom.go`, `ui/bottom` | `TestTheWaysToTheBottomPanelAreInView`, `TestTabsOfTheBottomPanel`, `TestLogsInTheBottomPanel` |
 | D04 | Bottom panel: YAML | yes; edited there too, one place at a time for each object | `bottom.go`, `unsaved.go` | `TestChecks30And35`, `TestEditInTheBottomPanel`, `TestEditInOnePlace` |
-| D04 | Windows of their own | yes, every tab of the bottom panel: logs, terminals, volumes, YAML, also while it is edited. A template has none in the web app either: its log goes to the bottom panel with a button, and from there into a window. Never seen on a real display | `windows.go` | `TestLogsInAWindow`, `TestAShellInAWindow`, `TestEditInAWindow`, `TestAVolumeInAWindow…`, `TestALogOfATemplateBelow` |
+| D04 | Windows of their own | yes, every tab of the bottom panel: logs, terminals, volumes, YAML, also while it is edited. A template has none in the web app either: its log goes to the bottom panel with a button, and from there into a window. Each tab has its button for it. Seen on a headless Wayland and X11 display, not on a real one | `windows.go` | `TestLogsInAWindow`, `TestAShellInAWindow`, `TestEditInAWindow`, `TestAVolumeInAWindow…`, `TestALogOfATemplateBelow` |
 | D05 | Command palette | yes; Helm releases and the kinds that the sidebar leaves out were missing until now; objects, places and filters are more than the web has | `ui/shell/palette.go` | `TestPalette_*`, `TestChecksOfHelm` |
-| D06 | Help of the shortcuts; the user's own keys | yes, changed here too | `shortcuts.go`, `settinglists.go`, `ui/keys` | `TestKeys_*`, `TestSettings_Keys` |
+| D06 | Help of the shortcuts; the user's own keys | yes, with a search, in two columns, and with the keys of lists, logs, terminals and the YAML; keys are changed here too | `help.go`, `shortcuts.go`, `settinglists.go`, `ui/keys` | `TestHelp`, `TestKeys_*`, `TestSettings_Keys` |
 | D07 | Toasts, errors to copy, leftover volume pods | yes; news of what went well are in the status bar | `overlay.go`, `volume.go` | `TestErrors_CanBeCopied`, `TestLeftoverHelperPods` |
-| D08 | Page of an object, beside the list and whole | yes | `detail.go` | `TestAPodByKeyboard`, `TestNothingFlashes`, `TestAnObjectThatGoes` |
+| D08 | Page of an object, in a drawer over the list and whole | yes; the list under the drawer keeps its columns as they are, where that of the web lays them out for the room that is left | `view.go`, `detail.go` | `TestAnObjectOpensOverItsList`, `TestAPodByKeyboard`, `TestNothingFlashes`, `TestAnObjectThatGoes` |
 | D09 | The 15 actions of the toolbar | yes; drain is a tab | `toolbar.go`, `ui/shell/actions.go` | `TestToolbar_*`, `TestActions_AreTheWebApps` |
 | D10 | List of clusters: state, version, provider, connect, disconnect, order | yes; filter and favourites, which the web has not | `clusters.go` | `TestStates`, `TestClusters_FavouritesAndOrder` |
 | D10 | Going to a place of a cluster that is not connected connects it: Connecting to X… with Cancel, why it failed with Retry, or that the user disconnected it | yes, in the same words | `ui/shell/shell.go` (`Visit`), `ui/shell/words.go` (`Page`) | `TestVisit`, `TestVisit_EscapeLeavesTheObject`, `TestShell_GoingToAPlaceConnectsItsCluster` |
@@ -132,6 +132,7 @@ object that fills it, the conformance suite compares the models.
 | D12 | Management of plugins: install from a file or a registry with a login, upgrade, consent, on and off, reload, uninstall, settings | yes | `plugins.go`, `ui/plugins` | `TestAUserManagesAPlugin`, `TestInstallFromARegistryWithALogin` |
 | D13 | Settings: general | yes; "At the start" is obeyed, which the web stores and does not read | `settings.go`, `ui/prefs` | `TestSettings_WhereItStarts`, `TestSettings_WithTheKeyboardAlone` |
 | D13 | Settings: appearance (theme, accent, text size, colours of containers) | yes | `settings.go`, `look` | `TestAppearance_*`, `TestTextSize_EverythingStaysInItsPlace` |
+| D13 | Settings: components, the size of every part of klados (the web app has none) | yes, with a live demo of each ([NATIVE_SIZES.md](NATIVE_SIZES.md)) | `components.go`, `look/sizes.go`, `widgets/gallery` | `TestComponents_*`, `TestEverySizeOfEveryComponent` |
 | D13 | Settings: columns, filters | yes | `settinglists.go` | `TestSettings_ColumnsAndFilters` |
 | D13 | Settings: keys | yes | `settinglists.go` | `TestSettings_Keys` |
 | D13 | Settings: plugins | yes, as A27 | `pluginsettings.go` | `TestSettings_OfAPlugin` |

@@ -5,6 +5,7 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/panelview"
 )
@@ -53,25 +54,25 @@ func (at Place) menu(open Press, items []choice, content ...gui.View) gui.View {
 		to(w, id)
 	}
 	window, height := at.Window.WindowSize()
-	most := min(menuWidth, float32(window)-16)
-	ink := Ink{Size: medium}
+	most := min(look.Px(menuWidth), float32(window)-look.SpaceXL.Px())
+	ink := Ink{Size: medium()}
 	mark := float32(0) // the room before the labels
 	for _, it := range items {
 		if it.icon != "" || it.checks || it.busy {
-			mark = 22
+			mark = look.IconMedium.Px() + look.SpaceM.Px()
 		}
 	}
-	width := float32(144)
+	width, around := look.Px(144), 2*look.MenuItemPadX.Px()+2
 	for _, it := range items {
-		width = max(width, min(at.width(panelview.Head(panelview.Clean(it.label), maxTitle), at.style(ink))+mark+26, most))
+		width = max(width, min(at.width(panelview.Head(panelview.Clean(it.label), maxTitle), at.style(ink))+mark+around, most))
 		if it.off != "" {
-			width = max(width, min(at.width(panelview.Head(it.off, maxTitle), at.style(Ink{}))+mark+26, most))
+			width = max(width, min(at.width(panelview.Head(it.off, maxTitle), at.style(Ink{}))+mark+around, most))
 		}
 	}
-	in := at.In(width - mark - 26)
+	in := at.In(width - mark - around)
 	lines := make([]gui.View, len(items))
 	for i, it := range items {
-		ink, state := Ink{Size: medium}, gui.AccessStateNone
+		ink, state := Ink{Size: medium()}, gui.AccessStateNone
 		switch {
 		case it.off != "", it.busy:
 			ink.Color = c.Muted
@@ -84,14 +85,14 @@ func (at Place) menu(open Press, items []choice, content ...gui.View) gui.View {
 			switch {
 			case it.busy:
 				state |= gui.AccessStateBusy
-				sign = append(sign, at.spinner(14, c.Muted))
+				sign = append(sign, at.spinner(look.IconMedium, c.Muted))
 			case it.checks && it.on:
 				state |= gui.AccessStateChecked
-				sign = append(sign, at.Icon("check", "", 14, c.Fg))
+				sign = append(sign, at.Icon("check", "", look.IconMedium, c.Fg))
 			case it.icon != "":
-				sign = append(sign, at.Icon(it.icon, "", 14, inkOr(ink.Color, c.Fg)))
+				sign = append(sign, at.Icon(it.icon, "", look.IconMedium, inkOr(ink.Color, c.Fg)))
 			}
-			row = append(row, at.sized(mark-8, sign...))
+			row = append(row, at.sized(mark-look.SpaceM.Px(), sign...))
 		}
 		texts := []gui.View{in.Silent(it.label, ink, true)}
 		if it.off != "" {
@@ -99,7 +100,7 @@ func (at Place) menu(open Press, items []choice, content ...gui.View) gui.View {
 		}
 		lines[i] = Press{
 			ID: line(i), Role: gui.AccessRoleMenuItem, Says: panelview.Clean(panelview.Head(it.label, maxTitle)), State: state, Off: it.off != "" || it.busy, Skip: i > 0,
-			Tells: or(it.off, it.hint), Width: width - 2, Sizing: gui.FixedFit, Padding: gui.NewPadding(6, 12, 6, 12), Hot: c.Hover, Left: true, Top: true, Gap: 8, Line: true,
+			Tells: or(it.off, it.hint), Width: width - 2, Sizing: gui.FixedFit, Padding: look.Pad(look.MenuItemPadY, look.MenuItemPadX), Hot: c.Hover, Left: true, Top: true, Gap: look.SpaceM.Px(), Line: true,
 			Do: func(w *gui.Window) {
 				if !it.checks {
 					leave(w)
@@ -128,10 +129,10 @@ func (at Place) menu(open Press, items []choice, content ...gui.View) gui.View {
 		}.View(at, append(row, in.sized(in.Width, texts...))...)
 	}
 	return gui.Column(bare(gui.ContainerCfg{Sizing: gui.FitFit, Content: []gui.View{button, gui.Column(gui.ContainerCfg{
-		ID: id + ":menu", Float: true, FloatZIndex: 20, FloatAutoFlip: true, FloatAnchor: gui.FloatBottomRight, FloatTieOff: gui.FloatTopRight, FloatOffsetY: 4,
-		Sizing: gui.FixedFit, Width: width, MaxHeight: float32(height) * 0.6, Scrollable: true, Color: c.Bg, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4),
+		ID: id + ":menu", Float: true, FloatZIndex: 20, FloatAutoFlip: true, FloatAnchor: gui.FloatBottomRight, FloatTieOff: gui.FloatTopRight, FloatOffsetY: look.SpaceXS.Px(),
+		Sizing: gui.FixedFit, Width: width, MaxHeight: float32(height) * 0.6, Scrollable: true, Color: c.Bg, ColorBorder: c.Border, SizeBorder: look.MenuBorder.Border(), Radius: look.MenuRadius.Radius(),
 		Shadow:  &gui.BoxShadow{Color: gui.RGBA(0, 0, 0, 90), OffsetY: 8, BlurRadius: 24},
-		Padding: gui.NewPadding(4, 0, 4, 0), Spacing: gui.NoSpacing, A11YRole: gui.AccessRoleMenu, A11YCfg: gui.A11YCfg{A11YLabel: open.Says}, Content: lines,
+		Padding: gui.PadVH(look.MenuPad.Px(), 0), Spacing: gui.NoSpacing, A11YRole: gui.AccessRoleMenu, A11YCfg: gui.A11YCfg{A11YLabel: open.Says}, Content: lines,
 	})}}))
 }
 

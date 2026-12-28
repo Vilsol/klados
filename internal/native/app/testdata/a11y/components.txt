@@ -1,0 +1,67 @@
+text "Settings"
+button "Settings of: All clusters"
+textbox "Search all settings"
+button "Close"
+list "Pages of the settings" focused
+item "General"
+item "Appearance"
+group "Components"
+text "Sizes in pixels. They hold at once in all of klados, but for this page. All of them grow with the text size."
+button "Undo" (Nothing was changed since you opened the settings) disabled
+button "Reset this component: Spaces" (It has klados’ own sizes) disabled
+button "Reset all sizes" (All sizes are klados’ own) disabled
+button "Copy my values" (All sizes are klados’ own) disabled
+button "Paste values"
+textbox "Find a component or a size"
+text "Shared"
+item "Spaces" selected
+item "Text"
+text "Buttons and fields"
+item "Button"
+item "Text field"
+scrollbar "Horizontal scrollbar"
+scrollbar "Vertical scrollbar"
+button "Show it in dark colours" selected
+button "Show it in light colours"
+text "Text"
+button "Show it with text of 12 pixels"
+button "Show it with text of 16 pixels" selected
+button "Show it with text of 20 pixels"
+button "Show it with text of 24 pixels"
+group "How it looks"
+text "Hairline"
+text "Smallest"
+text "Small"
+text "Medium"
+text "Large"
+text "Larger"
+text "Largest"
+scrollbar "Horizontal scrollbar"
+scrollbar "Vertical scrollbar"
+heading "Spaces" (Shared by all that has no size of its own: around pages, between things in a row, in lists of a few lines.) live
+text "Shared by all that has no size of its own: around pages, between things in a row, in lists of a few lines."
+text "Hairline"
+textbox "Hairline"
+slider "Hairline" (2 Default 2, from 0 to 16)
+text "Default 2, from 0 to 16"
+text "Smallest"
+textbox "Smallest"
+slider "Smallest" (4 Default 4, from 0 to 24)
+text "Default 4, from 0 to 24"
+text "Small"
+textbox "Small"
+slider "Small" (6 Default 6, from 0 to 24)
+text "Default 6, from 0 to 24"
+text "Medium"
+textbox "Medium"
+slider "Medium" (8 Default 8, from 0 to 32)
+text "Default 8, from 0 to 32"
+text "Large"
+textbox "Large"
+slider "Large" (12 Default 12, from 0 to 48)
+text "Default 12, from 0 to 48"
+scrollbar "Horizontal scrollbar"
+scrollbar "Vertical scrollbar"
+link "Connection: connected. What can be done"
+text "·  Kubernetes v1.35.0-klados-synthetic"
+text "Read-only: nothing here changes a cluster  ·  ?: the keys"

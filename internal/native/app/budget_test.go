@@ -11,8 +11,10 @@ import (
 	"github.com/go-gui-org/go-gui/gui/backend/soft"
 
 	"github.com/Vilsol/klados/internal/native/budget"
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/ui/detail"
+	"github.com/Vilsol/klados/internal/ui/prefs"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
 
@@ -61,6 +63,36 @@ func TestBudget_List(t *testing.T) {
 	})
 	budget.Check(t, "list/scroll/commands", float64(len(r.w.Renderers())))
 	budget.Steps(t, "list/redraw", 8, 100, func(int) time.Duration { return frame() })
+
+	// A slider on the page of the components is dragged, and the list gets another size.
+	r.setTheme(r.w, "dark") // no system says which one it has
+	step := func(i int) float64 { return float64(look.ButtonPadX.Least + float32(i%40)) }
+	budget.Steps(t, "sizes/list", 4, 40, func(i int) time.Duration {
+		from := time.Now()
+		testza.AssertNoError(t, r.setSize(r.w, look.ButtonPadX, step(i)))
+		testza.AssertTrue(t, r.w.FrameFn())
+		return time.Since(from)
+	})
+	r.openSettings("", prefs.Components)
+	r.toComponent(foundComponent{Component: look.ButtonPadX.Of})
+	r.settle()
+	budget.Steps(t, "sizes/drag", 4, 40, func(i int) time.Duration {
+		from := time.Now()
+		testza.AssertNoError(t, r.size(r.w, look.ButtonPadX, step(i)))
+		testza.AssertTrue(t, r.w.FrameFn())
+		return time.Since(from)
+	})
+	r.toComponent(foundComponent{Component: look.ListPadX.Of})
+	r.settle()
+	budget.Steps(t, "sizes/demo", 4, 40, func(i int) time.Duration {
+		from := time.Now()
+		testza.AssertNoError(t, r.size(r.w, look.ListPadX, step(i)))
+		testza.AssertTrue(t, r.w.FrameFn())
+		return time.Since(from)
+	})
+	r.resetAllSizes(r.w)
+	r.sh.ClosePage()
+	r.settle()
 
 	for _, tab := range []string{detail.Overview, detail.YAML} {
 		r.chosen[synthetic.GVRPods] = tab

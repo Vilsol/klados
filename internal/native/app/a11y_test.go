@@ -15,6 +15,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/ui/editor/diff"
+	"github.com/Vilsol/klados/internal/ui/prefs"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
 
@@ -192,6 +193,11 @@ func TestAccessibility_Reading(t *testing.T) {
 	u.reads("grid", "Event Stream", "Live")
 	u.says("events", "", "")
 
+	u.client.openSettings("", prefs.Components)
+	u.sees("group", "Components")
+	u.says("components", "", "")
+	u.press("Escape")
+
 	m.Clusters["prod"].Net.Refuse()
 	u.click("button", "Connection: unreachable. What can be done")
 	u.says("unreachable", "", "")
@@ -267,7 +273,7 @@ func TestAccessibility_Dialogs(t *testing.T) {
 	u.client.sh.OpenObject(u.client.nth(pods, 0))
 	u.sees("group", "Overview of Pod "+pod)
 	u.press("Alt+T")
-	u.until("the shell", func() bool { return settled(u.client.tab()) })
+	u.reads("terminal", "bash in app of pod "+pod, "$")
 	u.says("shell", "group", "Pod "+pod)
 	u.press("Ctrl+Shift+M", "Alt+J")
 	u.until("what the page has instead", func() bool { return settled(u.client.tab()) })

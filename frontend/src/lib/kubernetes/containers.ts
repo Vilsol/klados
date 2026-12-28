@@ -8,6 +8,13 @@ export function containersOf(pod: KubernetesResource): {name: string; init: bool
   return [...named(containers, {init: false}), ...named(initContainers, {init: true}), ...named(ephemeralContainers, {init: false, ephemeral: true})];
 }
 
+/** The container that somebody who names none means: that of kubectl's annotation, or the first. */
+export function defaultContainer(pod: KubernetesResource): string {
+  const all = containersOf(pod);
+  const named = pod?.metadata?.annotations?.["kubectl.kubernetes.io/default-container"];
+  return (all.find((c) => c.name === named) ?? all[0])?.name ?? "";
+}
+
 /**
  * Resolve the container to stream logs for. `selected` is "" when the user
  * picked "All" — the backend fans out over every container in that case, so

@@ -102,13 +102,13 @@ func (e *Editor) drawSign(dc *gui.DrawContext, r core.Row, y float32, style gui.
 		return
 	}
 	y = look.Snap(dc, y+(v.LineHeight-e.fontH)/2)
-	right := dc.Width - foldWidth - numberPad
+	right := dc.Width - e.foldWidth - e.numberPad
 	for _, n := range []int{l.New, l.Old} {
 		if n != 0 {
 			s := strconv.Itoa(n)
 			dc.Text(right-float32(len(s))*v.CharWidth, y, s, style)
 		}
-		right -= float32(e.numbers())*v.CharWidth + numberPad
+		right -= float32(e.numbers())*v.CharWidth + e.numberPad
 	}
-	dc.Text(dc.Width-foldWidth+2, y, string(l.Sign()), style)
+	dc.Text(dc.Width-e.foldWidth+2, y, string(l.Sign()), style)
 }

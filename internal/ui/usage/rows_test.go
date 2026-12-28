@@ -10,6 +10,7 @@ import (
 	"github.com/MarvinJWendt/testza"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/metrics"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
@@ -43,13 +44,13 @@ func cpuOf(at time.Time, values ...float64) []metrics.MetricResult {
 }
 
 func (r *Rows) cpu(row realtime.ObjectKey) list.Cell {
-	return rowReader{r, "CPU"}.Cell(&realtime.Record{UID: row.UID, Namespace: row.Namespace, Name: row.Name})
+	return rowReader{r, metrics.UsageColumns[0]}.Cell(&realtime.Record{UID: row.UID, Namespace: row.Namespace, Name: row.Name})
 }
 
 func TestRows(t *testing.T) {
 	d := &rowDesk{}
 	changed := 0
-	r := NewRows(t.Context(), d, "ctx", "core.v1.pods", func() { changed++ })
+	r := NewRows(t.Context(), d, "ctx", "core.v1.pods", func() { changed++ }, func() { changed++ })
 	now := time.Unix(1_700_000_000, 0)
 	rows := podRows("shop", 0, 3)
 
@@ -62,6 +63,8 @@ func TestRows(t *testing.T) {
 
 	d.sources(metrics.MetricsCapability{HasPrometheus: true})
 	testza.AssertEqual(t, list.Cell{}, r.cpu(rows[0]))
+	testza.AssertEqual(t, now.Add(settled), r.See(now, rows))
+	now = now.Add(settled)
 	r.See(now, rows)
 	testza.AssertEqual(t, [][]realtime.ObjectKey{rows}, d.asked)
 	testza.AssertTrue(t, r.See(now.Add(time.Minute), rows).IsZero(), "one question at a time")
@@ -92,9 +95,9 @@ func TestRows(t *testing.T) {
 
 func TestRows_MetricsServer(t *testing.T) {
 	d := &rowDesk{}
-	r := NewRows(t.Context(), d, "ctx", "core.v1.pods", func() {})
+	r := NewRows(t.Context(), d, "ctx", "core.v1.pods", func() {}, func() {})
 	now, rows := time.Unix(1_700_000_000, 0), podRows("shop", 0, 1)
-	r.See(now, rows)
+	r.See(now.Add(-settled), rows)
 	d.sources(metrics.MetricsCapability{HasMetricsServer: true})
 	for i := range 30 {
 		r.See(now, rows)
@@ -116,14 +119,66 @@ func TestRows_MetricsServer(t *testing.T) {
 	testza.AssertLen(t, d.asked, asked+2)
 }
 
-func TestRows_Kinds(t *testing.T) {
-	testza.AssertNil(t, NewRows(t.Context(), nil, "ctx", "apps.v1.deployments", nil))
-	r := NewRows(t.Context(), nil, "ctx", "core.v1.nodes", nil)
-	kind := &resource.Descriptor{Columns: []resource.Column{{Name: "Name"}}}
-	l := list.Columns(r.Columns(kind), nil)
-	testza.AssertFalse(t, Shown(&l))
-	testza.AssertLen(t, l.Hidden, 2)
-	testza.AssertTrue(t, l.Show("usage:memory", true))
-	testza.AssertTrue(t, Shown(&l))
-	testza.AssertLen(t, kind.Columns, 1)
+func TestRows_Columns(t *testing.T) {
+	testza.AssertNil(t, NewRows(t.Context(), nil, "ctx", "apps.v1.deployments", nil, nil))
+	d := &rowDesk{}
+	r := NewRows(t.Context(), d, "ctx", "core.v1.nodes", nil, func() {})
+	kind := &resource.Descriptor{Columns: []resource.Column{{Name: "Name"}, {Name: "Status"}, {Name: "Roles", Hidden: true}, {Name: "Age"}}}
+	shown := func(prefs *config.GVRColumnPrefs) (out []string) {
+		l := list.Columns(r.Columns(kind, prefs), prefs)
+		for _, c := range l.Shown {
+			out = append(out, c.ID)
+		}
+		return out
+	}
+	plain, all := []string{"Name", "Status", "Age"}, []string{"Name", "Status", "Age", metrics.CPUColumn, metrics.MemoryColumn}
+	testza.AssertEqual(t, plain, shown(nil), "nothing is known of the sources")
+	cpu := list.Column{ID: metrics.CPUColumn}
+	r.Dress(&cpu)
+	testza.AssertTrue(t, cpu.Unsorted)
+
+	// What is kept while they cannot show does not say that the user hid them.
+	l := list.Columns(r.Columns(kind, nil), nil)
+	kept := l.Prefs()
+	r.Keep(kept)
+	testza.AssertEqual(t, []string{"Name", "Status", "Roles", "Age"}, kept.KnownColumns)
+	d.sources(metrics.MetricsCapability{})
+	r.Dress(&cpu)
+	testza.AssertTrue(t, cpu.Unsorted && strings.HasPrefix(cpu.Why, NoSourceTitle))
+
+	d.sources(metrics.MetricsCapability{HasMetricsServer: true})
+	cpu = list.Column{ID: metrics.CPUColumn}
+	r.Dress(&cpu)
+	testza.AssertTrue(t, !cpu.Unsorted && cpu.Restless && cpu.Why == "")
+	testza.AssertEqual(t, all, shown(nil))
+	testza.AssertEqual(t, all, shown(kept), "only the sort or a width was changed")
+	known := []string{"Name", "Status", "Roles", "Age", "usage:cpu"}
+	testza.AssertEqual(t, []string{"Name", "Age"}, shown(&config.GVRColumnPrefs{Order: []string{"Name", "Age"}, KnownColumns: known}), "the user's own columns")
+	testza.AssertEqual(t, all, shown(&config.GVRColumnPrefs{Order: plain, KnownColumns: known}))
+	l = list.Columns(r.Columns(kind, nil), nil)
+	l.Show(metrics.CPUColumn, false)
+	kept = l.Prefs()
+	r.Keep(kept)
+	testza.AssertEqual(t, []string{"Name", "Status", "Age", metrics.MemoryColumn}, shown(kept), "hidden by the user")
+	testza.AssertLen(t, kind.Columns, 4)
+}
+
+// Sorted by what they use the cells say what they are sorted by.
+func TestRows_Sorted(t *testing.T) {
+	d := &rowDesk{}
+	r := NewRows(t.Context(), d, "ctx", "core.v1.pods", func() {}, func() {})
+	now, rows := time.Unix(1_700_000_000, 0), podRows("shop", 0, 3)
+	d.sources(metrics.MetricsCapability{HasPrometheus: true})
+	r.See(now.Add(-settled), rows)
+	r.See(now, rows)
+	d.answer(map[realtime.ObjectKey][]metrics.MetricResult{rows[0]: cpuOf(now, 0.1, 0.4, 0.2), rows[1]: cpuOf(now, 0.3)}, nil)
+	r.Sorted(&realtime.Reading{Columns: map[string]map[realtime.ObjectName]float64{metrics.CPUColumn: {{Namespace: "shop", Name: "web-0"}: 1.5, {Namespace: "shop", Name: "web-2"}: 0.007}}})
+	c := r.cpu(rows[0])
+	testza.AssertEqual(t, "1.5", c.Text)
+	testza.AssertLen(t, c.Line, 6)
+	testza.AssertTrue(t, strings.HasPrefix(c.Tip, "1.5 now, 100m to 400m since "))
+	testza.AssertEqual(t, "—", r.cpu(rows[1]).Text, "it is among the last, whatever it used")
+	testza.AssertEqual(t, "7m", r.cpu(rows[2]).Text)
+	r.Sorted(nil)
+	testza.AssertEqual(t, "200m", r.cpu(rows[0]).Text)
 }

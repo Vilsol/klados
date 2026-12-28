@@ -42,7 +42,7 @@ func (t *Table) Select(i int) (key realtime.ObjectKey, ok bool) {
 	if r == nil {
 		return realtime.ObjectKey{}, false
 	}
-	t.keyboard = false
+	t.keyboard, t.touched = false, t.clock()
 	t.setSelected(r.Key, i)
 	return r.Key, true
 }
@@ -58,7 +58,7 @@ func (t *Table) ClearSelection() {
 	t.version++
 }
 
-// SetOpened marks the object with this UID as the one shown beside the list,
+// SetOpened marks the object with this UID as the one shown over the list,
 // "" for none.
 func (t *Table) SetOpened(uid string) {
 	if t.opened != uid {
@@ -114,7 +114,7 @@ func (t *Table) Move(m Move) (key realtime.ObjectKey, ok bool) {
 		key = realtime.ObjectKey{UID: rec.UID, Namespace: rec.Namespace, Name: rec.Name}
 	}
 	t.setSelected(key, to)
-	t.keyboard = true
+	t.keyboard, t.touched = true, t.clock()
 	t.Reveal()
 	return key, true
 }
@@ -169,6 +169,9 @@ func (t *Table) Reveal() {
 // Point says where the pointer is over the rows; a negative y is elsewhere.
 func (t *Table) Point(y float32) {
 	was := t.Hovered()
+	if y >= 0 && y != t.pointer {
+		t.touched = t.clock()
+	}
 	t.pointer, t.keyboard = y, false
 	if t.Hovered() != was {
 		t.version++

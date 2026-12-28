@@ -182,7 +182,7 @@ func (a *App) addedView(w *gui.Window, c *look.Colors, f *newFile) []gui.View {
 	)}
 	if f.paste {
 		out = append(out, look.Small("Kubeconfig", c.Muted), a.manyLines(sheetID+"text", "Kubeconfig", "apiVersion: v1…", f.text, 10, func(t string) { f.text, f.wrong = t, "" }),
-			wrapped("Klados keeps a copy that only you can read. One that has all of an older copy takes its place.", c.Muted, 12))
+			wrapped("Klados keeps a copy that only you can read. One that has all of an older copy takes its place.", c.Muted, look.TextSmall.Set()))
 	} else {
 		out = append(out, a.fieldOf(w, "path", "File", "~/Downloads/kubeconfig.yaml", f.path, "", func(t string) { f.path, f.wrong = strings.TrimSpace(t), "" }),
 			choices(
@@ -190,13 +190,13 @@ func (a *App) addedView(w *gui.Window, c *look.Colors, f *newFile) []gui.View {
 				way("copy", "Keep a copy", !f.leave, func(*gui.Window) { f.leave = false }),
 				way("leave", "Read it where it is", f.leave, func(*gui.Window) { f.leave = true }),
 			),
-			wrapped(map[bool]string{false: "Klados keeps a copy that only you can read. What changes in the file later does not reach it.", true: "What changes in the file reaches klados. Its contexts go with it."}[f.leave], c.Muted, 12))
+			wrapped(map[bool]string{false: "Klados keeps a copy that only you can read. What changes in the file later does not reach it.", true: "What changes in the file reaches klados. Its contexts go with it."}[f.leave], c.Muted, look.TextSmall.Set()))
 	}
 	if f.wrong != "" {
 		out = append(out, live(sheetID+"wrong", f.wrong, c.Bad))
 	}
 	do := a.sheet.submit()
-	return append(out, wrapped("Only this client has it. The desktop app has a list of its own.", c.Muted, 12), buttons(
+	return append(out, wrapped("Only this client has it. The desktop app has a list of its own.", c.Muted, look.TextSmall.Set()), buttons(
 		look.Button{ID: sheetID + "cancel", Label: "Cancel", Do: a.closeSheet}.View(c),
 		look.Button{ID: sheetID + "add", Label: "Add", Says: "Add the kubeconfig", On: true, Disabled: do == nil, Do: func(w *gui.Window) { do(w) }}.View(c),
 	))
@@ -206,12 +206,12 @@ func (a *App) addedView(w *gui.Window, c *look.Colors, f *newFile) []gui.View {
 func (a *App) manyLines(id, says, hint, value string, lines int, typed func(string)) gui.View {
 	c := look.Current()
 	text := gui.CurrentTheme().TextStyleCodeSmall
-	text.Size, text.Color = look.Size(12), c.Fg
+	text.Size, text.Color = look.Size(look.CodeText.Set()), c.Fg
 	faint := text
 	faint.Color = c.Muted
 	return gui.Input(gui.InputCfg{
-		ID: id, Text: value, Placeholder: hint, Mode: gui.InputMultiline, Scrollable: true, Sizing: gui.FillFixed, Height: float32(lines)*look.Room(17) + 12,
-		A11YCfg: gui.A11YCfg{A11YLabel: says}, TextStyle: text, PlaceholderStyle: faint, Padding: gui.PadAll(6),
+		ID: id, Text: value, Placeholder: hint, Mode: gui.InputMultiline, Scrollable: true, Sizing: gui.FillFixed, Height: float32(lines)*look.CodeText.Px()*1.35 + 2*look.FieldPadY.Px(),
+		A11YCfg: gui.A11YCfg{A11YLabel: says}, TextStyle: text, PlaceholderStyle: faint, Padding: look.Pad(look.FieldPadY, look.FieldPadX), Radius: look.FieldRadius.Radius(), SizeBorder: look.FieldBorder.Border(),
 		Colors: gui.ColorSet{Base: c.Bg, Border: c.Border, BorderFocus: c.Accent},
 		OnTextChanged: func(t string, ctx gui.EventCtx) {
 			typed(t)
@@ -340,7 +340,7 @@ func (a *App) issues(w *gui.Window, c *look.Colors) gui.View {
 	}
 	_, height := w.WindowSize()
 	return gui.Column(gui.ContainerCfg{
-		ID: "clusters:problems", Focusable: true, Sizing: gui.FillFit, MaxHeight: float32(height) * 0.4, Scrollable: true, Padding: gui.NewPadding(0, 0, 6, 0), Spacing: gui.NoSpacing,
+		ID: "clusters:problems", Focusable: true, Sizing: gui.FillFit, MaxHeight: float32(height) * 0.4, Scrollable: true, Padding: gui.NewPadding(0, 0, look.SpaceS.Px(), 0), Spacing: gui.NoSpacing,
 		SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "Problems with the kubeconfigs"}, Content: out,
 	})
 }

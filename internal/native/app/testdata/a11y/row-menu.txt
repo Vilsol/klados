@@ -1,4 +1,4 @@
-splitter "Width of the sidebar" (232 pixels. Left and Right change it, Home makes it as it was at first)
+splitter "Width of the sidebar" (240 pixels. Left and Right change it, Home makes it as it was at first)
 text "Pods"
 text "v1"
 textbox "Filter Pods"
@@ -26,7 +26,7 @@ link "Connection: connected. What can be done"
 text "·  Kubernetes v1.35.0-klados-synthetic"
 text "?: the keys"
 menuitem "Open"
-menuitem "View YAML beside the list"
+menuitem "View YAML"
 menuitem "View YAML in the bottom panel"
 menuitem "Show only namespace ns-002"
 menuitem "Copy name"

@@ -341,6 +341,7 @@ type Config struct {
 	VolumeBrowser         VolumeBrowserConfig           `json:"volumeBrowser,omitempty"`
 	ContainerStateColors  *ContainerStateColors         `json:"containerStateColors,omitempty"`
 	Realtime              RealtimeConfig                `json:"realtime,omitzero"`
+	Native                NativeConfig                  `json:"native,omitzero"`
 	// KnownContexts is the cluster Manager's id memory (cluster.KnownContext).
 	KnownContexts []KnownContext `json:"knownContexts,omitempty"`
 	// HeldContextNames are the parked names the migration could not tell
@@ -384,6 +385,13 @@ type Config struct {
 	mark  string
 	// layers has an Overlay over this Config, nil for none.
 	layers *Layered
+}
+
+// NativeConfig is for the native client alone.
+type NativeConfig struct {
+	// Sizes are those of its components that the user changed, in pixels, by their ids
+	// (internal/native/look/sizes.go).
+	Sizes map[string]float64 `json:"sizes,omitempty"`
 }
 
 func DefaultConfig() *Config {

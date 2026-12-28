@@ -353,12 +353,22 @@ func (u *user) mouse(kind gui.EventType, button gui.MouseButton, x, y float32) {
 	u.w.FrameFn()
 }
 
-// point moves the mouse to a thing that can be pressed.
+// point moves the mouse to a thing that can be pressed, and after it if it goes elsewhere
+// meanwhile, as a row does while its list fills.
 func (u *user) point(role, name string) thing {
 	u.Helper()
-	h := u.wait(role, name, "to press", func(h thing) bool { return !h.hidden && !h.State.Has(gui.AccessStateDisabled) })
-	u.mouse(gui.EventMouseMove, gui.MouseInvalid, h.x, h.y)
-	return h
+	find := func() thing {
+		u.Helper()
+		return u.wait(role, name, "to press", func(h thing) bool { return !h.hidden && !h.State.Has(gui.AccessStateDisabled) })
+	}
+	for h := find(); ; {
+		u.mouse(gui.EventMouseMove, gui.MouseInvalid, h.x, h.y)
+		now := find()
+		if now.x == h.x && now.y == h.y {
+			return now
+		}
+		h = now
+	}
 }
 
 func (u *user) click(role, name string) {
@@ -408,7 +418,11 @@ func (u *user) drag(role, name string, from, to spot) {
 func (u *user) wheel(role, name string, notches float32) {
 	u.Helper()
 	h := u.point(role, name)
-	u.w.EventFn(&gui.Event{Type: gui.EventMouseScroll, MouseX: h.x, MouseY: h.y, ScrollY: -notches})
+	u.wheelAt(h.x, h.y, notches)
+}
+
+func (u *user) wheelAt(x, y, notches float32) {
+	u.w.EventFn(&gui.Event{Type: gui.EventMouseScroll, MouseX: x, MouseY: y, ScrollY: -notches})
 	u.settle()
 }
 

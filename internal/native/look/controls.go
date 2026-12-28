@@ -10,10 +10,8 @@ import (
 	"github.com/Vilsol/klados/internal/ui/list"
 )
 
-// small is the size of the text in bars and on the buttons there.
-const small = 12
-
-// Text is a line of text.
+// Text is a line of text. The size of a text is given as at the usual text size
+// (Length.Set) here and in all of the below.
 func Text(s string, c gui.Color, size float32) gui.View {
 	return gui.Text(gui.TextCfg{Text: s, TextStyle: style(c, size, false)})
 }
@@ -67,11 +65,14 @@ func CutMiddle(w *gui.Window, s string, size float32, bold bool, width float32) 
 }
 
 // Width is how wide a line of text for a bar is.
-func Width(w *gui.Window, s string) float32 {
+func Width(w *gui.Window, s string) float32 { return TextWidth(w, s, TextSmall.Set(), false) }
+
+// TextWidth is how wide a line of text is.
+func TextWidth(w *gui.Window, s string, size float32, bold bool) float32 {
 	if tm := w.TextMeasurer(); tm != nil {
-		return tm.TextWidth(s, style(gui.Color{}, small, false))
+		return tm.TextWidth(s, style(gui.Color{}, size, bold))
 	}
-	return float32(len(s)) * Size(small) * 0.6
+	return float32(len(s)) * Size(size) * 0.6
 }
 
 // Icon is a sign of go-gui's icon font.
@@ -84,13 +85,14 @@ func Icon(s string, c gui.Color, size float32) gui.View {
 // Badge is a word on the colours of its tone.
 func Badge(s string, t Tone) gui.View {
 	return gui.Row(gui.ContainerCfg{
-		Sizing: gui.FitFit, Color: t.Fill, ColorBorder: t.Line, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4),
-		Padding: gui.NewPadding(1, 7, 1, 7), Content: []gui.View{Small(s, t.Text)},
+		Sizing: gui.FitFit, Color: t.Fill, ColorBorder: t.Line, SizeBorder: BadgeBorder.Border(), Radius: BadgeRadius.Radius(),
+		Padding: Pad(BadgePadY, BadgePadX), Content: []gui.View{Text(s, t.Text, BadgeText.Set())},
 	})
 }
 
-// Dot is a round sign in a colour.
+// Dot is a round sign in a colour, of a size as at the usual text size.
 func Dot(c gui.Color, size float32) gui.View {
+	size = Px(size)
 	return gui.Row(gui.ContainerCfg{
 		Sizing: gui.FixedFixed, Width: size, Height: size, Color: c, Radius: gui.RadiusPx(size / 2), SizeBorder: gui.NoBorder, Padding: gui.PaddingNone,
 	})
@@ -102,7 +104,7 @@ func Gap() gui.View {
 }
 
 // Small is a line of text for a bar.
-func Small(s string, c gui.Color) gui.View { return Text(s, c, small) }
+func Small(s string, c gui.Color) gui.View { return Text(s, c, TextSmall.Set()) }
 
 // Button is a small button for a bar.
 type Button struct {
@@ -120,7 +122,8 @@ type Button struct {
 	// reached, and says so.
 	Off string
 	// Hint is what else there is to say of one that is on.
-	Hint     string
+	Hint string
+	// MinWidth is as at the usual text size.
 	MinWidth float32
 	// Icon stands before the Label.
 	Icon string
@@ -143,17 +146,17 @@ func Reveal(id, of string, shown bool, do func(*gui.Window)) Button {
 
 // Width is the room that the button needs.
 func (b Button) Width(w *gui.Window) float32 {
-	width := float32(22) // its border and what is around its content
+	width := 2*ButtonBorder.Set() + 2*ButtonPadX.Px()
 	if b.Icon != "" {
-		width += Size(small + 3)
+		width += Size(ButtonIcon.Set() + 2)
 	}
 	if b.Icon != "" && b.Label != "" {
-		width += 6
+		width += ButtonGap.Px()
 	}
 	if b.Label != "" {
-		width += Width(w, b.Label)
+		width += TextWidth(w, b.Label, ButtonText.Set(), false)
 	}
-	return max(width, b.MinWidth)
+	return max(width, Px(b.MinWidth))
 }
 
 // ReadTime is how long a question of klados takes no yes: what brought it up may
@@ -190,10 +193,13 @@ func (b Button) View(c *Colors) gui.View {
 	}
 	var content []gui.View
 	if b.Icon != "" {
-		content = append(content, Icon(b.Icon, ink, small+1))
+		content = append(content, Icon(b.Icon, ink, ButtonIcon.Set()))
 	}
 	if b.Label != "" {
-		content = append(content, Small(b.Label, ink))
+		content = append(content, Text(b.Label, ink, ButtonText.Set()))
+	}
+	if len(content) > 1 { // a button of the toolkit has the space between parts of a page
+		content = []gui.View{gui.Row(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: ButtonGap.Gap(), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: content})}
 	}
 	state := gui.AccessStateNone
 	if b.On {
@@ -208,8 +214,8 @@ func (b Button) View(c *Colors) gui.View {
 	if b.Careful {
 		return gui.Row(gui.ContainerCfg{
 			ID: b.ID, Sizing: gui.FitFit, Disabled: b.Disabled, Focusable: true, ClickOnEnter: true, ClickOnSpace: true, OnKeyDown: NoRepeat,
-			Color: colors.Base, ColorBorder: colors.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), Padding: gui.NewPadding(4, 10, 4, 10),
-			Spacing: gui.SpacingPx(6), VAlign: gui.VAlignMiddle, Hover: gui.HoverStyle{Color: colors.Hover, Cursor: gui.CursorPointingHand},
+			Color: colors.Base, ColorBorder: colors.Border, SizeBorder: ButtonBorder.Border(), Radius: ButtonRadius.Radius(), Padding: Pad(ButtonPadY, ButtonPadX),
+			MinWidth: Px(b.MinWidth), HAlign: gui.HAlignCenter, VAlign: gui.VAlignMiddle, Hover: gui.HoverStyle{Color: colors.Hover, Cursor: gui.CursorPointingHand},
 			A11YRole: gui.AccessRoleButton, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: b.Says, A11YDescription: cmp.Or(b.Off, b.Hint)}, Content: content,
 			AmendLayout: func(ctx gui.EventCtx) {
 				if ctx.Window.IsFocus(b.ID) {
@@ -223,8 +229,8 @@ func (b Button) View(c *Colors) gui.View {
 		})
 	}
 	return gui.Button(gui.ButtonCfg{
-		ID: b.ID, Disabled: b.Disabled, MinWidth: b.MinWidth, Colors: colors, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4),
-		Padding: gui.NewPadding(4, 10, 4, 10), A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: b.Says, A11YDescription: cmp.Or(b.Off, b.Hint)},
+		ID: b.ID, Disabled: b.Disabled, MinWidth: Px(b.MinWidth), Colors: colors, SizeBorder: ButtonBorder.Border(), Radius: ButtonRadius.Radius(),
+		Padding: Pad(ButtonPadY, ButtonPadX), A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: b.Says, A11YDescription: cmp.Or(b.Off, b.Hint)},
 		Content: content,
 		OnClick: func(ctx gui.EventCtx) {
 			if ctx.Consume(); b.Off == "" {
@@ -239,17 +245,42 @@ func Tip(w *gui.Window, id, text string, view gui.View) gui.View {
 	if text == "" || (!w.IsFocus(id) && !w.IsHovered(id)) {
 		return view
 	}
-	return gui.Column(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Spacing: gui.NoSpacing, Content: []gui.View{view, gui.Tooltip(gui.TooltipCfg{
-		ID: id + ":tip", Anchor: gui.Some(gui.FloatBottomLeft), TieOff: gui.Some(gui.FloatTopLeft), OffsetY: gui.SomeF(4), FloatZIndex: 10,
-		Content: []gui.View{gui.Text(gui.TextCfg{Text: text, TextStyle: style(Current().Fg, small, false), Mode: gui.TextModeWrap})},
-	})}})
+	return Tipped(id, text, view)
+}
+
+// Tipped shows text below view.
+func Tipped(id, text string, view gui.View) gui.View {
+	return gui.Column(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Spacing: gui.NoSpacing, Content: []gui.View{view, tipView(id, text)}})
+}
+
+// TippedInPage is Tipped where the text takes room of its own, and lies over nothing.
+func TippedInPage(id, text string, view gui.View) gui.View {
+	return gui.Column(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Spacing: TipGap.Gap(), Content: []gui.View{view, InPage(tipView(id, text))}})
+}
+
+// InPage is a view that would lie over the page, in it: to be looked at beside others.
+func InPage(view gui.View) gui.View { return inPage{view} }
+
+type inPage struct{ gui.View }
+
+func (v inPage) GenerateLayout(w *gui.Window) gui.Layout {
+	l := gui.GenerateViewLayout(v.View, w)
+	l.Shape.Float = false
+	return l
+}
+
+func tipView(id, text string) gui.View {
+	return gui.Tooltip(gui.TooltipCfg{
+		ID: id + ":tip", Anchor: gui.Some(gui.FloatBottomLeft), TieOff: gui.Some(gui.FloatTopLeft), OffsetY: gui.SomeF(TipGap.Px()), FloatZIndex: 10, Padding: Pad(TipPadY, TipPadX), Radius: TipRadius.Radius(), SizeBorder: TipBorder.Border(),
+		Content: []gui.View{gui.Text(gui.TextCfg{Text: text, TextStyle: style(Current().Fg, TipText.Set(), false), Mode: gui.TextModeWrap})},
+	})
 }
 
 // Strip is a bar across the width of what it belongs to.
 func Strip(id string, c *Colors, content ...gui.View) gui.View {
 	return gui.Row(gui.ContainerCfg{
-		ID: id, Sizing: gui.FillFit, Color: c.Surface, Padding: gui.NewPadding(5, 10, 5, 10), Spacing: gui.SpacingPx(6),
-		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), VAlign: gui.VAlignMiddle, Clip: true, Content: content,
+		ID: id, Sizing: gui.FillFit, Color: c.Surface, Padding: Pad(StripPadY, StripPadX), Spacing: StripGap.Gap(),
+		SizeBorder: gui.NoBorder, Radius: gui.NoRadius, VAlign: gui.VAlignMiddle, Clip: true, Content: content,
 	})
 }
 

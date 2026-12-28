@@ -1170,7 +1170,7 @@ in the filter box. **The owner's go or no-go for the full port is here**
 | N2.4 | **Done** (7.5.1). Column prefs: width, order, pin, hide, persistence per kind and cluster | `internal/ui/list/`, `internal/ui/shell/`, `internal/ui/backend/` | N2.3 |
 | N2.5 | **Done** (7.5.1). Widget: column resize, reorder, pinned columns, sticky header, horizontal scroll | `internal/native/widgets/list/` | N2.4 |
 | N2.6 | **Done** (7.5.2). Selection, bulk bar, bulk delete dialog with typed confirmation and delete impact, Delete key | `internal/ui/list/picks.go`, `internal/ui/shell/change.go`, `internal/native/app/change.go`, `internal/services/` | N2.1, N2.3 |
-| N2.7 | **Done** (7.5.2), but for plugin items, of which there are none yet. Row context menu, with declarative plugin items, kept inside the window; YAML beside the list | `internal/native/widgets/list/picks.go`, `internal/native/app/change.go` | N2.6 |
+| N2.7 | **Done** (7.5.2), but for plugin items, of which there are none yet. Row context menu, with declarative plugin items, kept inside the window; YAML over the list | `internal/native/widgets/list/picks.go`, `internal/native/app/change.go` | N2.6 |
 | N2.8 | **Done** ("As built in N2.8" below). Smart search in Go with a shared table of golden cases, also run by Vitest; autocomplete | `internal/ui/search/`, `internal/native/widgets/list/filter.go`, `testdata/search/`, `frontend/src/lib/search/__tests__/` | 1 |
 | N2.9 | **Done** (7.5.3). Saved filters; namespace selector and favourites | `internal/ui/shell/filters.go`, `internal/ui/shell/pick.go`, `internal/ui/backend/`, `internal/native/app/filters.go` | N2.8 |
 | N2.10 | **Done** (7.5.3). Load plans: details chip, "Load details", metadata-first placeholder | `internal/ui/list/status.go`, `internal/native/widgets/list/` | N2.3 |
@@ -1288,8 +1288,16 @@ Parallel: {N2.1, N2.3, N2.8}, then {N2.2, N2.4, N2.9}, {N2.5, N2.10, N2.12},
   replaces it. A filter goes into the box as finished words. `search.Saved` is
   `savedFilterToQuery`, but quotes a value that needs it. When this becomes the
   main app: append them to `savedFilters` of `config.json` once.
-- **Namespaces.** After those that are selected come the favourites, and then
-  the five used last, as they were when the picker was opened. The favourites
+- **Namespaces.** A text field in the header with its list right below it, as in
+  the web app (`Combobox.svelte`); the rules are in `internal/ui/shell/pick.go`, the
+  drawing in `app/namespaces.go`. Typing filters; Enter or a click adds a name or
+  takes it out, and the list stays open; "All namespaces" and the cross go back to
+  all; Escape, Tab or a click elsewhere close it. Beyond the web app: Alt+N opens
+  it with its text selected, Shift+Enter shows one name alone, "All namespaces" can be
+  reached with the keys, and the field is there too while the names are not known,
+  when any name can be typed.
+  After those that are selected come the favourites, and then
+  the five used last, as they were when the list was opened. The favourites
   are `favoriteNamespaces` of `config.json`, until the user changes them here
   (Ctrl+D or the star): from then on `session-native.json` has them. The web
   app offers them first, too, changes them in its settings only, and has none
@@ -1948,6 +1956,17 @@ read) and has no toolkit; `internal/native/app/detail.go` is the page and its ba
 `app/panel.go` a tab that the template renderer draws, `widgets/tmpl/host.go` the
 host blocks.
 
+**Where.** An object opens in a drawer over the right of its list (`App.content`,
+`drawerWidth`), as in the web app, half as wide as both have room and then as the user
+drags its edge; “Full page” or Alt+Enter gives it all of that, and so does a window with
+no room for both (720 px). The list under it does not move: its columns stand and are as
+wide as if nothing lay over them, a click on another row opens that one, and Escape
+closes the drawer. What can be seen of it ends where the drawer begins: its buttons, its
+filter and its bars are there, and the columns can be scrolled from under the drawer, the
+pinned ones giving way where they are wider than the room (`list.Table.Cover`). So
+nothing lies behind the drawer that could take a click, and the web's list ends there,
+too, though that lays its columns out anew.
+
 **Tabs** are the `detailPanels` of the kind in the web app's order:
 
 | Kinds | Tabs |
@@ -2158,8 +2177,19 @@ display can show of N5.8.
   fake cluster has an exec endpoint (`internal/fakecluster/podexec`): a small shell
   (`help` says what it knows, `yes` floods), or a `Program` of a test, over a
   WebSocket and SPDY as the real one.
-- **The tab** (Alt+T): container, shell (bash, sh, zsh, as in the web app), and
-  nothing connects until "Open bash in app". Several shells of one pod side by
+- **Which shell** (`internal/exec/auto.go`, for both clients): "Automatic" is one exec
+  of `sh` with a script that becomes the first of zsh, bash, ash and sh that is there,
+  and says which. Only where there is no `sh` the others are tried, each once, and what
+  began is remembered for the image and container as long as klados runs. On Windows
+  nodes it is pwsh, powershell and cmd. That a program is not there is said by each
+  runtime in its own words (`absences`; `podexec.Runtimes` plays them), and any other
+  failure is told as it is and ends the search. Never seen against a real runtime but
+  for the script itself, which was run in bash, zsh, dash and BusyBox.
+- **The tab** (Alt+T): container, shell (Automatic, zsh, bash, ash, sh, as in the web
+  app). Who goes to it by a click, Alt+T or the menu of a row gets a shell at once, in
+  the container that kubectl's annotation names, or the first; so does who chooses
+  another container. Where it is only still the tab of the next object, or one on the
+  way through the tabs, nothing connects until "Open a shell in app". Several shells of one pod side by
   side. A shell belongs to the window, not to its tab: it runs on behind YAML, logs,
   another object or another cluster, and ends with the window. The status bar says
   how many are open; it and Alt+S list all of them, ended ones too, and go to one.
@@ -2169,7 +2199,7 @@ display can show of N5.8.
 - **Why a shell ended** stands over what it wrote, with a button for the next one:
   the exit code; that the container was restarted, and how it had ended, or that the
   pod is gone (from the watch of the pod, which may come up to 10 s later); that the
-  container has no such shell (another one is offered); read-only; the connection
+  container has no shell, or not the one that was asked for; read-only; the connection
   that was lost, or that the user disconnected. While the cluster does not answer the
   shell stays: it goes on if its connection outlives that. client-go calls a lost
   connection a good end, so `exec.ErrBroken` looks at whether the server had said how
@@ -2223,10 +2253,12 @@ display can show of N5.8.
 - **A tab belongs to the window.** What it shows goes on behind another object, kind
   or cluster and in the list of clusters, and says so when its cluster goes away.
   Hidden, it draws nothing; a log goes on being read (7.8.1).
-- **Moving there.** Alt+J, or the arrow down beside the tabs of a pod (it has its room on every tab), moves the Logs or
-  the Terminal tab as it is: the same view, with its lines, its place, its search and
-  its shells. The page goes back to what it showed before. The menu of a pod in a list
-  opens them there too. A shell is on the page of its pod, in the Terminal tab or in a
+- **Moving there.** Each tab of an object that can be there, Logs, Terminal and YAML, has
+  a small button for it, as in the web app, whichever tab is shown, and Alt+J is that of
+  the one on screen (`App.putBelow`). Logs and shells that the page has go there as they
+  are: the same view, with its lines, its place, its search and its shells. The page goes
+  back to what it showed before if it showed them. The YAML is there, too. The menu of a
+  pod in a list opens them there too. A shell is on the page of its pod, in the Terminal tab or in a
   template, or in the panel, never in both (`podshell.Session.Docked`); each says where
   the other one is, and Alt+S goes to it wherever that is. The ID of a terminal goes by
   that too, so of several terminal blocks one draws it. Logs can be open in all three.
@@ -2234,7 +2266,7 @@ display can show of N5.8.
   from 120 px to 80 %, with the mouse, the grip and its arrows, or Alt+Up and Alt+Down.
   Alt+Enter gives it all the room, which going somewhere takes back. Its height and
   whether it is open are kept, its tabs are not. An empty one that is open says what
-  it is for.
+  it is for; without a tab it is there only if the user opens it.
 - **Keys.** Ctrl+J opens and closes it, F6 goes there, Ctrl+PgDn and Ctrl+PgUp go
   through the tabs of the part that has the keyboard, the arrows on the tabs too,
   Ctrl+W or Delete closes one, Escape leaves. In a shell all of them are the shell's,
@@ -2325,7 +2357,7 @@ display can show of N5.8.
   deleted. Of a pod that is gone the cluster has nothing: how many containers that were
   is said. The button also has the lines that are shown, as they are shown: what was read,
   without what is filtered out.
-- **Windows** (Alt+W, or the button in the bottom panel). The tab goes there as it is:
+- **Windows** (Alt+W, or the button that each tab of the bottom panel has). The tab goes there as it is:
   the same view, with its lines, place and search, the same shells. Alt+J, "Put back" or
   closing the window puts it back into the panel; Ctrl+W closes it for good, and asks if a
   shell runs. A window has the mark of the preview, the read-only hint, the colours of
@@ -2345,8 +2377,14 @@ display can show of N5.8.
   later are there; order by time (there by arrival); containers can be switched off; one
   switch for formats and levels; JSON opens; a tab that goes into a window keeps its
   lines (there the log starts anew).
-- **Not tried on a real display**, which the tests cannot show: that the window opens
-  where the compositor wants it and takes the keyboard; drawing two windows at the pace of
+- **Seen on Wayland and X11**, headless and without a graphics card (Weston 15 in an
+  Xvfb, drawn by the CPU and by GL in software, and an Xvfb alone, 2026-12-27): a log and
+  a shell go into windows, which come up in front and have the keyboard, and are put back
+  with the button and with Alt+J. That a tab is back when its window is closed was seen on
+  X11 only: the buttons of the title bars that libdecor draws did nothing in that Weston,
+  those of the main window neither (Hyprland draws none). A window that has not the
+  keyboard takes a click only to get it (go-gui).
+- **Not tried on a real display:** drawing two windows at the pace of
   two screens; a main window on another workspace while a log runs in a second one
   (go-gui goes on with it after a second); a different scale for each screen; the taskbar
   (both windows have the class `klados-native`); input methods in the second window.
@@ -2398,7 +2436,7 @@ display can show of N5.8.
   keyboard (Shift+F6 from the rows): Left and Right choose a step, with Shift they
   take in more or less, Home and End, Enter goes to the rows. Escape has all of the
   time again, there and in the rows.
-- **An event** opens beside the list as any object does, with the tabs of the web
+- **An event** opens over the list as any object does, with the tabs of the web
   app's drawer (Details, YAML). Details has links to the object, to what controls
   that, and to the objects that the message names, and says when the object is gone
   or another one has its name.
@@ -2495,18 +2533,29 @@ series that has no points says why below the chart. The conformance suite has th
 (kinds, gaps, states) and `node-usage` of the node-annotator (from the template on).
 
 **The use of pods and nodes in their lists** (C02; `usage.Rows`, `list.Options.Seen`) are
-two columns, CPU and Memory, hidden until somebody chooses them and then kept like the
-others: the last five minutes as a line, and the present value beside it.
+two columns, CPU and Memory: the last five minutes as a line, and the present value beside it.
 
-- The list says which rows it drew, and from that alone comes a question: one for all rows
-  on screen, every 15 seconds, and once new ones are there for a quarter of a second. A
-  list that is scrolled, hidden or in a window that is not drawn asks nothing, nor does one
-  without a source of metrics; the cells say why they are empty then.
+- **They show by themselves** where the cluster has a source of metrics, behind the other
+  columns, once that is known (for the first list of a connection a moment after its rows). Not
+  for a user who had chosen the columns of that list, or their order, before; whoever only
+  changed the sort or a width has not. In a cluster without a source they are hidden; shown
+  all the same, they say why they are empty and why they do not sort.
+- **They give way first** (`Layout.fit`): if there is no room for one it is behind the others,
+  off the right edge, and those stand as if it was not there. At 1280 pixels with the
+  sidebar neither fits beside the columns of the pods. The one that the list is sorted by comes
+  behind the name then, or the status where that had to come forward, too.
+- **What it costs**: one question every 15 seconds for all rows on screen, and one once new
+  ones are there for a quarter of a second, and none while the columns are out of view. A list that is
+  scrolled, hidden or in a window that is not drawn asks nothing. To Prometheus a question is
+  two range queries about the pods on screen by name; to metrics-server it is the list of the
+  namespace, or of all if the rows are of several.
+- **Sorting** by them is of the whole list, by a question of its own that metrics-server
+  answers for the cells, too: docs/REALTIME_REDESIGN.md, section 23. The numbers in the
+  cells are those that the rows are sorted by.
 - Prometheus is asked about these pods by name (`MetricsService.GetRowMetrics`), so there is
   no limit to the list, where the web app stops at 200 rows. metrics-server has no such
-  question: it is asked for the namespace, or for all if the rows are of several, once. If
-  that was more than 200 the cells say “Too many”, and it is not asked again for them. It
-  knows only the present, so the line grows with what is heard.
+  question: with more than 20,000 the cells say “Too many”, and it is not asked again for
+  them. It knows only the present, so the line grows with what is heard.
 - **Measured** (`BenchmarkList/quiet/jump` and `jump-usage`: 200 rows further with each
   frame, 75 rows at 4K, all with a line in both columns; view, layout and render list): p50
   1.86 ms for 1.39, p95 2.47 ms for 2.06, of a budget of 4. The areas are one shape and the
@@ -2577,8 +2626,7 @@ group of mostly separate screens.
 
 **Shortcuts** (`internal/native/app/shortcuts.go`; what a chord is and how
 conflicts end is `internal/ui/keys`). `commandList` is the one registry: the help,
-the palette and the hints come from it, `widgetGroups` beside it says which keys a
-part of the window has for itself. An `id` is the web app's where that has the
+the palette and the hints come from it. An `id` is the web app's where that has the
 command, as config.json keeps the user's keys (`keybindings`) under it: they are
 used here, and changed on the page “Keys” of the settings. The user's choice of a key comes before klados'
 own; the help says what lost its key, and why one of the user's cannot be used.
@@ -2586,6 +2634,20 @@ None works in a shell. In a text those work that the text has no use for; over a
 picker or a dialog only those that say so. A key that a part of the window has a use
 for too (`/`, Ctrl+F, Delete, Ctrl+A, Ctrl+Shift+C) goes to that first.
 `TestKeys_NoTwoCommandsHaveTheSame` finds a conflict.
+
+**The help** (`?`, `app/help.go`; the search and the columns are `internal/ui/keys/help.go`)
+is laid out by `helpGroups`: a line there is a command, with a title shorter than that of
+the palette, or keys that a part of the window has for itself. The groups go from what
+is needed all day outwards: Basics (find, filter, open, close, back, cluster,
+namespaces), Lists, The filter of a list, The columns of a list, The field of the
+namespaces, Objects, Logs, Terminal, YAML, Charts, Bottom panel and windows, The
+window. What a list does is together, whether a command does it or the list
+itself, as nobody who looks for a key knows which. It has two columns where each gets
+420 pixels, no group is in both, and they are split where the higher one is lowest. The
+field above filters by the words of a line and of its group, and by key ("ctrl+j",
+"w"). What does nothing on the screen from which the help was opened is dimmed and
+not left out: who looks a key up is often on the way to where it works. A command
+without a key of klados' that the user gave one is under "Other commands".
 
 **The palette** (`internal/ui/shell/palette.go`) has the headings of the web app in
 its order, with objects of the open list, places and saved filters among them. What
@@ -2674,7 +2736,7 @@ it is not saved, and Quit asks.
 **An accent** makes a theme of its own (`look.Own`): the shades that text is on, or in,
 are made as light or dark as 4.5:1 takes. That of a cluster holds while it is on screen.
 **Text** goes from 10 to 32 pixels (the web app: 24), and what has text in it grows with
-it (`look.Room`): `TestTextSize_EverythingStaysInItsPlace` finds text that is cut off
+it (`look.Px`, NATIVE_SIZES.md): `TestTextSize_EverythingStaysInItsPlace` finds text that is cut off
 from 80 to 200 %.
 
 **Port-forwards** (`docs/port-forwarding.md`) start from the toolbar and the menu of a

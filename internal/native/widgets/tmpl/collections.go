@@ -31,7 +31,7 @@ func (at Place) list(k string, d *model.BlockList) gui.View {
 	id, items := at.ID(k), d.Items[:min(len(d.Items), maxDrawn)]
 	more := at.more(k, id, len(items), d.More, d.Next, "")
 	if len(items) == 0 {
-		return at.column(8, append(at.empty(d.Empty), more...)...)
+		return at.column(look.SpaceM, append(at.empty(d.Empty), more...)...)
 	}
 	names := memo(at, d, "names", func() []string { return panelview.Names(len(items), func(i int) string { return string(items[i].K) }) })
 	title := func(i int) string { return id + ":" + names[i] + ":title" }
@@ -46,7 +46,7 @@ func (at Place) list(k string, d *model.BlockList) gui.View {
 	seam := at.seam(k, id, len(items))
 	focus := at.Window.FocusID()
 	stop := slices.IndexFunc(names, func(name string) bool { return strings.HasPrefix(focus, id+":"+name+":") })
-	rows := at.parts(id, len(items), stop, 0, func(i int) (out []gui.View) {
+	rows := at.parts(id, len(items), stop, none, func(i int) (out []gui.View) {
 		if i > 0 {
 			out = append(out, gui.Row(bare(gui.ContainerCfg{Sizing: gui.FillFixed, Height: 1, Color: at.Colors.Border.WithOpacity(0.6)})))
 		}
@@ -56,7 +56,7 @@ func (at Place) list(k string, d *model.BlockList) gui.View {
 		}
 		return append(out, row)
 	})
-	return at.column(8, append([]gui.View{at.listOf(rows...)}, more...)...)
+	return at.column(look.SpaceM, append([]gui.View{at.listOf(rows...)}, more...)...)
 }
 
 // leads says whether the title of an item is a link.
@@ -84,27 +84,27 @@ func (at Place) item(id, titleID string, d *model.BlockListItemsElem, stops []st
 	bar := actionBar{id: id + ":do", actions: d.Actions, inline: 2, small: true, more: "More actions for " + panelview.Plain(name)}
 	// What stands beside the title does so while the title has room.
 	side := at.In(at.Width)
-	side.Ink, side.Short = Ink{Size: small}, true
+	side.Ink, side.Short = Ink{Size: small()}, true
 	beside := float32(0)
 	if width := bar.room(at); width > 0 {
-		beside = width + 8
+		beside = width + look.SpaceM.Px()
 	}
 	for _, v := range d.Accessories {
-		beside += min(side.natural(valueOf(v)), at.Width) + 8
+		beside += min(side.natural(valueOf(v)), at.Width) + look.SpaceM.Px()
 	}
-	beside = min(max(beside-8, 0), at.Width)
+	beside = min(max(beside-look.SpaceM.Px(), 0), at.Width)
 	room := at.Width
-	apart := beside > 0 && at.Width-beside-12 < 128
+	apart := beside > 0 && at.Width-beside-look.EntryGap.Px() < look.Px(128)
 	if beside > 0 && !apart {
-		room -= beside + 12
+		room -= beside + look.EntryGap.Px()
 	}
 	var head []gui.View
 	in := at.In(room)
 	if icon := panelview.Or(d.Icon, ""); icon != "" {
-		in = in.In(room - 22)
-		head = append(head, gui.Row(bare(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.NewPadding(2, 0, 0, 0), Content: []gui.View{at.Icon(icon, "", 14, c.Muted)}})))
+		in = in.In(room - look.IconMedium.Px() - look.SpaceM.Px())
+		head = append(head, gui.Row(bare(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.NewPadding(look.Px(2), 0, 0, 0), Content: []gui.View{at.Icon(icon, "", look.IconMedium, c.Muted)}})))
 	}
-	ink := Ink{Size: medium}
+	ink := Ink{Size: medium()}
 	var text gui.View
 	in.Keys = func(ctx gui.EventCtx) {
 		if to, ok := step(ctx.Event.KeyCode, slices.Index(stops, ctx.Window.FocusID()), len(stops)); ok {
@@ -130,7 +130,7 @@ func (at Place) item(id, titleID string, d *model.BlockListItemsElem, stops []st
 		texts = append(texts, in.Text(panelview.Head(*d.Subtitle, maxText), Ink{Color: c.Muted}))
 	}
 	head = append(head, in.sized(in.Width, texts...))
-	content := []gui.View{gui.Row(bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: room, Spacing: gui.SpacingPx(8), Content: head}))}
+	content := []gui.View{gui.Row(bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: room, Spacing: look.SpaceM.Gap(), Content: head}))}
 	if beside > 0 {
 		side = side.In(beside)
 		var parts []gui.View
@@ -142,13 +142,13 @@ func (at Place) item(id, titleID string, d *model.BlockListItemsElem, stops []st
 		if bar.room(at) > 0 {
 			parts = append(parts, side.actions(bar))
 		}
-		content = append(content, gui.Wrap(bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: beside, Spacing: gui.SpacingPx(8), VAlign: gui.VAlignMiddle, Content: parts})))
+		content = append(content, gui.Wrap(bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: beside, Spacing: look.SpaceM.Gap(), VAlign: gui.VAlignMiddle, Content: parts})))
 	}
 	cfg := bare(gui.ContainerCfg{
-		ID: id, Padding: gui.NewPadding(6, 0, 6, 0), Spacing: gui.SpacingPx(12), A11YRole: gui.AccessRoleListItem, Content: content,
+		ID: id, Padding: gui.PadVH(look.EntryPadY.Px(), 0), Spacing: look.EntryGap.Gap(), A11YRole: gui.AccessRoleListItem, Content: content,
 	})
 	if apart {
-		cfg.Spacing = gui.SpacingPx(4)
+		cfg.Spacing = look.SpaceXS.Gap()
 		return gui.Column(cfg)
 	}
 	return gui.Row(cfg)
@@ -192,7 +192,7 @@ func (at Place) steps(d *model.BlockSteps) gui.View {
 		return at.Text("No steps", Ink{Color: at.Colors.Muted})
 	}
 	c := at.Colors
-	across := panelview.Or(d.Orientation, "") != model.BlockStepsOrientationVertical && len(steps) <= 8 && at.panelWidth() >= beside
+	across := panelview.Or(d.Orientation, "") != model.BlockStepsOrientationVertical && len(steps) <= 8 && at.panelWidth() >= look.Px(beside)
 	// The step the run stands at: the current one, or the one that failed.
 	now := -1
 	for _, state := range []model.BlockStepsStepsElemState{model.BlockStepsStepsElemStateCurrent, model.BlockStepsStepsElemStateFailed} {
@@ -214,13 +214,13 @@ func (at Place) steps(d *model.BlockSteps) gui.View {
 		if !ok {
 			mark = stepMarks[model.BlockStepsStepsElemStatePending]
 		}
-		ink := Ink{Size: medium, Bold: i == now}
+		ink := Ink{Size: medium(), Bold: i == now}
 		if s.State == model.BlockStepsStepsElemStatePending || s.State == model.BlockStepsStepsElemStateSkipped {
 			ink.Color = c.Muted
 		}
-		in := at.In(width - 24)
+		in := at.In(width - look.IconLarge.Px() - look.SpaceM.Px())
 		if across {
-			in = at.In(width - 12)
+			in = at.In(width - look.SpaceL.Px())
 		}
 		texts := []gui.View{in.Text(panelview.Head(s.Label, maxTitle), ink)}
 		if s.Detail != nil {
@@ -230,20 +230,20 @@ func (at Place) steps(d *model.BlockSteps) gui.View {
 		if i == now {
 			info.A11YState = gui.AccessStateSelected
 		}
-		icon := at.Icon(mark.icon, mark.word, 16, at.tint(mark.tone, c.Fg))
+		icon := at.Icon(mark.icon, mark.word, look.IconLarge, at.tint(mark.tone, c.Fg))
 		last := i == len(steps)-1
 		if across {
 			line := []gui.View{icon}
 			if !last {
 				line = append(line, gui.Row(bare(gui.ContainerCfg{Sizing: gui.FillFixed, Height: 1, Color: c.Border})))
 			}
-			info.Sizing, info.Width, info.Spacing, info.Padding = gui.FixedFit, width, gui.SpacingPx(4), gui.NewPadding(0, 0, 0, 0)
-			info.Content = []gui.View{gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(8), Padding: gui.NewPadding(0, 8, 0, 0), VAlign: gui.VAlignMiddle, Content: line})), in.sized(in.Width, texts...)}
+			info.Sizing, info.Width, info.Spacing, info.Padding = gui.FixedFit, width, look.SpaceXS.Gap(), gui.PaddingNone
+			info.Content = []gui.View{gui.Row(bare(gui.ContainerCfg{Spacing: look.SpaceM.Gap(), Padding: gui.NewPadding(0, look.SpaceM.Px(), 0, 0), VAlign: gui.VAlignMiddle, Content: line})), in.sized(in.Width, texts...)}
 			views[i] = gui.Column(info)
 			continue
 		}
-		info.Spacing = gui.SpacingPx(8)
-		info.Content = []gui.View{at.rail(16, icon, last), at.onRail(in, last, texts...)}
+		info.Spacing = look.SpaceM.Gap()
+		info.Content = []gui.View{at.rail(look.IconLarge.Px(), icon, last), at.onRail(in, last, texts...)}
 		views[i] = gui.Row(info)
 	}
 	if across {
@@ -258,12 +258,12 @@ func (at Place) rail(width float32, sign gui.View, last bool) gui.View {
 	if !last {
 		content = append(content, gui.Row(bare(gui.ContainerCfg{Sizing: gui.FixedFill, Width: 1, Color: at.Colors.Border})))
 	}
-	return gui.Column(bare(gui.ContainerCfg{Sizing: gui.FixedFill, Width: width, HAlign: gui.HAlignCenter, Spacing: gui.SpacingPx(4), Padding: gui.NewPadding(1, 0, 4, 0), Content: content}))
+	return gui.Column(bare(gui.ContainerCfg{Sizing: gui.FixedFill, Width: width, HAlign: gui.HAlignCenter, Spacing: look.SpaceXS.Gap(), Padding: gui.NewPadding(look.Px(1), 0, look.SpaceXS.Px(), 0), Content: content}))
 }
 
 // onRail are the texts beside it.
 func (at Place) onRail(in Place, last bool, texts ...gui.View) gui.View {
-	pad := float32(12)
+	pad := look.SpaceL.Px()
 	if last {
 		pad = 0
 	}
@@ -277,15 +277,15 @@ func (at Place) timeline(k string, d *model.BlockTimeline) gui.View {
 	id, items := at.ID(k), d.Items[:min(len(d.Items), maxDrawn)]
 	more := at.more(k, id, len(items), d.More, d.Next, "")
 	if len(items) == 0 {
-		return at.column(8, append([]gui.View{at.Text("Nothing to show", Ink{Color: c.Muted})}, more...)...)
+		return at.column(look.SpaceM, append([]gui.View{at.Text("Nothing to show", Ink{Color: c.Muted})}, more...)...)
 	}
 	names := memo(at, d, "names", func() []string { return panelview.Names(len(items), func(i int) string { return string(items[i].K) }) })
 	seam := at.seam(k, id, len(items))
-	views := at.parts(id, len(items), -1, 0, func(i int) []gui.View {
+	views := at.parts(id, len(items), -1, none, func(i int) []gui.View {
 		item := &items[i]
 		tone, last := string(panelview.Or(item.Tone, "neutral")), i == len(items)-1
-		in := at.In(at.Width - 28)
-		name, ink := panelview.Head(item.Title, maxTitle), Ink{Size: medium}
+		in := at.In(at.Width - look.IconLarge.Px() - look.SpaceL.Px())
+		name, ink := panelview.Head(item.Title, maxTitle), Ink{Size: medium()}
 		words, _ := panelview.Relative(item.Time, at.Now(), false)
 		when := func(at Place) gui.View { return at.time(&model.ValueTime{At: &item.Time}, "", Ink{Color: c.Muted}) }
 		title := func(at Place) gui.View {
@@ -296,32 +296,32 @@ func (at Place) timeline(k string, d *model.BlockTimeline) gui.View {
 		}
 		long, short := at.width(name, at.style(ink))+4, at.width(words, at.style(Ink{}))+1
 		var texts []gui.View
-		if long+8+short <= in.Width {
-			texts = append(texts, gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(8), VAlign: gui.VAlignMiddle, Content: []gui.View{in.sized(long, title(in.In(long))), when(in)}})))
+		if long+look.SpaceM.Px()+short <= in.Width {
+			texts = append(texts, gui.Row(bare(gui.ContainerCfg{Spacing: look.SpaceM.Gap(), VAlign: gui.VAlignMiddle, Content: []gui.View{in.sized(long, title(in.In(long))), when(in)}})))
 		} else {
 			texts = append(texts, title(in), when(in))
 		}
 		if item.Body != nil {
 			texts = append(texts, in.Text(strings.TrimSpace(panelview.Head(*item.Body, maxText)), Ink{Color: c.Muted}))
 		}
-		sign := gui.Row(bare(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.NewPadding(5, 0, 0, 0), Content: []gui.View{look.Dot(at.solid(tone), 8)}}))
+		sign := gui.Row(bare(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.NewPadding(look.Px(5), 0, 0, 0), Content: []gui.View{look.Dot(at.solid(tone), look.DotSmall.Set())}}))
 		if item.Icon != nil {
-			sign = at.Icon(*item.Icon, "", 14, at.tint(tone, c.Fg))
+			sign = at.Icon(*item.Icon, "", look.IconMedium, at.tint(tone, c.Fg))
 		}
-		view := gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(12), A11YRole: gui.AccessRoleListItem, Content: []gui.View{at.rail(16, sign, last), at.onRail(in, last, texts...)}}))
+		view := gui.Row(bare(gui.ContainerCfg{Spacing: look.SpaceL.Gap(), A11YRole: gui.AccessRoleListItem, Content: []gui.View{at.rail(look.IconLarge.Px(), sign, last), at.onRail(in, last, texts...)}}))
 		if i == seam {
 			view = at.began(k, id, len(items), gui.FillFit, view)
 		}
 		return []gui.View{view}
 	})
-	return at.column(8, append([]gui.View{at.listOf(views...)}, more...)...)
+	return at.column(look.SpaceM, append([]gui.View{at.listOf(views...)}, more...)...)
 }
 
 // tree is one in the way of a file tree: the arrows go up and down, open and
 // close. Enter follows the object of a node, or opens it, as a click does.
 func (at Place) tree(k string, d *model.BlockTree) gui.View {
 	if len(d.Nodes) == 0 {
-		return at.column(8, at.empty(d.Empty)...)
+		return at.column(look.SpaceM, at.empty(d.Empty)...)
 	}
 	p, id := at.Panel, at.ID(k)
 	t := memo(at, d, "tree", func() *panelview.Tree { return panelview.NewTree(d) })
@@ -398,7 +398,7 @@ func (at Place) tree(k string, d *model.BlockTree) gui.View {
 		})
 	}
 	out := []gui.View{at.group(gui.ContainerCfg{ID: id + ":tree", A11YRole: gui.AccessRoleTree, A11YCfg: gui.A11YCfg{A11YLabel: "Tree"}},
-		at.scrolls(list, ground, tableHeight, len(lines), stop, func(i int) string { return t.Branches[lines[i]].Name }, func(i int) gui.View {
+		at.scrolls(list, ground, tableHeight(), len(lines), stop, func(i int) string { return t.Branches[lines[i]].Name }, func(i int) gui.View {
 			n := lines[i]
 			return at.branch(info(i), &t.Branches[n], s.Open(t, n), i == stop, func(w *gui.Window) {
 				set(n, !s.Open(t, n))
@@ -408,7 +408,7 @@ func (at Place) tree(k string, d *model.BlockTree) gui.View {
 	if panelview.Or(d.Truncated, false) {
 		out = append(out, at.Text("There is more than shown here.", Ink{Color: at.Colors.Muted}))
 	}
-	return at.column(8, out...)
+	return at.column(look.SpaceM, out...)
 }
 
 // maxIndent is the share of the width that the depth of a node may take.
@@ -416,35 +416,35 @@ const maxIndent = 0.5
 
 func (at Place) branch(cfg gui.ContainerCfg, b *panelview.Branch, open, stop bool, toggle func(*gui.Window)) gui.View {
 	c, id, tone := at.Colors, cfg.ID, string(panelview.Or(b.Tone, ""))
-	indent := min(float32(b.Depth)*18, at.Width*maxIndent)
-	parts := []gui.View{at.sized(14)}
+	indent := min(float32(b.Depth)*look.BranchIndent.Px(), at.Width*maxIndent)
+	parts := []gui.View{at.sized(look.IconMedium.Px())}
 	if b.Opens() {
 		arrow := "chevron-right"
 		if open {
 			arrow, cfg.A11YState = "chevron-down", gui.AccessStateExpanded
 		}
-		parts[0] = at.Icon(arrow, "", 14, c.Muted)
+		parts[0] = at.Icon(arrow, "", look.IconMedium, c.Muted)
 		cfg.Hover = gui.HoverStyle{Color: c.Hover, Cursor: gui.CursorPointingHand}
 		cfg.OnClick = func(ctx gui.EventCtx) {
 			ctx.Consume()
 			toggle(ctx.Window)
 		}
 	}
-	room := at.Width - indent - 8 - 20
+	room := at.Width - indent - 2*look.SpaceXS.Px() - look.IconMedium.Px() - look.SpaceS.Px()
 	if icon := panelview.Or(b.Icon, ""); icon != "" {
-		parts, room = append(parts, at.Icon(icon, "", 14, at.tint(tone, c.Muted))), room-20
+		parts, room = append(parts, at.Icon(icon, "", look.IconMedium, at.tint(tone, c.Muted))), room-look.IconMedium.Px()-look.SpaceS.Px()
 	} else if tone != "" {
-		parts, room = append(parts, look.Dot(at.solid(tone), 8)), room-14
+		parts, room = append(parts, look.Dot(at.solid(tone), look.DotSmall.Set())), room-look.DotSmall.Px()-look.SpaceS.Px()
 	}
 	value := valueOf(b.Value)
 	beside := float32(0)
-	at.Ink, at.Short = Ink{Size: small, Color: c.Muted}, true
+	at.Ink, at.Short = Ink{Size: small(), Color: c.Muted}, true
 	if value != nil {
 		beside = min(at.natural(value), room/2)
 	}
 	name, ink := panelview.Head(b.Label, maxTitle), Ink{}
 	long := at.width(name, at.style(ink)) + 1
-	label := at.In(max(room-beside-8, 1))
+	label := at.In(max(room-beside-look.SpaceM.Px(), 1))
 	under := value != nil && long > label.Width
 	if under { // a label is told from the others by its end, too
 		label, beside = at.In(room), min(at.natural(value), room-1)
@@ -468,31 +468,31 @@ func (at Place) branch(cfg gui.ContainerCfg, b *panelview.Branch, open, stop boo
 	}
 	if len(b.Accessories) > 0 {
 		// Beside the value while all have room there.
-		more, spare := make([]gui.View, len(b.Accessories)), room-min(label.Width, long)-beside-8
+		more, spare := make([]gui.View, len(b.Accessories)), room-min(label.Width, long)-beside-look.SpaceM.Px()
 		for i, v := range b.Accessories {
 			width := min(at.natural(valueOf(v)), room-1)
-			more[i], spare = at.fit(0, at.In(width+1).Value(id+":a"+strconv.Itoa(i), valueOf(v), name)), spare-width-8
+			more[i], spare = at.fit(none, at.In(width+1).Value(id+":a"+strconv.Itoa(i), valueOf(v), name)), spare-width-look.SpaceM.Px()
 		}
 		if under || spare < 0 {
-			below = append(below, at.In(room).wrap(8, more...))
+			below = append(below, at.In(room).wrap(look.SpaceM, more...))
 		} else {
 			parts = append(parts, more...)
 		}
 	}
 	if detail := panelview.Or(b.Detail, ""); detail != "" {
-		text := at.In(room - 4)
-		below = append(below, text.sized(text.Width, text.Text(detail, Ink{Size: small, Color: c.Muted})))
+		text := at.In(room - look.SpaceXS.Px())
+		below = append(below, text.sized(text.Width, text.Text(detail, Ink{Size: small(), Color: c.Muted})))
 	}
 	line := parts
 	if len(below) > 0 {
-		line = []gui.View{gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(6), VAlign: gui.VAlignMiddle, Content: parts}))}
+		line = []gui.View{gui.Row(bare(gui.ContainerCfg{Spacing: look.SpaceS.Gap(), VAlign: gui.VAlignMiddle, Content: parts}))}
 		for _, view := range below {
-			line = append(line, gui.Row(bare(gui.ContainerCfg{Padding: gui.NewPadding(0, 0, 0, 20), Content: []gui.View{view}})))
+			line = append(line, gui.Row(bare(gui.ContainerCfg{Padding: gui.NewPadding(0, 0, 0, look.IconMedium.Px()+look.SpaceS.Px()), Content: []gui.View{view}})))
 		}
-		line = []gui.View{gui.Column(bare(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: gui.SpacingPx(0), Content: line}))}
+		line = []gui.View{gui.Column(bare(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: none.Gap(), Content: line}))}
 	}
 	cfg.Focusable, cfg.FocusSkip, cfg.AmendLayout = true, !stop, at.inline(id)
-	cfg.Sizing, cfg.MinHeight, cfg.Radius, cfg.Spacing, cfg.VAlign = gui.FillFit, 26, gui.RadiusPx(4), gui.SpacingPx(6), gui.VAlignMiddle
-	cfg.Padding, cfg.Content = gui.NewPadding(2, 4, 2, 4+indent), line
+	cfg.Sizing, cfg.MinHeight, cfg.Radius, cfg.Spacing, cfg.VAlign = gui.FillFit, look.BranchHeight.Px(), look.MenuItemRadius.Radius(), look.SpaceS.Gap(), gui.VAlignMiddle
+	cfg.Padding, cfg.Content = gui.NewPadding(look.SpaceXXS.Px(), look.SpaceXS.Px(), look.SpaceXXS.Px(), look.SpaceXS.Px()+indent), line
 	return gui.Row(cfg)
 }

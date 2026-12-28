@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -243,12 +244,12 @@ func (u *user) plays(seed uint64, goesOn func(done int) bool) {
 			u.w.EventFn(&gui.Event{Type: gui.EventKeyDown, KeyCode: []gui.KeyCode{gui.KeyEscape, gui.KeyEnter, gui.KeyTab}[r.IntN(3)]})
 		case what >= 10: // something that is there
 			u.settle()
-			if all := u.look(); len(all) > 0 {
-				if h := all[r.IntN(len(all))]; !h.hidden {
-					u.mouse(gui.EventMouseMove, gui.MouseInvalid, h.x, h.y)
-					u.mouse(gui.EventMouseDown, gui.MouseLeft, h.x, h.y)
-					u.mouse(gui.EventMouseUp, gui.MouseLeft, h.x, h.y)
-				}
+			// Behind a dialog most things are hidden: without these it finds its way out.
+			if all := slices.DeleteFunc(u.look(), func(h thing) bool { return h.hidden }); len(all) > 0 {
+				h := all[r.IntN(len(all))]
+				u.mouse(gui.EventMouseMove, gui.MouseInvalid, h.x, h.y)
+				u.mouse(gui.EventMouseDown, gui.MouseLeft, h.x, h.y)
+				u.mouse(gui.EventMouseUp, gui.MouseLeft, h.x, h.y)
 			}
 		case what < 4:
 			e := &gui.Event{Type: gui.EventKeyDown, KeyCode: gui.KeyCode(r.IntN(350)), Modifiers: mods[r.IntN(len(mods))]}
@@ -338,5 +339,5 @@ func TestContainersOfOneName(t *testing.T) {
 	u.sees("menuitem", "sidecar")
 	u.press("Escape")
 	u.client.choose(u.w, detail.Terminal)
-	u.sees("button", "Open bash in app")
+	u.sees("button", "Open a shell in app")
 }

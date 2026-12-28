@@ -54,6 +54,8 @@ func TestRestore(t *testing.T) {
 		u.client.close()
 		u = start(t, m)
 		u.sees("group", "Overview of Pod "+name)
+		u.until("the end of the shell from before", func() bool { return m.Clusters["prod"].Shells.Running() == 0 })
+		u.settle()
 		testza.AssertEqual(t, 0, m.Clusters["prod"].Shells.Running())
 		u.client.close()
 	})

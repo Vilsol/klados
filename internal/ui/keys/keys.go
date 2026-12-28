@@ -59,20 +59,22 @@ func Parse(s string) (c Chord, ok bool) {
 	return c, !c.held() || len(s) == 1 || named[s] != ""
 }
 
-func (c Chord) String() string {
-	var out strings.Builder
+func (c Chord) String() string { return strings.Join(c.Parts(), "+") }
+
+// Parts are the keys of the chord, as the help calls them.
+func (c Chord) Parts() (out []string) {
 	for _, m := range []struct {
 		on   bool
 		name string
-	}{{c.Ctrl, "Ctrl+"}, {c.Alt, "Alt+"}, {c.Shift, "Shift+"}, {c.Super, "Super+"}} {
+	}{{c.Ctrl, "Ctrl"}, {c.Alt, "Alt"}, {c.Shift, "Shift"}, {c.Super, "Super"}} {
 		if m.on {
-			out.WriteString(m.name)
+			out = append(out, m.name)
 		}
 	}
 	if name, ok := named[c.Key]; ok {
-		return out.String() + name
+		return append(out, name)
 	}
-	return out.String() + strings.ToUpper(c.Key)
+	return append(out, strings.ToUpper(c.Key))
 }
 
 // Written is the chord as config.json has it.

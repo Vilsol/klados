@@ -137,7 +137,7 @@ func (at Place) form(b *panelview.Block, d *model.BlockForm) gui.View {
 		out = append(out, at.readOnly(v.form.ReadOnly))
 	}
 	if b.State == panelview.Failed || b.State == panelview.Unavailable {
-		out = append(out, at.Text(or(panelview.Plain(b.Error), "This form could not be loaded."), Ink{Size: medium, Color: c.Bad}))
+		out = append(out, at.Text(or(panelview.Plain(b.Error), "This form could not be loaded."), Ink{Size: medium(), Color: c.Bad}))
 	}
 	v.enter = nil
 	if submit != nil && !p.opt.Bare {
@@ -152,7 +152,7 @@ func (at Place) form(b *panelview.Block, d *model.BlockForm) gui.View {
 		}
 		out = append(out, v.buttons(at, v.off(submit), at.formButton(id+":submit", label, v.off(submit), panelview.Or(submit.Intent, "") == model.ActionIntentDanger, true, v.busy, panelview.Or(submit.Icon, ""), v.enter)))
 	}
-	return at.group(gui.ContainerCfg{Spacing: gui.SpacingPx(16)}, out...)
+	return at.group(gui.ContainerCfg{Spacing: look.FormGap.Gap()}, out...)
 }
 
 // off is why the form cannot be submitted, "" if it can.
@@ -302,7 +302,7 @@ func (v *formView) focusField(f *panelview.Field, row int) {
 }
 
 func (at Place) readOnly(why string) gui.View {
-	return at.box(list.Warn, gui.ContainerCfg{A11YRole: gui.AccessRoleGroup}, at.Icon("lock", "", 16, at.Colors.Warn), at.In(at.Width-50).Text(why, Ink{Size: medium, Color: at.Colors.Tones[list.Warn].Text}))
+	return at.box(list.Warn, gui.ContainerCfg{A11YRole: gui.AccessRoleGroup}, at.Icon("lock", "", look.IconLarge, at.Colors.Warn), at.In(at.Width-inset(look.CalloutPadX, look.CalloutBorder)-look.IconLarge.Px()-look.CalloutGap.Px()).Text(why, Ink{Size: medium(), Color: at.Colors.Tones[list.Warn].Text}))
 }
 
 // errors are those that belong to no field, no more of them than somebody reads.
@@ -314,12 +314,12 @@ func (v *formView) errors(at Place, errors []string) []gui.View {
 	if more := len(errors) - most; more > 0 {
 		errors = append(errors[:most:most], fmt.Sprintf("%d more", more))
 	}
-	in := at.In(at.Width - 26)
+	in := at.In(at.Width - inset(look.CalloutPadX, look.CalloutBorder))
 	lines := make([]gui.View, len(errors))
 	for i, e := range errors {
-		lines[i] = in.group(gui.ContainerCfg{A11YRole: gui.AccessRoleListItem}, in.Text(panelview.Head(e, 2000), Ink{Size: medium, Color: at.Colors.Tones[list.Bad].Text}))
+		lines[i] = in.group(gui.ContainerCfg{A11YRole: gui.AccessRoleListItem}, in.Text(panelview.Head(e, 2000), Ink{Size: medium(), Color: at.Colors.Tones[list.Bad].Text}))
 	}
-	return []gui.View{at.box(list.Bad, gui.ContainerCfg{}, in.group(gui.ContainerCfg{A11YRole: gui.AccessRoleList, Spacing: gui.SpacingPx(4)}, lines...))}
+	return []gui.View{at.box(list.Bad, gui.ContainerCfg{}, in.group(gui.ContainerCfg{A11YRole: gui.AccessRoleList, Spacing: look.SpaceXS.Gap()}, lines...))}
 }
 
 // told is what a screen reader hears, without a place on the screen.
@@ -333,18 +333,18 @@ func (v *formView) told() gui.View {
 // buttons are those below a form, under why the last is off, unless the form
 // says so above it.
 func (v *formView) buttons(at Place, why string, buttons ...gui.View) gui.View {
-	row := gui.Row(bare(gui.ContainerCfg{HAlign: gui.HAlignRight, Content: []gui.View{at.fit(8, buttons...), v.told()}}))
+	row := gui.Row(bare(gui.ContainerCfg{HAlign: gui.HAlignRight, Content: []gui.View{at.fit(look.SpaceM, buttons...), v.told()}}))
 	if why == "" || why == v.form.ReadOnly {
 		return row
 	}
-	return at.column(6, at.wrapped(why, Ink{Color: at.Colors.Muted}, gui.TextAlignRight, ""), row)
+	return at.column(look.SpaceS, at.wrapped(why, Ink{Color: at.Colors.Muted}, gui.TextAlignRight, ""), row)
 }
 
 // formButton is one below a form.
 func (at Place) formButton(id, label, off string, danger, primary, busy bool, icon string, do func(*gui.Window)) gui.View {
 	c := at.Colors
-	press := Press{ID: id, Role: gui.AccessRoleButton, Says: panelview.Clean(label), Tells: off, Off: off != "" || busy, Radius: 4, Border: c.Border, Hot: c.Hover, Gap: 6, Padding: gui.NewPadding(6, 12, 6, 12), Do: do}
-	ink := Ink{Size: medium, Color: c.Fg}
+	press := Press{ID: id, Role: gui.AccessRoleButton, Says: panelview.Clean(label), Tells: off, Off: off != "" || busy, Border: c.Border, Hot: c.Hover, Do: do}.Large()
+	ink := Ink{Size: look.LargeButtonText.Set(), Color: c.Fg}
 	switch {
 	case off != "":
 		ink.Color, press.Hot = c.Muted, gui.Color{}
@@ -353,15 +353,15 @@ func (at Place) formButton(id, label, off string, danger, primary, busy bool, ic
 	case primary:
 		ink.Color, press.Color, press.Border, press.Hot = look.White, c.Fill, c.Fill, c.FillHot
 	}
-	room := at.Width - 26
+	room := at.Width - inset(look.LargeButtonPadX, look.LargeButtonBorder)
 	var content []gui.View
 	if busy {
 		press.State = gui.AccessStateBusy
-		content = append(content, at.spinner(14, ink.Color))
-		room -= 20
+		content = append(content, at.spinner(look.IconMedium, ink.Color))
+		room -= look.IconMedium.Px() + look.LargeButtonGap.Px()
 	} else if icon != "" {
-		content = append(content, at.Icon(icon, "", 14, ink.Color))
-		room -= 20
+		content = append(content, at.Icon(icon, "", look.IconMedium, ink.Color))
+		room -= look.IconMedium.Px() + look.LargeButtonGap.Px()
 	}
 	in := at.In(min(at.width(label, at.style(ink))+1, room))
 	return press.View(at, append(content, in.sized(in.Width, in.Silent(label, ink, true)))...)
@@ -384,7 +384,7 @@ func (v *formView) fields(at Place, fields []*panelview.Field, grid bool) gui.Vi
 	v.follow(at.Window, fields)
 	columns := 1
 	if grid {
-		columns = columnsFor(at.Width, 256, 16, 4)
+		columns = columnsFor(at.Width, look.Px(256), look.FormGap.Px(), 4)
 	}
 	var lines []gui.View
 	for i := 0; i < len(fields); {
@@ -398,14 +398,14 @@ func (v *formView) fields(at Place, fields []*panelview.Field, grid bool) gui.Vi
 			continue
 		}
 		some := fields[i:n]
-		lines = append(lines, at.cells(columns, 16, 16, func(i int, at Place) []gui.View { return []gui.View{v.field(at, some[i])} }, len(some)))
+		lines = append(lines, at.cells(columns, look.FormGap, look.FormGap, func(i int, at Place) []gui.View { return []gui.View{v.field(at, some[i])} }, len(some)))
 		i = n
 	}
 	if all > maxFields {
 		lines = append(lines, at.Text(list.Count(all-maxFields)+" more inputs are not shown", Ink{Color: at.Colors.Muted}))
 	}
 	v.settleFocus(at.Window)
-	return at.column(16, lines...)
+	return at.column(look.FormGap, lines...)
 }
 
 // settleFocus has the keyboard where it is wanted, once that is laid out.
@@ -487,21 +487,21 @@ func (v *formView) field(at Place, f *panelview.Field) gui.View {
 	star := panelview.Or(in.Required, false) && in.Type != model.InputTypeToggle
 	room := at.Width
 	if star {
-		room -= 14
+		room -= look.Px(14)
 	}
-	text, ink := at.In(room), Ink{Size: medium, Bold: true}
+	text, ink := at.In(room), Ink{Size: medium(), Bold: true}
 	label := []gui.View{text.sized(min(at.width(name, at.style(ink))+2, room), text.Text(name, ink))}
 	if star {
-		label = append(label, at.Silent("*", Ink{Size: medium, Color: c.Muted}, false))
+		label = append(label, at.Silent("*", Ink{Size: medium(), Color: c.Muted}, false))
 	}
 	if f.Pending && f.Resolved() {
 		label = append(label, at.Silent("Updating…", Ink{Color: c.Muted}, false))
 	}
-	content := []gui.View{at.fit(4, label...)}
+	content := []gui.View{at.fit(look.SpaceXS, label...)}
 	switch {
 	case !slices.Contains(known, in.Type):
-		content = append(content, at.group(gui.ContainerCfg{SizeBorder: gui.BorderPx(1), ColorBorder: c.Border, Radius: gui.RadiusPx(4), Padding: gui.NewPadding(6, 12, 6, 12)},
-			at.In(at.Width-26).Text("This klados window cannot show this input ("+panelview.Head(panelview.Plain(string(in.Type)), 40)+"). Its value is left as it is.", Ink{Color: c.Muted})))
+		content = append(content, at.group(gui.ContainerCfg{SizeBorder: look.FieldBorder.Border(), ColorBorder: c.Border, Radius: look.FieldRadius.Radius(), Padding: look.Pad(look.FieldPadY, look.FieldPadX)},
+			at.In(at.Width-inset(look.FieldPadX, look.FieldBorder)).Text("This klados window cannot show this input ("+panelview.Head(panelview.Plain(string(in.Type)), 40)+"). Its value is left as it is.", Ink{Color: c.Muted})))
 	case !f.Resolved():
 		if f.Pending {
 			content = append(content, at.skeleton("input", id))
@@ -516,8 +516,8 @@ func (v *formView) field(at Place, f *panelview.Field) gui.View {
 		if !k.mask {
 			at.Until(until)
 		}
-		content = append(content, gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(4), Content: []gui.View{
-			at.sized(at.Width-32, k.draw(at.In(at.Width-32))), v.eye(at, k),
+		content = append(content, gui.Row(bare(gui.ContainerCfg{Spacing: look.SpaceXS.Gap(), Content: []gui.View{
+			at.sized(at.Width-smallSide()-look.SpaceXS.Px(), k.draw(at.In(at.Width-smallSide()-look.SpaceXS.Px()))), v.eye(at, k),
 		}})))
 	}
 	if problem != "" {
@@ -529,7 +529,7 @@ func (v *formView) field(at Place, f *panelview.Field) gui.View {
 		}
 	}
 	return at.group(gui.ContainerCfg{
-		ID: id, Focusable: true, FocusSkip: true, Spacing: gui.SpacingPx(4), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: name},
+		ID: id, Focusable: true, FocusSkip: true, Spacing: look.FormLabelGap.Gap(), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: name},
 		AmendLayout: func(ctx gui.EventCtx) {
 			if at.outline(id)(ctx); v.at == f.ID {
 				v.p.sight(ctx)
@@ -555,13 +555,13 @@ func (k control) draw(at Place) gui.View {
 	case model.InputTypeText:
 		return k.text(at, 0)
 	case model.InputTypeDuration:
-		return k.text(at.In(min(at.Width, 200)), 0)
+		return k.text(at.In(min(at.Width, look.Px(200))), 0)
 	case model.InputTypeTextarea:
 		return k.text(at, min(max(panelview.Or(k.f.Input.Rows, 4), 2), 30))
 	case model.InputTypeNumber:
-		return k.number(at.In(min(at.Width, 160)))
+		return k.number(at.In(min(at.Width, look.Px(160))))
 	case model.InputTypeQuantity:
-		return k.quantity(at.In(min(at.Width, 320)))
+		return k.quantity(at.In(min(at.Width, look.Px(320))))
 	case model.InputTypeDatetime:
 		return k.datetime(at)
 	case model.InputTypeSelect, model.InputTypeMultiSelect:
@@ -584,12 +584,12 @@ func (v *formView) eye(at Place, k control) gui.View {
 	if !k.mask {
 		icon, tip, state = "eye-off", "Hide", gui.AccessStateChecked
 	}
-	return Press{ID: v.place(k.f.ID) + ":eye", Role: gui.AccessRoleButton, Says: "Show " + k.name, State: state, Tells: tip, Sizing: gui.FixedFixed, Width: 28, Height: 28, Radius: 4, Hot: at.Colors.Hover, Do: func(w *gui.Window) {
+	return Press{ID: v.place(k.f.ID) + ":eye", Role: gui.AccessRoleButton, Says: "Show " + k.name, State: state, Tells: tip, Sizing: gui.FixedFixed, Width: smallSide(), Height: smallSide(), Radius: look.ButtonRadius.Px(), Hot: at.Colors.Hover, Do: func(w *gui.Window) {
 		if v.revealed[k.f.ID] = at.Now().Add(revealFor); !k.mask {
 			delete(v.revealed, k.f.ID)
 		}
 		w.InvalidateLayout()
-	}}.View(at, at.Icon(icon, "", 16, at.Colors.Muted))
+	}}.View(at, at.Icon(icon, "", look.IconLarge, at.Colors.Muted))
 }
 
 // states are what a screen reader is told of a control.
@@ -637,6 +637,9 @@ type textBox struct {
 	enter                      func(*gui.Window)
 }
 
+// smallSide is a side of a small square button beside an input.
+func smallSide() float32 { return look.Px(28) }
+
 const lineHeight = 18
 
 // box is a text field of the control, as wide as the place.
@@ -650,7 +653,7 @@ func (k control) box(at Place, b textBox) gui.View {
 
 func (at Place) textBox(b textBox) gui.View {
 	c := at.Colors
-	style := at.style(Ink{Size: medium, Mono: b.mono, Color: c.Fg})
+	style := at.style(Ink{Size: look.FieldText.Set(), Mono: b.mono, Color: c.Fg})
 	hint := style
 	hint.Color = c.Muted
 	ground := c.Bg
@@ -659,7 +662,7 @@ func (at Place) textBox(b textBox) gui.View {
 	}
 	cfg := gui.InputCfg{
 		ID: b.id, Text: b.text, Placeholder: b.hint, Sizing: gui.FixedFit, Width: at.Width, NoMinWidthFloor: true, IsPassword: b.mask, ReadOnly: b.off,
-		TextStyle: style, PlaceholderStyle: hint, Padding: gui.NewPadding(6, 10, 6, 10), Radius: gui.RadiusPx(4), SizeBorder: gui.BorderPx(1),
+		TextStyle: style, PlaceholderStyle: hint,
 		Colors:  gui.ColorSet{Base: ground, Hover: ground, Focus: ground, Click: ground, Border: inkOr(b.border, c.Thumb), BorderFocus: c.Accent},
 		A11YCfg: gui.A11YCfg{A11YLabel: b.name, A11YDescription: b.more},
 		OnTextChanged: func(text string, ctx gui.EventCtx) {
@@ -677,7 +680,7 @@ func (at Place) textBox(b textBox) gui.View {
 		OnKeyDown: b.keys,
 	}
 	if b.rows > 0 {
-		cfg.Mode, cfg.Scrollable, cfg.Sizing, cfg.Height = gui.InputMultiline, true, gui.FixedFixed, float32(b.rows)*look.Room(lineHeight)+14
+		cfg.Mode, cfg.Scrollable, cfg.Sizing, cfg.Height = gui.InputMultiline, true, gui.FixedFixed, float32(b.rows)*look.Px(lineHeight)+inset(look.FieldPadY, look.FieldBorder)
 	} else {
 		cfg.OnEnter = func(ctx gui.EventCtx) {
 			if ctx.Consume(); b.enter != nil {
@@ -685,7 +688,7 @@ func (at Place) textBox(b textBox) gui.View {
 			}
 		}
 	}
-	return gui.Input(cfg)
+	return gui.Input(look.Typed(c, false, cfg))
 }
 
 func (k control) hint() string { return panelview.Clean(panelview.Or(k.f.Input.Placeholder, "")) }

@@ -11,17 +11,20 @@ text "ReplicaSet app-0000000-7d9c8b6f5"
 toolbar "Actions"
 button "Forward Port" (Klados was started read-only: port-forwards need --allow-writes) disabled
 group "Not possible: this preview was started without --allow-writes" live
-text "Not possible: this preview…"
+text "Not possible: this pr…"
 button "Delete" (this preview was started without --allow-writes) disabled
 button "Force Delete" (this preview was started without --allow-writes) disabled
 role-28 "What to show of the pod"
 tab "Overview"
 tab "Logs"
+button "Open the logs in the bottom panel"
 tab "Terminal"
+button "Open the terminal in the bottom panel"
 tab "Related"
 tab "Events" selected
 tab "Metrics"
 tab "YAML"
+button "Open the YAML in the bottom panel"
 tab "Drift"
 group "Events of Pod pod-0000000" focused
 group "Events of pod-0000000"

@@ -211,6 +211,9 @@ type Backend interface {
 	// objects (services.AppService.RefusalNow), and WatchRights runs fn when that
 	// may be another.
 	Refused(id cluster.ContextID, action, gvr string, objects ...services.ObjectName) string
+	// AskRefused is Refused that waits for the cluster, for a second at most, and
+	// gives its answer once.
+	AskRefused(ctx context.Context, id cluster.ContextID, action, gvr string, object services.ObjectName, fn func(why string))
 	// RefusedSome is about all of the objects at once (services.AppService.RefusalOfSomeNow).
 	RefusedSome(id cluster.ContextID, action, gvr string, objects ...services.ObjectName) string
 	WatchRights(ctx context.Context, id cluster.ContextID, fn func())
@@ -251,14 +254,15 @@ type Backend interface {
 	// "definitions", or why there is none, once.
 	Schema(ctx context.Context, id cluster.ContextID, kind Kind, fn func(map[string]any, error))
 
-	// OpenShell runs a shell ("bash") in a container until ctx ends, which is
-	// that of the window. out gets what it writes, on a goroutine of its own
-	// and not the UI goroutine: while out does not return, the program waits.
-	// ended runs once, after out got the last of it: with nil if the program
+	// OpenShell runs a shell in a container until ctx ends, which is that of the
+	// window: "bash", or exec.Auto for the best that is there. began tells which
+	// one runs, "" if that cannot be told. out gets what it writes, on a goroutine
+	// of its own and not the UI goroutine: while out does not return, the program
+	// waits. ended runs once, after out got the last of it: with nil if the program
 	// ended well, a CodeExitError of k8s.io/client-go/util/exec with its exit
-	// code, *exec.EndedError once the cluster is read-only, or why it could not
-	// be opened or broke off.
-	OpenShell(ctx context.Context, in Container, shell string, out io.Writer, ended func(error)) Shell
+	// code, *exec.EndedError once the cluster is read-only, *exec.NotFoundError if
+	// the container does not have it, or why it could not be opened or broke off.
+	OpenShell(ctx context.Context, in Container, shell string, out io.Writer, began func(name string), ended func(error)) Shell
 
 	// BrowseVolume makes a pod in the namespace of a volume claim that has it
 	// mounted, as the settings of the context say but for what with has, and gives

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 
 	"github.com/go-gui-org/go-gui/gui"
 
@@ -141,11 +142,11 @@ var (
 // ThemeDark and ThemeLight are go-gui's themes in those colours, for its own
 // widgets (inputs, toggles, scroll bars, tooltips).
 var (
-	ThemeDark  = theme("klados-dark", gui.ThemeDark, &Dark)
-	ThemeLight = theme("klados-light", gui.ThemeLight, &Light)
+	ThemeDark  = theme("klados-dark", gui.ThemeDark, &Dark, UsualSize)
+	ThemeLight = theme("klados-light", gui.ThemeLight, &Light, UsualSize)
 )
 
-func theme(name string, base gui.Theme, c *Colors) gui.Theme {
+func theme(name string, base gui.Theme, c *Colors, size int) gui.Theme {
 	cfg := base.Cfg
 	cfg.Name = name
 	cfg.TextStyleDef.Color = c.Fg
@@ -158,47 +159,66 @@ func theme(name string, base gui.Theme, c *Colors) gui.Theme {
 	cfg.ColorAccentHover, cfg.ColorAccentPressed = c.FillHot, c.FillHot
 	cfg.ColorTextOnSelect, cfg.ColorTextOnAccent = White, White
 	cfg.SizeFocusRing = gui.SomeF(0) // the border says it on every fill (Button.View); a ring inside it would be a second one
-	return gui.ThemeMaker(cfg)
+	larger := float32(size) / UsualSize
+	px := func(l *Length) float32 { return l.Set() * larger }
+	pad := func(y, x *Length) gui.Padding { return gui.PadVH(px(y), px(x)) }
+	cfg.PaddingField, cfg.PaddingButton = pad(FieldPadY, FieldPadX), pad(ButtonPadY, ButtonPadX)
+	cfg.PaddingSmall = pad(TipPadY, TipPadX) // that of a tooltip; a menu has its own, below
+	cfg.RadiusSmall = px(TipRadius)
+	for _, p := range []*gui.Padding{&cfg.Padding, &cfg.PaddingMedium, &cfg.PaddingLarge} {
+		*p = gui.NewPadding(p.Top*larger, p.Right*larger, p.Bottom*larger, p.Left*larger)
+	}
+	for _, length := range []*float32{
+		&cfg.Radius, &cfg.RadiusMedium, &cfg.RadiusLarge, &cfg.SpacingTight, &cfg.SpacingSmall, &cfg.SpacingMedium, &cfg.SpacingLarge,
+		&cfg.SizeSwitchWidth, &cfg.SizeSwitchHeight, &cfg.SizeRadio, &cfg.SizeScrollbar, &cfg.SizeScrollbarMin, &cfg.SizeProgressBar, &cfg.SizeSlider, &cfg.SizeSliderThumb,
+	} {
+		*length *= larger
+	}
+	t := gui.ThemeMaker(cfg)
+	if size != UsualSize {
+		var err error
+		if t, err = t.AdjustFontSize(usualBody*(larger-1), 1, 100); err != nil {
+			panic(err) // no text has that size
+		}
+	}
+	return t.With(gui.MenuPatch{
+		Padding: gui.PadAll(px(MenuPad)), PaddingMenuItem: pad(MenuItemPadY, MenuItemPadX), SizeBorder: MenuBorder.Border(), Radius: gui.RadiusPx(px(MenuRadius)), RadiusMenuItem: gui.RadiusPx(px(MenuItemRadius)), SpacingItems: gui.NoSpacing,
+	})
 }
 
 // UsualSize is the text size of the settings (fontSize, in pixels) with which text
 // is as large as the widgets say; the web app's text is drawn for it too.
 const UsualSize = 16
 
-// Theme is one of the two with text for a size of the settings, and the user's own
-// colours.
+// sizesOf is before what tells the user's own sizes in the name of a theme.
+const sizesOf = ", sizes "
+
+// Theme is one of the two with text for a size of the settings, the user's own colours
+// and the sizes that are set. It has another name for each of these, under which is kept
+// what was drawn with it.
 func Theme(dark bool, size int, own Own) gui.Theme {
-	t, base, c := ThemeLight, gui.ThemeLight, &Light
+	name, base, c := ThemeLight.Name, gui.ThemeLight, &Light
 	if dark {
-		t, base, c = ThemeDark, gui.ThemeDark, &Dark
+		name, base, c = ThemeDark.Name, gui.ThemeDark, &Dark
 	}
-	// What is kept of a theme is kept under its name.
-	name := t.Name
 	if own != (Own{}) {
 		name += fmt.Sprint("-", own)
 		c = c.with(own)
-		if again, ok := made.Load(name); ok {
-			c = again.(*Colors) // something may be kept under it
-		}
-		t = theme(name, base, c)
 	}
 	if size != UsualSize {
-		body := t.TextStyleBody.Size
-		var err error
-		if t, err = t.AdjustFontSize(body*float32(size)/UsualSize-body, 1, 100); err != nil {
-			panic(err) // no text has that size
-		}
 		name += "-" + strconv.Itoa(size)
 	}
-	t.Name, t.Cfg.Name = name, name
-	made.LoadOrStore(name, c)
-	return t
+	if again, ok := made.LoadOrStore(name, c); ok {
+		c = again.(*Colors) // something may be kept under it
+	}
+	if ownSizes != "" && !usual {
+		name += sizesOf + ownSizes // not in made: there are as many as steps of a slider
+	}
+	return theme(name, base, c, size)
 }
 
 // Size is a text size as large as the theme has text.
-func Size(px float32) float32 {
-	return px * gui.CurrentTheme().TextStyleBody.Size / ThemeDark.TextStyleBody.Size
-}
+func Size(px float32) float32 { return px * Scale() }
 
 // Room is a height, or a width, with text in it: larger with larger text, and not
 // smaller with smaller.
@@ -206,7 +226,8 @@ func Room(px float32) float32 { return max(px, Size(px)) }
 
 // Current are the colours that go with go-gui's theme.
 func Current() *Colors {
-	if c, ok := made.Load(gui.CurrentTheme().Name); ok {
+	name, _, _ := strings.Cut(gui.CurrentTheme().Name, sizesOf)
+	if c, ok := made.Load(name); ok {
 		return c.(*Colors)
 	}
 	bg := gui.CurrentTheme().Cfg.ColorBackground

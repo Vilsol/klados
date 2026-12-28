@@ -15,10 +15,14 @@ import (
 )
 
 // Sizes of text.
-const (
-	small  = 12
-	medium = 14
-)
+func small() float32  { return look.TextSmall.Set() }
+func medium() float32 { return look.TextBody.Set() }
+
+// none is no space between things.
+var none *look.Length
+
+// inset is what a box with a line around it takes of the width of its content.
+func inset(pad, border *look.Length) float32 { return 2 * (pad.Px() + border.Set()) }
 
 // Ink is how a text is written. The zero one is small and in the colour of the
 // theme.
@@ -35,7 +39,7 @@ func (at Place) style(k Ink) gui.TextStyle {
 		s = theme.TextStyleCodeSmall
 	}
 	if s.Size, s.Color = look.Size(k.Size), k.Color; s.Size == 0 {
-		s.Size = look.Size(small)
+		s.Size = look.Size(small())
 	}
 	if !k.Color.IsSet() {
 		s.Color = at.Colors.Fg
@@ -201,7 +205,7 @@ func bare(cfg gui.ContainerCfg) gui.ContainerCfg {
 		cfg.SizeBorder = gui.NoBorder
 	}
 	if !cfg.Radius.IsSet() {
-		cfg.Radius = gui.RadiusPx(0)
+		cfg.Radius = gui.NoRadius
 	}
 	if !cfg.Spacing.IsSet() {
 		cfg.Spacing = gui.NoSpacing
@@ -209,17 +213,17 @@ func bare(cfg gui.ContainerCfg) gui.ContainerCfg {
 	return cfg
 }
 
-func (at Place) column(gap float32, content ...gui.View) gui.View {
-	return gui.Column(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(gap), Content: content}))
+func (at Place) column(gap *look.Length, content ...gui.View) gui.View {
+	return gui.Column(bare(gui.ContainerCfg{Spacing: gap.Gap(), Content: content}))
 }
 
-func (at Place) row(gap float32, content ...gui.View) gui.View {
-	return gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(gap), VAlign: gui.VAlignMiddle, Content: content}))
+func (at Place) row(gap *look.Length, content ...gui.View) gui.View {
+	return gui.Row(bare(gui.ContainerCfg{Spacing: gap.Gap(), VAlign: gui.VAlignMiddle, Content: content}))
 }
 
 // fit is content on one line, no wider than it is.
-func (at Place) fit(gap float32, content ...gui.View) gui.View {
-	return gui.Row(bare(gui.ContainerCfg{Sizing: gui.FitFit, Spacing: gui.SpacingPx(gap), VAlign: gui.VAlignMiddle, Content: content}))
+func (at Place) fit(gap *look.Length, content ...gui.View) gui.View {
+	return gui.Row(bare(gui.ContainerCfg{Sizing: gui.FitFit, Spacing: gap.Gap(), VAlign: gui.VAlignMiddle, Content: content}))
 }
 
 // sized is content in a room of a fixed width.
@@ -229,7 +233,7 @@ func (at Place) sized(width float32, content ...gui.View) gui.View {
 
 func (at Place) bar(width, height float32, color gui.Color) gui.View {
 	return gui.Row(gui.ContainerCfg{
-		Sizing: gui.FixedFixed, Width: width, Height: height, Color: color, Radius: gui.RadiusPx(min(height/2, 4)), SizeBorder: gui.NoBorder, Padding: gui.PaddingNone,
+		Sizing: gui.FixedFixed, Width: width, Height: height, Color: color, Radius: gui.RadiusPx(min(height/2, look.BadgeRadius.Px())), SizeBorder: gui.NoBorder, Padding: gui.PaddingNone,
 	})
 }
 
@@ -244,7 +248,7 @@ func (at Place) boxFill(tone list.Tone) gui.Color {
 // box is a banner in the colours of a tone.
 func (at Place) box(tone list.Tone, cfg gui.ContainerCfg, content ...gui.View) gui.View {
 	c := at.Colors
-	cfg.Sizing, cfg.Radius, cfg.SizeBorder, cfg.Padding, cfg.Spacing = gui.FillFit, gui.RadiusPx(8), gui.BorderPx(1), gui.NewPadding(8, 12, 8, 12), gui.SpacingPx(8)
+	cfg.Sizing, cfg.Radius, cfg.SizeBorder, cfg.Padding, cfg.Spacing = gui.FillFit, look.CalloutRadius.Radius(), look.CalloutBorder.Border(), look.Pad(look.CalloutPadY, look.CalloutPadX), look.CalloutGap.Gap()
 	cfg.Color, cfg.ColorBorder = at.boxFill(tone), c.Border
 	if tone != list.NoTone && tone != list.Neutral {
 		cfg.ColorBorder = c.Tones[tone].Line
@@ -260,8 +264,8 @@ func columnsFor(width, wide, gap float32, most int) int {
 
 // cells puts n parts in columns of the same width, those of a row as high as
 // the highest.
-func (at Place) cells(columns int, gapX, gapY float32, part func(i int, at Place) []gui.View, n int) gui.View {
-	width := float32(math.Floor(float64((at.Width - float32(columns-1)*gapX) / float32(columns))))
+func (at Place) cells(columns int, gapX, gapY *look.Length, part func(i int, at Place) []gui.View, n int) gui.View {
+	width := float32(math.Floor(float64((at.Width - float32(columns-1)*gapX.Px()) / float32(columns))))
 	in := at.In(width)
 	var rows []gui.View
 	for from := 0; from < n; from += columns {
@@ -269,7 +273,7 @@ func (at Place) cells(columns int, gapX, gapY float32, part func(i int, at Place
 		for i := from; i < min(from+columns, n); i++ {
 			row = append(row, gui.Column(bare(gui.ContainerCfg{Sizing: gui.FixedFill, Width: width, Content: part(i, in)})))
 		}
-		rows = append(rows, gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(gapX), Content: row})))
+		rows = append(rows, gui.Row(bare(gui.ContainerCfg{Spacing: gapX.Gap(), Content: row})))
 	}
 	return at.column(gapY, rows...)
 }
@@ -292,7 +296,8 @@ type Press struct {
 	Color   gui.Color
 	Border  gui.Color
 	Radius  float32
-	Width   float32 // 0: as wide as the content
+	Edge    *look.Length // the width of its Border, nil for 1
+	Width   float32      // 0: as wide as the content
 	Height  float32
 	X, Y    float32 // its place on a canvas
 	Do      func(*gui.Window)
@@ -365,12 +370,24 @@ func (p *Panel) sight(ctx gui.EventCtx) {
 	}
 }
 
+// Large is the Press as a button of a form, a dialog or a page.
+func (b Press) Large() Press {
+	b.Padding, b.Radius, b.Edge, b.Gap = look.Pad(look.LargeButtonPadY, look.LargeButtonPadX), look.LargeButtonRadius.Px(), look.LargeButtonBorder, look.LargeButtonGap.Px()
+	return b
+}
+
+// InRow is the Press as a button in the row of a table or a list.
+func (b Press) InRow() Press {
+	b.Padding, b.Radius, b.Edge, b.Gap = look.Pad(look.RowButtonPadY, look.RowButtonPadX), look.RowButtonRadius.Px(), look.RowButtonBorder, look.RowButtonGap.Px()
+	return b
+}
+
 // View is the part around its content.
 func (b Press) View(at Place, content ...gui.View) gui.View {
 	cfg := bare(gui.ContainerCfg{
 		ID: b.ID, Sizing: b.Sizing, Focusable: true, FocusSkip: b.Skip, ClickOnEnter: true, ClickOnSpace: b.Role != gui.AccessRoleLink,
-		Color: b.Color, Radius: gui.RadiusPx(max(b.Radius, 2)), Padding: b.Padding, AmendLayout: at.outline(b.ID),
-		VAlign: gui.VAlignMiddle, HAlign: gui.HAlignCenter, Spacing: gui.SpacingPx(4), Width: b.Width, Height: b.Height, X: b.X, Y: b.Y,
+		Color: b.Color, Radius: gui.RadiusPx(max(b.Radius, look.Px(2))), Padding: b.Padding, AmendLayout: at.outline(b.ID),
+		VAlign: gui.VAlignMiddle, HAlign: gui.HAlignCenter, Spacing: look.SpaceXS.Gap(), Width: b.Width, Height: b.Height, X: b.X, Y: b.Y,
 		A11YRole: b.Role, A11YState: b.State, A11YCfg: gui.A11YCfg{A11YLabel: b.Says, A11YDescription: or(b.More, b.Tells)}, OnKeyDown: b.Keys, Content: content,
 	})
 	if b.Sizing == (gui.Sizing{}) {
@@ -395,6 +412,9 @@ func (b Press) View(at Place, content ...gui.View) gui.View {
 	}
 	if b.Border.IsSet() {
 		cfg.ColorBorder, cfg.SizeBorder = b.Border, gui.BorderPx(1)
+		if b.Edge != nil {
+			cfg.SizeBorder = b.Edge.Border()
+		}
 	}
 	if b.Off {
 		cfg.A11YState |= gui.AccessStateDisabled
@@ -451,28 +471,28 @@ func (at Place) Tip(id, text string, view gui.View) gui.View {
 		return view
 	}
 	return gui.Column(bare(gui.ContainerCfg{Sizing: gui.FitFit, Content: []gui.View{view, gui.Tooltip(gui.TooltipCfg{
-		ID: id + ":tip", Anchor: gui.Some(gui.FloatBottomLeft), TieOff: gui.Some(gui.FloatTopLeft), FloatZIndex: 10, OffsetY: gui.SomeF(4),
-		Content: []gui.View{gui.Text(gui.TextCfg{Text: panelview.Head(panelview.Clean(text), 2000), TextStyle: at.style(Ink{Size: small}), Mode: gui.TextModeWrap})},
+		ID: id + ":tip", Anchor: gui.Some(gui.FloatBottomLeft), TieOff: gui.Some(gui.FloatTopLeft), FloatZIndex: 10, OffsetY: gui.SomeF(look.TipGap.Px()), Padding: look.Pad(look.TipPadY, look.TipPadX), Radius: look.TipRadius.Radius(), SizeBorder: look.TipBorder.Border(),
+		Content: []gui.View{gui.Text(gui.TextCfg{Text: panelview.Head(panelview.Clean(text), 2000), TextStyle: at.style(Ink{Size: look.TipText.Set()}), Mode: gui.TextModeWrap})},
 	})}}))
 }
 
 // Icon is one of the vocabulary's, of a size in pixels. With a name it is an
 // image; without one it is decoration, which the toolkit cannot say: it is an
 // image without a name then.
-func (at Place) Icon(name, says string, size float32, color gui.Color) gui.View {
+func (at Place) Icon(name, says string, size *look.Length, color gui.Color) gui.View {
 	body, ok := icons()[name]
 	if !ok { // a dashed box says that it is missing
 		return gui.Row(gui.ContainerCfg{
-			Sizing: gui.FixedFixed, Width: size, Height: size, SizeBorder: gui.BorderPx(1), ColorBorder: color, Radius: gui.RadiusPx(2), Padding: gui.PaddingNone,
+			Sizing: gui.FixedFixed, Width: size.Px(), Height: size.Px(), SizeBorder: gui.BorderPx(1), ColorBorder: color, Radius: gui.RadiusPx(look.Px(2)), Padding: gui.PaddingNone,
 			A11YRole: gui.AccessRoleImage, A11YCfg: gui.A11YCfg{A11YLabel: says, A11YDescription: "This version has no icon of that name"},
 		})
 	}
 	return at.svg(body, says, size, color)
 }
 
-func (at Place) svg(body, says string, size float32, color gui.Color) gui.View {
+func (at Place) svg(body, says string, size *look.Length, color gui.Color) gui.View {
 	return gui.Svg(gui.SvgCfg{
 		SvgData: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`,
-		Width:   size, Height: size, Sizing: gui.FixedFixed, Color: color, NoAnimate: true, Padding: gui.PaddingNone, A11YCfg: gui.A11YCfg{A11YLabel: says},
+		Width:   size.Px(), Height: size.Px(), Sizing: gui.FixedFixed, Color: color, NoAnimate: true, Padding: gui.PaddingNone, A11YCfg: gui.A11YCfg{A11YLabel: says},
 	})
 }

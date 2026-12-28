@@ -177,7 +177,8 @@ const (
 
 // Sort orders a View; ordering rules are those of klados.v1.Sort, applied to
 // the cell SortCellID(ColumnID). An empty ColumnID means namespace, then
-// name, then UID.
+// name, then UID. So does a column of Outside where the values are equal, or
+// none is known: those come last in both directions.
 type Sort struct {
 	ColumnID   string
 	Descending bool
@@ -266,6 +267,13 @@ type Views interface {
 // 22.9 means rendering them, not sorting or filtering by them. The View
 // logs why it upgraded (rt.view.upgrade reason=sort|filter|button|export);
 // Stores do not know the reason.
+//
+// A sort by a column of Outside (section 23) waits for the first Reading as
+// one by a detail column waits for details: arrival order until then, but only
+// once, and an error ends the wait, too. From then on the order changes with
+// each Reading, and between two of them only as objects come and go. The View
+// asks while somebody holds it, and once the last Reading was looked at
+// (Window).
 type View interface {
 	// Version increases only when the View's result changes: the order, the
 	// total, or any matching Record. Batches that touch no matching Record
@@ -340,8 +348,14 @@ type WindowResult struct {
 	// order that happens to equal Sort (already sorted arrivals, such as the
 	// default sort over one Store) is not provisional. A sort cell pending
 	// for details is not a value yet, so while the View waits for details
-	// (Settles false with such cells) it is provisional whatever the order.
+	// (Settles false with such cells) it is provisional whatever the order;
+	// so it is before the first Reading of a sort by a column of Outside.
 	Provisional bool
+	// Reading is what the rows are sorted by, for a column of Outside, nil
+	// for any other. Trouble is why the last question got none; the rows are
+	// sorted by the Reading before it then, or by name if there was none.
+	Reading *Reading
+	Trouble string
 }
 
 type ObjectKey struct {
