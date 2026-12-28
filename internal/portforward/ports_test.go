@@ -18,7 +18,7 @@ import (
 // itself: who uses the port would not know.
 func TestLocalPort_StaysThatOfTheFirst(t *testing.T) {
 	h := newHarness(t, makePod("a", "Running", true, time.Now()), makePod("b", "Running", true, time.Now()))
-	h.m.portGrace = 300 * time.Millisecond
+	h.m.portGrace = time.Hour // that of a disconnected cluster, however slow the machine is
 	answered, fails, broken := make(chan struct{}), atomic.Bool{}, make(chan error)
 	h.m.tunnel = func(ctx context.Context, conn *cluster.Connection, namespace, pod string, local endpoint, port int, onReady func(uint16)) error {
 		if pod != "a" {
@@ -87,6 +87,7 @@ func TestLocalPort_StaysThatOfTheFirst(t *testing.T) {
 	testza.AssertNoError(t, h.m.cfg.Update(func(c *config.Config) { c.PortForwards["ctx2"][0].Enabled = true }))
 	h.m.ConnectContext("ctx2")
 	waits("local port 18080 is not available: the port-forward of a on ctx1 has it; waiting for it to be free")
+	h.m.portGrace = 300 * time.Millisecond
 	h.m.DisconnectContext("ctx1")
 	testza.AssertTrue(t, eventually(hang, func() bool { return second().Status == StatusActive }), second().Error)
 }

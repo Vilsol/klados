@@ -141,12 +141,13 @@ func TestWatchKubeconfigs_Trails(t *testing.T) {
 	})
 }
 
+// For all tests: a watcher that ends reads it still.
+func init() { kubeconfigDebounce = 5 * time.Millisecond }
+
 // watchedServer changes a kubeconfig that is watched, and waits until its
 // context has the new server. The paths are listed once listed is true.
 func watchedServer(t *testing.T, paths []string, listed *atomic.Bool, change func(*Manager)) {
 	t.Helper()
-	was := kubeconfigDebounce
-	kubeconfigDebounce = 5 * time.Millisecond
 	m := NewManager(func(string, any) {}, nil, context.Background())
 	extra := func() []string {
 		if listed != nil && !listed.Load() {
@@ -167,7 +168,4 @@ func watchedServer(t *testing.T, paths []string, listed *atomic.Bool, change fun
 		return false
 	})
 	cancel()
-	m.reloadMu.Lock() // a reload under way reads kubeconfigDebounce
-	defer m.reloadMu.Unlock()
-	kubeconfigDebounce = was
 }
