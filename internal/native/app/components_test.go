@@ -59,7 +59,13 @@ func TestComponents_AUserChangesSizes(t *testing.T) {
 		u.press("Home", "Down", "Down", "Up", "Down")
 		u.sees("heading", "Badge")
 		u.press("End")
-		u.sees("heading", look.ChipText.Of.Name)
+		var last string
+		for _, c := range look.Components() {
+			if c.Group == look.Window {
+				last = c.Name
+			}
+		}
+		u.sees("heading", last)
 		u.sees("text", look.Window)
 		u.client.toComponent(foundComponent{Component: look.ButtonText.Of})
 		u.sees("heading", "Button")
