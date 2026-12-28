@@ -238,6 +238,8 @@ func TestAuto_TheScriptInRealShells(t *testing.T) {
 			cmd := osexec.CommandContext(t.Context(), argv[0], append(argv[1:], "-c", script)...)
 			// The last keeps the zshenv of NixOS from setting another PATH.
 			cmd.Env = []string{"PATH=" + dir, "HOME=" + dir, "__ETC_ZSHENV_SOURCED=1"}
+			// BusyBox may become its own ash, whatever there is of that name.
+			cmd.Stdin = strings.NewReader("echo \"$TERM $$ $*\"; exit 7\n")
 			var out strings.Builder
 			cmd.Stdout, cmd.Stderr = &out, &out
 			err := cmd.Run()

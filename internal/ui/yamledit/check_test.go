@@ -184,14 +184,17 @@ func hostile(size int) map[string]string {
 }
 
 // Whatever the text is, it takes some times as long as reading it, and says at
-// least that something is wrong.
+// least that something is wrong. Four times the text would take 16 times as long if
+// that grew with its square, on whatever machine.
 func TestCheck_Hostile(t *testing.T) {
+	quarter := hostile(64 << 10)
 	for name, text := range hostile(256 << 10) {
 		var wrong []Error
+		most := 10*testenv.CPU(t, func() { Check(quarter[name]) }) + time.Second
 		took := testenv.CPU(t, func() { _, wrong = Check(text) })
 		t.Logf("%-14s %4d errors in %v", name, len(wrong), took)
 		testza.AssertTrue(t, len(wrong) <= mostErrors && (len(wrong) > 0 || name == "empty ones"), name)
-		testza.AssertTrue(t, took < 5*time.Second, "%s took %v", name, took)
+		testza.AssertTrue(t, took < most, "%s took %v, more than %v", name, took, most)
 	}
 }
 
