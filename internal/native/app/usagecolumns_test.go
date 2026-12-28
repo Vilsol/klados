@@ -25,17 +25,24 @@ func TestUsageInTheLists(t *testing.T) {
 	u.click("item", "prod")
 	u.counts(300)
 	u.until("the columns, which nobody had to choose", func() bool { return slices.Contains(u.titles(), "CPU") && slices.Contains(u.titles(), "Memory") })
-	u.until("the use of a pod", func() bool { return len(prom.Rows()) == 1 })
+	// Before that it may have been asked about rows that are there while the list fills.
+	var asked [][]string
+	u.until("the use of a pod", func() bool {
+		asked = slices.DeleteFunc(slices.Clone(prom.Rows()), func(rows []string) bool { return !slices.Contains(rows, pod(299)) })
+		return len(asked) > 0
+	})
 	u.reads("item", pod(299), "CPU ")
-	first := prom.Rows()[0]
+	first := asked[0]
 	testza.AssertEqual(t, u.items(), first[:len(u.items())], "one question about what is in view")
 	testza.AssertTrue(t, len(first) <= len(u.items())+1)
+	n := len(prom.Rows())
 
 	u.check("the rows scrolled to are asked about once", func(u *user) {
 		u.isAt("grid", "Pods")
 		u.press("End")
+		u.until("another question", func() bool { return len(prom.Rows()) > n })
 		u.reads("item", pod(0), "CPU ")
-		testza.AssertLen(u, prom.Rows(), 2)
+		testza.AssertLen(u, prom.Rows(), n+1)
 	})
 	u.check("no question while something else is there", func(u *user) {
 		list := u.client.sh.List().Table
@@ -43,7 +50,7 @@ func TestUsageInTheLists(t *testing.T) {
 		u.client.sh.OpenKind(synthetic.GVRDeployments)
 		u.sees("grid", "Deployments")
 		testza.AssertTrue(u, list.Wake().IsZero() || list.Wake().After(now))
-		testza.AssertLen(u, prom.Rows(), 2)
+		testza.AssertLen(u, prom.Rows(), n+1)
 	})
 	u.check("nor without a source", func(u *user) {
 		u.client.close()
